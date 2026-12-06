@@ -258,7 +258,7 @@ impl Document {
         let warp_shapes = |document: &zipzi_core::state::DocumentState| {
             targets
                 .iter()
-                .filter(|t| t.mesh.is_none())
+                .filter(|t| t.mesh().is_none())
                 .map(|target| {
                     document
                         .transform(&target.object.id)
@@ -270,7 +270,7 @@ impl Document {
         let before = pending.edit.read_snapshot()?;
         let before_warps = targets
             .iter()
-            .any(|target| target.mesh.is_none())
+            .any(|target| target.mesh().is_none())
             .then(|| warp_shapes(before.snapshot.document()));
         let mut apply = |sdk: &mut zipzi_sdk::Commands<'_>| -> Result<()> {
             for (index, target) in targets.iter().enumerate() {
@@ -282,12 +282,10 @@ impl Document {
             }
             Ok(())
         };
-        if targets.iter().any(|target| {
-            target
-                .mesh
-                .as_ref()
-                .is_some_and(|m| m.has_base_dependencies)
-        }) {
+        if targets
+            .iter()
+            .any(|target| target.mesh().is_some_and(|m| m.has_base_dependencies))
+        {
             // Recompute bone-local points and sequence frames from the press values
             // so repeated previews cannot accumulate rounding or create no-op edits.
             pending.edit.preview_from_baseline(|sdk| {

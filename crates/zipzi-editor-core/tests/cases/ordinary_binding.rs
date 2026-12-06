@@ -454,7 +454,11 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     editor.execute(EditorCommand::OpenBinding(b))?;
     support::present_canvas(&mut editor)?;
     let overlay = editor.overlay();
-    assert!(overlay.unavailable.is_none(), "{:?}", overlay.unavailable);
+    assert!(
+        overlay.feedback.unavailable.is_none(),
+        "{:?}",
+        overlay.feedback.unavailable
+    );
     let p = overlay.vertices[0].position;
     let history = editor.document().unwrap().history_lengths();
     support::pointer_input(

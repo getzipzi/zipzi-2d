@@ -67,29 +67,33 @@ fn full_canvas_controls_share_metal_layout_and_keep_immutable_surfaces() -> Resu
     let mut renderer = WindowsOverlayRenderer::new(device.clone())?;
     let mut gpui = gpui_windows::SurfaceTestRenderer::new(device)?;
     let overlay = OverlaySnapshot {
-        vertices: [
-            OverlayVertexKind::Mesh,
-            OverlayVertexKind::WarpGrid,
-            OverlayVertexKind::Warp,
-            OverlayVertexKind::RotationCenter,
-            OverlayVertexKind::RotationTip,
-        ]
-        .into_iter()
-        .enumerate()
-        .flat_map(|(row, kind)| {
-            (0..8).map(move |flags| OverlayVertex {
-                id: (row * 8 + flags) as u32,
-                kind,
-                position: ViewportPoint {
-                    x: 12. + flags as f32 * 16.,
-                    y: 12. + row as f32 * 16.,
-                },
-                selected: flags & 1 != 0,
-                hovered: flags & 2 != 0,
-                editable: flags & 4 == 0,
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: [
+                OverlayVertexKind::Mesh,
+                OverlayVertexKind::WarpGrid,
+                OverlayVertexKind::Warp,
+                OverlayVertexKind::RotationCenter,
+                OverlayVertexKind::RotationTip,
+            ]
+            .into_iter()
+            .enumerate()
+            .flat_map(|(row, kind)| {
+                (0..8).map(move |flags| OverlayVertex {
+                    id: (row * 8 + flags) as u32,
+                    kind,
+                    position: ViewportPoint {
+                        x: 12. + flags as f32 * 16.,
+                        y: 12. + row as f32 * 16.,
+                    },
+                    selected: flags & 1 != 0,
+                    hovered: flags & 2 != 0,
+                    editable: flags & 4 == 0,
+                })
             })
-        })
-        .collect(),
+            .collect(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     for dark in [false, true] {
@@ -197,39 +201,43 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
     let mut gpui = gpui_windows::SurfaceTestRenderer::new(device)?;
     let p = |x, y| ViewportPoint { x, y };
     let overlay = OverlaySnapshot {
-        lines: vec![(p(10., 5.5), p(90., 5.5))],
-        rotation_bones: vec![OverlayRotationBone {
-            display_color: None,
-            points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
-            selected: false,
-            hovered: false,
-            scale: 1.,
-        }],
-        bones: vec![OverlayBone {
-            display_color: None,
-            origin: p(10., 39.5),
-            tip: p(90., 39.5),
-            icon_angle: 0.,
-            icon_size: 1.,
-            scale_y: 1.,
-            icon_order: 0,
-            constrained: false,
-            zoom: 1.,
-            foreground: false,
-            icon: String::new(),
-            color: Some(0xffdd42ff),
-            selected: false,
-            hovered: false,
-        }],
-        vertices: vec![OverlayVertex {
-            id: 1,
-            kind: OverlayVertexKind::Warp,
-            position: p(30., 20.),
-            selected: false,
-            hovered: false,
-            editable: true,
-        }],
-        lasso: vec![p(10., 50.), p(90., 90.), p(10., 90.), p(90., 50.)],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(p(10., 5.5), p(90., 5.5))],
+            rotation_bones: vec![OverlayRotationBone {
+                display_color: None,
+                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
+                selected: false,
+                hovered: false,
+                scale: 1.,
+            }],
+            bones: vec![OverlayBone {
+                display_color: None,
+                origin: p(10., 39.5),
+                tip: p(90., 39.5),
+                icon_angle: 0.,
+                icon_size: 1.,
+                scale_y: 1.,
+                icon_order: 0,
+                constrained: false,
+                zoom: 1.,
+                foreground: false,
+                icon: String::new(),
+                color: Some(0xffdd42ff),
+                selected: false,
+                hovered: false,
+            }],
+            vertices: vec![OverlayVertex {
+                id: 1,
+                kind: OverlayVertexKind::Warp,
+                position: p(30., 20.),
+                selected: false,
+                hovered: false,
+                editable: true,
+            }],
+            lasso: vec![p(10., 50.), p(90., 90.), p(10., 90.), p(90., 50.)],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -297,7 +305,6 @@ fn mesh_markers_match_fixed_colors_and_bounds_at_fractional_dpi() -> Result<()> 
         })
         .collect();
     let overlay = OverlaySnapshot {
-        vertices,
         ..Default::default()
     };
     for scale in [1., 1.5, 2.] {
@@ -358,18 +365,22 @@ fn edge_marker_layers_remain_immutable_and_compose_with_gpui() -> Result<()> {
         origin: [0.; 2],
     };
     let overlay = OverlaySnapshot {
-        lines: vec![(
-            ViewportPoint { x: 2., y: 16. },
-            ViewportPoint { x: 36., y: 16. },
-        )],
-        vertices: vec![OverlayVertex {
-            id: 0,
-            position: ViewportPoint { x: 16., y: 16. },
-            selected: true,
-            hovered: false,
-            editable: true,
-            kind: OverlayVertexKind::Mesh,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(
+                ViewportPoint { x: 2., y: 16. },
+                ViewportPoint { x: 36., y: 16. },
+            )],
+            vertices: vec![OverlayVertex {
+                id: 0,
+                position: ViewportPoint { x: 16., y: 16. },
+                selected: true,
+                hovered: false,
+                editable: true,
+                kind: OverlayVertexKind::Mesh,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let edge = r
@@ -453,21 +464,25 @@ fn invalid_geometry_and_viewports_do_not_publish_surfaces() -> Result<()> {
         origin: [0.; 2],
     };
     let overlay = OverlaySnapshot {
-        lines: vec![(
-            ViewportPoint { x: f32::NAN, y: 1. },
-            ViewportPoint { x: 1., y: 1. },
-        )],
-        vertices: vec![OverlayVertex {
-            id: 0,
-            position: ViewportPoint {
-                x: f32::NAN,
-                y: 12.,
-            },
-            selected: true,
-            hovered: true,
-            editable: true,
-            kind: OverlayVertexKind::Warp,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(
+                ViewportPoint { x: f32::NAN, y: 1. },
+                ViewportPoint { x: 1., y: 1. },
+            )],
+            vertices: vec![OverlayVertex {
+                id: 0,
+                position: ViewportPoint {
+                    x: f32::NAN,
+                    y: 12.,
+                },
+                selected: true,
+                hovered: true,
+                editable: true,
+                kind: OverlayVertexKind::Warp,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = prepared(viewport, &overlay, CanvasOptions::default())?;

@@ -23,6 +23,7 @@ pub(crate) struct ViewportPresentation {
     pub animation: Option<AnimationViewportIdentity>,
     pub animation_snapshot: Option<Arc<zipzi_animation::MotionSnapshot>>,
     pub(super) animation_pointer: Option<crate::ViewportPoint>,
+    pub(super) animation_hover: std::sync::Mutex<Option<super::objects::AnimationHoverCache>>,
     pub animation_geometry: Option<(
         Arc<crate::AnimationCanvasGeometry>,
         crate::ViewportTransform,
@@ -38,6 +39,7 @@ impl ViewportPresentation {
         self.animation = None;
         self.animation_snapshot = None;
         self.animation_pointer = None;
+        *self.animation_hover.get_mut().unwrap() = None;
         self.animation_geometry = None;
     }
     pub fn next(&mut self) -> u64 {

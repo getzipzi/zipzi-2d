@@ -45,6 +45,7 @@ fn weight_points(editor: &Editor) -> Vec<(ViewportPoint, f32)> {
     editor
         .overlay()
         .selection_weights
+        .clone()
         .map_or_else(Vec::new, |w| {
             w.points.into_iter().map(|(p, w, _)| (p, w)).collect()
         })
@@ -55,13 +56,13 @@ fn inflation_stationary_hold_is_time_based_and_commits_once_with_undo_redo() -> 
     let mut results = Vec::new();
     for rate in [30, 60, 120] {
         let (mut editor, _dir) = setup()?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         configure(&mut editor)?;
         let before = editor.document().unwrap().selected_vertex_positions();
         let center = p(vertices[0].position.x - 20., vertices[0].position.y);
         down(&mut editor, center, false)?;
         assert_eq!(
-            editor.overlay().active_gesture,
+            editor.overlay().feedback.active_gesture,
             Some(CanvasGestureKind::BrushInflate)
         );
         assert!(!editor.document().unwrap().has_pending_edit());
@@ -100,7 +101,7 @@ fn inflation_stationary_hold_is_time_based_and_commits_once_with_undo_redo() -> 
 fn inflation_shift_switches_direction_live_and_motion_reaches_new_points_without_painting()
 -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     configure(&mut editor)?;
     let before = editor.document().unwrap().selected_vertex_positions();
     let first = p(vertices[0].position.x - 20., vertices[0].position.y);
@@ -147,7 +148,7 @@ fn inflation_cancellation_and_mode_switch_restore_geometry_and_old_painted_weigh
 -> anyhow::Result<()> {
     for cancellation in 0..7 {
         let (mut editor, _dir) = setup()?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
         editor.execute(EditorCommand::SetBrushSelectionSettings(
             BrushSelectionSettings {
@@ -353,7 +354,7 @@ fn inflation_footprint_respects_shape_angle_strength_zoom_and_dpi() -> anyhow::R
                 },
             ))?;
             let vertex = editor.overlay().vertices[0].position;
-            let all_vertices = editor.overlay().vertices;
+            let all_vertices = editor.overlay().vertices.clone();
             let before = editor.document().unwrap().selected_vertex_positions();
             let center = p(vertex.x - offset.x, vertex.y - offset.y);
             down(&mut editor, center, false)?;
@@ -461,7 +462,7 @@ fn inflation_mode_keeps_cmd_drag_priority_and_does_not_tick_a_move_or_resize() -
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Move)
     );
     hold(&mut editor, 10, Duration::from_millis(500))?;

@@ -238,7 +238,7 @@ pub(super) fn prepare(
             continue;
         }
         let overlay = view.editor.overlay();
-        if !config.manual_mesh && overlay.unavailable.is_some() {
+        if !config.manual_mesh && overlay.feedback.unavailable.is_some() {
             continue;
         }
         let frame_drag = if config.mesh_transforms {

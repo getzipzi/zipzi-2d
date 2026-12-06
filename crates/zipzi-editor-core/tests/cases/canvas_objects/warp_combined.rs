@@ -82,6 +82,7 @@ fn combined_controls_hit_bezier_at_overlaps_and_edit_grid_without_changing_the_c
     let grid = editor
         .overlay()
         .vertices
+        .clone()
         .into_iter()
         .find(|v| v.kind == OverlayVertexKind::WarpGrid && v.id == 14)
         .unwrap()
@@ -170,7 +171,7 @@ fn single_grid_anchor_or_tangent_keeps_whole_frame_and_remains_directly_draggabl
             whole_handles.last().copied(),
         )?;
         assert_eq!(
-            editor.overlay().active_handle,
+            editor.overlay().feedback.active_handle,
             Some(DeformerHandle::Rotate),
             "single control kind {kind} keeps whole-frame hit targets"
         );

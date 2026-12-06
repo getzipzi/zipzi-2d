@@ -483,8 +483,8 @@ impl Editor {
             if stroke.pick_meshes {
                 if stroke.dragged {
                     overlay.marquee = Some((stroke.start, stroke.current));
-                    overlay.active_gesture = Some(CanvasGestureKind::BoxSelect);
-                    overlay.selection_operation = Some(stroke.selection_operation.into());
+                    overlay.feedback.active_gesture = Some(CanvasGestureKind::BoxSelect);
+                    overlay.feedback.selection_operation = Some(stroke.selection_operation.into());
                 }
             } else if stroke.parent_hit.is_none() {
                 let tip = if stroke.dragged {

@@ -1748,7 +1748,7 @@ fn constraint_workflow_auditions_restore_pose_and_replay_identical_physics(
             let doc = v.editor.document().unwrap();
             let a = v.audition_active().unwrap();
             a.overlay(doc, f)
-                .bones
+                .bones.clone()
                 .into_iter()
                 .map(|b| (b.origin, b.tip))
                 .collect::<Vec<_>>()

@@ -47,7 +47,7 @@ pub(super) struct BindingHandle {
 
 impl ManualMeshSession {
     fn binding_handles(&self, document: &Document, frame: &CanvasFrame) -> Vec<BindingHandle> {
-        if self.source_view || self.edit_viewport != Some(frame.version.binding.viewport) {
+        if self.source_view() || self.edit_viewport() != Some(frame.version.binding.viewport) {
             return Vec::new();
         }
         let model = document.model();
@@ -159,11 +159,14 @@ impl ManualMeshSession {
             if mode.selected.is_empty() || !self.shown(index, frame) {
                 continue;
             }
-            meshes.push((
+            let pose = (!self.source_view())
+                .then(|| PoseMapping::capture(document, frame, &mode.target.object.id))
+                .transpose()?;
+            meshes.push(DraggedMesh {
                 index,
-                mode.selected_starts(document),
-                PoseMapping::capture(document, frame, &mode.target.object.id)?,
-            ));
+                starts: mode.selected_starts(document),
+                pose,
+            });
         }
         Ok(SharedGesture::Drag { press, meshes })
     }
@@ -192,7 +195,7 @@ impl ManualMeshSession {
     ) -> Result<bool> {
         self.hovered_binding = Some(handle.key.clone());
         if !handle.editable {
-            self.diagnostic =
+            self.modes[self.active].diagnostic =
                 Some("Unlock the Glue and both meshes before moving its binding point".into());
             return Ok(false);
         }
@@ -214,7 +217,7 @@ impl ManualMeshSession {
         }
         self.glue_target = Some(handle.key.0);
         self.retired_glue_target = None;
-        self.diagnostic = None;
+        self.modes[self.active].diagnostic = None;
         self.retain_context(document);
         if alt {
             return Ok(false);
@@ -226,7 +229,6 @@ impl ManualMeshSession {
             current: point,
             kind: GestureKind::Drag(Vec::new()),
             moved: false,
-            pose: None,
         };
         self.shared = Some(self.capture_shared_drag(document, frame, press)?);
         Ok(false)
@@ -242,11 +244,12 @@ impl ManualMeshSession {
         for handle in self.binding_handles(document, frame) {
             let hovered = self.hovered_binding.as_ref() == Some(&handle.key);
             if hovered {
-                out.manual_mesh_feedback = Some(ManualMeshFeedback::Vertex);
-                out.manual_mesh_delete_unavailable = true;
-                out.selection_operation = alt.then_some(crate::CanvasSelectionOperation::Remove);
+                out.feedback.manual_mesh_feedback = Some(ManualMeshFeedback::Vertex);
+                out.feedback.manual_mesh_delete_unavailable = true;
+                out.feedback.selection_operation =
+                    alt.then_some(crate::CanvasSelectionOperation::Remove);
                 if !handle.editable {
-                    out.point_unavailable = Some(
+                    out.feedback.point_unavailable = Some(
                         "Unlock the Glue and both meshes before moving its binding point".into(),
                     );
                 }
@@ -276,7 +279,7 @@ impl ManualMeshSession {
     pub fn set_glue_target(&mut self, target: Option<String>) {
         self.glue_target = target;
         self.retired_glue_target = None;
-        self.diagnostic = None;
+        self.modes[self.active].diagnostic = None;
     }
 
     fn ordered_meshes(&self, document: &Document) -> [&ManualMeshMode; 2] {
@@ -436,7 +439,7 @@ impl ManualMeshSession {
         bind: bool,
     ) -> Result<bool> {
         ensure!(
-            self.modes.len() == 2 && self.editable() && !self.source_view,
+            self.modes.len() == 2 && self.editable() && !self.source_view(),
             "Select two editable meshes"
         );
         ensure!(
@@ -473,7 +476,7 @@ impl ManualMeshSession {
         if changed {
             self.refresh_source(document)?;
         }
-        self.diagnostic = None;
+        self.modes[self.active].diagnostic = None;
         Ok(changed)
     }
 

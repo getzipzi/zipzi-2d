@@ -87,7 +87,10 @@ fn selection_cursor_operations_stay_latched_for_lasso_and_brush() -> anyhow::Res
                     alt,
                 },
             )?;
-            assert_eq!(editor.overlay().selection_operation, Some(operation));
+            assert_eq!(
+                editor.overlay().feedback.selection_operation,
+                Some(operation)
+            );
             crate::support::pointer_input(
                 &mut editor,
                 CanvasInput::ModifiersChanged {
@@ -96,17 +99,15 @@ fn selection_cursor_operations_stay_latched_for_lasso_and_brush() -> anyhow::Res
                 },
             )?;
             let overlay = editor.overlay();
-            assert_eq!(overlay.selection_operation, Some(operation));
+            assert_eq!(overlay.feedback.selection_operation, Some(operation));
             if tool == CommandId::BrushSelectTool {
-                assert_eq!(
-                    overlay.selection_brush.unwrap().operation,
-                    operation
-                );
+                assert_eq!(overlay.selection_brush.unwrap().operation, operation);
             }
             crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;
             assert_eq!(
                 editor
                     .overlay_for_viewport(frame.version.binding)
+                    .feedback
                     .active_gesture,
                 None
             );
@@ -134,7 +135,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
     editor.hover_canvas(frame.version.binding, Some(point))?;
     editor.update_canvas_modifiers(frame.version.binding, true, false, false)?;
     assert_eq!(
-        editor.overlay().selection_operation,
+        editor.overlay().feedback.selection_operation,
         Some(CanvasSelectionOperation::Toggle)
     );
     crate::support::pointer_input(
@@ -147,7 +148,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
         },
     )?;
     assert_eq!(
-        editor.overlay().selection_operation,
+        editor.overlay().feedback.selection_operation,
         Some(CanvasSelectionOperation::Toggle)
     );
     crate::support::pointer_input(
@@ -158,7 +159,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
         },
     )?;
     assert_eq!(
-        editor.overlay().selection_operation,
+        editor.overlay().feedback.selection_operation,
         Some(CanvasSelectionOperation::Toggle)
     );
     crate::support::pointer_input(
@@ -169,16 +170,16 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Move)
     );
-    assert_eq!(editor.overlay().selection_operation, None);
+    assert_eq!(editor.overlay().feedback.selection_operation, None);
     crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;
     let frame = shown(&mut editor)?;
     editor.hover_canvas(frame.version.binding, Some(point))?;
     editor.update_canvas_modifiers(frame.version.binding, false, true, false)?;
     assert_eq!(
-        editor.overlay().selection_operation,
+        editor.overlay().feedback.selection_operation,
         Some(CanvasSelectionOperation::Remove)
     );
     crate::support::pointer_input(
@@ -200,7 +201,7 @@ fn selection_cursor_component_toggle_becomes_motion_after_drag_threshold() -> an
 fn lasso_replace_add_remove_then_select_tool_moves_only_the_remaining_vertex() -> anyhow::Result<()>
 {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     let original = editor.document().unwrap().selected_vertex_positions();
     let objects = editor.document().unwrap().context().selections.clone();
     let evaluations = editor.evaluation_count();
@@ -273,7 +274,7 @@ fn lasso_vertex_hover_and_drag_match_select_and_cancel_restores_geometry() -> an
                     .any(|v| v.id == vertex.id && v.hovered)
             );
             assert_eq!(
-                overlay.active_component.as_ref().map(|c| c.id),
+                overlay.feedback.active_component.as_ref().map(|c| c.id),
                 Some(vertex.id)
             );
             assert!(!editor.document().unwrap().has_pending_edit());
@@ -304,7 +305,7 @@ fn lasso_vertex_hover_and_drag_match_select_and_cancel_restores_geometry() -> an
             assert!(overlay.lasso.is_empty());
             assert!(overlay.marquee.is_none());
             assert_eq!(
-                overlay.active_component.as_ref().map(|c| c.id),
+                overlay.feedback.active_component.as_ref().map(|c| c.id),
                 Some(vertex.id)
             );
             assert!(editor.document().unwrap().has_pending_edit());
@@ -373,7 +374,7 @@ fn lasso_gesture_keeps_selecting_when_it_crosses_a_vertex() -> anyhow::Result<()
                 .viewport_interaction_hints(editor.current_viewport_interaction().unwrap())
                 .contains(&InteractionHint::Drag(HintAction::LassoSelect))
         );
-        assert!(editor.overlay().active_component.is_none());
+        assert!(editor.overlay().feedback.active_component.is_none());
         assert!(!editor.document().unwrap().has_pending_edit());
     }
     // Up completes the polygon without another Move event.
@@ -672,7 +673,7 @@ fn lasso_deformer_handle_drags_match_select() -> anyhow::Result<()> {
                     left_down: false,
                 },
             )?;
-            assert_eq!(editor.overlay().active_handle, Some(kind));
+            assert_eq!(editor.overlay().feedback.active_handle, Some(kind));
             let before = control_points(&mut editor, &object)?;
             let end = p(start.x + 20., start.y + 10.);
             crate::support::pointer_input(

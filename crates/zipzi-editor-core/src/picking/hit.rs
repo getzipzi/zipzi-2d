@@ -1,6 +1,7 @@
 //! Shared point, line and surface picking policy, paired with the displayed frame.
 use super::{
-    CanvasScene, ComponentRef, ControlKind, HitTarget, PickCandidate, distance2, segment_distance2,
+    CanvasScene, ComponentRef, ControlDisplayMode, ControlKind, HitTarget, PickCandidate,
+    distance2, segment_distance2,
 };
 use crate::canvas_style::{self, LINE_HIT_RADIUS, POINT_HIT_RADIUS};
 use crate::{
@@ -344,10 +345,9 @@ impl CanvasScene {
                 }
             }
         }
-        for c in self.controls.iter().filter(|c| {
-            !locks.is_locked(&c.object) && self.control_visible(c, selection, tool, visibility)
-        }) {
-            if !components && c.kind == ControlKind::Glue {
+        for c in &self.controls {
+            let display = self.control_display_mode(c, selection, tool, visibility, components);
+            if display == ControlDisplayMode::Hidden || locks.is_locked(&c.object) {
                 continue;
             }
             let selected = components && selection.contains(&c.object);
@@ -387,15 +387,8 @@ impl CanvasScene {
                 continue;
             }
             let adjusting = warp_selection.is_some_and(|s| s.adjusting.contains(&c.object));
-            let detail = components
-                && (selected
-                    || visibility.all
-                    || visibility.ancestors
-                        && selection
-                            .iter()
-                            .any(|r| self.ancestors(r).contains(&c.object)));
             // The idle Warp outline selects its object; transform-frame edges do not move it.
-            if c.kind == ControlKind::Glue || detail {
+            if c.kind == ControlKind::Glue || display == ControlDisplayMode::Detail {
                 let points = self.control_points(c, t);
                 if !adjusting && (selected || c.kind == ControlKind::Glue) {
                     for (id, p) in points.iter().enumerate() {

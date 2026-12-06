@@ -331,7 +331,7 @@ fn manual_mesh_edge_selection_pins_and_releases_an_automatic_connection() -> any
     editor.enter_manual_mesh(editor.active_id().unwrap())?;
     crate::support::present_canvas(&mut editor)?;
     let binding = editor.primary_viewport_binding().unwrap();
-    let lines = editor.overlay_for_viewport(binding).automatic_lines;
+    let lines = editor.overlay_for_viewport(binding).automatic_lines.clone();
     assert_eq!(lines.len(), 1);
     let (a, b) = lines[0];
     editor.dispatch(editor.command(CommandId::ManualCreate))?;
@@ -962,7 +962,10 @@ fn manual_lasso(
         CanvasSelectionOperation::Replace
     };
     if points.len() > 1 {
-        assert_eq!(editor.overlay().selection_operation, Some(operation));
+        assert_eq!(
+            editor.overlay().feedback.selection_operation,
+            Some(operation)
+        );
     }
     for &point in &points[1..] {
         crate::support::pointer_input(
@@ -972,7 +975,10 @@ fn manual_lasso(
                 left_down: true,
             },
         )?;
-        assert_eq!(editor.overlay().selection_operation, Some(operation));
+        assert_eq!(
+            editor.overlay().feedback.selection_operation,
+            Some(operation)
+        );
     }
     crate::support::pointer_input(
         editor,
@@ -987,6 +993,7 @@ fn manual_selected(editor: &Editor) -> Vec<zipzi_core::VertexId> {
     editor
         .overlay_for_viewport(editor.primary_viewport_binding().unwrap())
         .vertices
+        .clone()
         .into_iter()
         .filter(|v| v.selected)
         .map(|v| v.id)
@@ -1294,7 +1301,7 @@ fn manual_mesh_create_drag_from_empty_space_does_not_insert_a_point() -> anyhow:
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Cancelled)
     );
     crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
@@ -1923,7 +1930,10 @@ fn manual_mesh_cmd_click_fixes_only_automatic_edges_with_one_undo() -> anyhow::R
             .capture
             .unwrap();
         assert_eq!(
-            editor.overlay_for_viewport(binding).manual_mesh_feedback,
+            editor
+                .overlay_for_viewport(binding)
+                .feedback
+                .manual_mesh_feedback,
             Some(zipzi_editor_core::ManualMeshFeedback::FixEdge)
         );
         assert_eq!(edited_mesh(&editor), original);

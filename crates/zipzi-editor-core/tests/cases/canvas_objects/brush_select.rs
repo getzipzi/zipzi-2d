@@ -52,7 +52,7 @@ fn stroke(
 #[test]
 fn brush_select_paint_add_erase_and_transform_share_the_existing_selection() -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     let positions = editor.document().unwrap().selected_vertex_positions();
     let objects = editor.document().unwrap().context().selections.clone();
     let modified = editor.document().unwrap().modified();
@@ -154,7 +154,7 @@ fn brush_select_live_preview_rolls_back_for_cancel_lost_button_tool_switch_and_r
 -> anyhow::Result<()> {
     for cancellation in 0..5 {
         let (mut editor, _dir) = setup()?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         click(&mut editor, vertices[0].position, false)?;
         let original = selected(&editor);
         editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
@@ -227,6 +227,7 @@ fn brush_select_warp_targets_only_lattice_points_and_preserves_geometry() -> any
     let vertex = editor
         .overlay()
         .vertices
+        .clone()
         .into_iter()
         .find(|v| v.kind == OverlayVertexKind::WarpGrid)
         .unwrap();
@@ -240,6 +241,7 @@ fn brush_select_warp_targets_only_lattice_points_and_preserves_geometry() -> any
     let chosen: Vec<_> = editor
         .overlay()
         .vertices
+        .clone()
         .into_iter()
         .filter(|v| v.selected)
         .collect();
@@ -437,7 +439,7 @@ fn weight_at(editor: &Editor, point: ViewportPoint) -> f32 {
 #[test]
 fn brush_cmd_miss_never_starts_area_deformation_in_any_mode() -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
     editor.execute(EditorCommand::SetBrushSelectionSettings(
         BrushSelectionSettings {
@@ -456,7 +458,7 @@ fn brush_cmd_miss_never_starts_area_deformation_in_any_mode() -> anyhow::Result<
         },
     ))?;
     let before = editor.document().unwrap().selected_vertex_positions();
-    let weights = editor.overlay().selection_weights;
+    let weights = editor.overlay().selection_weights.clone();
     for mode in [BrushMode::Select, BrushMode::Deform, BrushMode::Inflate] {
         editor.execute(EditorCommand::SetBrushMode(mode))?;
         for point in [
@@ -508,7 +510,7 @@ fn brush_cmd_miss_never_starts_area_deformation_in_any_mode() -> anyhow::Result<
             },
         )?;
         assert_eq!(
-            editor.overlay().active_gesture,
+            editor.overlay().feedback.active_gesture,
             Some(CanvasGestureKind::Move)
         );
         input(
@@ -534,7 +536,7 @@ fn brush_cmd_miss_never_starts_area_deformation_in_any_mode() -> anyhow::Result<
 fn deform_mode_on_a_painted_vertex_uses_local_brush_weights_instead_of_the_old_selection()
 -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
     editor.execute(EditorCommand::SetBrushSelectionSettings(
         BrushSelectionSettings {
@@ -581,6 +583,7 @@ fn deform_mode_on_a_painted_vertex_uses_local_brush_weights_instead_of_the_old_s
         editor
             .overlay()
             .selection_weights
+            .clone()
             .unwrap()
             .points
             .iter()
@@ -594,7 +597,7 @@ fn deform_mode_on_a_painted_vertex_uses_local_brush_weights_instead_of_the_old_s
 fn deform_mode_drag_samples_local_weights_once_and_restores_painted_selection() -> anyhow::Result<()>
 {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
     editor.execute(EditorCommand::SetBrushSelectionSettings(
         BrushSelectionSettings {
@@ -628,7 +631,7 @@ fn deform_mode_drag_samples_local_weights_once_and_restores_painted_selection() 
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Move)
     );
     assert!(editor.overlay().selection_brush.is_none());
@@ -651,7 +654,16 @@ fn deform_mode_drag_samples_local_weights_once_and_restores_painted_selection() 
             assert!((after[i].1.x - before[i].1.x - (point.x - start.x) * w).abs() < 0.001);
             assert!((after[i].1.y - before[i].1.y + (point.y - start.y) * w).abs() < 0.001);
         }
-        assert_eq!(editor.overlay().selection_weights.unwrap().points.len(), 1);
+        assert_eq!(
+            editor
+                .overlay()
+                .selection_weights
+                .as_ref()
+                .unwrap()
+                .points
+                .len(),
+            1
+        );
     }
     input(&mut editor, CanvasInput::Up { point: end })?;
     let after = editor.document().unwrap().selected_vertex_positions();
@@ -679,7 +691,7 @@ fn unified_brush_direct_drag_cancellation_restores_geometry_and_previous_weights
 -> anyhow::Result<()> {
     for cancellation in 0..6 {
         let (mut editor, _dir) = setup()?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
         editor.execute(EditorCommand::SetBrushSelectionSize(8.))?;
         stroke(&mut editor, &[vertices[2].position], false, false)?;
@@ -753,7 +765,7 @@ fn unified_brush_direct_drag_cancellation_restores_geometry_and_previous_weights
             "cancel {cancellation}"
         );
         assert_eq!(selected(&editor), vec![vertices[2].id]);
-        let weights = editor.overlay().selection_weights.unwrap();
+        let weights = editor.overlay().selection_weights.clone().unwrap();
         assert_eq!(weights.points.len(), 1);
         assert!((weights.points[0].1 - 0.2).abs() < 1e-6);
         assert!(!editor.gesture_active());
@@ -768,7 +780,7 @@ fn unified_brush_direct_click_and_ineligible_areas_do_not_leave_temporary_select
 -> anyhow::Result<()> {
     for excluded in 0..6 {
         let (mut editor, _dir) = setup()?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         let object = editor
             .document()
             .unwrap()
@@ -802,7 +814,7 @@ fn unified_brush_direct_click_and_ineligible_areas_do_not_leave_temporary_select
         }
         shown(&mut editor)?;
         let selection = selected(&editor);
-        let weights = editor.overlay().selection_weights;
+        let weights = editor.overlay().selection_weights.clone();
         let history = editor.document().unwrap().history_lengths();
         let start = p(
             vertices[0].position.x + if excluded == 2 { 40. } else { 10. },
@@ -854,6 +866,7 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
     let v = editor
         .overlay()
         .vertices
+        .clone()
         .into_iter()
         .find(|v| v.kind == OverlayVertexKind::WarpGrid)
         .unwrap();
@@ -874,7 +887,7 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Move)
     );
     let end = p(start.x + 40., start.y);
@@ -915,7 +928,7 @@ fn unified_brush_direct_warp_drag_moves_lattice_and_discards_temporary_weights()
 fn weighted_brush_cmd_drag_respects_each_weight_and_undo_cancel_keep_the_selection()
 -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
     for (i, weight) in [(0, 0.25), (1, 0.75)] {
         editor.execute(EditorCommand::SetBrushSelectionSettings(
@@ -1011,7 +1024,7 @@ fn weighted_brush_cmd_drag_respects_each_weight_and_undo_cancel_keep_the_selecti
 fn weighted_brush_plain_press_restarts_selection_and_cancel_restores_previous_weights()
 -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     let a = vertices[0].position;
     let b = vertices[1].position;
     editor.execute(EditorCommand::SetTool(ToolId::BrushSelect))?;
@@ -1239,6 +1252,7 @@ fn weighted_brush_warp_cmd_drag_ignores_hidden_frame_adjustment() -> anyhow::Res
     let vertex = editor
         .overlay()
         .vertices
+        .clone()
         .into_iter()
         .find(|v| v.kind == OverlayVertexKind::WarpGrid)
         .unwrap();
@@ -1246,7 +1260,7 @@ fn weighted_brush_warp_cmd_drag_ignores_hidden_frame_adjustment() -> anyhow::Res
     assert_eq!(selected(&editor), vec![vertex.id]);
     assert_eq!(weight_at(&editor, vertex.position), 0.25);
     assert!(editor.warp_frame_info(binding, &object).unwrap().adjusting);
-    assert!(!editor.overlay().warp_frame_adjusting);
+    assert!(!editor.overlay().feedback.warp_frame_adjusting);
     assert!(editor.overlay().handles.is_empty());
     let before = control_points(&mut editor, &object)?;
     let end = p(vertex.position.x + 40., vertex.position.y + 16.);

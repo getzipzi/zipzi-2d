@@ -121,7 +121,7 @@ fn multi_vertex_drag_is_one_history_step_and_preserves_uv_topology() -> anyhow::
     editor.reset_view();
     present(&mut editor)?;
     let original = editor.preview()?.scene;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     down(&mut editor, vertices[0].position, false)?;
     up(&mut editor, vertices[0].position)?;
     present(&mut editor)?;

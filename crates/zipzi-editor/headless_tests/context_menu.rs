@@ -117,12 +117,17 @@ fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext
             );
             window.render_frame(cx);
             let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
-            assert_eq!(overlay.hovered_object_label.as_deref(), Some("Mesh 1"));
+            assert_eq!(
+                overlay.feedback.hovered_object_label.as_deref(),
+                Some("Mesh 1")
+            );
             assert_eq!(overlay.hover_lines.len(), 4);
             window.hover("workspace-modeling", cx);
             window.render_frame(cx);
             let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
-            assert!(overlay.hovered_object_label.is_none() && overlay.hover_lines.is_empty());
+            assert!(
+                overlay.feedback.hovered_object_label.is_none() && overlay.hover_lines.is_empty()
+            );
             window.click_with_options(
                 "canvas-body",
                 ClickOptions::new()

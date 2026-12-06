@@ -483,7 +483,7 @@ impl Render for ViewportSurface {
         }
         let capture = self.navigation.pan.is_some()
             || self.interaction.is_some()
-            || overlay.constraint_captured;
+            || overlay.feedback.constraint_captured;
         let palette = crate::canvas_overlay::Palette::new(cx.theme().is_dark())
             .with_object_colors(crate::theme::overlay_object_colors(cx));
         let muted = cx.theme().muted_foreground;
@@ -494,11 +494,12 @@ impl Render for ViewportSurface {
         let menu_owner = owner.downgrade();
         let menu_canvas = cx.weak_entity();
         let hover_name = overlay
+            .feedback
             .pose_label
             .clone()
-            .or_else(|| overlay.hovered_object_label.clone());
-        let pose_handle_label = overlay.pose_handle_label.clone();
-        let constraint_labels = overlay.constraint_labels.clone();
+            .or_else(|| overlay.feedback.hovered_object_label.clone());
+        let pose_handle_label = overlay.feedback.pose_handle_label.clone();
+        let constraint_labels = overlay.feedback.constraint_labels.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
         let body = div()

@@ -1,8 +1,86 @@
 //! Control display eligibility and viewport-dependent control points.
 use super::{CanvasScene, ControlGeometry, ControlKind};
-use crate::{DeformerVisibility, ObjectRef, ToolId, ViewportPoint, ViewportTransform};
+use crate::{
+    DeformerVisibility, ObjectRef, OverlayDeformer, OverlayRotationBone, ToolId, ViewportPoint,
+    ViewportTransform,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ControlDisplayMode {
+    Hidden,
+    Outline,
+    Detail,
+}
 
 impl CanvasScene {
+    pub(crate) fn control_display_mode(
+        &self,
+        control: &ControlGeometry,
+        selection: &[ObjectRef],
+        tool: ToolId,
+        visibility: DeformerVisibility,
+        components: bool,
+    ) -> ControlDisplayMode {
+        use ControlDisplayMode::*;
+        if !self.control_visible(control, selection, tool, visibility)
+            || (!components && control.kind == ControlKind::Glue)
+        {
+            Hidden
+        } else if components
+            && (selection.contains(&control.object)
+                || visibility.all
+                || visibility.ancestors
+                    && selection
+                        .iter()
+                        .any(|r| self.ancestors(r).contains(&control.object)))
+        {
+            Detail
+        } else {
+            Outline
+        }
+    }
+
+    pub(crate) fn control_outline_overlay(
+        &self,
+        control: &ControlGeometry,
+        transform: ViewportTransform,
+        display_color: Option<[u8; 3]>,
+        selected: bool,
+        hovered: bool,
+    ) -> Option<OverlayDeformer> {
+        let lines = match control.kind {
+            ControlKind::Warp => self.warp_outline(control, transform),
+            ControlKind::Rotation => self.deformer_gizmo(control, transform)?.outline.to_vec(),
+            ControlKind::Glue => return None,
+        };
+        Some(OverlayDeformer {
+            display_color,
+            outline_only: true,
+            kind: control.kind,
+            selected,
+            hovered,
+            lines,
+        })
+    }
+
+    pub(crate) fn rotation_bone_overlay(
+        &self,
+        control: &ControlGeometry,
+        transform: ViewportTransform,
+        outline: &[(ViewportPoint, ViewportPoint)],
+        display_color: Option<[u8; 3]>,
+        selected: bool,
+        hovered: bool,
+    ) -> OverlayRotationBone {
+        OverlayRotationBone {
+            display_color,
+            points: std::array::from_fn(|i| outline[i].0),
+            scale: self.rotation_screen_length(control, transform) / control.rotation_bone_length,
+            selected,
+            hovered,
+        }
+    }
+
     pub fn control_visible(
         &self,
         c: &ControlGeometry,

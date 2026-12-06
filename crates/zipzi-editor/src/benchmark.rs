@@ -714,7 +714,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                         ensure!(
                             view.feedback.error.is_none()
                                 && view.editor.gesture_active()
-                                && view.editor.overlay().active_gesture == Some(deformation::mesh_gesture(mode))
+                                && view.editor.overlay().feedback.active_gesture == Some(deformation::mesh_gesture(mode))
                                 && !view.editor.document().unwrap().has_pending_edit(),
                             "mode {mode}: wrong canvas gesture or edit started below the drag threshold"
                         );

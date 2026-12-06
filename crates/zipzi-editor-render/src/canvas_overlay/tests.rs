@@ -9,29 +9,33 @@ fn p(x: f32, y: f32) -> ViewportPoint {
 fn mesh_ownership_colors_distinguish_lines_and_selected_and_unselected_points() {
     use zipzi_editor_core::{ObjectKind, ObjectRef, OverlayMeshStyle};
     let snapshot = OverlaySnapshot {
-        lines: vec![(p(10., 20.), p(90., 20.)), (p(10., 40.), p(90., 40.))],
-        vertices: (0..4)
-            .map(|i| OverlayVertex {
-                id: i,
-                position: p(20. + (i % 2) as f32 * 40., 20. + (i / 2) as f32 * 20.),
-                selected: i % 2 == 1,
-                hovered: false,
-                editable: true,
-                kind: K::Mesh,
-            })
-            .collect(),
-        mesh_styles: (0..2)
-            .map(|i| OverlayMeshStyle {
-                display_color: None,
-                object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
-                color_index: Some(i),
-                lines: i..i + 1,
-                vertices: i * 2..i * 2 + 2,
-                automatic_lines: 0..0,
-                accent_lines: 0..0,
-                hover_lines: 0..0,
-            })
-            .collect(),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(p(10., 20.), p(90., 20.)), (p(10., 40.), p(90., 40.))],
+            vertices: (0..4)
+                .map(|i| OverlayVertex {
+                    id: i,
+                    position: p(20. + (i % 2) as f32 * 40., 20. + (i / 2) as f32 * 20.),
+                    selected: i % 2 == 1,
+                    hovered: false,
+                    editable: true,
+                    kind: K::Mesh,
+                })
+                .collect(),
+            mesh_styles: (0..2)
+                .map(|i| OverlayMeshStyle {
+                    display_color: None,
+                    object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
+                    color_index: Some(i),
+                    lines: i..i + 1,
+                    vertices: i * 2..i * 2 + 2,
+                    automatic_lines: 0..0,
+                    accent_lines: 0..0,
+                    hover_lines: 0..0,
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     for dark in [false, true] {
@@ -64,19 +68,23 @@ fn mesh_ownership_colors_distinguish_lines_and_selected_and_unselected_points() 
 fn custom_mesh_overlay_color_preserves_adjacent_default_lines() {
     use zipzi_editor_core::{ObjectKind, ObjectRef, OverlayMeshStyle};
     let snapshot = OverlaySnapshot {
-        lines: (0..3)
-            .map(|i| (p(10., 20. + i as f32 * 10.), p(90., 20. + i as f32 * 10.)))
-            .collect(),
-        mesh_styles: vec![OverlayMeshStyle {
-            object: ObjectRef::new(ObjectKind::Mesh, "colored"),
-            color_index: None,
-            display_color: Some([20, 120, 240]),
-            lines: 1..2,
-            vertices: 0..0,
-            automatic_lines: 0..0,
-            accent_lines: 0..0,
-            hover_lines: 0..0,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: (0..3)
+                .map(|i| (p(10., 20. + i as f32 * 10.), p(90., 20. + i as f32 * 10.)))
+                .collect(),
+            mesh_styles: vec![OverlayMeshStyle {
+                object: ObjectRef::new(ObjectKind::Mesh, "colored"),
+                color_index: None,
+                display_color: Some([20, 120, 240]),
+                lines: 1..2,
+                vertices: 0..0,
+                automatic_lines: 0..0,
+                accent_lines: 0..0,
+                hover_lines: 0..0,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let mut palette = CanvasPalette::new(true);
@@ -92,13 +100,17 @@ fn custom_mesh_overlay_color_preserves_adjacent_default_lines() {
 #[test]
 fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
     let mut snapshot = OverlaySnapshot {
-        selection_brush: Some(zipzi_editor_core::OverlaySelectionBrush {
-            position: p(40., 50.),
-            radius: 24.,
-            operation: zipzi_editor_core::CanvasSelectionOperation::Replace,
-            shape: zipzi_editor_core::BrushShape::Circle,
-            angle: 0.,
-        }),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            selection_brush: Some(zipzi_editor_core::OverlaySelectionBrush {
+                position: p(40., 50.),
+                radius: 24.,
+                operation: zipzi_editor_core::CanvasSelectionOperation::Replace,
+                shape: zipzi_editor_core::BrushShape::Circle,
+                angle: 0.,
+            }),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let palette = CanvasPalette::new(true);
@@ -118,23 +130,27 @@ fn selection_brush_outline_uses_its_logical_radius_and_erase_marker() {
 fn ordering_keeps_bones_below_controls_and_feedback_above_controls() {
     let palette = CanvasPalette::new(true);
     let snapshot = OverlaySnapshot {
-        lines: vec![(p(0., 20.), p(100., 20.))],
-        rotation_bones: vec![OverlayRotationBone {
-            display_color: None,
-            points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
-            scale: 1.,
-            selected: true,
-            hovered: false,
-        }],
-        vertices: vec![OverlayVertex {
-            id: 1,
-            position: p(30., 20.),
-            kind: K::Warp,
-            selected: false,
-            hovered: true,
-            editable: true,
-        }],
-        marquee: Some((p(15., 15.), p(60., 60.))),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(p(0., 20.), p(100., 20.))],
+            rotation_bones: vec![OverlayRotationBone {
+                display_color: None,
+                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
+                scale: 1.,
+                selected: true,
+                hovered: false,
+            }],
+            vertices: vec![OverlayVertex {
+                id: 1,
+                position: p(30., 20.),
+                kind: K::Warp,
+                selected: false,
+                hovered: true,
+                editable: true,
+            }],
+            marquee: Some((p(15., 15.), p(60., 60.))),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list =
@@ -158,7 +174,11 @@ fn ordering_keeps_bones_below_controls_and_feedback_above_controls() {
 #[test]
 fn even_odd_lasso_keeps_self_intersection_and_holes() {
     let snapshot = OverlaySnapshot {
-        lasso: vec![p(10., 10.), p(90., 90.), p(10., 90.), p(90., 10.)],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lasso: vec![p(10., 10.), p(90., 90.), p(10., 90.), p(90., 10.)],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = CanvasDrawList::new(
@@ -187,31 +207,35 @@ fn even_odd_lasso_keeps_self_intersection_and_holes() {
 fn coincident_glue_uses_editable_selected_endpoint_and_filters_non_finite_points() {
     let palette = CanvasPalette::new(true);
     let snapshot = OverlaySnapshot {
-        glues: vec![OverlayGlue {
-            pairs: vec![],
-            selected: false,
-            hovered: false,
-            points: vec![
-                OverlayGluePoint {
-                    position: p(20., 20.),
-                    state: GluePointState::Reference,
-                    selected: false,
-                    hovered: true,
-                },
-                OverlayGluePoint {
-                    position: p(20.2, 20.),
-                    state: GluePointState::Editable,
-                    selected: true,
-                    hovered: false,
-                },
-                OverlayGluePoint {
-                    position: p(f32::NAN, 0.),
-                    state: GluePointState::Editable,
-                    selected: true,
-                    hovered: false,
-                },
-            ],
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            glues: vec![OverlayGlue {
+                pairs: vec![],
+                selected: false,
+                hovered: false,
+                points: vec![
+                    OverlayGluePoint {
+                        position: p(20., 20.),
+                        state: GluePointState::Reference,
+                        selected: false,
+                        hovered: true,
+                    },
+                    OverlayGluePoint {
+                        position: p(20.2, 20.),
+                        state: GluePointState::Editable,
+                        selected: true,
+                        hovered: false,
+                    },
+                    OverlayGluePoint {
+                        position: p(f32::NAN, 0.),
+                        state: GluePointState::Editable,
+                        selected: true,
+                        hovered: false,
+                    },
+                ],
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list =
@@ -224,14 +248,18 @@ fn coincident_glue_uses_editable_selected_endpoint_and_filters_non_finite_points
 fn unchanged_repaints_reuse_instances_and_hover_view_theme_invalidate() {
     let mut cache = CanvasOverlayCache::default();
     let mut snapshot = OverlaySnapshot {
-        vertices: vec![OverlayVertex {
-            id: 0,
-            kind: K::WarpGrid,
-            position: p(20., 20.),
-            selected: false,
-            hovered: false,
-            editable: true,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: vec![OverlayVertex {
+                id: 0,
+                kind: K::WarpGrid,
+                position: p(20., 20.),
+                selected: false,
+                hovered: false,
+                editable: true,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let options = CanvasOptions::default();
@@ -319,7 +347,11 @@ fn dashes_retain_six_pixel_phase_and_bound_offscreen_captures() {
 #[test]
 fn bone_parent_links_draw_red_dashes_from_the_child_and_an_arrow_at_the_parent_tip() {
     let overlay = OverlaySnapshot {
-        bone_parent_links: vec![(p(24., 20.), p(11., 20.))],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bone_parent_links: vec![(p(24., 20.), p(11., 20.))],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = CanvasDrawList::new(
@@ -349,7 +381,11 @@ fn bone_parent_arrowheads_follow_short_and_diagonal_links() {
         (p(10., 10.), p(16., 18.), [11., 15.5], [15., 12.5]),
     ] {
         let overlay = OverlaySnapshot {
-            bone_parent_links: vec![(child, tip)],
+            geometry: zipzi_editor_core::OverlayGeometry {
+                bone_parent_links: vec![(child, tip)],
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         let list = CanvasDrawList::new(
@@ -369,7 +405,11 @@ fn bone_parent_arrowheads_follow_short_and_diagonal_links() {
 #[test]
 fn long_offscreen_segments_are_clipped_before_gpu_float_arithmetic() {
     let snapshot = OverlaySnapshot {
-        lines: vec![(p(-1e8, 20.), p(1e8, 20.)), (p(f32::NAN, 0.), p(1., 1.))],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(p(-1e8, 20.), p(1e8, 20.)), (p(f32::NAN, 0.), p(1., 1.))],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = CanvasDrawList::new(
@@ -391,25 +431,29 @@ fn glue_binding_keeps_its_square_outline_and_wins_over_coincident_endpoint_marke
     for dark in [false, true] {
         let palette = CanvasPalette::new(dark);
         let snapshot = OverlaySnapshot {
-            glues: vec![OverlayGlue {
-                pairs: vec![],
-                selected: true,
-                hovered: false,
-                points: vec![
-                    OverlayGluePoint {
-                        position: p(20., 20.),
-                        state: GluePointState::Editable,
-                        selected: true,
-                        hovered: true,
-                    },
-                    OverlayGluePoint {
-                        position: p(20., 20.),
-                        state: GluePointState::Binding,
-                        selected: true,
-                        hovered: false,
-                    },
-                ],
-            }],
+            geometry: zipzi_editor_core::OverlayGeometry {
+                glues: vec![OverlayGlue {
+                    pairs: vec![],
+                    selected: true,
+                    hovered: false,
+                    points: vec![
+                        OverlayGluePoint {
+                            position: p(20., 20.),
+                            state: GluePointState::Editable,
+                            selected: true,
+                            hovered: true,
+                        },
+                        OverlayGluePoint {
+                            position: p(20., 20.),
+                            state: GluePointState::Binding,
+                            selected: true,
+                            hovered: false,
+                        },
+                    ],
+                }],
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         let list =
@@ -428,7 +472,11 @@ fn selected_bones_use_bright_cyan_at_authored_opacity() {
     let draw = |bone: &OverlayBone| {
         CanvasDrawList::new(
             &OverlaySnapshot {
-                bones: vec![bone.clone()],
+                geometry: zipzi_editor_core::OverlayGeometry {
+                    bones: vec![bone.clone()],
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
             },
             [100.; 2],
@@ -661,7 +709,11 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
     let measure = |bone: &OverlayBone| {
         let list = CanvasDrawList::new(
             &OverlaySnapshot {
-                bones: vec![bone.clone()],
+                geometry: zipzi_editor_core::OverlayGeometry {
+                    bones: vec![bone.clone()],
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
             },
             [200.; 2],
@@ -707,11 +759,15 @@ fn custom_glyph_scales_uniformly_with_y_and_keeps_a_pickable_pivot_at_zero() {
 #[test]
 fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
     let mut overlay = OverlaySnapshot {
-        bone_ring: Some(zipzi_editor_core::BoneTransformRing {
-            origin: p(40., 50.),
-            radius: 22.,
-            direction: [0., -1.],
-        }),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bone_ring: Some(zipzi_editor_core::BoneTransformRing {
+                origin: p(40., 50.),
+                radius: 22.,
+                direction: [0., -1.],
+            }),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let draw = |overlay: &OverlaySnapshot| {
@@ -737,11 +793,12 @@ fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
     assert_eq!(&red[0].geometry[..2], &[40., 50.]);
     assert_eq!(&red[1].geometry[..2], &[40., 28.]);
     for operation in [CanvasGestureKind::Rotate, CanvasGestureKind::Move] {
-        overlay.bone_handle_hint = Some(operation);
+        overlay.feedback.bone_handle_hint = Some(operation);
         assert_eq!(draw(&overlay), idle);
     }
 
-    overlay.bone_handle_restrictions.rotate = Some("Rotation is driven by a constraint".into());
+    overlay.feedback.bone_handle_restrictions.rotate =
+        Some("Rotation is driven by a constraint".into());
     let disabled = draw(&overlay);
     let restricted = CanvasPalette::new(true).restricted;
     assert!(
@@ -759,11 +816,31 @@ fn bone_rotation_ring_has_one_direction_nub_and_stays_still_under_hover() {
         (p(60., 30.), p(90., 30.)),
         (p(60., 70.), p(90., 70.)),
     ]);
-    overlay.bone_handle_restrictions.scale_y = Some("Scale Y is read-only".into());
+    overlay.feedback.bone_handle_restrictions.scale_y = Some("Scale Y is read-only".into());
     let grips: Vec<_> = draw(&overlay)
         .into_iter()
         .filter(|p| p.kind() == PrimitiveKind::Capsule)
         .map(|p| p.color)
         .collect();
     assert_eq!(grips, [rgb_color(BONE_HANDLE, 1.), restricted, restricted]);
+
+    let mut cache = CanvasOverlayCache::default();
+    let mut prepare = |overlay: &OverlaySnapshot| {
+        cache
+            .prepare(
+                overlay,
+                [100.; 2],
+                CanvasPalette::new(true),
+                CanvasOptions::default(),
+            )
+            .unwrap()
+    };
+    let original = prepare(&overlay);
+    let mut renamed = overlay.clone();
+    renamed.feedback.bone_handle_restrictions.scale_y = Some("Scale Y is constrained".into());
+    renamed.feedback.hovered_object_label = Some("New feedback".into());
+    assert!(Arc::ptr_eq(&renamed.geometry, &overlay.geometry));
+    assert!(Arc::ptr_eq(&prepare(&renamed), &original));
+    renamed.feedback.bone_handle_restrictions.scale_y = None;
+    assert!(!Arc::ptr_eq(&prepare(&renamed), &original));
 }

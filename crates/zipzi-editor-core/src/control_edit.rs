@@ -249,13 +249,111 @@ pub(crate) struct ControlEdit {
     pub original: EditOriginal,
     pub ids: Vec<u32>,
     pub positions: Vec<Vec2>,
-    pub slot: Option<usize>,
-    pub rotation: bool,
     pub space: ControlSpace,
-    pub warp: Option<WarpEdit>,
-    pub mesh: Option<crate::mesh_edit::MeshEdit>,
+    target: ControlTarget,
     pub(crate) kept_children: Option<EditOriginal>,
 }
+#[derive(Clone)]
+enum ControlTarget {
+    Mesh {
+        edit: crate::mesh_edit::MeshEdit,
+        slot: Option<usize>,
+    },
+    Warp {
+        edit: Box<WarpEdit>,
+        slot: Option<usize>,
+    },
+    Rotation {
+        slot: Option<usize>,
+    },
+}
+
+enum MeshSource<'a> {
+    Base,
+    Keyform(&'a MeshBinding, usize),
+    BlendShape(&'a zipzi_core::BlendShapeBinding, usize, f32),
+}
+
+enum ResolvedControl<'a> {
+    Mesh(&'a Mesh, MeshSource<'a>),
+    Deformer(&'a Transform, Option<(&'a SceneBinding, usize)>),
+}
+
+fn resolve_target<'a>(
+    document: &Document,
+    doc: &'a zipzi_core::state::DocumentState,
+    scene: &CanvasScene,
+    object: &ObjectRef,
+) -> Result<ResolvedControl<'a>> {
+    let active = |axes: &[zipzi_core::BindingAxis]| axes.iter().any(|a| !a.parameter_id.is_empty());
+    let slot = |axes: &[zipzi_core::BindingAxis], samples: &mut dyn Iterator<Item = &'a [f32]>| {
+        let count = axes.iter().filter(|a| !a.parameter_id.is_empty()).count();
+        (0..)
+            .zip(samples)
+            .find_map(|(index, keys)| {
+                (keys.len() == count
+                    && axes
+                        .iter()
+                        .filter(|a| !a.parameter_id.is_empty())
+                        .zip(keys)
+                        .all(|(a, key)| {
+                            scene
+                                .parameter_values()
+                                .get(&a.parameter_id)
+                                .is_some_and(|value| (value - key).abs() < 1e-6)
+                        }))
+                .then_some(index)
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    keyform_edit_hint(doc, &scene.source.viewport_frame.parameters, axes)
+                )
+            })
+    };
+    match object.kind {
+        ObjectKind::Mesh => {
+            let mesh = doc
+                .mesh(&object.id)
+                .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
+            let source = if let Some((binding, index, weight)) =
+                blend_edit_target(document, doc, scene.parameter_values(), object)?
+            {
+                MeshSource::BlendShape(binding, index, weight)
+            } else if let Some(binding) =
+                doc.binding_for_mesh(&object.id).filter(|b| active(&b.axes))
+            {
+                let index = slot(
+                    &binding.axes,
+                    &mut binding.keyforms.iter().map(|form| form.keys.as_slice()),
+                )?;
+                MeshSource::Keyform(binding, index)
+            } else {
+                MeshSource::Base
+            };
+            Ok(ResolvedControl::Mesh(mesh, source))
+        }
+        ObjectKind::Deformer => {
+            let transform = doc
+                .transform(&object.id)
+                .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
+            if let Some(hint) = deformer_blend_edit_hint(doc, scene, object) {
+                bail!(hint);
+            }
+            let binding = doc
+                .binding_for_scene(&object.id)
+                .filter(|b| active(&b.axes))
+                .map(|binding| {
+                    slot(&binding.axes, &mut binding.track.samples().map(|s| s.keys))
+                        .map(|slot| (binding, slot))
+                })
+                .transpose()?;
+            Ok(ResolvedControl::Deformer(transform, binding))
+        }
+        _ => bail!("This canvas object has no editable control points"),
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WarpEdit {
     transform: Transform,
@@ -330,6 +428,7 @@ pub(crate) enum ControlDescription {
 pub(crate) struct WritableControl {
     pub label: String,
     pub mesh_weight: Option<f32>,
+    pub blend_shape: bool,
 }
 
 impl ControlEdit {
@@ -344,11 +443,31 @@ impl ControlEdit {
         let _span = zipzi_core::benchmark::span("overlay.describe");
         document.ensure_editable(std::slice::from_ref(object))?;
         let doc = document.model();
-        let writable = |label, weight| -> Result<ControlDescription> {
-            let mesh_weight = if object.kind == ObjectKind::Mesh {
-                let mesh = doc
-                    .mesh(&object.id)
-                    .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
+        let target = match resolve_target(document, &doc, scene, object) {
+            Ok(target) => target,
+            Err(error) => return Ok(ControlDescription::ReadOnly(error.to_string())),
+        };
+        let keyform_label = |axes: &[zipzi_core::BindingAxis]| {
+            let keys = axes
+                .iter()
+                .filter(|a| !a.parameter_id.is_empty())
+                .map(|axis| {
+                    let value = scene
+                        .parameter_values()
+                        .get(&axis.parameter_id)
+                        .copied()
+                        .unwrap_or(0.);
+                    let name = doc
+                        .parameter(&axis.parameter_id)
+                        .map_or(axis.parameter_id.as_str(), |p| p.name.as_str());
+                    format!("{name} = {value}")
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("Keyform · {keys}")
+        };
+        let (label, mesh_weight, blend_shape) = match target {
+            ResolvedControl::Mesh(mesh, source) => {
                 if mesh.parent_id.is_some()
                     && !scene.skeleton.worlds.contains_key(mesh.parent())
                     && !scene.control(mesh.parent()).is_some_and(|c| c.enabled)
@@ -357,107 +476,38 @@ impl ControlEdit {
                         "Parent space is unavailable".into(),
                     ));
                 }
-                Some(weight)
-            } else {
-                None
-            };
-            Ok(ControlDescription::Writable(WritableControl {
-                label,
-                mesh_weight,
-            }))
+                match source {
+                    MeshSource::Base => ("Base shape".into(), Some(1.), false),
+                    MeshSource::Keyform(binding, _) => {
+                        (keyform_label(&binding.axes), Some(1.), false)
+                    }
+                    MeshSource::BlendShape(binding, slot, weight) => {
+                        let table = doc.blend_key_table(&binding.key_table_id).unwrap();
+                        let p = doc.parameter(&table.parameter_id).unwrap();
+                        (
+                            format!("BlendShape delta · {} = {}", p.name, table.keys[slot]),
+                            Some(weight),
+                            true,
+                        )
+                    }
+                }
+            }
+            ResolvedControl::Deformer(_, binding) => (
+                binding.map_or_else(
+                    || "Base shape".into(),
+                    |(binding, _)| keyform_label(&binding.axes),
+                ),
+                None,
+                false,
+            ),
         };
-        if object.kind == ObjectKind::Mesh {
-            match blend_edit_target(document, &doc, scene.parameter_values(), object) {
-                Ok(Some((b, slot, weight))) => {
-                    let table = doc.blend_key_table(&b.key_table_id).unwrap();
-                    let p = doc.parameter(&table.parameter_id).unwrap();
-                    return writable(
-                        format!("BlendShape delta · {} = {}", p.name, table.keys[slot]),
-                        weight,
-                    );
-                }
-                Ok(None) => (),
-                Err(error) => return Ok(ControlDescription::ReadOnly(error.to_string())),
-            }
-        } else if let Some(hint) = deformer_blend_edit_hint(&doc, scene, object) {
-            return Ok(ControlDescription::ReadOnly(hint));
-        }
-        let describe_binding =
-            |axes: &[zipzi_core::BindingAxis], matches: bool| -> Result<ControlDescription> {
-                if !matches {
-                    return Ok(ControlDescription::ReadOnly(keyform_edit_hint(
-                        &doc,
-                        &scene.source.viewport_frame.parameters,
-                        axes,
-                    )));
-                }
-                writable(
-                    format!(
-                        "Keyform · {}",
-                        axes.iter()
-                            .filter(|a| !a.parameter_id.is_empty())
-                            .map(|axis| {
-                                let value = scene
-                                    .parameter_values()
-                                    .get(&axis.parameter_id)
-                                    .copied()
-                                    .unwrap_or(0.);
-                                let name = doc
-                                    .parameter(&axis.parameter_id)
-                                    .map_or(axis.parameter_id.as_str(), |p| p.name.as_str());
-                                format!("{name} = {value}")
-                            })
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    1.,
-                )
-            };
-        let at_keys = |axes: &[zipzi_core::BindingAxis], keys: &[f32]| {
-            axes.iter().filter(|a| !a.parameter_id.is_empty()).count() == keys.len()
-                && axes
-                    .iter()
-                    .filter(|a| !a.parameter_id.is_empty())
-                    .zip(keys)
-                    .all(|(axis, key)| {
-                        scene
-                            .parameter_values()
-                            .get(&axis.parameter_id)
-                            .is_some_and(|value| (value - key).abs() < 1e-6)
-                    })
-        };
-        match object.kind {
-            ObjectKind::Mesh => {
-                ensure!(doc.mesh(&object.id).is_some(), "Mesh no longer exists");
-                if let Some(b) = doc
-                    .binding_for_mesh(&object.id)
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
-                    return describe_binding(
-                        &b.axes,
-                        b.keyforms.iter().any(|f| at_keys(&b.axes, &f.keys)),
-                    );
-                }
-            }
-            ObjectKind::Deformer => {
-                ensure!(
-                    doc.transform(&object.id).is_some(),
-                    "Deformer no longer exists"
-                );
-                if let Some(b) = doc
-                    .binding_for_scene(&object.id)
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
-                    return describe_binding(
-                        &b.axes,
-                        b.track.samples().any(|f| at_keys(&b.axes, f.keys)),
-                    );
-                }
-            }
-            _ => bail!("This canvas object has no editable control points"),
-        }
-        writable("Base shape".into(), 1.)
+        Ok(ControlDescription::Writable(WritableControl {
+            label,
+            mesh_weight,
+            blend_shape,
+        }))
     }
+
     /// Pointer gestures and keyboard edits share target validation and point mode.
     pub fn prepare_targets(
         document: &Document,
@@ -482,9 +532,7 @@ impl ControlEdit {
             .iter()
             .map(|object| {
                 let mut target = Self::prepare(document, scene, object)?;
-                if let Some(mesh) = &mut target.mesh {
-                    mesh.original_points = original_points;
-                }
+                target.set_original_points(original_points);
                 Ok(target)
             })
             .collect()
@@ -493,98 +541,44 @@ impl ControlEdit {
     pub fn prepare(document: &Document, scene: &CanvasScene, object: &ObjectRef) -> Result<Self> {
         document.ensure_editable(std::slice::from_ref(object))?;
         let doc = document.model();
-        let blend = if object.kind == ObjectKind::Mesh {
-            blend_edit_target(document, &doc, scene.parameter_values(), object)?
-        } else {
-            if let Some(hint) = deformer_blend_edit_hint(&doc, scene, object) {
-                bail!(hint);
-            }
-            None
-        };
-        let slot_for = |axes: &[zipzi_core::BindingAxis], points: Vec<Vec<f32>>| -> Result<usize> {
-            points
-                .iter()
-                .position(|keys| {
-                    keys.len() == axes.iter().filter(|a| !a.parameter_id.is_empty()).count()
-                        && axes
-                            .iter()
-                            .filter(|a| !a.parameter_id.is_empty())
-                            .zip(keys)
-                            .all(|(a, k)| {
-                                scene
-                                    .source
-                                    .viewport_frame
-                                    .parameters
-                                    .iter()
-                                    .find(|p| p.id == a.parameter_id)
-                                    .is_some_and(|p| (p.value - k).abs() < 1e-6)
-                            })
-                })
-                .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "{}",
-                        keyform_edit_hint(&doc, &scene.source.viewport_frame.parameters, axes)
-                    )
-                })
-        };
-        let (original, ids, positions, slot, parent_id, rotation) = match object.kind {
-            ObjectKind::Mesh => {
-                let mesh = doc
-                    .mesh(&object.id)
-                    .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
-                if let Some((binding, slot, _)) = blend {
-                    let zipzi_core::DeltaKeyforms::Mesh(forms) = &binding.keyforms else {
-                        unreachable!()
-                    };
-                    (
-                        EditOriginal::BlendBinding(binding.clone()),
-                        mesh.vertex_ids.clone(),
-                        forms[slot].positions.clone(),
-                        Some(slot),
-                        mesh.parent().to_owned(),
-                        false,
-                    )
-                } else if let Some(binding) = doc
-                    .binding_for_mesh(&object.id)
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
-                    let slot = slot_for(
-                        &binding.axes,
-                        binding.keyforms.iter().map(|f| f.keys.clone()).collect(),
-                    )?;
-                    (
-                        EditOriginal::MeshBinding(binding.clone()),
-                        mesh.vertex_ids.clone(),
-                        binding.keyforms[slot].positions.clone(),
-                        Some(slot),
-                        mesh.parent().to_owned(),
-                        false,
-                    )
-                } else {
-                    (
-                        EditOriginal::Mesh(mesh.clone()),
-                        mesh.vertex_ids.clone(),
+        let resolved = resolve_target(document, &doc, scene, object)?;
+        let (original, ids, positions, slot, parent_id, rotation) = match &resolved {
+            ResolvedControl::Mesh(mesh, source) => {
+                let (original, positions, slot) = match source {
+                    MeshSource::Base => (
+                        EditOriginal::Mesh((*mesh).clone()),
                         mesh.base_positions.clone(),
                         None,
-                        mesh.parent().to_owned(),
-                        false,
-                    )
-                }
+                    ),
+                    MeshSource::Keyform(binding, slot) => (
+                        EditOriginal::MeshBinding((*binding).clone()),
+                        binding.keyforms[*slot].positions.clone(),
+                        Some(*slot),
+                    ),
+                    MeshSource::BlendShape(binding, slot, _) => {
+                        let zipzi_core::DeltaKeyforms::Mesh(forms) = &binding.keyforms else {
+                            bail!("BlendShape destination does not contain mesh keyforms");
+                        };
+                        (
+                            EditOriginal::BlendBinding((*binding).clone()),
+                            forms[*slot].positions.clone(),
+                            Some(*slot),
+                        )
+                    }
+                };
+                (
+                    original,
+                    mesh.vertex_ids.clone(),
+                    positions,
+                    slot,
+                    mesh.parent(),
+                    false,
+                )
             }
-            ObjectKind::Deformer => {
-                let t = doc
-                    .transform(&object.id)
-                    .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?;
-                let (original, slot, positions, rotation) = if let Some(binding) = doc
-                    .binding_for_scene(&object.id)
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
-                    let slot = slot_for(
-                        &binding.axes,
-                        binding.track.samples().map(|s| s.keys.to_vec()).collect(),
-                    )?;
-                    let sample = binding.track.sample(slot);
-                    let rotation = t.rotation().is_some();
+            ResolvedControl::Deformer(transform, binding) => {
+                let rotation = transform.rotation().is_some();
+                let (original, positions, slot) = if let Some((binding, slot)) = binding {
+                    let sample = binding.track.sample(*slot);
                     let positions = if rotation {
                         vec![Vec2::new(
                             sample.rotation.origin.x as f32,
@@ -594,38 +588,23 @@ impl ControlEdit {
                         sample.positions.to_vec()
                     };
                     (
-                        EditOriginal::SceneBinding(binding.clone()),
-                        Some(slot),
+                        EditOriginal::SceneBinding((*binding).clone()),
                         positions,
-                        rotation,
-                    )
-                } else if let Some(w) = t.warp() {
-                    (
-                        EditOriginal::Transform(t.clone()),
-                        None,
-                        w.points.clone(),
-                        false,
+                        Some(*slot),
                     )
                 } else {
-                    let p = t.rotation().unwrap().pose.origin;
-                    (
-                        EditOriginal::Transform(t.clone()),
-                        None,
-                        vec![Vec2::new(p.x as f32, p.y as f32)],
-                        true,
-                    )
+                    let points = match &transform.data {
+                        zipzi_core::TransformData::Warp(warp) => warp.points.clone(),
+                        zipzi_core::TransformData::Rotation(rotation) => {
+                            let p = rotation.pose.origin;
+                            vec![Vec2::new(p.x as f32, p.y as f32)]
+                        }
+                    };
+                    (EditOriginal::Transform((*transform).clone()), points, None)
                 };
                 let ids = (0..positions.len() as u32).collect();
-                (
-                    original,
-                    ids,
-                    positions,
-                    slot,
-                    t.parent().to_owned(),
-                    rotation,
-                )
+                (original, ids, positions, slot, transform.parent(), rotation)
             }
-            _ => bail!("This canvas object has no editable control points"),
         };
         let warp = if object.kind == ObjectKind::Deformer && !rotation {
             let transform = doc.transform(&object.id).unwrap().clone();
@@ -686,25 +665,23 @@ impl ControlEdit {
         } else {
             original
         };
-        let mesh = if object.kind == ObjectKind::Mesh {
-            let native = doc.mesh(&object.id).unwrap();
-            let values = scene
-                .source
-                .viewport_frame
-                .parameters
-                .iter()
-                .map(|p| (p.id.clone(), p.value))
-                .collect();
-            let local =
-                zipzi_core::evaluation::authoring_mesh_positions(&*doc, &object.id, &values)
-                    .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+        let target = if let ResolvedControl::Mesh(native, source) = &resolved {
+            let local = zipzi_core::evaluation::authoring_mesh_positions(
+                &*doc,
+                &object.id,
+                scene.parameter_values(),
+            )
+            .map_err(|e| anyhow::anyhow!("{}", e.message))?;
             let geometry = scene
                 .mesh(&object.id)
                 .ok_or_else(|| anyhow::anyhow!("Mesh preview is unavailable"))?;
-            Some(crate::mesh_edit::MeshEdit {
+            let edit = crate::mesh_edit::MeshEdit {
                 local,
                 displayed: geometry.vertices.iter().map(|(_, p)| *p).collect(),
-                weight: blend.map_or(1., |(_, _, w)| w),
+                weight: match source {
+                    MeshSource::BlendShape(_, _, weight) => *weight,
+                    _ => 1.,
+                },
                 glue: scene.glue_map.clone(),
                 original_points: false,
                 skin_bases: crate::mesh_edit::skin_bases(&doc, native, scene)?,
@@ -714,9 +691,15 @@ impl ControlEdit {
                             rig.slot_member(&native.id)
                                 .is_some_and(|(_, m)| m.has_frame_positions())
                         })),
-            })
+            };
+            ControlTarget::Mesh { edit, slot }
+        } else if let Some(warp) = warp {
+            ControlTarget::Warp {
+                edit: Box::new(warp),
+                slot,
+            }
         } else {
-            None
+            ControlTarget::Rotation { slot }
         };
         Ok(Self {
             object: object.clone(),
@@ -724,14 +707,47 @@ impl ControlEdit {
             original,
             ids,
             positions,
-            slot,
-            rotation,
-            space: ControlSpace::new(document, scene, &parent_id)?,
-            warp,
-            mesh,
+            space: ControlSpace::new(document, scene, parent_id)?,
+            target,
             kept_children: None,
         })
     }
+    pub(crate) fn mesh(&self) -> Option<&crate::mesh_edit::MeshEdit> {
+        match &self.target {
+            ControlTarget::Mesh { edit, .. } => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_original_points(&mut self, original_points: bool) {
+        if let ControlTarget::Mesh { edit, .. } = &mut self.target {
+            edit.original_points = original_points;
+        }
+    }
+
+    pub(crate) fn is_deformer(&self) -> bool {
+        !matches!(self.target, ControlTarget::Mesh { .. })
+    }
+
+    pub(crate) fn is_rotation(&self) -> bool {
+        matches!(self.target, ControlTarget::Rotation { .. })
+    }
+
+    fn warp(&self) -> Option<&WarpEdit> {
+        match &self.target {
+            ControlTarget::Warp { edit, .. } => Some(edit),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn slot(&self) -> Option<usize> {
+        match self.target {
+            ControlTarget::Mesh { slot, .. }
+            | ControlTarget::Warp { slot, .. }
+            | ControlTarget::Rotation { slot } => slot,
+        }
+    }
+
     fn keep_children_edit(
         &self,
         data: &zipzi_core::TransformData,
@@ -803,7 +819,9 @@ impl ControlEdit {
         &self,
         displacement: &[(usize, crate::ModelVector)],
     ) -> Result<Vec<Vec2>> {
-        let mesh = self.mesh.as_ref().unwrap();
+        let mesh = self
+            .mesh()
+            .ok_or_else(|| anyhow::anyhow!("Not a mesh target"))?;
         let mut positions = self.positions.clone();
         for &(slot, delta) in displacement {
             if delta.x == 0. && delta.y == 0. {
@@ -857,7 +875,7 @@ impl ControlEdit {
                 )?;
             }
             EditOriginal::MeshBinding(b) => {
-                let mut form = b.keyforms[self.slot.unwrap()].clone();
+                let mut form = b.keyforms[self.slot().expect("resolved keyform")].clone();
                 form.positions = positions;
                 edit.set_mesh_keyform(&b.id, form)?;
             }
@@ -866,7 +884,7 @@ impl ControlEdit {
                 let zipzi_core::DeltaKeyforms::Mesh(forms) = &mut b.keyforms else {
                     unreachable!()
                 };
-                forms[self.slot.unwrap()].positions = positions;
+                forms[self.slot().expect("resolved keyform")].positions = positions;
                 edit.replace_blend_binding(b)?;
             }
             _ => unreachable!(),
@@ -879,15 +897,16 @@ impl ControlEdit {
         selected: &[u32],
         change: ControlChange,
     ) -> Result<()> {
-        let change = if self.rotation {
-            self.rotation_frame_change(change)?
-        } else {
-            change
-        };
         let selected: std::collections::HashSet<u32> = selected.iter().copied().collect();
-        if let Some(warp) = &self.warp {
-            return self.preview_warp(edit, &selected, change, warp);
-        }
+        let change = match &self.target {
+            ControlTarget::Rotation { .. } => self.rotation_frame_change(change)?,
+            ControlTarget::Warp { edit: warp, .. } => {
+                return self.preview_warp(edit, &selected, change, warp);
+            }
+            ControlTarget::Mesh { .. } => {
+                bail!("Mesh previews require the shared mesh displacement pass")
+            }
+        };
         let mut positions = self.positions.clone();
         for (id, p) in self.ids.iter().zip(&mut positions) {
             if selected.contains(id) || change.moves_all() {
@@ -914,7 +933,11 @@ impl ControlEdit {
             );
             let pose = match &self.original {
                 EditOriginal::Transform(t) => t.rotation().unwrap().pose,
-                EditOriginal::SceneBinding(b) => b.track.sample(self.slot.unwrap()).rotation,
+                EditOriginal::SceneBinding(b) => {
+                    b.track
+                        .sample(self.slot().expect("resolved keyform"))
+                        .rotation
+                }
                 _ => bail!("Not a rotation deformer"),
             };
             let (minimum, maximum) = edit
@@ -932,57 +955,26 @@ impl ControlEdit {
             );
         }
         match &self.original {
-            EditOriginal::Batch(_) => unreachable!("a control target has a single baseline"),
-            EditOriginal::BlendBinding(_) => return self.write_mesh(edit, positions),
-            EditOriginal::Mesh(m) => {
-                edit.set_vertex_positions(
-                    &m.id,
-                    &self
-                        .ids
-                        .iter()
-                        .copied()
-                        .zip(positions.iter().copied())
-                        .collect::<Vec<_>>(),
-                )?;
-            }
-            EditOriginal::MeshBinding(b) => {
-                let mut form = b.keyforms[self.slot.unwrap()].clone();
-                form.positions = positions;
-                edit.set_mesh_keyform(&b.id, form)?;
-            }
-            EditOriginal::Transform(t) => {
-                if self.rotation {
-                    let mut r = t.rotation().unwrap().clone();
-                    update_rotation(&mut r.pose);
-                    if self.kept_children.is_some() {
-                        self.write_kept_children(edit, &zipzi_core::TransformData::Rotation(r))?;
-                    } else {
-                        let mut transform = t.clone();
-                        transform.data = zipzi_core::TransformData::Rotation(r);
-                        edit.replace_transform(transform)?;
-                    }
+            EditOriginal::Transform(base) => {
+                let mut rotation = base.rotation().expect("rotation baseline").clone();
+                update_rotation(&mut rotation.pose);
+                if self.kept_children.is_some() {
+                    self.write_kept_children(edit, &zipzi_core::TransformData::Rotation(rotation))?;
                 } else {
-                    let mut transform = t.clone();
-                    transform.warp_mut().unwrap().points = positions;
+                    let mut transform = base.clone();
+                    transform.data = zipzi_core::TransformData::Rotation(rotation);
                     edit.replace_transform(transform)?;
                 }
             }
-            EditOriginal::SceneBinding(b) => {
-                let form = match &b.track {
-                    SceneTrack::Warp { keyforms, .. } => {
-                        let mut f = keyforms[self.slot.unwrap()].clone();
-                        f.positions = positions;
-                        zipzi_core::SceneKeyform::Warp(f)
-                    }
-                    SceneTrack::Rotation { keyforms, .. } => {
-                        let mut f = keyforms[self.slot.unwrap()].clone();
-                        update_rotation(&mut f.rotation);
-                        zipzi_core::SceneKeyform::Rotation(f)
-                    }
-                    _ => unreachable!(),
+            EditOriginal::SceneBinding(binding) => {
+                let SceneTrack::Rotation { keyforms, .. } = &binding.track else {
+                    bail!("Not a rotation keyform");
                 };
-                edit.set_scene_keyform(&b.id, form)?;
+                let mut form = keyforms[self.slot().expect("resolved rotation keyform")].clone();
+                update_rotation(&mut form.rotation);
+                edit.set_scene_keyform(&binding.id, zipzi_core::SceneKeyform::Rotation(form))?;
             }
+            _ => bail!("Not a rotation baseline"),
         }
         Ok(())
     }
@@ -1045,19 +1037,6 @@ impl ControlEdit {
             scale: sx,
         })
     }
-    pub fn rotation_delta(&self, start: ModelPoint, end: ModelPoint) -> Result<f32> {
-        let origin = self.to_model(self.positions[0]);
-        let a = (start.y - origin.y).atan2(start.x - origin.x);
-        let b = (end.y - origin.y).atan2(end.x - origin.x);
-        let mut delta = (b - a).to_degrees();
-        if delta > 180. {
-            delta -= 360.
-        }
-        if delta < -180. {
-            delta += 360.
-        }
-        Ok(delta)
-    }
 }
 
 impl ControlEdit {
@@ -1068,8 +1047,7 @@ impl ControlEdit {
         displacement: &std::collections::HashMap<crate::ComponentRef, crate::ModelVector>,
     ) -> Result<()> {
         let original = self
-            .warp
-            .as_ref()
+            .warp()
             .ok_or_else(|| anyhow::anyhow!("Not a Warp lattice"))?;
         let mut positions = self.positions.clone();
         for (id, point) in self.ids.iter().zip(&mut positions) {
@@ -1242,7 +1220,7 @@ impl ControlEdit {
         controller: Option<zipzi_core::WarpBezier>,
     ) -> Result<()> {
         if self.kept_children.is_none()
-            && let Some((binding, slot)) = original.binding.as_ref().zip(self.slot)
+            && let Some((binding, slot)) = original.binding.as_ref().zip(self.slot())
         {
             let SceneTrack::Warp { keyforms, .. } = &binding.track else {
                 unreachable!("a Warp edit has Warp keyforms")
@@ -1254,7 +1232,7 @@ impl ControlEdit {
             return Ok(());
         }
         let mut transform = original.transform.clone();
-        if self.slot.is_none() {
+        if self.slot().is_none() {
             let warp = transform.warp_mut().unwrap();
             warp.points = positions;
             warp.bezier = controller;

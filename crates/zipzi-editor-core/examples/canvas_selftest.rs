@@ -77,7 +77,7 @@ fn main() -> anyhow::Result<()> {
                 &mesh.id,
             )))?;
             let overlay = editor.overlay();
-            if overlay.unavailable.is_some() || !frame.geometry.mesh_visible(&mesh.id) {
+            if overlay.feedback.unavailable.is_some() || !frame.geometry.mesh_visible(&mesh.id) {
                 continue;
             }
             let original = editor.document().unwrap().selected_vertex_positions();
@@ -133,7 +133,7 @@ fn main() -> anyhow::Result<()> {
             let before = editor.preview()?.canvas.unwrap();
             assert!(editor.present_frame(before.clone()));
             let overlay = editor.overlay();
-            if overlay.unavailable.is_some() {
+            if overlay.feedback.unavailable.is_some() {
                 continue;
             }
             let Some(handle) = overlay.handles.iter().find(|h| h.round) else {

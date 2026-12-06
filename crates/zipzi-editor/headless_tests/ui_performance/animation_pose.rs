@@ -674,7 +674,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
             window.render_frame(cx);
             let overlay = h.view.read(cx).editor.animation_object_overlay(identity);
             assert!(overlay.deformers.iter().any(|d| d.hovered));
-            assert!(overlay.hovered_object_label.is_some());
+            assert!(overlay.feedback.hovered_object_label.is_some());
             window.click_at(
                 "canvas-body",
                 point(px(point_in_view.x), px(point_in_view.y)),
@@ -810,7 +810,10 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
                 .editor
                 .animation_object_overlay(view.animation_frame().unwrap().state.viewport);
             assert!(overlay.bones[0].hovered);
-            assert_eq!(overlay.hovered_object_label.as_deref(), Some("Forearm"));
+            assert_eq!(
+                overlay.feedback.hovered_object_label.as_deref(),
+                Some("Forearm")
+            );
             let before = view.editor.document().unwrap().history_lengths();
             window.dispatch_event(press(origin), cx);
             window.dispatch_event(release(origin), cx);

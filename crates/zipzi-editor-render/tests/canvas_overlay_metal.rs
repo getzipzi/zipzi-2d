@@ -65,28 +65,32 @@ fn mesh_ownership_colors_are_visible_on_gpu() -> anyhow::Result<()> {
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     let overlay = OverlaySnapshot {
-        vertices: (0..2)
-            .map(|i| OverlayVertex {
-                id: i,
-                kind: K::Mesh,
-                position: p(20. + i as f32 * 40., 20.),
-                selected: true,
-                hovered: false,
-                editable: true,
-            })
-            .collect(),
-        mesh_styles: (0..2)
-            .map(|i| OverlayMeshStyle {
-                display_color: None,
-                object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
-                color_index: Some(i),
-                vertices: i..i + 1,
-                lines: 0..0,
-                automatic_lines: 0..0,
-                accent_lines: 0..0,
-                hover_lines: 0..0,
-            })
-            .collect(),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: (0..2)
+                .map(|i| OverlayVertex {
+                    id: i,
+                    kind: K::Mesh,
+                    position: p(20. + i as f32 * 40., 20.),
+                    selected: true,
+                    hovered: false,
+                    editable: true,
+                })
+                .collect(),
+            mesh_styles: (0..2)
+                .map(|i| OverlayMeshStyle {
+                    display_color: None,
+                    object: ObjectRef::new(ObjectKind::Mesh, i.to_string()),
+                    color_index: Some(i),
+                    vertices: i..i + 1,
+                    lines: 0..0,
+                    automatic_lines: 0..0,
+                    accent_lines: 0..0,
+                    hover_lines: 0..0,
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     for dark in [false, true] {
@@ -140,20 +144,24 @@ fn all_control_states_render_and_retained_surfaces_survive_updates() -> anyhow::
         K::RotationTip,
     ];
     let mut overlay = OverlaySnapshot {
-        vertices: kinds
-            .into_iter()
-            .enumerate()
-            .flat_map(|(row, kind)| {
-                (0..8).map(move |flags| OverlayVertex {
-                    id: (row * 8 + flags) as u32,
-                    kind,
-                    position: p(12. + flags as f32 * 16., 12. + row as f32 * 16.),
-                    selected: flags & 1 != 0,
-                    hovered: flags & 2 != 0,
-                    editable: flags & 4 == 0,
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: kinds
+                .into_iter()
+                .enumerate()
+                .flat_map(|(row, kind)| {
+                    (0..8).map(move |flags| OverlayVertex {
+                        id: (row * 8 + flags) as u32,
+                        kind,
+                        position: p(12. + flags as f32 * 16., 12. + row as f32 * 16.),
+                        selected: flags & 1 != 0,
+                        hovered: flags & 2 != 0,
+                        editable: flags & 4 == 0,
+                    })
                 })
-            })
-            .collect(),
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     for dark in [false, true] {
@@ -259,14 +267,18 @@ fn translucent_marker_border_composites_over_its_fill() -> anyhow::Result<()> {
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     let palette = CanvasPalette::new(false);
     let overlay = OverlaySnapshot {
-        vertices: vec![OverlayVertex {
-            id: 1,
-            kind: K::Warp,
-            position: p(12., 12.),
-            selected: false,
-            hovered: false,
-            editable: true,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: vec![OverlayVertex {
+                id: 1,
+                kind: K::Warp,
+                position: p(12., 12.),
+                selected: false,
+                hovered: false,
+                editable: true,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -309,23 +321,27 @@ fn bone_alpha_marker_order_and_even_odd_lasso_are_visible() -> anyhow::Result<()
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     let snapshot = OverlaySnapshot {
-        lines: vec![(p(10., 5.5), p(90., 5.5))],
-        rotation_bones: vec![OverlayRotationBone {
-            display_color: None,
-            points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
-            selected: false,
-            hovered: false,
-            scale: 1.,
-        }],
-        vertices: vec![OverlayVertex {
-            id: 1,
-            kind: K::Warp,
-            position: p(30., 20.),
-            selected: false,
-            hovered: false,
-            editable: true,
-        }],
-        lasso: vec![p(10., 50.), p(90., 90.), p(10., 90.), p(90., 50.)],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![(p(10., 5.5), p(90., 5.5))],
+            rotation_bones: vec![OverlayRotationBone {
+                display_color: None,
+                points: [p(10., 20.), p(30., 10.), p(90., 20.), p(30., 30.)],
+                selected: false,
+                hovered: false,
+                scale: 1.,
+            }],
+            vertices: vec![OverlayVertex {
+                id: 1,
+                kind: K::Warp,
+                position: p(30., 20.),
+                selected: false,
+                hovered: false,
+                editable: true,
+            }],
+            lasso: vec![p(10., 50.), p(90., 90.), p(10., 90.), p(90., 50.)],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let palette = CanvasPalette::new(false);
@@ -382,11 +398,15 @@ fn weighted_selection_triangle_interpolates_vertex_alpha_on_gpu() -> anyhow::Res
     let queue = device.new_command_queue();
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     let overlay = OverlaySnapshot {
-        selection_weights: Some(zipzi_editor_core::OverlaySelectionWeights {
-            color: [1., 0., 0., 0.8],
-            points: vec![],
-            triangles: vec![([p(8., 8.), p(56., 8.), p(8., 56.)], [1., 0., 0.])],
-        }),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            selection_weights: Some(zipzi_editor_core::OverlaySelectionWeights {
+                color: [1., 0., 0., 0.8],
+                points: vec![],
+                triangles: vec![([p(8., 8.), p(56., 8.), p(8., 56.)], [1., 0., 0.])],
+            }),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -425,11 +445,15 @@ fn weighted_selection_triangle_interpolates_vertex_alpha_on_gpu() -> anyhow::Res
 #[test]
 fn bone_weight_triangle_interpolates_all_three_vertex_colors_on_gpu() -> anyhow::Result<()> {
     let overlay = OverlaySnapshot {
-        weight_triangles: vec![[
-            (p(8., 8.), 0xff0000e0),
-            (p(56., 8.), 0x00ff00e0),
-            (p(8., 56.), 0x0000ffe0),
-        ]],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            weight_triangles: vec![[
+                (p(8., 8.), 0xff0000e0),
+                (p(56., 8.), 0x00ff00e0),
+                (p(8., 56.), 0x0000ffe0),
+            ]],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -478,11 +502,15 @@ fn glue_mesh_color_interpolates_red_green_without_changing_opacity_on_gpu() -> a
     let mut renderer = MetalOverlayRenderer::new(device.clone())?;
     for opacity in [0.3, 0.8] {
         let overlay = OverlaySnapshot {
-            glue_weight_opacity: opacity,
-            glue_weight_meshes: vec![OverlayGlueWeightMesh {
-                object: ObjectRef::new(ObjectKind::Mesh, "a"),
-                triangles: vec![([p(8., 8.), p(56., 8.), p(8., 56.)], [1., 0., 0.])],
-            }],
+            geometry: zipzi_editor_core::OverlayGeometry {
+                glue_weight_opacity: opacity,
+                glue_weight_meshes: vec![OverlayGlueWeightMesh {
+                    object: ObjectRef::new(ObjectKind::Mesh, "a"),
+                    triangles: vec![([p(8., 8.), p(56., 8.), p(8., 56.)], [1., 0., 0.])],
+                }],
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         let list = Arc::new(CanvasDrawList::new(

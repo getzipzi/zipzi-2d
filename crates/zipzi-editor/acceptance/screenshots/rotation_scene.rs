@@ -5,7 +5,9 @@ use gpui_kit::{
     InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, point, px, test::TestWindowExt,
 };
-use zipzi_editor_core::{Editor, EditorCommand, ObjectRef, SceneObjectType, ViewportPoint};
+use zipzi_editor_core::{
+    Editor, EditorCommand, ObjectRef, OverlayRotationBone, SceneObjectType, ViewportPoint,
+};
 
 fn gizmo(h: &Harness, object: &ObjectRef) -> zipzi_editor_core::DeformerGizmo {
     h.view.read_with(&h.cx, |view, _| {
@@ -104,9 +106,15 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             &format!("rotation-content-{locale}.png"),
         )?;
         let initial = gizmo(&h, &object);
-        let lines = h
-            .view
-            .read_with(&h.cx, |view, _| view.editor.overlay().rotation_lines);
+        let lines = h.view.read_with(&h.cx, |view, _| {
+            view.editor
+                .overlay()
+                .rotation_bones
+                .iter()
+                .filter(|bone| bone.selected)
+                .flat_map(OverlayRotationBone::outline)
+                .collect::<Vec<_>>()
+        });
         let start = ViewportPoint {
             x: (initial.center.x + initial.handles[0].1.x) * 0.5,
             y: (initial.center.y + initial.handles[0].1.y) * 0.5,
@@ -150,10 +158,18 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         h.view.read_with(&h.cx, |view, _| {
             let overlay = view.editor.overlay();
             assert_eq!(
-                overlay.active_handle,
+                overlay.feedback.active_handle,
                 Some(zipzi_editor_core::DeformerHandle::Rotate)
             );
-            assert_eq!(overlay.rotation_lines, lines);
+            assert_eq!(
+                overlay
+                    .rotation_bones
+                    .iter()
+                    .filter(|bone| bone.selected)
+                    .flat_map(OverlayRotationBone::outline)
+                    .collect::<Vec<_>>(),
+                lines
+            );
             assert!(overlay.deformers.iter().all(|d| !d.hovered));
         });
         pointer(&mut h, start, "down")?;
@@ -171,11 +187,21 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         )?;
         h.view.read_with(&h.cx, |view, _| {
             let overlay = view.editor.overlay();
-            assert_eq!(overlay.rotation_lines.len(), lines.len());
+            assert_eq!(
+                overlay
+                    .rotation_bones
+                    .iter()
+                    .filter(|bone| bone.selected)
+                    .flat_map(OverlayRotationBone::outline)
+                    .collect::<Vec<_>>()
+                    .len(),
+                lines.len()
+            );
             assert!(overlay.guide_lines.is_empty());
             assert!(overlay.gizmo_lines.is_empty());
             assert!(
                 overlay
+                    .feedback
                     .interaction_label
                     .as_ref()
                     .unwrap()
@@ -308,7 +334,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         h.capture()?;
         h.view.read_with(&h.cx, |view, _| {
             let overlay = view.editor.overlay();
-            assert!(overlay.rotation_length_adjusting);
+            assert!(overlay.feedback.rotation_length_adjusting);
             assert!(!overlay.handles[0].selected);
             assert!(view.editor.canvas_idle_hints().contains(
                 &zipzi_editor_core::InteractionHint::Alt(zipzi_editor_core::HintAction::BoneLength)

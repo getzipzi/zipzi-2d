@@ -156,7 +156,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             );
             assert_eq!(overlay.bones.len(), 2);
             if panel == PanelKind::BoneTree {
-                assert!(overlay.bone_handle_restrictions.rotate.is_none());
+                assert!(overlay.feedback.bone_handle_restrictions.rotate.is_none());
             }
             window.render_frame(cx);
 
@@ -173,6 +173,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                         .read(cx)
                         .editor
                         .animation_object_overlay(visible)
+                        .feedback
                         .bone_handle_restrictions
                         .rotate
                         .as_deref(),

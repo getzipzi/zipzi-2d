@@ -63,7 +63,7 @@ impl Editor {
                     .as_ref()
                     .filter(|d| d.owner.binding == identity.binding && d.object == bone.object)
                 {
-                    out.active_gesture = Some(drag.handle.gesture());
+                    out.feedback.active_gesture = Some(drag.handle.gesture());
                     drag.bone_cursor(bone, transform, out);
                 } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
                     handle.hint(angle, out);
@@ -101,7 +101,7 @@ impl Editor {
                     frame.transform,
                     frame.geometry.skeleton.worlds[&bone.object.id],
                 ) {
-                    let editable = out.bone_handle_restrictions.length.is_none();
+                    let editable = out.feedback.bone_handle_restrictions.length.is_none();
                     out.bone_length_handle = Some((position, editable));
                 }
                 "Setup pose".into()
@@ -136,7 +136,7 @@ impl Editor {
             }
             _ => "Locate or create a parameter keyform".into(),
         };
-        out.pose_label = Some(format!(
+        out.feedback.pose_label = Some(format!(
             "{label} · {}",
             document.object_index().name(&bone.object)
         ));
@@ -145,9 +145,9 @@ impl Editor {
             .as_ref()
             .filter(|drag| drag.owner.binding == frame.version.binding)
         {
-            out.active_gesture = Some(drag.handle.gesture());
+            out.feedback.active_gesture = Some(drag.handle.gesture());
             drag.bone_cursor(bone, frame.transform, out);
-            out.pose_label = Some(format!(
+            out.feedback.pose_label = Some(format!(
                 "{label} · {} · {}",
                 document.object_index().name(&bone.object),
                 drag.handle.label()
@@ -163,7 +163,7 @@ impl Editor {
             )
         {
             handle.hint(handle.cursor_angle(bone, frame.transform, point), out);
-            if let Some(label) = &mut out.pose_label {
+            if let Some(label) = &mut out.feedback.pose_label {
                 label.push_str(" · ");
                 label.push_str(handle.label());
             }

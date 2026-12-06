@@ -351,7 +351,7 @@ pub(super) fn glue_markers(
 ) -> Vec<AnyElement> {
     let theme = cx.theme();
     let mut markers = Vec::new();
-    for label in &overlay.glue_labels {
+    for label in &overlay.feedback.glue_labels {
         markers.push(
             div()
                 .id(SharedString::from(format!(

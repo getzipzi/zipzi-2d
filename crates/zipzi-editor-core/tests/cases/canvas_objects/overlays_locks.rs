@@ -512,7 +512,7 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
         )?;
         assert!(editor.overlay().glues[0].hovered);
         assert_eq!(
-            editor.overlay().hovered_object_label.as_deref(),
+            editor.overlay().feedback.hovered_object_label.as_deref(),
             Some("Seam")
         );
         click(&mut editor, point, false)?;
@@ -580,6 +580,7 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
             assert!(
                 editor
                     .overlay()
+                    .feedback
                     .point_unavailable
                     .as_deref()
                     .unwrap()
@@ -610,7 +611,7 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
             // excluding just the disabled Glue endpoints, in both tools.
             for tool in [ToolId::Select, ToolId::Lasso] {
                 editor.execute(EditorCommand::SetTool(tool))?;
-                let vertices = editor.overlay().vertices;
+                let vertices = editor.overlay().vertices.clone();
                 assert!(vertices.iter().any(|v| v.editable));
                 assert!(vertices.iter().any(|v| !v.editable));
                 let min = ViewportPoint {
@@ -669,7 +670,13 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
                 },
             )?;
             assert_eq!(
-                editor.overlay().active_component.unwrap().object.id,
+                editor
+                    .overlay()
+                    .feedback
+                    .active_component
+                    .unwrap()
+                    .object
+                    .id,
                 meshes[0],
                 "the visible editable handle must hit the controlling selected mesh"
             );

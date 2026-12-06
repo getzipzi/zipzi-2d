@@ -297,7 +297,10 @@ fn warp_native_shift_drag_keeps_selection_and_holds_axis_while_shift_is_held(
         }
         window.render_frame(cx);
         h.view.read_with(cx, |view, _| {
-            assert_eq!(view.editor.overlay().warp_transform_points, Some(1))
+            assert_eq!(
+                view.editor.overlay().feedback.warp_transform_points,
+                Some(1)
+            )
         });
         window.dispatch_event(
             MouseUpEvent {

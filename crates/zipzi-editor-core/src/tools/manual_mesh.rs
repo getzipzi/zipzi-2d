@@ -112,7 +112,6 @@ struct Gesture {
     current: ViewportPoint,
     kind: GestureKind,
     moved: bool,
-    pose: Option<PoseMapping>,
 }
 impl Gesture {
     fn selection_operation(&self) -> Option<super::CanvasSelectionOperation> {
@@ -169,18 +168,32 @@ impl Gesture {
     }
 }
 
+struct ManualInteraction {
+    tool: ManualTool,
+    source_view: bool,
+    edit_viewport: Option<crate::ViewportId>,
+    gesture: Option<Gesture>,
+}
+
+impl Default for ManualInteraction {
+    fn default() -> Self {
+        Self {
+            tool: ManualTool::Select,
+            source_view: false,
+            edit_viewport: None,
+            gesture: None,
+        }
+    }
+}
+
 pub(super) struct ManualMeshMode {
     pub target: ManualMeshTarget,
-    pub tool: ManualTool,
     pub selected: Vec<VertexId>,
     pub selected_edge: Option<[VertexId; 2]>,
     pub diagnostic: Option<String>,
     pub blocked: Option<String>,
     hover: Hit,
-    gesture: Option<Gesture>,
     allocator: Arc<std::sync::Mutex<ManualVertexIdAllocator>>,
-    pub source_view: bool,
-    pub edit_viewport: Option<crate::ViewportId>,
     projected: RefCell<HashMap<crate::ViewportId, ProjectedEdges>>,
 }
 
@@ -191,7 +204,6 @@ impl ManualMeshMode {
         if self.blocked.is_none() && document.validate_manual_target(&self.target).is_ok() {
             return;
         }
-        self.cancel(document);
         // A history publication can turn a fixed edge back into an automatic
         // edge while keeping the same endpoints and triangles. Its old accent
         // and hover state must not survive the topology change.
@@ -234,51 +246,14 @@ impl ManualMeshMode {
         );
         Self {
             target,
-            tool: ManualTool::Select,
             selected: Vec::new(),
             selected_edge: None,
             diagnostic: None,
             blocked: None,
             hover: Hit::Empty,
-            gesture: None,
             allocator,
-            source_view: false,
-            edit_viewport: None,
             projected: RefCell::new(HashMap::new()),
         }
-    }
-
-    pub fn dragging(&self) -> bool {
-        self.gesture.is_some()
-    }
-
-    pub fn viewport(&self) -> Option<crate::ViewportId> {
-        self.gesture
-            .as_ref()
-            .map(|gesture| gesture.version.binding.viewport)
-    }
-
-    pub fn accepts_frame(&self, version: FrameVersion) -> bool {
-        self.gesture.as_ref().is_some_and(|gesture| {
-            version.binding.document == gesture.version.binding.document
-                && version.scene >= gesture.version.scene
-        })
-    }
-
-    pub fn cancel(&mut self, document: &mut Document) -> bool {
-        let active = self.gesture.take().is_some();
-        let changed = document.cancel_manual_mesh_gesture();
-        self.diagnostic = self.blocked.clone();
-        active || changed
-    }
-    pub fn settle(&mut self, document: &mut Document) -> Result<bool> {
-        let active = self.gesture.take().is_some();
-        let changed = document.has_manual_mesh_gesture();
-        document.finish_manual_mesh_gesture()?;
-        if changed {
-            self.refresh_source(document)?;
-        }
-        Ok(active || changed)
     }
 
     pub fn select_all(&mut self, document: &Document) {
@@ -327,141 +302,120 @@ impl ManualMeshMode {
             .collect()
     }
 
+    fn capture(
+        &mut self,
+        interaction: &ManualInteraction,
+        document: &Document,
+        frame: &CanvasFrame,
+        event: CanvasInput,
+    ) -> Option<Gesture> {
+        let CanvasInput::Down {
+            point,
+            shift,
+            alt,
+            primary,
+        } = event
+        else {
+            return None;
+        };
+        self.hover = self.hit(frame, point, interaction.source_view);
+        // Resolve once at press time: releasing a modifier during a drag
+        // must not change the gesture or the persistent toolbar tool.
+        let tool = if primary {
+            if shift {
+                ManualTool::Delete
+            } else {
+                ManualTool::Create
+            }
+        } else {
+            interaction.tool
+        };
+        let kind = if primary && !shift {
+            GestureKind::Connect(self.hover)
+        } else {
+            match tool {
+                ManualTool::Select | ManualTool::Lasso => match self.hover {
+                    Hit::Vertex(id) => {
+                        if alt {
+                            self.selected.retain(|selected| *selected != id);
+                        } else if shift {
+                            if !self.selected.contains(&id) {
+                                self.selected.push(id);
+                            }
+                        } else if !self.selected.contains(&id) {
+                            self.selected = vec![id];
+                        }
+                        self.selected_edge = None;
+                        GestureKind::Drag(self.selected_starts(document))
+                    }
+                    _ => GestureKind::Region {
+                        path: if tool == ManualTool::Lasso {
+                            SelectionPath::Lasso(vec![point])
+                        } else {
+                            SelectionPath::Rectangle
+                        },
+                        operation: SelectionOperation::from_modifiers(shift, alt),
+                        hit: self.hover,
+                    },
+                },
+                ManualTool::Create => GestureKind::Create(self.hover),
+                ManualTool::Delete => GestureKind::Delete(self.hover),
+            }
+        };
+        Some(Gesture {
+            version: frame.version,
+            transform: frame.transform,
+            start: point,
+            current: point,
+            kind,
+            moved: false,
+        })
+    }
+
     pub fn input(
         &mut self,
+        interaction: &mut ManualInteraction,
         document: &mut Document,
         frame: &CanvasFrame,
         event: CanvasInput,
     ) -> Result<bool> {
-        if (self.blocked.is_some()
-            || self
-                .edit_viewport
-                .is_some_and(|id| id != frame.version.binding.viewport))
-            && !matches!(event, CanvasInput::Cancel)
-        {
-            return Ok(false);
-        }
         match event {
             CanvasInput::BrushTick { .. } => Ok(false),
-            CanvasInput::Cancel => Ok(self.cancel(document)),
+            CanvasInput::Cancel => unreachable!("manual session cancels input"),
             CanvasInput::ModifiersChanged { .. } | CanvasInput::BrushResizeDown { .. } => Ok(false),
             CanvasInput::Leave => {
                 self.hover = Hit::Empty;
                 Ok(false)
             }
-            CanvasInput::Down {
-                point,
-                shift,
-                alt,
-                primary,
-            } => {
-                self.cancel(document);
-                self.hover = self.hit(frame, point);
-                // Resolve once at press time: releasing a modifier during a drag
-                // must not change the gesture or the persistent toolbar tool.
-                let tool = if primary {
-                    if shift {
-                        ManualTool::Delete
-                    } else {
-                        ManualTool::Create
-                    }
-                } else {
-                    self.tool
-                };
-                let kind = if primary && !shift {
-                    GestureKind::Connect(self.hover)
-                } else {
-                    match tool {
-                        ManualTool::Select | ManualTool::Lasso => match self.hover {
-                            Hit::Vertex(id) => {
-                                if alt {
-                                    self.selected.retain(|selected| *selected != id);
-                                } else if shift {
-                                    if !self.selected.contains(&id) {
-                                        self.selected.push(id);
-                                    }
-                                } else if !self.selected.contains(&id) {
-                                    self.selected = vec![id];
-                                }
-                                self.selected_edge = None;
-                                GestureKind::Drag(self.selected_starts(document))
-                            }
-                            _ => GestureKind::Region {
-                                path: if tool == ManualTool::Lasso {
-                                    SelectionPath::Lasso(vec![point])
-                                } else {
-                                    SelectionPath::Rectangle
-                                },
-                                operation: SelectionOperation::from_modifiers(shift, alt),
-                                hit: self.hover,
-                            },
-                        },
-                        ManualTool::Create => GestureKind::Create(self.hover),
-                        ManualTool::Delete => GestureKind::Delete(self.hover),
-                    }
-                };
-                let pose = if !self.source_view && matches!(kind, GestureKind::Drag(_)) {
-                    match PoseMapping::capture(document, frame, &self.target.object.id) {
-                        Ok(pose) => Some(pose),
-                        Err(error) => {
-                            self.diagnostic = Some(error.to_string());
-                            return Ok(false);
-                        }
-                    }
-                } else {
-                    None
-                };
-                self.gesture = Some(Gesture {
-                    version: frame.version,
-                    transform: frame.transform,
-                    start: point,
-                    current: point,
-                    kind,
-                    moved: false,
-                    pose,
-                });
-                Ok(false)
-            }
+            CanvasInput::Down { .. } => Ok(false),
             CanvasInput::Move { point, left_down } => {
-                if self.gesture.is_none() {
-                    self.hover = self.hit(frame, point);
+                if interaction.gesture.is_none() {
+                    self.hover = self.hit(frame, point, interaction.source_view);
                     return Ok(false);
                 }
                 if !left_down {
-                    return Ok(self.cancel(document));
+                    interaction.gesture = None;
+                    self.diagnostic = self.blocked.clone();
+                    document.cancel_manual_mesh_gesture();
+                    return Ok(true);
                 }
-                if self.gesture.as_ref().is_some_and(|g| {
+                if interaction.gesture.as_ref().is_some_and(|g| {
                     matches!(g.kind, GestureKind::Connect(_) | GestureKind::Create(_))
                 }) {
-                    self.hover = self.hit(frame, point);
+                    self.hover = self.hit(frame, point, interaction.source_view);
                 }
-                self.update_drag(document, point)
+                interaction.gesture.as_mut().unwrap().update(point, false);
+                Ok(false)
             }
             CanvasInput::Up { point } => {
-                let Some(gesture) = self.gesture.as_ref() else {
+                let Some(mut gesture) = interaction.gesture.take() else {
                     return Ok(false);
                 };
-                let drag = matches!(
-                    gesture.kind,
-                    GestureKind::Drag(_) | GestureKind::Region { .. }
-                );
-                let mut changed = if drag {
-                    self.update_drag(document, point)?
-                } else {
-                    false
-                };
-                let mut gesture = self.gesture.take().unwrap();
+                let mut changed = false;
                 gesture.update(point, true);
                 let connecting = matches!(gesture.kind, GestureKind::Connect(_));
                 match gesture.kind {
-                    GestureKind::Drag(_) => {
-                        let had_candidate = document.has_manual_mesh_gesture();
-                        document.finish_manual_mesh_gesture()?;
-                        changed |= had_candidate;
-                        if had_candidate {
-                            self.refresh_source(document)?;
-                        }
-                    }
+                    GestureKind::Drag(_) => unreachable!("session owns mesh drags"),
                     GestureKind::Region {
                         path,
                         operation,
@@ -469,7 +423,12 @@ impl ManualMeshMode {
                     } => {
                         if gesture.moved {
                             if let Some(region) = path.region(gesture.start, point) {
-                                let ids = self.region_vertices(frame, gesture.transform, &region);
+                                let ids = self.region_vertices(
+                                    frame,
+                                    gesture.transform,
+                                    &region,
+                                    interaction.source_view,
+                                );
                                 operation.apply(&mut self.selected, ids);
                                 self.selected_edge = None;
                             }
@@ -488,6 +447,7 @@ impl ManualMeshMode {
                                     gesture.start,
                                     hit,
                                     None,
+                                    interaction.source_view,
                                 )?;
                             }
                         }
@@ -496,7 +456,7 @@ impl ManualMeshMode {
                         if let Hit::Vertex(a) = hit {
                             self.selected = vec![a];
                             self.selected_edge = None;
-                            let end = self.hit(frame, point);
+                            let end = self.hit(frame, point, interaction.source_view);
                             if let Hit::Vertex(b) = end {
                                 if a != b {
                                     changed = self.apply_once(
@@ -507,8 +467,14 @@ impl ManualMeshMode {
                             } else if gesture.moved
                                 || crate::picking::distance2(gesture.start, point) >= 9.
                             {
-                                changed =
-                                    self.create_vertex_at(document, frame, point, end, Some(a))?;
+                                changed = self.create_vertex_at(
+                                    document,
+                                    frame,
+                                    point,
+                                    end,
+                                    Some(a),
+                                    interaction.source_view,
+                                )?;
                             }
                         } else if !gesture.moved
                             && crate::picking::distance2(gesture.start, point) < 9.
@@ -532,6 +498,7 @@ impl ManualMeshMode {
                                     gesture.start,
                                     hit,
                                     None,
+                                    interaction.source_view,
                                 )?;
                             }
                         }
@@ -564,6 +531,7 @@ impl ManualMeshMode {
         point: ViewportPoint,
         hit: Hit,
         from: Option<VertexId>,
+        source_view: bool,
     ) -> Result<bool> {
         let mesh = document
             .model()
@@ -576,7 +544,7 @@ impl ManualMeshMode {
                 let a = mesh.vertex_ids.iter().position(|id| *id == a).unwrap();
                 let b = mesh.vertex_ids.iter().position(|id| *id == b).unwrap();
                 let projection = self
-                    .projection(frame)
+                    .projection(frame, source_view)
                     .ok_or_else(|| anyhow::anyhow!("Mesh is unavailable in this frame"))?;
                 let pa = projection.point(a);
                 let pb = projection.point(b);
@@ -597,7 +565,7 @@ impl ManualMeshMode {
                 )
             } else {
                 let position = transform.to_model(point);
-                if self.source_view {
+                if source_view {
                     self.target.mapping.uv(Vec2::new(position.x, position.y))?
                 } else {
                     let initial =
@@ -656,78 +624,49 @@ impl ManualMeshMode {
         }
     }
 
-    fn update_drag(&mut self, document: &mut Document, point: ViewportPoint) -> Result<bool> {
-        let Some(gesture) = self.gesture.as_mut() else {
-            return Ok(false);
-        };
-        gesture.update(point, false);
-        let GestureKind::Drag(starts) = &gesture.kind else {
-            return Ok(false);
-        };
-        if !gesture.moved || starts.is_empty() {
-            return Ok(false);
-        }
-        let before = gesture.transform.to_model(gesture.start);
-        let after = gesture.transform.to_model(point);
-        let delta = Vec2::new(after.x - before.x, after.y - before.y);
-        let targets: Result<Vec<_>> = if let Some(pose) = &gesture.pose {
-            pose.move_targets(
-                starts,
-                crate::ModelVector {
-                    x: delta.x,
-                    y: delta.y,
-                },
-            )
+    fn move_operation(
+        &self,
+        document: &Document,
+        starts: &[ManualVertexTarget],
+        pose: Option<&PoseMapping>,
+        delta: crate::ModelVector,
+        selected: &[(String, VertexId)],
+    ) -> Result<ManualMeshOperation> {
+        let targets = if let Some(pose) = pose {
+            pose.move_targets_with_selection(starts, delta, selected)?
         } else {
             starts
                 .iter()
                 .map(|start| {
-                    let original = self.target.mapping.position(start.uv);
-                    let target = Vec2::new(original.x + delta.x, original.y + delta.y);
-                    Ok(ManualVertexTarget {
-                        id: start.id,
-                        uv: self.target.mapping.uv(target)?,
-                    })
+                    let base = self.target.mapping.position(start.uv);
+                    let uv = self
+                        .target
+                        .mapping
+                        .uv(Vec2::new(base.x + delta.x, base.y + delta.y))?;
+                    Ok(ManualVertexTarget { id: start.id, uv })
                 })
-                .collect()
+                .collect::<Result<Vec<_>>>()?
         };
-        let targets = match targets {
-            Ok(targets) => targets,
-            Err(error) => {
-                self.diagnostic = Some(error.to_string());
-                return Ok(false);
-            }
-        };
-        let current: HashMap<_, _> = {
-            let model = document.model();
-            let mesh = model.mesh(&self.target.object.id).unwrap();
-            mesh.vertex_ids
-                .iter()
-                .copied()
-                .zip(mesh.uvs.iter().copied())
-                .collect()
-        };
-        let operation = ManualMeshOperation::MoveVertices {
+        let model = document.model();
+        let mesh = model
+            .mesh(&self.target.object.id)
+            .ok_or_else(|| anyhow::anyhow!("Mesh no longer exists"))?;
+        let current: HashMap<_, _> = mesh
+            .vertex_ids
+            .iter()
+            .copied()
+            .zip(mesh.uvs.iter().copied())
+            .collect();
+        let motion_from = targets
+            .iter()
+            .map(|target| ManualVertexTarget {
+                id: target.id,
+                uv: current[&target.id],
+            })
+            .collect();
+        Ok(ManualMeshOperation::MoveVertices {
             targets,
-            motion_from: Some(
-                starts
-                    .iter()
-                    .map(|start| ManualVertexTarget {
-                        id: start.id,
-                        uv: current[&start.id],
-                    })
-                    .collect(),
-            ),
-        };
-        match document.preview_manual_mesh(&self.target, operation) {
-            Ok(changed) => {
-                self.diagnostic = None;
-                Ok(changed)
-            }
-            Err(error) => {
-                self.diagnostic = Some(error.to_string());
-                Ok(false)
-            }
-        }
+            motion_from: Some(motion_from),
+        })
     }
 }

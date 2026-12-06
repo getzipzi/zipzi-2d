@@ -17,37 +17,41 @@ fn pt(x: f32, y: f32) -> ViewportPoint {
 }
 fn geometry() -> OverlaySnapshot {
     OverlaySnapshot {
-        lines: vec![
-            (pt(-20., 10.25), pt(75., 45.5)),
-            (pt(15., 55.), pt(60., -12.)),
-            (pt(20., 20.), pt(20., 20.)),
-        ],
-        vertices: vec![
-            OverlayVertex {
-                editable: true,
-                kind: zipzi_editor_core::OverlayVertexKind::Mesh,
-                id: 3,
-                position: pt(20.25, 20.5),
-                selected: true,
-                hovered: true,
-            },
-            OverlayVertex {
-                editable: true,
-                kind: zipzi_editor_core::OverlayVertexKind::Mesh,
-                id: 9,
-                position: pt(24.25, 22.5),
-                selected: false,
-                hovered: false,
-            },
-            OverlayVertex {
-                editable: true,
-                kind: zipzi_editor_core::OverlayVertexKind::Mesh,
-                id: 11,
-                position: pt(64., 32.),
-                selected: false,
-                hovered: true,
-            },
-        ],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            lines: vec![
+                (pt(-20., 10.25), pt(75., 45.5)),
+                (pt(15., 55.), pt(60., -12.)),
+                (pt(20., 20.), pt(20., 20.)),
+            ],
+            vertices: vec![
+                OverlayVertex {
+                    editable: true,
+                    kind: zipzi_editor_core::OverlayVertexKind::Mesh,
+                    id: 3,
+                    position: pt(20.25, 20.5),
+                    selected: true,
+                    hovered: true,
+                },
+                OverlayVertex {
+                    editable: true,
+                    kind: zipzi_editor_core::OverlayVertexKind::Mesh,
+                    id: 9,
+                    position: pt(24.25, 22.5),
+                    selected: false,
+                    hovered: false,
+                },
+                OverlayVertex {
+                    editable: true,
+                    kind: zipzi_editor_core::OverlayVertexKind::Mesh,
+                    id: 11,
+                    position: pt(64., 32.),
+                    selected: false,
+                    hovered: true,
+                },
+            ],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     }
 }
@@ -233,98 +237,103 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                 },
             ));
             let overlay = OverlaySnapshot {
-                vertices: [
-                    (20., K::Mesh),
-                    (40., K::Mesh),
-                    (60., K::Warp),
-                    (100., K::RotationCenter),
-                    (20., K::Mesh),
-                    (40., K::Warp),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(i, (x, kind))| OverlayVertex {
-                    editable: i < 4,
-                    id: i as u32,
-                    position: pt(x, if i < 4 { 50. } else { 20. }),
-                    selected: i == 1,
-                    hovered: true,
-                    kind,
-                })
-                .collect(),
-                deformers: vec![OverlayDeformer {
-                    display_color: None,
-                    outline_only: false,
-                    kind: zipzi_editor_core::ControlKind::Rotation,
-                    lines: vec![(pt(8., 50.), pt(210., 50.))],
-                    selected: true,
-                    hovered: false,
-                }],
-                glues: vec![OverlayGlue {
-                    points: [
-                        (130., 50., S::Editable),
-                        (150., 50., S::Restricted),
-                        (180., 50., S::Reference),
-                        (180., 50., S::Editable),
-                        (130., 72., S::Reference),
-                        (150., 72., S::Restricted),
+                geometry: zipzi_editor_core::OverlayGeometry {
+                    vertices: [
+                        (20., K::Mesh),
+                        (40., K::Mesh),
+                        (60., K::Warp),
+                        (100., K::RotationCenter),
+                        (20., K::Mesh),
+                        (40., K::Warp),
                     ]
                     .into_iter()
-                    .map(|(x, y, state)| OverlayGluePoint {
-                        position: pt(x, y),
-                        state,
-                        selected: false,
-                        hovered: false,
+                    .enumerate()
+                    .map(|(i, (x, kind))| OverlayVertex {
+                        editable: i < 4,
+                        id: i as u32,
+                        position: pt(x, if i < 4 { 50. } else { 20. }),
+                        selected: i == 1,
+                        hovered: true,
+                        kind,
                     })
                     .collect(),
-                    pairs: vec![
-                        (pt(130., 50.), pt(150., 50.)),
-                        (pt(180., 50.), pt(180., 50.)),
-                        (pt(130., 72.), pt(150., 72.)),
-                    ],
-                    selected: true,
-                    hovered: false,
-                }],
-                handles: std::iter::once(zipzi_editor_core::OverlayHandle {
-                    movement: false,
-                    tangent: true,
-                    rotation: false,
-                    editable: true,
-                    position: pt(80., 50.),
-                    round: true,
-                    hovered: false,
-                    selected: true,
-                })
-                .chain(std::iter::once(zipzi_editor_core::OverlayHandle {
-                    movement: false,
-                    tangent: false,
-                    rotation: false,
-                    editable: false,
-                    position: pt(70., 20.),
-                    round: true,
-                    selected: true,
-                    hovered: false,
-                }))
-                .chain([false, true].into_iter().flat_map(|round| {
-                    [false, true].into_iter().flat_map(move |selected| {
-                        [false, true].into_iter().map(move |hovered| {
-                            zipzi_editor_core::OverlayHandle {
-                                movement: false,
-                                tangent: false,
-                                rotation: false,
-                                editable: true,
-                                position: pt(
-                                    20. + 30. * (u8::from(round) * 2 + u8::from(hovered)) as f32,
-                                    if selected { 88. } else { 72. },
-                                ),
-                                round,
-                                selected,
-                                hovered,
-                            }
+                    deformers: vec![OverlayDeformer {
+                        display_color: None,
+                        outline_only: false,
+                        kind: zipzi_editor_core::ControlKind::Rotation,
+                        lines: vec![(pt(8., 50.), pt(210., 50.))],
+                        selected: true,
+                        hovered: false,
+                    }],
+                    glues: vec![OverlayGlue {
+                        points: [
+                            (130., 50., S::Editable),
+                            (150., 50., S::Restricted),
+                            (180., 50., S::Reference),
+                            (180., 50., S::Editable),
+                            (130., 72., S::Reference),
+                            (150., 72., S::Restricted),
+                        ]
+                        .into_iter()
+                        .map(|(x, y, state)| OverlayGluePoint {
+                            position: pt(x, y),
+                            state,
+                            selected: false,
+                            hovered: false,
                         })
+                        .collect(),
+                        pairs: vec![
+                            (pt(130., 50.), pt(150., 50.)),
+                            (pt(180., 50.), pt(180., 50.)),
+                            (pt(130., 72.), pt(150., 72.)),
+                        ],
+                        selected: true,
+                        hovered: false,
+                    }],
+                    handles: std::iter::once(zipzi_editor_core::OverlayHandle {
+                        movement: false,
+                        tangent: true,
+                        rotation: false,
+                        editable: true,
+                        position: pt(80., 50.),
+                        round: true,
+                        hovered: false,
+                        selected: true,
                     })
-                }))
-                .collect(),
+                    .chain(std::iter::once(zipzi_editor_core::OverlayHandle {
+                        movement: false,
+                        tangent: false,
+                        rotation: false,
+                        editable: false,
+                        position: pt(70., 20.),
+                        round: true,
+                        selected: true,
+                        hovered: false,
+                    }))
+                    .chain([false, true].into_iter().flat_map(|round| {
+                        [false, true].into_iter().flat_map(move |selected| {
+                            [false, true].into_iter().map(move |hovered| {
+                                zipzi_editor_core::OverlayHandle {
+                                    movement: false,
+                                    tangent: false,
+                                    rotation: false,
+                                    editable: true,
+                                    position: pt(
+                                        20. + 30.
+                                            * (u8::from(round) * 2 + u8::from(hovered)) as f32,
+                                        if selected { 88. } else { 72. },
+                                    ),
+                                    round,
+                                    selected,
+                                    hovered,
+                                }
+                            })
+                        })
+                    }))
+                    .collect(),
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
             };
             let list = Arc::new(CanvasDrawList::new(

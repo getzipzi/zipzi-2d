@@ -52,7 +52,10 @@ fn pointer_smoothing_modes_move_neighboring_anchors_with_the_documented_influenc
                 left_down: true,
             },
         )?;
-        assert_eq!(editor.overlay().warp_bezier_mode.is_some(), mode != "local");
+        assert_eq!(
+            editor.overlay().feedback.warp_bezier_mode.is_some(),
+            mode != "local"
+        );
         pointer_input(&mut editor, CanvasInput::Up { point: end })?;
         let controller = stored(&editor, &object);
         let center = frame.transform.to_model(start);

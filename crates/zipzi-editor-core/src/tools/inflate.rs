@@ -81,7 +81,7 @@ impl InflateGesture {
         let mut positions = HashMap::new();
         for target in &targets {
             for (slot, &id) in target.ids.iter().enumerate() {
-                let point = if let Some(mesh) = &target.mesh {
+                let point = if let Some(mesh) = target.mesh() {
                     if mesh.original_points {
                         target.to_model(mesh.local[slot])
                     } else {

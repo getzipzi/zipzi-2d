@@ -630,7 +630,10 @@ fn unselected_bone_captures_translation_and_rotation_on_first_press() -> anyhow:
             .capture
             .unwrap();
         assert_eq!(token.kind, ViewportInteractionKind::Pose);
-        assert_eq!(editor.overlay_for_viewport(view).active_gesture, Some(kind));
+        assert_eq!(
+            editor.overlay_for_viewport(view).feedback.active_gesture,
+            Some(kind)
+        );
         let update = editor.update_canvas_gesture(
             token,
             CanvasInput::Move {
@@ -641,7 +644,7 @@ fn unselected_bone_captures_translation_and_rotation_on_first_press() -> anyhow:
         assert!(update.model_changed);
         let overlay = present(&mut editor)?;
         assert!(overlay.marquee.is_none());
-        assert_eq!(overlay.active_gesture, Some(kind));
+        assert_eq!(overlay.feedback.active_gesture, Some(kind));
         assert!(overlay.bones[0].selected);
         editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
         let doc = editor.document().unwrap();

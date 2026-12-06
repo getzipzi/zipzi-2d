@@ -1,13 +1,23 @@
 //! Passive object picking and display on the presented Animation frame.
 use super::bone_handles::BoneHandle;
-use crate::picking::CanvasBone;
+use crate::picking::{CanvasBone, ControlDisplayMode};
 use crate::*;
-use std::cell::LazyCell;
+use std::{cell::LazyCell, sync::Arc};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct AnimationHover {
     pub object: ObjectRef,
     pub handle: Option<(BoneHandle, f32)>,
+}
+
+pub(super) struct AnimationHoverCache {
+    frame: AnimationViewportIdentity,
+    point: ViewportPoint,
+    selection: Vec<ObjectRef>,
+    states: Arc<ObjectStateIndex>,
+    visibility: DeformerVisibility,
+    shows_handles: bool,
+    hover: Option<AnimationHover>,
 }
 
 pub(super) enum AnimationPick<'a> {
@@ -115,24 +125,48 @@ impl Editor {
         if self.viewport_interaction_active() || self.cursor_physics_active() {
             return None;
         }
-        let p = self
-            .viewport_presentation(id.binding.viewport)?
-            .animation_pointer?;
+        let presentation = self.viewport_presentation(id.binding.viewport)?;
+        let p = presentation.animation_pointer?;
         let frame = self.animation_object_frame(id)?;
-        let pick = self.animation_pick(&frame, p)?;
-        let handle = match &pick {
-            AnimationPick::Bone(bone, handle)
-                if self.animation()?.shows_bone_handles()
-                    && self.workspace_selection().last() == Some(&bone.object) =>
-            {
-                Some((*handle, handle.cursor_angle(bone, frame.transform, p)))
+        let shows_handles = self.animation()?.shows_bone_handles();
+        let selection = self.workspace_selection();
+        let states = self.document()?.object_state_index();
+        let visibility = self.animation_visibility(id.binding);
+        let mut cache = presentation.animation_hover.lock().unwrap();
+        if let Some(cached) = cache.as_ref()
+            && cached.frame == id
+            && cached.point == p
+            && cached.selection == selection
+            && Arc::ptr_eq(&cached.states, &states)
+            && cached.visibility == visibility
+            && cached.shows_handles == shows_handles
+        {
+            return cached.hover.clone();
+        }
+        let hover = self.animation_pick(&frame, p).map(|pick| {
+            let handle = match &pick {
+                AnimationPick::Bone(bone, handle)
+                    if shows_handles && selection.last() == Some(&bone.object) =>
+                {
+                    Some((*handle, handle.cursor_angle(bone, frame.transform, p)))
+                }
+                _ => None,
+            };
+            AnimationHover {
+                object: pick.object().clone(),
+                handle,
             }
-            _ => None,
-        };
-        Some(AnimationHover {
-            object: pick.object().clone(),
-            handle,
-        })
+        });
+        *cache = Some(AnimationHoverCache {
+            frame: id,
+            point: p,
+            selection: selection.to_vec(),
+            states,
+            visibility,
+            shows_handles,
+            hover: hover.clone(),
+        });
+        hover
     }
     pub fn hover_animation_object(
         &mut self,
@@ -187,31 +221,23 @@ impl Editor {
                 visibility,
             );
             for control in &scene.controls {
-                if !scene.control_visible(control, selection, ToolId::Select, visibility)
+                if scene.control_display_mode(control, selection, ToolId::Select, visibility, false)
+                    == ControlDisplayMode::Hidden
                     || !states.state(&control.object).visible()
                 {
                     continue;
                 }
-                let lines = match control.kind {
-                    ControlKind::Warp => scene.warp_outline(control, *transform),
-                    ControlKind::Rotation => scene
-                        .deformer_gizmo(control, *transform)
-                        .map(|g| g.outline.to_vec())
-                        .unwrap_or_default(),
-                    ControlKind::Glue => continue,
-                };
-                out.deformers.push(OverlayDeformer {
-                    display_color: crate::property::display_color::read(
+                out.deformers.extend(scene.control_outline_overlay(
+                    control,
+                    *transform,
+                    crate::property::display_color::read(
                         &model,
                         control.object.kind,
                         &control.object.id,
                     ),
-                    kind: control.kind,
-                    selected: selection.contains(&control.object),
-                    hovered: hovered == Some(&control.object),
-                    outline_only: true,
-                    lines,
-                });
+                    selection.contains(&control.object),
+                    hovered == Some(&control.object),
+                ));
             }
             for object in selection
                 .iter()

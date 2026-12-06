@@ -11,6 +11,7 @@ fn frame_handles(editor: &Editor) -> Vec<OverlayHandle> {
     editor
         .overlay()
         .handles
+        .clone()
         .into_iter()
         .filter(|h| !h.tangent)
         .collect()
@@ -139,7 +140,7 @@ fn frame_adjustment_handles_remain_draggable_when_overlapping_disabled_controls(
     let (mut editor, _dir, object) = deformer_editor(false)?;
     let before = control_points(&mut editor, &object)?;
     action(&mut editor, &object, WarpFrameAction::ToggleAdjust)?;
-    assert!(editor.overlay().warp_frame_adjusting);
+    assert!(editor.overlay().feedback.warp_frame_adjusting);
     let overlay = editor.overlay();
     let handles: Vec<_> = overlay.handles.iter().filter(|h| !h.round).collect();
     let corner = handles[0].position;
@@ -334,7 +335,7 @@ fn frame_visibility_is_per_viewport_hidden_handles_do_not_hit_and_points_remain_
         10
     );
     editor.hover_canvas(first.version.binding, Some(rotate))?;
-    assert!(editor.overlay().active_handle.is_none());
+    assert!(editor.overlay().feedback.active_handle.is_none());
     let point = editor.overlay().vertices[0].position;
     click(&mut editor, point, false)?;
     assert_eq!(

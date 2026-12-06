@@ -246,7 +246,7 @@ fn warp_gizmo_scales_all_points_and_cancels_as_one_edit() -> anyhow::Result<()> 
             left_down: true,
         },
     )?;
-    assert!(editor.overlay().interaction_label.is_some());
+    assert!(editor.overlay().feedback.interaction_label.is_some());
     crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;
     assert_eq!(control_points(&mut editor, &object)?, before);
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 1));
@@ -534,7 +534,7 @@ fn delayed_bezier_frames_keep_the_explicit_subdivision_grid() -> anyhow::Result<
     explicit_warp_grid(&mut editor, &dir, &object)?;
     editor.execute(EditorCommand::ToggleDeformerGrid)?;
     shown(&mut editor)?;
-    let original_grid = editor.overlay().guide_lines;
+    let original_grid = editor.overlay().guide_lines.clone();
     assert!(!original_grid.is_empty());
     let start = editor
         .overlay()
@@ -575,7 +575,7 @@ fn delayed_bezier_frames_keep_the_explicit_subdivision_grid() -> anyhow::Result<
             .len(),
         25
     );
-    let refined_grid = editor.overlay().guide_lines;
+    let refined_grid = editor.overlay().guide_lines.clone();
     assert_eq!(refined_grid.len(), original_grid.len());
     assert_ne!(refined_grid, original_grid);
 
@@ -737,7 +737,7 @@ fn nested_deformer_adjustments_write_only_the_exact_keyform_in_both_canvas_direc
                 value: 0.5,
             })?;
             let interpolation = control_points(&mut editor, &object)?;
-            assert!(editor.overlay().unavailable.is_some());
+            assert!(editor.overlay().feedback.unavailable.is_some());
             assert!(editor.overlay().vertices.iter().all(|v| !v.editable));
             assert!(editor.overlay().handles.iter().all(|h| !h.editable));
 
@@ -815,7 +815,7 @@ fn warp_rotation_handle_crosses_angle_wraps_and_a_full_turn_is_no_history() -> a
                     left_down: true,
                 },
             )?;
-            let label = editor.overlay().interaction_label.unwrap();
+            let label = editor.overlay().feedback.interaction_label.unwrap();
             assert_eq!(label, format!("{:.1}°", step as f32 * 60.));
         }
         crate::support::pointer_input(&mut editor, CanvasInput::Up { point: end })?;
@@ -1366,7 +1366,7 @@ fn regular_warp_outline_picking_visibility_and_selection() -> anyhow::Result<()>
     };
     editor.hover_canvas(frame.version.binding, Some(point))?;
     assert_eq!(
-        editor.overlay().hovered_object_label.as_deref(),
+        editor.overlay().feedback.hovered_object_label.as_deref(),
         Some("Warp")
     );
     click(&mut editor, point, false)?;

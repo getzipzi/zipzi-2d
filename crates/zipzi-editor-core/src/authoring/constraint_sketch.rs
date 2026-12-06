@@ -274,7 +274,7 @@ impl PathSketch {
     }
     pub fn overlay(&self, frame: &CanvasFrame, o: &mut OverlaySnapshot) {
         let t = frame.transform;
-        o.constraint_captured =
+        o.feedback.constraint_captured =
             self.dragging.is_some() && self.viewport == Some(frame.version.binding);
         for (i, &p) in self
             .points

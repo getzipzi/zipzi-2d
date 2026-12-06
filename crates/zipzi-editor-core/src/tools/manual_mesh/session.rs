@@ -1,18 +1,23 @@
 //! Shared selection and atomic gestures across independently owned mesh topologies.
 use super::*;
 use crate::ModelVector;
-use std::ops::{Deref, DerefMut};
 
 #[path = "glue.rs"]
 mod glue;
 pub use glue::ManualGlueControls;
+
+struct DraggedMesh {
+    index: usize,
+    starts: Vec<ManualVertexTarget>,
+    pose: Option<PoseMapping>,
+}
 
 enum SharedGesture {
     Region(Gesture),
     GluePoint(Gesture),
     Drag {
         press: Gesture,
-        meshes: Vec<(usize, Vec<ManualVertexTarget>, PoseMapping)>,
+        meshes: Vec<DraggedMesh>,
     },
 }
 impl SharedGesture {
@@ -30,22 +35,11 @@ pub(in crate::tools) struct ManualMeshSession {
     hovered: Option<usize>,
     hovered_binding: Option<(String, String)>,
     shared: Option<SharedGesture>,
+    interaction: ManualInteraction,
     add_glue_point: bool,
     glue_target: Option<String>,
     retired_glue_target: Option<String>,
 }
-impl Deref for ManualMeshSession {
-    type Target = ManualMeshMode;
-    fn deref(&self) -> &Self::Target {
-        &self.modes[self.active]
-    }
-}
-impl DerefMut for ManualMeshSession {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.modes[self.active]
-    }
-}
-
 impl ManualMeshSession {
     pub fn with_colors(
         targets: Vec<ManualMeshTarget>,
@@ -62,6 +56,7 @@ impl ManualMeshSession {
             hovered: None,
             hovered_binding: None,
             shared: None,
+            interaction: ManualInteraction::default(),
             add_glue_point: false,
             glue_target: None,
             retired_glue_target: None,
@@ -73,39 +68,58 @@ impl ManualMeshSession {
     pub fn editable(&self) -> bool {
         self.modes.iter().all(|m| m.blocked.is_none())
     }
+    pub fn target(&self) -> &ManualMeshTarget {
+        &self.modes[self.active].target
+    }
+    pub fn diagnostic(&self) -> Option<&str> {
+        self.modes[self.active].diagnostic.as_deref()
+    }
+    pub fn edit_viewport(&self) -> Option<crate::ViewportId> {
+        self.interaction.edit_viewport
+    }
+    pub fn source_view(&self) -> bool {
+        self.interaction.source_view
+    }
+    pub fn toggle_source_view(&mut self) {
+        self.interaction.source_view = !self.interaction.source_view;
+    }
+    pub fn tool(&self) -> ManualTool {
+        self.interaction.tool
+    }
+    pub fn clear_active_selection(&mut self) {
+        let active = &mut self.modes[self.active];
+        active.selected.clear();
+        active.selected_edge = None;
+    }
     pub fn bind_viewport(&mut self, viewport: crate::ViewportId) {
-        for mode in &mut self.modes {
-            mode.edit_viewport.get_or_insert(viewport);
-        }
+        self.interaction.edit_viewport.get_or_insert(viewport);
     }
     pub fn set_tool(&mut self, tool: ManualTool) {
         self.add_glue_point = false;
         self.hovered_binding = None;
-        for mode in &mut self.modes {
-            mode.tool = tool;
-        }
+        self.interaction.tool = tool;
     }
     pub fn dragging(&self) -> bool {
-        self.shared.is_some() || self.modes.iter().any(ManualMeshMode::dragging)
+        self.pressed().is_some()
     }
-    pub fn viewport(&self) -> Option<crate::ViewportId> {
+    fn pressed(&self) -> Option<&Gesture> {
         self.shared
             .as_ref()
-            .map(|g| g.press().version.binding.viewport)
-            .or_else(|| self.modes[self.active].viewport())
+            .map(SharedGesture::press)
+            .or(self.interaction.gesture.as_ref())
+    }
+    pub fn viewport(&self) -> Option<crate::ViewportId> {
+        Some(self.pressed()?.version.binding.viewport)
     }
     pub fn accepts_frame(&self, version: FrameVersion) -> bool {
-        self.shared.as_ref().map_or_else(
-            || self.modes[self.active].accepts_frame(version),
-            |g| {
-                version.binding.document == g.press().version.binding.document
-                    && version.scene >= g.press().version.scene
-            },
-        )
+        self.pressed().is_some_and(|gesture| {
+            version.binding.document == gesture.version.binding.document
+                && version.scene >= gesture.version.scene
+        })
     }
     fn retain_context(&self, document: &mut Document) {
         let objects: Vec<_> = self.modes.iter().map(|m| m.target.object.clone()).collect();
-        document.retain_manual_mesh_context(&objects, &self.target.object);
+        document.retain_manual_mesh_context(&objects, &self.target().object);
     }
     pub fn reconcile(&mut self, document: &mut Document) {
         self.retain_context(document);
@@ -124,7 +138,7 @@ impl ManualMeshSession {
         {
             self.glue_target = self.retired_glue_target.take();
         }
-        if self.shared.is_some()
+        if self.dragging()
             && self
                 .modes
                 .iter()
@@ -151,28 +165,24 @@ impl ManualMeshSession {
         Ok(())
     }
     pub fn cancel(&mut self, document: &mut Document) -> bool {
-        let mut changed = self.shared.take().is_some();
+        let changed = self.shared.take().is_some()
+            | self.interaction.gesture.take().is_some()
+            | document.cancel_manual_mesh_gesture();
         for mode in &mut self.modes {
-            changed |= mode.cancel(document);
+            mode.diagnostic = mode.blocked.clone();
         }
         self.hovered = None;
         self.hovered_binding = None;
         changed
     }
     pub fn settle(&mut self, document: &mut Document) -> Result<bool> {
-        if self.shared.take().is_some() {
-            let changed = document.has_manual_mesh_gesture();
-            document.finish_manual_mesh_gesture()?;
-            if changed {
-                self.refresh_source(document)?;
-            }
-            return Ok(true);
-        }
-        let changed = self.modes[self.active].settle(document)?;
+        let active = self.shared.take().is_some() | self.interaction.gesture.take().is_some();
+        let changed = document.has_manual_mesh_gesture();
+        document.finish_manual_mesh_gesture()?;
         if changed {
             self.refresh_source(document)?;
         }
-        Ok(changed)
+        Ok(active || changed)
     }
     pub fn select_all(&mut self, document: &Document) {
         for mode in &mut self.modes {
@@ -226,7 +236,7 @@ impl ManualMeshSession {
             let Some(mesh) = frame.geometry.mesh(&mode.target.object.id) else {
                 continue;
             };
-            let rank = match mode.nearest_hit(frame, point) {
+            let rank = match mode.nearest_hit(frame, point, self.source_view()) {
                 Some((Hit::Vertex(_), distance)) => (0, distance),
                 Some((Hit::Edge(..), distance)) => (1, distance),
                 _ => {
@@ -277,7 +287,11 @@ impl ManualMeshSession {
         if self.dragging() {
             return None;
         }
-        self.modes[self.pick(frame, point).unwrap_or(self.active)].edge_at(frame, point)
+        self.modes[self.pick(frame, point).unwrap_or(self.active)].edge_at(
+            frame,
+            point,
+            self.source_view(),
+        )
     }
     pub fn input(
         &mut self,
@@ -290,20 +304,10 @@ impl ManualMeshSession {
         }
         if !self.editable()
             || self
-                .edit_viewport
+                .edit_viewport()
                 .is_some_and(|v| v != frame.version.binding.viewport)
         {
             return Ok(false);
-        }
-        if self.modes.len() == 1 {
-            match input {
-                CanvasInput::Move { point, .. } if !self.dragging() => {
-                    self.hovered = self.pick(frame, point);
-                }
-                CanvasInput::Leave => self.hovered = None,
-                _ => {}
-            }
-            return self.modes[0].input(document, frame, input);
         }
         match input {
             CanvasInput::Down {
@@ -313,13 +317,14 @@ impl ManualMeshSession {
                 primary,
             } => {
                 self.cancel(document);
-                if !primary
-                    && matches!(self.tool, ManualTool::Select | ManualTool::Lasso)
+                if self.modes.len() > 1
+                    && !primary
+                    && matches!(self.tool(), ManualTool::Select | ManualTool::Lasso)
                     && let Some(binding) = self.pick_binding(document, frame, point)
                 {
                     return self.begin_binding_drag(document, frame, binding, point, shift, alt);
                 }
-                if self.add_glue_point && !self.source_view && !primary && !shift && !alt {
+                if self.add_glue_point && !self.source_view() && !primary && !shift && !alt {
                     self.shared = Some(SharedGesture::GluePoint(Gesture {
                         version: frame.version,
                         transform: frame.transform,
@@ -327,18 +332,17 @@ impl ManualMeshSession {
                         current: point,
                         kind: GestureKind::Create(Hit::Empty),
                         moved: false,
-                        pose: None,
                     }));
                     return Ok(false);
                 }
                 self.active = self.pick(frame, point).unwrap_or(self.active);
                 self.hovered = Some(self.active);
-                let hit = self.modes[self.active].hit(frame, point);
+                let hit = self.modes[self.active].hit(frame, point, self.source_view());
                 if !primary
-                    && matches!(self.tool, ManualTool::Select | ManualTool::Lasso)
+                    && matches!(self.tool(), ManualTool::Select | ManualTool::Lasso)
                     && !shift
                     && !alt
-                    && matches!(hit, Hit::Vertex(id) if !self.selected.contains(&id))
+                    && matches!(hit, Hit::Vertex(id) if !self.modes[self.active].selected.contains(&id))
                 {
                     for (index, mode) in self.modes.iter_mut().enumerate() {
                         if index != self.active {
@@ -347,30 +351,25 @@ impl ManualMeshSession {
                         }
                     }
                 }
-                let selection: Vec<_> = self
-                    .modes
-                    .iter()
-                    .map(|m| (m.selected.clone(), m.selected_edge))
-                    .collect();
                 self.retain_context(document);
-                self.modes[self.active].input(document, frame, input)?;
-                let Some(gesture) = self.modes[self.active].gesture.take() else {
+                let Some(gesture) =
+                    self.modes[self.active].capture(&self.interaction, document, frame, input)
+                else {
                     return Ok(false);
                 };
                 match gesture.kind {
                     GestureKind::Region { .. } => {
-                        for (mode, (selected, edge)) in self.modes.iter_mut().zip(selection) {
-                            mode.selected = selected;
-                            mode.selected_edge = edge;
+                        self.shared = Some(SharedGesture::Region(gesture))
+                    }
+                    GestureKind::Drag(_) => {
+                        match self.capture_shared_drag(document, frame, gesture) {
+                            Ok(drag) => self.shared = Some(drag),
+                            Err(error) => {
+                                self.modes[self.active].diagnostic = Some(error.to_string())
+                            }
                         }
-                        self.shared = Some(SharedGesture::Region(gesture));
                     }
-                    GestureKind::Drag(_)
-                        if self.modes.iter().filter(|m| !m.selected.is_empty()).count() > 1 =>
-                    {
-                        self.shared = Some(self.capture_shared_drag(document, frame, gesture)?);
-                    }
-                    _ => self.modes[self.active].gesture = Some(gesture),
+                    _ => self.interaction.gesture = Some(gesture),
                 }
                 Ok(false)
             }
@@ -388,12 +387,12 @@ impl ManualMeshSession {
                         if !g.moved {
                             match self.insert_overlap(document, frame, point) {
                                 Ok(added) => {
-                                    self.diagnostic = None;
+                                    self.modes[self.active].diagnostic = None;
                                     changed = added;
                                 }
                                 Err(error) => {
                                     document.cancel_manual_mesh_gesture();
-                                    self.diagnostic = Some(error.to_string());
+                                    self.modes[self.active].diagnostic = Some(error.to_string());
                                 }
                             }
                         }
@@ -422,8 +421,12 @@ impl ManualMeshSession {
                                         continue;
                                     }
                                     let mode = &mut self.modes[index];
-                                    let mut ids =
-                                        mode.region_vertices(frame, gesture.transform, &region);
+                                    let mut ids = mode.region_vertices(
+                                        frame,
+                                        gesture.transform,
+                                        &region,
+                                        self.interaction.source_view,
+                                    );
                                     ids.extend(
                                         binding_vertices
                                             .iter()
@@ -451,8 +454,13 @@ impl ManualMeshSession {
                                     }
                                 }
                             }
-                            self.modes[self.active].gesture = Some(gesture);
-                            changed = self.modes[self.active].input(document, frame, input)?;
+                            self.interaction.gesture = Some(gesture);
+                            changed = self.modes[self.active].input(
+                                &mut self.interaction,
+                                document,
+                                frame,
+                                input,
+                            )?;
                         }
                     }
                 }
@@ -463,23 +471,27 @@ impl ManualMeshSession {
                     mode.hover = Hit::Empty;
                 }
                 self.hovered_binding =
-                    if matches!(self.tool, ManualTool::Select | ManualTool::Lasso) {
+                    if matches!(self.tool(), ManualTool::Select | ManualTool::Lasso) {
                         self.pick_binding(document, frame, point).map(|h| h.key)
                     } else {
                         None
                     };
+                if self.modes.len() == 1 {
+                    self.hovered = self.pick(frame, point);
+                    return self.modes[0].input(&mut self.interaction, document, frame, input);
+                }
                 if self.hovered_binding.is_some() {
                     self.hovered = None;
                     return Ok(false);
                 }
                 self.hovered = self.pick(frame, point);
                 if let Some(index) = self.hovered {
-                    self.modes[index].input(document, frame, input)?;
+                    self.modes[index].input(&mut self.interaction, document, frame, input)?;
                 }
                 Ok(false)
             }
             CanvasInput::Up { point } => {
-                if self.gesture.as_ref().is_some_and(|g| {
+                if self.interaction.gesture.as_ref().is_some_and(|g| {
                     matches!(
                         g.kind,
                         GestureKind::Connect(_) | GestureKind::Create(Hit::Vertex(_))
@@ -489,10 +501,11 @@ impl ManualMeshSession {
                     .is_some_and(|index| index != self.active)
                 {
                     self.cancel(document);
-                    self.diagnostic = Some("Connections must stay within one mesh".into());
+                    self.modes[self.active].diagnostic =
+                        Some("Connections must stay within one mesh".into());
                     return Ok(false);
                 }
-                self.modes[self.active].input(document, frame, input)
+                self.modes[self.active].input(&mut self.interaction, document, frame, input)
             }
             CanvasInput::Leave => {
                 for mode in &mut self.modes {
@@ -502,7 +515,7 @@ impl ManualMeshSession {
                 self.hovered_binding = None;
                 Ok(false)
             }
-            _ => self.modes[self.active].input(document, frame, input),
+            _ => self.modes[self.active].input(&mut self.interaction, document, frame, input),
         }
     }
     fn update_shared(&mut self, document: &mut Document, point: ViewportPoint) -> Result<bool> {
@@ -516,7 +529,7 @@ impl ManualMeshSession {
             }
             SharedGesture::Drag { press, meshes } => {
                 press.update(point, false);
-                if !press.moved {
+                if !press.moved || meshes.is_empty() {
                     return Ok(false);
                 }
                 let before = press.transform.to_model(press.start);
@@ -527,49 +540,33 @@ impl ManualMeshSession {
                 };
                 let selected: Vec<_> = meshes
                     .iter()
-                    .flat_map(|(index, starts, _)| {
-                        starts
-                            .iter()
-                            .map(|v| (self.modes[*index].target.object.id.clone(), v.id))
+                    .flat_map(|drag| {
+                        let id = &self.modes[drag.index].target.object.id;
+                        drag.starts.iter().map(|v| (id.clone(), v.id))
                     })
                     .collect();
                 let operations = meshes
                     .iter()
-                    .map(|(index, starts, pose)| -> Result<_> {
-                        let mode = &self.modes[*index];
-                        let targets = pose.move_targets_with_selection(starts, delta, &selected)?;
-                        let model = document.model();
-                        let mesh = model.mesh(&mode.target.object.id).unwrap();
-                        let current: HashMap<_, _> = mesh
-                            .vertex_ids
-                            .iter()
-                            .copied()
-                            .zip(mesh.uvs.iter().copied())
-                            .collect();
-                        let motion_from = targets
-                            .iter()
-                            .map(|v| ManualVertexTarget {
-                                id: v.id,
-                                uv: current[&v.id],
-                            })
-                            .collect();
-                        Ok((
-                            mode.target.clone(),
-                            ManualMeshOperation::MoveVertices {
-                                targets,
-                                motion_from: Some(motion_from),
-                            },
-                        ))
+                    .map(|drag| {
+                        let mode = &self.modes[drag.index];
+                        let op = mode.move_operation(
+                            document,
+                            &drag.starts,
+                            drag.pose.as_ref(),
+                            delta,
+                            &selected,
+                        )?;
+                        Ok((mode.target.clone(), op))
                     })
                     .collect::<Result<Vec<_>>>();
                 let result = operations.and_then(|ops| document.preview_manual_mesh_batch(ops));
                 match result {
                     Ok(changed) => {
-                        self.diagnostic = None;
+                        self.modes[self.active].diagnostic = None;
                         Ok(changed)
                     }
                     Err(error) => {
-                        self.diagnostic = Some(error.to_string());
+                        self.modes[self.active].diagnostic = Some(error.to_string());
                         Ok(false)
                     }
                 }
@@ -583,7 +580,7 @@ impl ManualMeshSession {
         shift: bool,
         alt: bool,
     ) -> OverlaySnapshot {
-        let mut out = self.modes[self.active].overlay(frame, shift, alt);
+        let mut out = self.modes[self.active].overlay(&self.interaction, frame, shift, alt);
         let model = document.model();
         let style = |index: usize, mesh: &OverlaySnapshot, merged: &OverlaySnapshot| {
             let object = &self.modes[index].target.object;
@@ -605,15 +602,15 @@ impl ManualMeshSession {
                     ..merged.hover_lines.len() + mesh.hover_lines.len(),
             }
         };
-        out.mesh_styles
-            .push(style(self.active, &out, &OverlaySnapshot::default()));
-        out.hovered_object_label = self
+        let active_style = style(self.active, &out, &OverlaySnapshot::default());
+        out.mesh_styles.push(active_style);
+        out.feedback.hovered_object_label = self
             .hovered
             .filter(|&index| {
                 self.editable()
                     && self.shown(index, frame)
                     && self
-                        .edit_viewport
+                        .edit_viewport()
                         .is_none_or(|v| v == frame.version.binding.viewport)
             })
             .map(|index| {
@@ -627,26 +624,29 @@ impl ManualMeshSession {
             if index == self.active || !self.shown(index, frame) {
                 continue;
             }
-            let other = mode.overlay(frame, shift, alt);
-            out.mesh_styles.push(style(index, &other, &out));
-            out.vertices.extend(other.vertices);
-            out.lines.extend(other.lines);
-            out.automatic_lines.extend(other.automatic_lines);
-            out.accent_lines.extend(other.accent_lines);
-            out.hover_lines.extend(other.hover_lines);
-            out.glues.extend(other.glues);
+            let other = mode.overlay(&self.interaction, frame, shift, alt);
+            let mesh_style = style(index, &other, &out);
+            out.mesh_styles.push(mesh_style);
+            let geometry = Arc::unwrap_or_clone(other.geometry);
+            out.vertices.extend(geometry.vertices);
+            out.lines.extend(geometry.lines);
+            out.automatic_lines.extend(geometry.automatic_lines);
+            out.accent_lines.extend(geometry.accent_lines);
+            out.hover_lines.extend(geometry.hover_lines);
+            out.glues.extend(geometry.glues);
             if self.hovered == Some(index) {
-                out.manual_mesh_feedback = other.manual_mesh_feedback;
-                out.manual_mesh_delete_unavailable = other.manual_mesh_delete_unavailable;
-                out.selection_operation = other.selection_operation;
+                out.feedback.manual_mesh_feedback = other.feedback.manual_mesh_feedback;
+                out.feedback.manual_mesh_delete_unavailable =
+                    other.feedback.manual_mesh_delete_unavailable;
+                out.feedback.selection_operation = other.feedback.selection_operation;
             }
         }
         self.binding_overlay(document, frame, alt, &mut out);
         if let Some(shared) = &self.shared
             && shared.press().version.binding == frame.version.binding
         {
-            out.active_gesture = Some(shared.press().kind());
-            out.selection_operation = shared.press().selection_operation();
+            out.feedback.active_gesture = Some(shared.press().kind());
+            out.feedback.selection_operation = shared.press().selection_operation();
             if let SharedGesture::Region(g) = shared {
                 g.selection_overlay(&mut out);
             }

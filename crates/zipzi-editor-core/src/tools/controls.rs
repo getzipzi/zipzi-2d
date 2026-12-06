@@ -246,12 +246,8 @@ impl ControlGesture {
                 )?;
                 ensure!(
                     !press.keep_children
-                        || !edits
-                            .iter()
-                            .any(|edit| edit.warp.is_some() || edit.rotation)
-                        || edits
-                            .iter()
-                            .all(|edit| edit.warp.is_some() || edit.rotation),
+                        || !edits.iter().any(|edit| edit.is_deformer())
+                        || edits.iter().all(|edit| edit.is_deformer()),
                     "Keep children requires a selection of deformer controls"
                 );
                 for target in &mut edits {
@@ -261,7 +257,7 @@ impl ControlGesture {
                         .filter(|(component, _)| component.object == target.object)
                         .map(|(component, weight)| (component.id, *weight))
                         .collect();
-                    if press.keep_children && (target.warp.is_some() || target.rotation) {
+                    if press.keep_children && (target.is_deformer()) {
                         target.keep_deformer_children(document)?;
                     }
                 }
@@ -355,7 +351,7 @@ impl ControlGesture {
                     H::Move => ControlChange::MoveAll(delta),
                     H::Rotate
                         if edits.len() == 1
-                            && edits[0].rotation
+                            && edits[0].is_rotation()
                             && press
                                 .scene
                                 .control(&object.id)
@@ -372,7 +368,7 @@ impl ControlGesture {
                             scale: 1.,
                         }
                     }
-                    H::Rotate if edit.rotation.is_some() => ControlChange::Transform {
+                    H::Rotate => ControlChange::Transform {
                         scope,
                         pivot: press.transform.to_model(gizmo.center),
                         scale: [1.; 2],
@@ -383,11 +379,6 @@ impl ControlGesture {
                             .unwrap()
                             .update(press.transform.to_model(gizmo.center), end),
                         translation: crate::ModelVector::default(),
-                    },
-                    H::Rotate => ControlChange::Rotation {
-                        translation: crate::ModelVector::default(),
-                        angle: edits[0].rotation_delta(start, end)?,
-                        scale: 1.,
                     },
                     H::RotationScale => {
                         let tip = gizmo.handles[0].1;
@@ -423,7 +414,7 @@ impl ControlGesture {
                         let sx = ratio(dx * cos + dy * sin, span_x);
                         let sy = ratio(-dx * sin + dy * cos, span_y);
                         let scale = if (constraints.shift && index % 2 == 0)
-                            || edits.iter().any(|e| e.rotation)
+                            || edits.iter().any(ControlEdit::is_rotation)
                         {
                             let s = if (sx - 1.).abs() > (sy - 1.).abs() {
                                 sx
@@ -512,15 +503,15 @@ impl ControlGesture {
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
         if let Some(length) = &self.bone_length {
             if let Some(value) = length.last {
-                out.interaction_label = Some(format!("L {:.1}", value));
+                out.feedback.interaction_label = Some(format!("L {:.1}", value));
             }
             return;
         }
         if let Some(reason) = self.edit.as_ref().and_then(|e| e.constrained.as_ref()) {
-            out.interaction_label = Some(reason.clone());
+            out.feedback.interaction_label = Some(reason.clone());
             return;
         }
-        out.interaction_label =
+        out.feedback.interaction_label =
             self.edit
                 .as_ref()
                 .and_then(|edit| edit.last)
@@ -549,14 +540,15 @@ impl ControlGesture {
                         format!("Δ {:.1}°  × {:.3}", angle, scale)
                     }
                 });
-        if let Some(label) = &mut out.interaction_label {
+        if let Some(label) = &mut out.feedback.interaction_label {
             if self.press.original_points {
                 *label = format!("Original points · {label}");
             }
             if let Some(target) = out
+                .feedback
                 .target_label
                 .as_ref()
-                .filter(|t| t.starts_with("BlendShape delta"))
+                .filter(|_| out.feedback.blend_shape_target)
             {
                 *label = format!("{target} · {label}");
             }

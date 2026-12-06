@@ -108,18 +108,6 @@ impl PoseMapping {
         })
     }
 
-    pub(super) fn move_targets(
-        &self,
-        starts: &[ManualVertexTarget],
-        delta: ModelVector,
-    ) -> Result<Vec<ManualVertexTarget>> {
-        let selection: Vec<_> = starts
-            .iter()
-            .map(|v| (self.mesh_id.clone(), v.id))
-            .collect();
-        self.move_targets_with_selection(starts, delta, &selection)
-    }
-
     pub(super) fn move_targets_with_selection(
         &self,
         starts: &[ManualVertexTarget],

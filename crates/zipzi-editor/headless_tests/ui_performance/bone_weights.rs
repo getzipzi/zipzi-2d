@@ -373,7 +373,7 @@ fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
         .unwrap();
     let before = h
         .view
-        .read_with(cx, |v, _| v.editor.overlay().weight_triangles);
+        .read_with(cx, |v, _| v.editor.overlay().weight_triangles.clone());
     for mode in [
         "weight-direct",
         "weight-remove",
@@ -1011,7 +1011,7 @@ fn update_bindings_holds_the_pose_while_reweighting_selected_vertices(cx: &mut T
                 .unwrap()
         })
     };
-    let pies = |cx: &TestAppContext| h.view.read_with(cx, |v, _| v.editor.overlay().weight_pies);
+    let pies = |cx: &TestAppContext| h.view.read_with(cx, |v, _| v.editor.overlay().weight_pies.clone());
     let old = skin(cx);
     let before = pies(cx);
     let slot = before

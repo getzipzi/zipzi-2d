@@ -128,11 +128,11 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
                 && token.kind == zipzi_editor_core::ViewportInteractionKind::Modeling)
                 .then(|| {
                     let overlay = view.editor.overlay_for_viewport(token.binding);
-                    overlay.interaction_label.map(|mut label| {
-                        if overlay.deformer_keep_children {
+                    overlay.feedback.interaction_label.map(|mut label| {
+                        if overlay.feedback.deformer_keep_children {
                             label = format!("{} · {label}", t!("properties.warp_keep_children"));
                         }
-                        if let Some(mode) = overlay.warp_bezier_mode {
+                        if let Some(mode) = overlay.feedback.warp_bezier_mode {
                             let key = match mode {
                                 zipzi_core::WarpBezierEditMode::Local => {
                                     "properties.warp_mode_local"
@@ -149,10 +149,10 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
                             };
                             label = format!("{} · {label}", t!(key));
                         }
-                        if overlay.warp_frame_adjusting {
+                        if overlay.feedback.warp_frame_adjusting {
                             format!("{} · {label}", t!("editor.warp_frame_adjust"))
                         } else {
-                            match overlay.warp_transform_points {
+                            match overlay.feedback.warp_transform_points {
                                 Some(0) => {
                                     format!("{} · {label}", t!("properties.warp_target_whole"))
                                 }

@@ -92,8 +92,11 @@ fn tool_cursor_manual_idle_matches_click_and_shortcut_routes() {
         ),
     ] {
         let overlay = OverlaySnapshot {
-            manual_mesh_feedback: Some(feedback),
-            selection_operation: modifiers.shift.then_some(O::Add),
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                manual_mesh_feedback: Some(feedback),
+                selection_operation: modifiers.shift.then_some(O::Add),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut input = input(&overlay);
@@ -144,8 +147,11 @@ fn tool_cursor_captured_operations_ignore_toolbar_and_released_modifiers() {
             },
         ] {
             let overlay = OverlaySnapshot {
-                active_gesture: Some(gesture),
-                manual_mesh_feedback: Some(feedback),
+                feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                    active_gesture: Some(gesture),
+                    manual_mesh_feedback: Some(feedback),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let mut input = input(&overlay);
@@ -165,8 +171,11 @@ fn tool_cursor_captured_operations_ignore_toolbar_and_released_modifiers() {
 #[test]
 fn tool_cursor_navigation_and_modal_precedence_preserve_available_actions() {
     let overlay = OverlaySnapshot {
-        point_unavailable: Some("locked".into()),
-        active_gesture: Some(G::Rotate),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            point_unavailable: Some("locked".into()),
+            active_gesture: Some(G::Rotate),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut pan = input(&overlay);
@@ -181,7 +190,10 @@ fn tool_cursor_navigation_and_modal_precedence_preserve_available_actions() {
         Some(T::Standard(C::OperationNotAllowed))
     );
     let overlay = OverlaySnapshot {
-        active_gesture: None,
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            active_gesture: None,
+            ..overlay.feedback
+        },
         ..overlay
     };
     let mut hand = input(&overlay);
@@ -192,8 +204,11 @@ fn tool_cursor_navigation_and_modal_precedence_preserve_available_actions() {
 #[test]
 fn tool_cursor_glue_references_block_deletion_without_blocking_move_or_connect() {
     let overlay = OverlaySnapshot {
-        manual_mesh_feedback: Some(F::Vertex),
-        manual_mesh_delete_unavailable: true,
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            manual_mesh_feedback: Some(F::Vertex),
+            manual_mesh_delete_unavailable: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut moving = input(&overlay);
@@ -217,7 +232,10 @@ fn tool_cursor_glue_references_block_deletion_without_blocking_move_or_connect()
         Some(T::Standard(C::OperationNotAllowed))
     );
     let overlay = OverlaySnapshot {
-        active_gesture: Some(G::MeshDelete),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            active_gesture: Some(G::MeshDelete),
+            ..overlay.feedback
+        },
         ..overlay
     };
     assert_eq!(
@@ -235,7 +253,10 @@ fn tool_cursor_brush_capture_uses_actual_operation_and_controls_preview() {
         (None, T::Move, true),
     ] {
         let overlay = OverlaySnapshot {
-            active_gesture: gesture,
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: gesture,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut input = input(&overlay);
@@ -250,8 +271,11 @@ fn tool_cursor_brush_capture_uses_actual_operation_and_controls_preview() {
         );
     }
     let overlay = OverlaySnapshot {
-        active_gesture: Some(G::BrushSelect),
-        point_unavailable: Some("locked".into()),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            active_gesture: Some(G::BrushSelect),
+            point_unavailable: Some("locked".into()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(resolve(input(&overlay)).cursor, Some(T::Brush(O::Replace)));
@@ -266,9 +290,12 @@ fn tool_cursor_bone_length_is_distinct_from_scaling_at_each_axis() {
         (-std::f32::consts::FRAC_PI_4, 3, C::ResizeUpRightDownLeft),
     ] {
         let overlay = OverlaySnapshot {
-            active_handle: Some(DeformerHandle::RotationScale),
-            active_control_kind: Some(ControlKind::Rotation),
-            active_handle_radians: radians,
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_handle: Some(DeformerHandle::RotationScale),
+                active_control_kind: Some(ControlKind::Rotation),
+                active_handle_radians: radians,
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(resolve(input(&overlay)).cursor, Some(T::Standard(expected)));
@@ -276,7 +303,10 @@ fn tool_cursor_bone_length_is_distinct_from_scaling_at_each_axis() {
         length.modifiers.alt = true;
         assert_eq!(resolve(length).cursor, Some(T::BoneLength(direction * 4)));
         let captured = OverlaySnapshot {
-            active_gesture: Some(G::BoneLength),
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: Some(G::BoneLength),
+                ..overlay.feedback
+            },
             ..overlay
         };
         assert_eq!(
@@ -305,10 +335,13 @@ fn tool_cursor_rotation_follows_displayed_orientation_before_and_during_drag() {
         ] {
             for gesture in [None, Some(G::Rotate)] {
                 let overlay = OverlaySnapshot {
-                    active_handle: Some(DeformerHandle::Rotate),
-                    active_control_kind: kind,
-                    active_handle_radians: radians,
-                    active_gesture: gesture,
+                    feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                        active_handle: Some(DeformerHandle::Rotate),
+                        active_control_kind: kind,
+                        active_handle_radians: radians,
+                        active_gesture: gesture,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 assert_eq!(
@@ -345,8 +378,11 @@ fn tool_cursor_rotated_artwork_keeps_its_center_and_fits_the_bitmap() {
 fn tool_cursor_selection_badges_use_core_operations_instead_of_live_keys() {
     for operation in [O::Replace, O::Add, O::Remove, O::Toggle] {
         let overlay = OverlaySnapshot {
-            active_gesture: Some(G::LassoSelect),
-            selection_operation: Some(operation),
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: Some(G::LassoSelect),
+                selection_operation: Some(operation),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut captured = input(&overlay);
@@ -358,7 +394,10 @@ fn tool_cursor_selection_badges_use_core_operations_instead_of_live_keys() {
         };
         assert_eq!(resolve(captured).cursor, Some(T::Lasso(operation)));
         let idle_overlay = OverlaySnapshot {
-            active_gesture: None,
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: None,
+                ..overlay.feedback
+            },
             ..overlay
         };
         let mut idle = input(&idle_overlay);
@@ -366,12 +405,18 @@ fn tool_cursor_selection_badges_use_core_operations_instead_of_live_keys() {
         assert_eq!(resolve(idle).cursor, Some(T::Lasso(operation)));
         if operation != O::Toggle {
             let overlay = OverlaySnapshot {
-                active_gesture: Some(G::BrushSelect),
+                feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                    active_gesture: Some(G::BrushSelect),
+                    ..idle_overlay.feedback
+                },
                 ..idle_overlay
             };
             assert_eq!(resolve(input(&overlay)).cursor, Some(T::Brush(operation)));
             let idle_overlay = OverlaySnapshot {
-                active_gesture: None,
+                feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                    active_gesture: None,
+                    ..overlay.feedback
+                },
                 ..overlay
             };
             let mut brush = input(&idle_overlay);
@@ -381,8 +426,11 @@ fn tool_cursor_selection_badges_use_core_operations_instead_of_live_keys() {
         }
     }
     let overlay = OverlaySnapshot {
-        manual_mesh_feedback: Some(F::Empty),
-        selection_operation: Some(O::Remove),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            manual_mesh_feedback: Some(F::Empty),
+            selection_operation: Some(O::Remove),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut manual = input(&overlay);
@@ -399,8 +447,11 @@ fn tool_cursor_control_points_distinguish_motion_from_selection_only_clicks() {
     };
     for operation in [None, Some(O::Add), Some(O::Remove), Some(O::Toggle)] {
         let overlay = OverlaySnapshot {
-            active_component: Some(component.clone()),
-            selection_operation: operation,
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_component: Some(component.clone()),
+                selection_operation: operation,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let expected = if matches!(operation, Some(O::Remove | O::Toggle)) {
@@ -410,13 +461,19 @@ fn tool_cursor_control_points_distinguish_motion_from_selection_only_clicks() {
         };
         assert_eq!(resolve(input(&overlay)).cursor, Some(expected));
         let captured = OverlaySnapshot {
-            active_gesture: Some(G::Move),
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: Some(G::Move),
+                ..overlay.feedback
+            },
             ..overlay
         };
         assert_eq!(resolve(input(&captured)).cursor, Some(expected));
         let restricted = OverlaySnapshot {
-            active_gesture: None,
-            point_unavailable: Some("locked".into()),
+            feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                active_gesture: None,
+                point_unavailable: Some("locked".into()),
+                ..captured.feedback
+            },
             ..captured
         };
         let expected = if expected == T::Move {
@@ -431,7 +488,10 @@ fn tool_cursor_control_points_distinguish_motion_from_selection_only_clicks() {
 #[test]
 fn tool_cursor_view_panning_keeps_hands_separate_from_point_motion() {
     let overlay = OverlaySnapshot {
-        active_gesture: Some(G::Move),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            active_gesture: Some(G::Move),
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(resolve(input(&overlay)).cursor, Some(T::Move));
@@ -443,7 +503,10 @@ fn tool_cursor_view_panning_keeps_hands_separate_from_point_motion() {
     hand.hand_tool = true;
     assert_eq!(resolve(hand).cursor, Some(T::Standard(C::OpenHand)));
     let box_selection = OverlaySnapshot {
-        active_gesture: Some(G::BoxSelect),
+        feedback: zipzi_editor_core::OverlayInteractionFeedback {
+            active_gesture: Some(G::BoxSelect),
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(
@@ -457,9 +520,12 @@ fn tool_cursor_mesh_box_badges_follow_idle_and_captured_operations() {
     for operation in [O::Replace, O::Add, O::Remove, O::Toggle] {
         for gesture in [None, Some(G::BoxSelect)] {
             let overlay = OverlaySnapshot {
-                active_gesture: gesture,
-                manual_mesh_feedback: Some(F::Empty),
-                selection_operation: Some(operation),
+                feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                    active_gesture: gesture,
+                    manual_mesh_feedback: Some(F::Empty),
+                    selection_operation: Some(operation),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let mut request = input(&overlay);
@@ -481,9 +547,12 @@ fn tool_cursor_bone_axes_follow_oblique_angles_with_fixed_hotspots() {
         ] {
             for captured in [None, Some(gesture)] {
                 let overlay = OverlaySnapshot {
-                    active_handle_radians: angle.to_radians(),
-                    bone_handle_hint: Some(gesture),
-                    active_gesture: captured,
+                    feedback: zipzi_editor_core::OverlayInteractionFeedback {
+                        active_handle_radians: angle.to_radians(),
+                        bone_handle_hint: Some(gesture),
+                        active_gesture: captured,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 };
                 assert_eq!(resolve(input(&overlay)).cursor, Some(expected));

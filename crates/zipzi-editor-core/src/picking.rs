@@ -15,6 +15,7 @@ use std::{
     sync::Arc,
 };
 
+pub(crate) use controls::ControlDisplayMode;
 pub(crate) use geometry::barycentric;
 pub use geometry::{bounds, distance2, segment_distance2};
 pub(crate) use hit::PickDetail;

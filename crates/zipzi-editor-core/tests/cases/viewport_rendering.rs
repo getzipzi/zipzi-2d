@@ -702,7 +702,7 @@ fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::R
         let overlay = editor.overlay_for_viewport(view);
         let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
         assert!(shown.constrained);
-        let access = &overlay.bone_handle_restrictions;
+        let access = &overlay.feedback.bone_handle_restrictions;
         assert_eq!(access.rotate.is_none(), can_rotate);
         assert_eq!(access.translate.is_some(), can_rotate);
         assert!(access.scale_x.is_none() && access.scale_y.is_none());

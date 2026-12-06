@@ -79,6 +79,7 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                 let overlay = harness.view.read(cx).editor.overlay();
                 let (points, _) = overlay
                     .selection_weights
+                    .clone()
                     .unwrap()
                     .triangles
                     .into_iter()
@@ -206,6 +207,7 @@ fn inflation(harness: &mut Harness, directory: &std::path::Path) -> anyhow::Resu
             let history = view.editor.document().unwrap().history_lengths().0;
             let weights = overlay
                 .selection_weights
+                .clone()
                 .unwrap()
                 .points
                 .iter()
@@ -262,7 +264,8 @@ fn inflation(harness: &mut Harness, directory: &std::path::Path) -> anyhow::Resu
                 .overlay()
                 .selection_brush
                 .unwrap()
-                .operation == zipzi_editor_core::CanvasSelectionOperation::Remove
+                .operation
+                == zipzi_editor_core::CanvasSelectionOperation::Remove
         );
     })?;
     for _ in 0..5 {
@@ -307,6 +310,7 @@ fn inflation(harness: &mut Harness, directory: &std::path::Path) -> anyhow::Resu
             view.editor
                 .overlay()
                 .selection_weights
+                .clone()
                 .unwrap()
                 .points
                 .iter()
@@ -343,7 +347,7 @@ fn direct_deform(harness: &mut Harness, directory: &std::path::Path) -> anyhow::
                     .unwrap();
             });
             let overlay = harness.view.read(cx).editor.overlay();
-            let original = overlay.selection_weights.unwrap().points;
+            let original = overlay.selection_weights.clone().unwrap().points;
             assert_eq!(original.len(), 1);
             let target = overlay
                 .vertices
@@ -390,7 +394,13 @@ fn direct_deform(harness: &mut Harness, directory: &std::path::Path) -> anyhow::
                 cx,
             );
             assert_eq!(
-                harness.view.read(cx).editor.overlay().active_gesture,
+                harness
+                    .view
+                    .read(cx)
+                    .editor
+                    .overlay()
+                    .feedback
+                    .active_gesture,
                 Some(zipzi_editor_core::CanvasGestureKind::Move)
             );
             let temporary = harness
@@ -399,6 +409,7 @@ fn direct_deform(harness: &mut Harness, directory: &std::path::Path) -> anyhow::
                 .editor
                 .overlay()
                 .selection_weights
+                .clone()
                 .unwrap()
                 .points;
             assert_eq!(temporary.len(), 1);
@@ -451,7 +462,12 @@ fn direct_deform(harness: &mut Harness, directory: &std::path::Path) -> anyhow::
             before
         );
         assert_eq!(
-            view.editor.overlay().selection_weights.unwrap().points,
+            view.editor
+                .overlay()
+                .selection_weights
+                .clone()
+                .unwrap()
+                .points,
             original_weights
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));

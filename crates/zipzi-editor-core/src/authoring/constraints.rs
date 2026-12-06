@@ -210,7 +210,7 @@ impl Document {
             if let Some(i) = index
                 && matches!(record.kind, ConstraintKind::Path { .. })
             {
-                overlay.constraint_labels.push((
+                overlay.feedback.constraint_labels.push((
                     frame.transform.to_viewport(bone.origin),
                     (i + 1).to_string(),
                 ));

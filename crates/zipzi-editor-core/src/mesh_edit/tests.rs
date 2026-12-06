@@ -525,7 +525,7 @@ fn glue_fixed_endpoint_can_edit_original_points_without_changing_peer() -> anyho
     doc.begin_control_edit(std::slice::from_ref(&edit))?;
     assert!(preview(&mut doc, &edit, 10.).is_err());
     doc.cancel_edit();
-    edit.mesh.as_mut().unwrap().original_points = true;
+    edit.set_original_points(true);
     doc.begin_control_edit(std::slice::from_ref(&edit))?;
     preview(&mut doc, &edit, 10.)?;
     close(doc.model().mesh(&id(1)).unwrap().base_positions[0].x, 20.);
@@ -904,7 +904,7 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
             panic!("initial target must be the active delta")
         };
         assert_eq!(original.id, id(7));
-        assert_eq!(edit.slot, Some(1));
+        assert_eq!(edit.slot(), Some(1));
         assert!(
             matches!(ControlEdit::describe(&doc,&scene,&target())?,ControlDescription::Writable(w) if w.label.contains("Smile = 1"))
         );
@@ -924,7 +924,7 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
         doc.focus_parameter(&id(5))?;
         let explicit = ControlEdit::prepare(&doc, &scene, &target())?;
         assert_eq!(explicit.original.id(), edit.original.id());
-        assert_eq!(explicit.slot, edit.slot);
+        assert_eq!(explicit.slot(), edit.slot());
     }
     Ok(())
 }

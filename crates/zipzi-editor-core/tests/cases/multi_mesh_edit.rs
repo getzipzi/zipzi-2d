@@ -209,6 +209,7 @@ fn mesh_edit_ownership_colors_survive_target_switches_and_reordered_selection() 
         let mut colors: Vec<_> = editor
             .overlay()
             .mesh_styles
+            .clone()
             .into_iter()
             .map(|s| (s.object.id, s.color_index))
             .collect();
@@ -333,11 +334,11 @@ fn glue_tool_chooses_labels_before_painting_and_colors_only_the_selected_glue() 
     editor.exit_manual_mesh();
     editor.execute(EditorCommand::SelectObjects(vec![]))?;
     support::present_canvas(&mut editor)?;
-    assert!(editor.overlay().glue_labels.is_empty());
+    assert!(editor.overlay().feedback.glue_labels.is_empty());
     editor.dispatch(editor.command(CommandId::GlueTool))?;
     let frame = support::present_canvas(&mut editor)?;
     let history = editor.document().unwrap().history_lengths();
-    assert_eq!(editor.overlay().glue_labels.len(), 2);
+    assert_eq!(editor.overlay().feedback.glue_labels.len(), 2);
     assert!(!editor.glue_editing_weights());
     assert!(editor.overlay().glue_weight_meshes.is_empty());
     let blank = frame.transform.to_viewport(ModelPoint { x: 100., y: 110. });
@@ -359,6 +360,7 @@ fn glue_tool_chooses_labels_before_painting_and_colors_only_the_selected_glue() 
     for target in [&first, &second] {
         let overlay = editor.overlay();
         let label = overlay
+            .feedback
             .glue_labels
             .iter()
             .find(|l| l.object.id == target.id)
@@ -385,7 +387,7 @@ fn glue_tool_chooses_labels_before_painting_and_colors_only_the_selected_glue() 
         let selected_frame = support::present_canvas(&mut editor)?;
         assert!(editor.glue_editing_weights());
         let overlay = editor.overlay();
-        assert_eq!(overlay.glue_labels.len(), 2);
+        assert_eq!(overlay.feedback.glue_labels.len(), 2);
         assert_eq!(overlay.glue_weight_meshes.len(), 2);
         for mesh in &overlay.glue_weight_meshes {
             let side_a = mesh.object.id == target.mesh_a_id.as_str();
@@ -423,7 +425,7 @@ fn glue_tool_chooses_labels_before_painting_and_colors_only_the_selected_glue() 
     let frame = support::present_canvas(&mut editor)?;
     editor.hover_canvas(frame.version.binding, Some(blank))?;
     assert!(editor.overlay().selection_brush.is_some());
-    let retained = editor.overlay().glue_weight_meshes;
+    let retained = editor.overlay().glue_weight_meshes.clone();
     editor.execute(EditorCommand::SetGlueBrushSettings(
         BrushSelectionSettings {
             weight: 1.,
@@ -443,7 +445,7 @@ fn glue_tool_chooses_labels_before_painting_and_colors_only_the_selected_glue() 
         },
     )?;
     support::present_canvas(&mut editor)?;
-    let released = editor.overlay().glue_weight_meshes;
+    let released = editor.overlay().glue_weight_meshes.clone();
     assert_ne!(released, retained);
     for mesh in &released {
         let expected = if mesh.object.id == second.mesh_a_id.as_str() {
@@ -506,7 +508,7 @@ fn glue_create_reuse_bind_paint_cancel_and_reopen() -> anyhow::Result<()> {
 
     editor.exit_manual_mesh();
     support::present_canvas(&mut editor)?;
-    let label = editor.overlay().glue_labels[0].position;
+    let label = editor.overlay().feedback.glue_labels[0].position;
     let at = ViewportPoint {
         x: label.x + 4.,
         y: label.y + 4.,
@@ -699,7 +701,7 @@ fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Resu
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::MeshAdd)
     );
     let end = ViewportPoint {
@@ -714,14 +716,14 @@ fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Resu
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::BoxSelect)
     );
     let other_overlay = editor.overlay_for_viewport(secondary);
-    assert_eq!(other_overlay.active_gesture, None);
+    assert_eq!(other_overlay.feedback.active_gesture, None);
     assert_eq!(other_overlay.marquee, None);
     support::pointer_input(&mut editor, CanvasInput::Cancel)?;
-    assert_eq!(editor.overlay().active_gesture, None);
+    assert_eq!(editor.overlay().feedback.active_gesture, None);
     click(&mut editor, 60., 60., false)?;
     for (shift, kind) in [
         (false, CanvasGestureKind::MeshConnect),
@@ -737,7 +739,7 @@ fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Resu
                 primary: true,
             },
         )?;
-        assert_eq!(editor.overlay().active_gesture, Some(kind));
+        assert_eq!(editor.overlay().feedback.active_gesture, Some(kind));
         support::pointer_input(
             &mut editor,
             CanvasInput::ModifiersChanged {
@@ -745,9 +747,9 @@ fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Resu
                 alt: false,
             },
         )?;
-        assert_eq!(editor.overlay().active_gesture, Some(kind));
+        assert_eq!(editor.overlay().feedback.active_gesture, Some(kind));
         support::pointer_input(&mut editor, CanvasInput::Cancel)?;
-        assert_eq!(editor.overlay().active_gesture, None);
+        assert_eq!(editor.overlay().feedback.active_gesture, None);
     }
     // Selecting points on two meshes promotes dragging into the shared gesture.
     click(&mut editor, 160., 180., false)?;
@@ -764,7 +766,7 @@ fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Resu
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Move)
     );
     support::pointer_input(&mut editor, CanvasInput::Cancel)?;
@@ -838,7 +840,10 @@ fn multi_mesh_regions_share_selection_with_mesh_scoped_vertex_ids() -> anyhow::R
             let point = screen(&mut editor, x, y)?;
             let binding = editor.primary_viewport_binding().unwrap();
             editor.hover_canvas(binding, Some(point))?;
-            assert_eq!(editor.overlay().hovered_object_label.as_deref(), name);
+            assert_eq!(
+                editor.overlay().feedback.hovered_object_label.as_deref(),
+                name
+            );
         }
         region(&mut editor, lasso, false, false)?;
         assert_eq!(selected(&editor), 5);
@@ -857,11 +862,11 @@ fn multi_mesh_regions_share_selection_with_mesh_scoped_vertex_ids() -> anyhow::R
         let binding = editor.primary_viewport_binding().unwrap();
         editor.hover_canvas(binding, Some(point))?;
         assert_eq!(
-            editor.overlay().hovered_object_label.as_deref(),
+            editor.overlay().feedback.hovered_object_label.as_deref(),
             Some("Mesh 2")
         );
         editor.hover_canvas(binding, None)?;
-        assert!(editor.overlay().hovered_object_label.is_none());
+        assert!(editor.overlay().feedback.hovered_object_label.is_none());
     }
     Ok(())
 }
@@ -1055,7 +1060,7 @@ fn multi_mesh_glue_endpoints_move_jointly_and_refuse_deletion_atomically() -> an
     let frame = support::present_canvas(&mut editor)?;
     let start = frame.transform.to_viewport(middle);
     editor.hover_canvas(frame.version.binding, Some(start))?;
-    assert!(editor.overlay().manual_mesh_delete_unavailable);
+    assert!(editor.overlay().feedback.manual_mesh_delete_unavailable);
     let end = frame.transform.to_viewport(ModelPoint {
         x: middle.x + 4.,
         y: middle.y + 3.,
@@ -1417,13 +1422,13 @@ fn glue_mesh_edit_separates_artwork_handles_and_drag_from_runtime_attachment() -
     );
     editor.hover_canvas(edit.version.binding, Some(edge))?;
     assert_eq!(
-        editor.overlay().manual_mesh_feedback,
+        editor.overlay().feedback.manual_mesh_feedback,
         Some(ManualMeshFeedback::FixedEdge)
     );
     let old_edge = edit.transform.to_viewport(ModelPoint { x: 50., y: 20. });
     editor.hover_canvas(edit.version.binding, Some(old_edge))?;
     assert_eq!(
-        editor.overlay().manual_mesh_feedback,
+        editor.overlay().feedback.manual_mesh_feedback,
         Some(ManualMeshFeedback::Empty)
     );
     editor.hover_canvas(edit.version.binding, None)?;
@@ -1532,6 +1537,7 @@ fn glue_midpoint_control_selects_moves_cancels_and_unbinds_its_endpoint_pair() -
         editor
             .overlay()
             .glues
+            .clone()
             .into_iter()
             .flat_map(|g| g.points)
             .find(|p| p.state == GluePointState::Binding)
@@ -1546,7 +1552,7 @@ fn glue_midpoint_control_selects_moves_cancels_and_unbinds_its_endpoint_pair() -
     editor.hover_canvas(editor.primary_viewport_binding().unwrap(), Some(start))?;
     assert!(middle(&editor).hovered);
     assert_eq!(
-        editor.overlay().manual_mesh_feedback,
+        editor.overlay().feedback.manual_mesh_feedback,
         Some(ManualMeshFeedback::Vertex)
     );
     // Remove both endpoints via the center, then reselect it without adding mesh points.
@@ -1568,7 +1574,7 @@ fn glue_midpoint_control_selects_moves_cancels_and_unbinds_its_endpoint_pair() -
         .to_viewport(ModelPoint { x: 20., y: 20. });
     editor.hover_canvas(editor.primary_viewport_binding().unwrap(), Some(old))?;
     assert_ne!(
-        editor.overlay().manual_mesh_feedback,
+        editor.overlay().feedback.manual_mesh_feedback,
         Some(ManualMeshFeedback::Vertex)
     );
     support::pointer_input(

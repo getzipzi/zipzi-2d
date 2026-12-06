@@ -60,7 +60,10 @@ fn frame_edges_do_not_move_geometry_and_the_explicit_handle_does() -> anyhow::Re
         };
         let binding = editor.primary_viewport_binding().unwrap();
         editor.hover_canvas(binding, Some(edge))?;
-        assert_ne!(editor.overlay().active_handle, Some(DeformerHandle::Move));
+        assert_ne!(
+            editor.overlay().feedback.active_handle,
+            Some(DeformerHandle::Move)
+        );
         gesture(
             &mut editor,
             edge,
@@ -90,7 +93,10 @@ fn frame_edges_do_not_move_geometry_and_the_explicit_handle_does() -> anyhow::Re
             .unwrap()
             .position;
         editor.hover_canvas(binding, Some(start))?;
-        assert_eq!(editor.overlay().active_handle, Some(DeformerHandle::Move));
+        assert_eq!(
+            editor.overlay().feedback.active_handle,
+            Some(DeformerHandle::Move)
+        );
         gesture(
             &mut editor,
             start,
@@ -324,7 +330,7 @@ fn frame_and_rotation_translation_release_and_reacquire_axis_and_fine_steps_live
         let start = if rotation {
             frame.transform.to_viewport(before[0])
         } else {
-            let handles = editor.overlay().handles;
+            let handles = editor.overlay().handles.clone();
             handles.iter().find(|h| h.movement).unwrap().position
         };
         let at = |x, y| ViewportPoint {
@@ -481,7 +487,7 @@ fn mesh_frame_transforms_in_canvas_space_through_a_warp_parent_and_undoes_atomic
     let (mut editor, _dir, object) = mesh_editor()?;
     let before = vertices(&mut editor, &object)?;
     assert_eq!(editor.overlay().handles.len(), 10);
-    let handles = editor.overlay().handles;
+    let handles = editor.overlay().handles.clone();
     let start = handles.iter().find(|h| h.movement).unwrap().position;
     gesture(
         &mut editor,
@@ -558,6 +564,7 @@ fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selectio
                 let initial_handles: Vec<_> = editor
                     .overlay()
                     .handles
+                    .clone()
                     .into_iter()
                     .filter(|h| !h.tangent)
                     .map(|h| h.position)
@@ -568,6 +575,7 @@ fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selectio
                     editor
                         .overlay()
                         .vertices
+                        .clone()
                         .into_iter()
                         .filter(|v| v.selected)
                         .map(|v| (v.kind, v.id))
@@ -768,7 +776,7 @@ fn selection_transform_hidden_meshes_have_no_handles_or_writes() -> anyhow::Resu
         vertices(&mut editor, &objects[0])?,
         vertices(&mut editor, &objects[1])?,
     ];
-    let handles = editor.overlay().handles;
+    let handles = editor.overlay().handles.clone();
     let start = handles.iter().find(|h| h.movement).unwrap().position;
     editor.execute(EditorCommand::SetObjectVisible {
         object: objects[0].clone(),
@@ -951,7 +959,7 @@ fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow
         },
     )?;
     assert!(
-        editor.overlay().active_handle.is_none(),
+        editor.overlay().feedback.active_handle.is_none(),
         "removed frame corners must not intercept input"
     );
     let center = gizmo.center;
@@ -986,7 +994,7 @@ fn rotation_has_only_native_controls_and_shift_snaps_fifteen_degrees() -> anyhow
 fn mixed_mesh_rotation_selection_frame_only_transforms_the_mesh() -> anyhow::Result<()> {
     let (mut editor, _dir, mesh) = mesh_editor()?;
     let before = vertices(&mut editor, &mesh)?;
-    let frame_lines = editor.overlay().warp_frame_lines;
+    let frame_lines = editor.overlay().warp_frame_lines.clone();
     let rotation = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(5).to_string());
     editor.execute(EditorCommand::SelectObjects(vec![
         rotation.clone(),
@@ -995,7 +1003,7 @@ fn mixed_mesh_rotation_selection_frame_only_transforms_the_mesh() -> anyhow::Res
     let rotation_before = control_points(&mut editor, &rotation)?;
     shown(&mut editor)?;
     assert_eq!(editor.overlay().warp_frame_lines, frame_lines);
-    let handles = editor.overlay().handles;
+    let handles = editor.overlay().handles.clone();
     let start = handles.iter().find(|h| h.movement).unwrap().position;
     gesture(
         &mut editor,
@@ -1208,7 +1216,7 @@ fn object_frame_and_rotation_center_share_translation_constraints_and_frozen_axi
             let start = if rotation {
                 canvas.transform.to_viewport(before[0])
             } else {
-                let handles = editor.overlay().handles;
+                let handles = editor.overlay().handles.clone();
                 handles.iter().find(|h| h.movement).unwrap().position
             };
             pointer_input(
@@ -1536,6 +1544,7 @@ fn parent_child_point_selection_keeps_point_edits_local_and_whole_frames_normali
             let handles: Vec<_> = editor
                 .overlay()
                 .handles
+                .clone()
                 .into_iter()
                 .filter(|h| !h.tangent)
                 .collect();
@@ -1651,10 +1660,10 @@ fn object_and_warp_frames_share_compact_padding() -> anyhow::Result<()> {
                         y: bounds[1],
                     }),
                 )?;
-                assert!(editor.overlay().active_component.is_some());
+                assert!(editor.overlay().feedback.active_component.is_some());
                 editor.hover_canvas(frame.version.binding, Some(corner))?;
                 assert_eq!(
-                    editor.overlay().active_handle,
+                    editor.overlay().feedback.active_handle,
                     Some(DeformerHandle::Scale(0))
                 );
                 let part = ObjectRef::new(ObjectKind::Part, uuid::Uuid::from_u128(3).to_string());

@@ -516,14 +516,14 @@ impl ToolController {
         out: &mut OverlaySnapshot,
     ) {
         out.handles.clear();
-        out.glue_labels.clear();
+        out.feedback.glue_labels.clear();
         let Some(object) = selected_mesh(d) else {
             return;
         };
         if !f.geometry.in_isolation_scope(object) || !f.geometry.mesh_visible(&object.id) {
             return;
         }
-        out.point_unavailable = d
+        out.feedback.point_unavailable = d
             .ensure_editable(std::slice::from_ref(object))
             .err()
             .map(|e| e.to_string());
@@ -588,8 +588,8 @@ impl ToolController {
                 Some([*a, *b, *c])
             })
             .collect();
-        if out.active_gesture != Some(CanvasGestureKind::BoxSelect)
-            && out.point_unavailable.is_none()
+        if out.feedback.active_gesture != Some(CanvasGestureKind::BoxSelect)
+            && out.feedback.point_unavailable.is_none()
         {
             let operation = match controls.mode {
                 BoneWeightMode::Direct => return,

@@ -1,9 +1,10 @@
 //! Ordered canvas geometry shared by Metal, D3D11 and the GPUI fallback.
 //! Coordinates and stroke widths are logical pixels, colors are straight RGBA.
 use anyhow::{Result, ensure};
+use std::sync::Arc;
 use zipzi_editor_core::{
-    CanvasGestureKind, GluePointState, OverlayBone, OverlaySnapshot, OverlayVertex,
-    OverlayVertexKind as K, ViewportPoint, canvas_style as style,
+    CanvasGestureKind, GluePointState, OverlayBone, OverlayGeometry, OverlaySnapshot,
+    OverlayVertex, OverlayVertexKind as K, ViewportPoint, canvas_style as style,
 };
 
 pub type Color = [f32; 4];
@@ -276,12 +277,35 @@ pub struct CanvasDrawList {
 #[derive(Default)]
 pub struct CanvasOverlayCache {
     cached: Option<(
-        OverlaySnapshot,
+        Arc<OverlayGeometry>,
+        BonePaintState,
         Point,
         CanvasPalette,
         CanvasOptions,
         std::sync::Arc<CanvasDrawList>,
     )>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BonePaintState {
+    rotating: bool,
+    translate: bool,
+    rotate: bool,
+    scale_x: bool,
+    scale_y: bool,
+}
+
+impl BonePaintState {
+    fn from_overlay(overlay: &OverlaySnapshot) -> Self {
+        let restrictions = &overlay.feedback.bone_handle_restrictions;
+        Self {
+            rotating: overlay.feedback.active_gesture == Some(CanvasGestureKind::Rotate),
+            translate: restrictions.translate.is_some(),
+            rotate: restrictions.rotate.is_some(),
+            scale_x: restrictions.scale_x.is_some(),
+            scale_y: restrictions.scale_y.is_some(),
+        }
+    }
 }
 impl CanvasOverlayCache {
     pub fn prepare(
@@ -291,19 +315,33 @@ impl CanvasOverlayCache {
         palette: CanvasPalette,
         options: CanvasOptions,
     ) -> Result<std::sync::Arc<CanvasDrawList>> {
-        if let Some((old, e, p, o, list)) = &self.cached {
-            if old == overlay && *e == extent && *p == palette && *o == options {
+        let bone = BonePaintState::from_overlay(overlay);
+        if let Some((old, b, e, p, o, list)) = &mut self.cached {
+            if *b == bone
+                && *e == extent
+                && *p == palette
+                && *o == options
+                && (Arc::ptr_eq(old, &overlay.geometry) || **old == *overlay.geometry)
+            {
+                *old = overlay.geometry.clone();
                 return Ok(list.clone());
             }
         }
         let capacity = self
             .cached
             .as_ref()
-            .map_or(0, |(_, _, _, _, list)| list.primitives.len());
+            .map_or(0, |(_, _, _, _, _, list)| list.primitives.len());
         let list = std::sync::Arc::new(CanvasDrawList::build(
             overlay, extent, palette, options, capacity,
         )?);
-        self.cached = Some((overlay.clone(), extent, palette, options, list.clone()));
+        self.cached = Some((
+            overlay.geometry.clone(),
+            bone,
+            extent,
+            palette,
+            options,
+            list.clone(),
+        ));
         Ok(list)
     }
 }

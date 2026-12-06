@@ -278,7 +278,7 @@ fn isolation_follows_the_selected_bone_branch() -> anyhow::Result<()> {
                 .mesh_visible(rig.members().next().unwrap().mesh_id().unwrap())
         );
         assert!(editor.present_frame(frame));
-        let bones = editor.overlay_for_viewport(binding).bones;
+        let bones = editor.overlay_for_viewport(binding).bones.clone();
         assert_eq!(bones.len(), if selected == &root_object { 2 } else { 1 });
         assert!(bones.iter().any(|bone| bone.selected));
         editor.dispatch(command)?;

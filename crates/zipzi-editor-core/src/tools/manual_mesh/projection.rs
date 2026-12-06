@@ -33,18 +33,26 @@ impl MeshProjection<'_> {
 }
 
 impl ManualMeshMode {
-    pub(super) fn projection<'a>(&self, frame: &'a CanvasFrame) -> Option<MeshProjection<'a>> {
+    pub(super) fn projection<'a>(
+        &self,
+        frame: &'a CanvasFrame,
+        source_view: bool,
+    ) -> Option<MeshProjection<'a>> {
         Some(MeshProjection {
             mesh: frame.geometry.mesh(&self.target.object.id)?,
-            merged: self.merged_positions(frame),
+            merged: self.merged_positions(frame, source_view),
             transform: frame.transform,
         })
     }
 
     /// Endpoints share one editing position, used for topology lines and picking.
     /// The source frame still owns their independent pre-Glue artwork positions.
-    fn merged_positions(&self, frame: &CanvasFrame) -> HashMap<VertexId, crate::ModelPoint> {
-        if self.source_view {
+    fn merged_positions(
+        &self,
+        frame: &CanvasFrame,
+        source_view: bool,
+    ) -> HashMap<VertexId, crate::ModelPoint> {
+        if source_view {
             return HashMap::new();
         }
         let mut result = HashMap::new();
@@ -96,8 +104,8 @@ impl ManualMeshMode {
         result
     }
 
-    pub(super) fn hit(&self, frame: &CanvasFrame, point: ViewportPoint) -> Hit {
-        self.nearest_hit(frame, point)
+    pub(super) fn hit(&self, frame: &CanvasFrame, point: ViewportPoint, source_view: bool) -> Hit {
+        self.nearest_hit(frame, point, source_view)
             .map_or(Hit::Empty, |(hit, _)| hit)
     }
 
@@ -105,9 +113,10 @@ impl ManualMeshMode {
         &self,
         frame: &CanvasFrame,
         point: ViewportPoint,
+        source_view: bool,
     ) -> Option<(Hit, f32)> {
         let topology = frame.geometry.topology.meshes.get(&self.target.object.id)?;
-        let projection = self.projection(frame)?;
+        let projection = self.projection(frame, source_view)?;
         let mesh = projection.mesh;
         if let Some((id, distance)) = mesh
             .vertices
@@ -157,8 +166,9 @@ impl ManualMeshMode {
         frame: &CanvasFrame,
         transform: ViewportTransform,
         region: &SelectionRegion<'_>,
+        source_view: bool,
     ) -> Vec<VertexId> {
-        let Some(projection) = self.projection(frame) else {
+        let Some(projection) = self.projection(frame, source_view) else {
             return Vec::new();
         };
         projection
@@ -173,11 +183,16 @@ impl ManualMeshMode {
             .collect()
     }
 
-    pub fn edge_at(&self, frame: &CanvasFrame, point: ViewportPoint) -> Option<ManualMeshEdge> {
-        if self.blocked.is_some() || self.dragging() {
+    pub fn edge_at(
+        &self,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+        source_view: bool,
+    ) -> Option<ManualMeshEdge> {
+        if self.blocked.is_some() {
             return None;
         }
-        match self.hit(frame, point) {
+        match self.hit(frame, point, source_view) {
             Hit::Edge(endpoints, kind @ (EdgeHitKind::Constraint | EdgeHitKind::Automatic)) => {
                 Some(ManualMeshEdge {
                     endpoints,
@@ -251,22 +266,29 @@ impl ManualMeshMode {
         projected.truncated
     }
 
-    pub fn overlay(&self, frame: &CanvasFrame, shift: bool, alt: bool) -> OverlaySnapshot {
+    pub fn overlay(
+        &self,
+        interaction: &ManualInteraction,
+        frame: &CanvasFrame,
+        shift: bool,
+        alt: bool,
+    ) -> OverlaySnapshot {
         let mut out = OverlaySnapshot::default();
-        if self
+        let source_view = interaction.source_view;
+        if interaction
             .edit_viewport
             .is_some_and(|id| id != frame.version.binding.viewport)
         {
             return out;
         }
         if let Some(reason) = &self.blocked {
-            out.target_label = Some(self.target.object.id.clone());
-            out.interaction_label = Some(reason.clone());
-            out.point_unavailable = Some(reason.clone());
-            out.unavailable = Some(reason.clone());
+            out.feedback.target_label = Some(self.target.object.id.clone());
+            out.feedback.interaction_label = Some(reason.clone());
+            out.feedback.point_unavailable = Some(reason.clone());
+            out.feedback.unavailable = Some(reason.clone());
             return out;
         }
-        let Some(projection) = self.projection(frame) else {
+        let Some(projection) = self.projection(frame, source_view) else {
             return out;
         };
         let Some(topology) = frame.geometry.topology.meshes.get(&self.target.object.id) else {
@@ -274,7 +296,7 @@ impl ManualMeshMode {
         };
         let mesh = projection.mesh;
         let truncated = self.append_topology_lines(frame, topology, &projection, &mut out);
-        if self.source_view {
+        if source_view {
             let corners = [
                 Vec2::new(0., 0.),
                 Vec2::new(1., 0.),
@@ -325,7 +347,7 @@ impl ManualMeshMode {
         let points = mesh
             .vertices
             .iter()
-            .filter(|(id, _)| self.source_view && self.target.glue_vertices.contains(id))
+            .filter(|(id, _)| source_view && self.target.glue_vertices.contains(id))
             .map(|(id, p)| crate::OverlayGluePoint {
                 position: frame.transform.to_viewport(*p),
                 state: crate::GluePointState::Editable,
@@ -339,31 +361,32 @@ impl ManualMeshMode {
             selected: false,
             hovered: false,
         });
-        out.manual_mesh_feedback = Some(match self.hover {
+        out.feedback.manual_mesh_feedback = Some(match self.hover {
             Hit::Vertex(_) => ManualMeshFeedback::Vertex,
             Hit::Edge(_, EdgeHitKind::Automatic) => ManualMeshFeedback::AutomaticEdge,
             Hit::Edge(..) => ManualMeshFeedback::FixedEdge,
             Hit::Empty => ManualMeshFeedback::Empty,
         });
-        out.manual_mesh_delete_unavailable =
+        out.feedback.manual_mesh_delete_unavailable =
             matches!(self.hover, Hit::Vertex(id) if self.target.glue_vertices.contains(&id));
-        out.selection_operation = match self.hover {
+        out.feedback.selection_operation = match self.hover {
             Hit::Vertex(id) if alt && self.selected.iter().all(|selected| *selected == id) => {
                 Some(crate::CanvasSelectionOperation::Remove)
             }
             Hit::Vertex(_) => None,
             _ => Some(SelectionOperation::from_modifiers(shift, alt).into()),
         };
-        if let Some(gesture) = &self.gesture {
-            out.active_gesture = Some(gesture.kind());
-            out.selection_operation = gesture.selection_operation();
+        if let Some(gesture) = &interaction.gesture {
+            out.feedback.active_gesture = Some(gesture.kind());
+            out.feedback.selection_operation = gesture.selection_operation();
             if let GestureKind::Delete(Hit::Vertex(id)) = gesture.kind {
-                out.manual_mesh_delete_unavailable = self.target.glue_vertices.contains(&id);
+                out.feedback.manual_mesh_delete_unavailable =
+                    self.target.glue_vertices.contains(&id);
             }
             gesture.selection_overlay(&mut out);
             match gesture.kind {
                 GestureKind::Create(Hit::Vertex(id)) | GestureKind::Connect(Hit::Vertex(id)) => {
-                    out.manual_mesh_feedback = Some(match self.hover {
+                    out.feedback.manual_mesh_feedback = Some(match self.hover {
                         Hit::Vertex(target) if target == id => ManualMeshFeedback::ConnectStart,
                         Hit::Vertex(_) => ManualMeshFeedback::ConnectVertex,
                         _ => ManualMeshFeedback::ConnectNewVertex,
@@ -387,7 +410,7 @@ impl ManualMeshMode {
                     }
                 }
                 GestureKind::Connect(Hit::Edge(_, EdgeHitKind::Automatic)) => {
-                    out.manual_mesh_feedback = Some(if gesture.moved {
+                    out.feedback.manual_mesh_feedback = Some(if gesture.moved {
                         ManualMeshFeedback::Cancelled
                     } else {
                         ManualMeshFeedback::FixEdge
@@ -396,22 +419,22 @@ impl ManualMeshMode {
                 _ => {}
             }
         }
-        out.target_label = Some(self.target.object.id.clone());
-        let tool = match self.gesture.as_ref().map(|gesture| &gesture.kind) {
+        out.feedback.target_label = Some(self.target.object.id.clone());
+        let tool = match interaction.gesture.as_ref().map(|gesture| &gesture.kind) {
             Some(GestureKind::Create(_) | GestureKind::Connect(_)) => ManualTool::Create,
             Some(GestureKind::Delete(_)) => ManualTool::Delete,
-            _ => self.tool,
+            _ => interaction.tool,
         };
-        out.interaction_label = Some(if truncated {
+        out.feedback.interaction_label = Some(if truncated {
             format!("Mesh Edit · {tool:?} · showing first 100000 edges")
         } else {
             format!("Mesh Edit · {tool:?}")
         });
         if let Some(reason) = &self.diagnostic {
-            out.interaction_label = Some(reason.clone());
-            out.point_unavailable = Some(reason.clone());
+            out.feedback.interaction_label = Some(reason.clone());
+            out.feedback.point_unavailable = Some(reason.clone());
         }
-        out.unavailable = self.diagnostic.clone();
+        out.feedback.unavailable = self.diagnostic.clone();
         out
     }
 }

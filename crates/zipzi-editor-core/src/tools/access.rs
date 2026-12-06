@@ -9,6 +9,7 @@ type Restriction = Arc<str>;
 
 pub(super) struct ObjectAccess {
     pub label: Option<String>,
+    pub blend_shape: bool,
     pub restriction: Option<Restriction>,
     pub on_edit_only: bool,
     pub selected_ids: HashSet<u32>,
@@ -108,6 +109,7 @@ impl EditAccess {
                     }
                     ObjectAccess {
                         label: Some(writable.label),
+                        blend_shape: writable.blend_shape,
                         restriction: None,
                         on_edit_only: true,
                         selected_ids: HashSet::new(),
@@ -116,6 +118,7 @@ impl EditAccess {
                 }
                 Ok(ControlDescription::ReadOnly(reason)) => ObjectAccess {
                     label: None,
+                    blend_shape: false,
                     restriction: Some(Arc::from(reason)),
                     on_edit_only: true,
                     selected_ids: HashSet::new(),
@@ -123,6 +126,7 @@ impl EditAccess {
                 },
                 Err(error) => ObjectAccess {
                     label: None,
+                    blend_shape: false,
                     restriction: Some(Arc::from(error.to_string())),
                     on_edit_only: false,
                     selected_ids: HashSet::new(),
@@ -416,7 +420,10 @@ mod tests {
         assert_eq!(overlays(&editor), before);
         let overlay = editor.overlay();
         assert!(overlay.vertices.iter().all(|v| !v.editable));
-        assert_eq!(editor.canvas_hover_hint(), overlay.point_unavailable);
+        assert_eq!(
+            editor.canvas_hover_hint(),
+            overlay.feedback.point_unavailable
+        );
 
         editor.execute(EditorCommand::SetObjectsLocked {
             objects: vec![ObjectRef::new(ObjectKind::Mesh, id(3))],
@@ -426,7 +433,7 @@ mod tests {
         let notice = editor.canvas_notice().unwrap();
         assert!(notice.contains("locked"));
         assert_eq!(overlays(&editor), before);
-        assert_eq!(editor.overlay().unavailable, Some(notice));
+        assert_eq!(editor.overlay().feedback.unavailable, Some(notice));
         editor.execute(EditorCommand::Undo)?;
         assert!(editor.canvas_notice().is_none());
         Ok(())
@@ -492,7 +499,14 @@ mod tests {
         show(&mut editor)?;
         let off_key = editor.overlay();
         assert!(off_key.vertices.iter().all(|v| !v.editable));
-        assert!(off_key.unavailable.as_deref().unwrap().contains("Pose"));
+        assert!(
+            off_key
+                .feedback
+                .unavailable
+                .as_deref()
+                .unwrap()
+                .contains("Pose")
+        );
         let blocked_builds = builds(&editor);
         editor.overlay();
         assert_eq!(builds(&editor), blocked_builds);

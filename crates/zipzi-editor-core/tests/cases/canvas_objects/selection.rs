@@ -35,6 +35,7 @@ fn select_and_lasso_keep_the_selected_vertex_through_move_history() -> anyhow::R
             editor
                 .overlay()
                 .vertices
+                .clone()
                 .into_iter()
                 .filter(|v| v.selected)
                 .map(|v| v.id)
@@ -91,7 +92,7 @@ fn mesh_regeneration_history_discards_selection_of_reused_vertex_ids() -> anyhow
         assert!(editor.overlay().vertices.iter().any(|v| v.selected));
         editor.execute(command)?;
         shown(&mut editor)?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         assert_eq!(vertices.len(), vertex_count);
         assert!(vertices.iter().all(|v| !v.selected));
     }
@@ -115,7 +116,7 @@ fn select_all_selects_editable_components_without_history_or_evaluation() -> any
         let evaluations = editor.evaluation_count();
         for _ in 0..2 {
             editor.dispatch(editor.command(CommandId::SelectAll))?;
-            let vertices = editor.overlay().vertices;
+            let vertices = editor.overlay().vertices.clone();
             assert_eq!(vertices.len(), 4);
             assert!(vertices.iter().all(|v| v.selected && v.editable));
         }
@@ -192,7 +193,7 @@ fn select_all_warp_controls_share_one_surface_and_rejects_stale_targets() -> any
     let (mut editor, _dir, _object, _) = bound_deformer_editor(false, false)?;
     shown(&mut editor)?;
     editor.dispatch(editor.command(CommandId::SelectAll))?;
-    let vertices = editor.overlay().vertices;
+    let vertices = editor.overlay().vertices.clone();
     assert!(!vertices.is_empty());
     assert!(vertices.iter().all(|v| v.selected && v.editable));
     let command = editor.command(CommandId::SelectAll);
@@ -213,7 +214,7 @@ fn selection_tools_share_region_modifiers_and_option_click_subtraction() -> anyh
     for tool in [ToolId::Select, ToolId::Lasso] {
         let (mut editor, _dir) = setup()?;
         editor.execute(EditorCommand::SetTool(tool))?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         let objects = editor.document().unwrap().context().selections.clone();
         let positions = editor.document().unwrap().selected_vertex_positions();
         let evaluations = editor.evaluation_count();
@@ -237,6 +238,7 @@ fn selection_tools_share_region_modifiers_and_option_click_subtraction() -> anyh
             editor
                 .overlay()
                 .vertices
+                .clone()
                 .into_iter()
                 .filter(|v| v.selected)
                 .map(|v| v.id)
@@ -774,8 +776,8 @@ fn bound_mesh_is_selectable_and_edits_only_a_stored_keyform() -> anyhow::Result<
         value: 0.5,
     })?;
     shown(&mut editor)?;
-    let hint = editor.overlay().unavailable.unwrap();
-    assert!(editor.overlay().unavailable_on_edit_only);
+    let hint = editor.overlay().feedback.unavailable.unwrap();
+    assert!(editor.overlay().feedback.unavailable_on_edit_only);
     assert!(editor.overlay().vertices.iter().all(|v| !v.editable));
     assert!(hint.contains("stored keyform"));
     assert!(hint.contains("\"Pose\" (0.5)"));
@@ -788,7 +790,7 @@ fn assert_read_only_points_cannot_be_selected(editor: &mut Editor) -> anyhow::Re
     let objects = editor.document().unwrap().context().selections.clone();
     for tool in [ToolId::Select, ToolId::Lasso] {
         editor.execute(EditorCommand::SetTool(tool))?;
-        let vertices = editor.overlay().vertices;
+        let vertices = editor.overlay().vertices.clone();
         assert!(!vertices.is_empty());
         assert!(vertices.iter().all(|v| !v.editable));
         for shift in [false, true] {
@@ -1058,6 +1060,7 @@ fn glue_drag_keeps_last_valid_preview_when_inverse_cannot_continue() -> anyhow::
     assert!(
         editor
             .overlay()
+            .feedback
             .interaction_label
             .as_deref()
             .is_some_and(|s| s.contains("finite"))

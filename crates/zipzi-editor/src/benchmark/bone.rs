@@ -227,7 +227,7 @@ fn grips(
     let (Some(ring), Some([edge, ..])) = (overlay.bone_ring, overlay.bone_scale_edges) else {
         return None;
     };
-    let restrictions = &overlay.bone_handle_restrictions;
+    let restrictions = &overlay.feedback.bone_handle_restrictions;
     if restrictions.translate.is_some()
         || restrictions.rotate.is_some()
         || restrictions.scale_x.is_some()
@@ -378,7 +378,7 @@ async fn run_modeling_drags(
         let capture = view.update_in(cx, |view, _, _| -> anyhow::Result<_> {
             ensure!(
                 view.feedback.error.is_none()
-                    && view.editor.overlay().active_gesture == Some(drag.gesture),
+                    && view.editor.overlay().feedback.active_gesture == Some(drag.gesture),
                 "mode {} did not capture the intended bone grip: {:?}",
                 drag.mode,
                 view.feedback.error

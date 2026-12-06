@@ -338,10 +338,13 @@ fn modeling_chain_tool_draws_segments_and_properties_reparents_a_bone(cx: &mut T
                 );
                 let overlay = h.view.read(cx).editor.overlay();
                 if keys == modifiers {
-                    assert_eq!(overlay.hovered_object_label.as_deref(), Some("Rectangle"));
+                    assert_eq!(
+                        overlay.feedback.hovered_object_label.as_deref(),
+                        Some("Rectangle")
+                    );
                     assert!(!overlay.hover_lines.is_empty());
                 } else {
-                    assert!(overlay.hovered_object_label.is_none());
+                    assert!(overlay.feedback.hovered_object_label.is_none());
                     assert!(overlay.hover_lines.is_empty());
                 }
             }

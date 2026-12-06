@@ -103,7 +103,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
             .within("parts-tree-panel")
             .click(format!("parts-lock-{mesh}"), cx);
         harness.view.read_with(cx, |view, _| {
-            let vertices = view.editor.overlay().vertices;
+            let vertices = view.editor.overlay().vertices.clone();
             assert!(!vertices.is_empty());
             assert!(vertices.iter().all(|vertex| !vertex.editable));
             assert!(

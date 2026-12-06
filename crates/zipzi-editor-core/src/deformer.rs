@@ -575,7 +575,7 @@ impl crate::Document {
             .ok_or_else(|| anyhow::anyhow!("Deformer is unavailable"))?;
         let b = crate::picking::bounds(control.points.iter().copied())
             .ok_or_else(|| anyhow::anyhow!("Deformer has no points"))?;
-        let change = if target.rotation {
+        let change = if target.is_rotation() {
             ControlChange::Rotation {
                 angle: adjustment.angle,
                 scale: adjustment.scale,

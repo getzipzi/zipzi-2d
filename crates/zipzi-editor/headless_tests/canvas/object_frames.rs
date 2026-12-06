@@ -52,7 +52,7 @@ fn move_icon_keeps_frame_hover_drag_and_undo_working(cx: &mut TestAppContext) {
             .read(cx)
             .editor
             .overlay()
-            .handles
+            .handles.clone()
             .into_iter()
             .find(|h| h.movement)
             .unwrap()
@@ -63,7 +63,7 @@ fn move_icon_keeps_frame_hover_drag_and_undo_working(cx: &mut TestAppContext) {
         assert!((icon.center().y - expected.y).as_f32().abs() <= 0.5);
         window.hover(("canvas-move-handle", 0usize), cx);
         assert_eq!(
-            h.view.read(cx).editor.overlay().active_handle,
+            h.view.read(cx).editor.overlay().feedback.active_handle,
             Some(DeformerHandle::Move)
         );
         window.drag(icon.center(), icon.center() + point(px(12.), px(-8.)), cx);
@@ -185,7 +185,7 @@ fn rotation_deformer_cursor_uses_bone_normal_during_hover_and_capture(cx: &mut T
             let check = |window: &gpui_kit::Window, cx: &gpui_kit::App| {
                 let view = h.view.read(cx);
                 assert_eq!(
-                    view.editor.overlay().active_control_kind,
+                    view.editor.overlay().feedback.active_control_kind,
                     Some(zipzi_editor_core::ControlKind::Rotation)
                 );
                 let surface = view
@@ -315,7 +315,14 @@ fn command_rotation_drag_keeps_child_artwork_fixed_through_native_events(cx: &mu
             .to_platform_input(),
             cx,
         );
-        assert!(h.view.read(cx).editor.overlay().deformer_keep_children);
+        assert!(
+            h.view
+                .read(cx)
+                .editor
+                .overlay()
+                .feedback
+                .deformer_keep_children
+        );
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -500,8 +507,11 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
             assert!(
                 (b.y - center.y - (a.y - center.y) * 1.24).abs() < 0.002,
                 "{a:?} -> {b:?}, center={center:?}, state={:?}",
-                h.view
-                    .read_with(cx, |view, _| view.editor.overlay().interaction_label)
+                h.view.read_with(cx, |view, _| view
+                    .editor
+                    .overlay()
+                    .feedback
+                    .interaction_label)
             );
         }
         cx.update_window(h.window, |_, window, cx| {

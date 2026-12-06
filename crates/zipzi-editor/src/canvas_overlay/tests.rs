@@ -79,14 +79,18 @@ fn editing_states_keep_control_marker_sizes_at_screen_scale() {
             for hovered in [false, true] {
                 for editable in [false, true] {
                     let recorder = record(&OverlaySnapshot {
-                        vertices: vec![OverlayVertex {
-                            id: 0,
-                            position: ViewportPoint { x: 20., y: 20. },
-                            selected,
-                            hovered,
-                            editable,
-                            kind,
-                        }],
+                        geometry: zipzi_editor_core::OverlayGeometry {
+                            vertices: vec![OverlayVertex {
+                                id: 0,
+                                position: ViewportPoint { x: 20., y: 20. },
+                                selected,
+                                hovered,
+                                editable,
+                                kind,
+                            }],
+                            ..Default::default()
+                        }
+                        .into(),
                         ..Default::default()
                     });
                     let [quad] = recorder.quads.as_slice() else {
@@ -110,19 +114,23 @@ fn editing_states_keep_control_marker_sizes_at_screen_scale() {
 #[test]
 fn thousands_of_markers_share_a_layer_and_keep_emphasized_controls_last() {
     let overlay = OverlaySnapshot {
-        vertices: (0..5000)
-            .map(|i| OverlayVertex {
-                id: i,
-                kind: OverlayVertexKind::Mesh,
-                position: ViewportPoint {
-                    x: 10. + (i % 100) as f32 * 3.,
-                    y: 10. + (i / 100) as f32 * 3.,
-                },
-                selected: i % 2 == 0,
-                hovered: false,
-                editable: true,
-            })
-            .collect(),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            vertices: (0..5000)
+                .map(|i| OverlayVertex {
+                    id: i,
+                    kind: OverlayVertexKind::Mesh,
+                    position: ViewportPoint {
+                        x: 10. + (i % 100) as f32 * 3.,
+                        y: 10. + (i / 100) as f32 * 3.,
+                    },
+                    selected: i % 2 == 0,
+                    hovered: false,
+                    editable: true,
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let recorder = record(&overlay);

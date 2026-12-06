@@ -241,7 +241,7 @@ impl CanvasBone {
                 .err()
                 .map(|e| e.to_string())
         };
-        overlay.bone_handle_restrictions = BoneHandleRestrictions {
+        overlay.feedback.bone_handle_restrictions = BoneHandleRestrictions {
             translate: reason(BoneHandle::Joint),
             rotate: reason(BoneHandle::Rotation),
             scale_x: reason(BoneHandle::ScaleX),
@@ -331,7 +331,7 @@ impl BoneHandle {
         for bone in &mut out.bones {
             bone.hovered = false;
         }
-        let restrictions = &out.bone_handle_restrictions;
+        let restrictions = &out.feedback.bone_handle_restrictions;
         let restriction = match self {
             Self::Joint => &restrictions.translate,
             Self::Rotation => &restrictions.rotate,
@@ -339,13 +339,13 @@ impl BoneHandle {
             Self::ScaleX => &restrictions.scale_x,
             Self::ScaleY(_) => &restrictions.scale_y,
         };
-        out.point_unavailable = restriction.clone();
-        out.bone_handle_hint = Some(if restriction.is_some() {
+        out.feedback.point_unavailable = restriction.clone();
+        out.feedback.bone_handle_hint = Some(if restriction.is_some() {
             CanvasGestureKind::Unavailable
         } else {
             self.gesture()
         });
-        out.active_handle_radians = angle;
+        out.feedback.active_handle_radians = angle;
     }
 
     pub(super) fn gesture(self) -> CanvasGestureKind {

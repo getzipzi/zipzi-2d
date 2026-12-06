@@ -342,7 +342,7 @@ fn imported_bones_normalize_coordinate_units_and_keep_zoom_picking_and_pose_scal
                     .any(|c| c.object == *object)
             );
         }
-        for bone in editor.overlay().rotation_bones {
+        for bone in &editor.overlay().rotation_bones {
             assert!((bone.scale - zoom).abs() < 0.001);
             assert!(((bone.points[1].x - bone.points[3].x).abs() - 16. * zoom).abs() < 0.001);
         }
@@ -584,8 +584,25 @@ fn scaling_bone_and_handles_follow_each_presented_frame_in_every_viewport() -> a
                 assert!((a.x - b.x).hypot(a.y - b.y) < 0.001, "{a:?} vs {b:?}");
             };
             near(overlay.handles[0].position, gizmo.handles[0].1);
-            assert_eq!(overlay.rotation_lines.len(), gizmo.outline.len());
-            for ((a, b), (c, d)) in overlay.rotation_lines.into_iter().zip(gizmo.outline) {
+            assert_eq!(
+                overlay
+                    .rotation_bones
+                    .iter()
+                    .filter(|bone| bone.selected)
+                    .flat_map(OverlayRotationBone::outline)
+                    .collect::<Vec<_>>()
+                    .len(),
+                gizmo.outline.len()
+            );
+            for ((a, b), (c, d)) in overlay
+                .rotation_bones
+                .iter()
+                .filter(|bone| bone.selected)
+                .flat_map(OverlayRotationBone::outline)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .zip(gizmo.outline)
+            {
                 near(a, c);
                 near(b, d);
             }
@@ -658,7 +675,7 @@ fn command_rotation_controls_keep_children_fixed_and_cancel_return_and_undo_rest
                         left_down: true,
                     },
                 )?;
-                assert!(editor.overlay().deformer_keep_children);
+                assert!(editor.overlay().feedback.deformer_keep_children);
                 for (shift, alt) in [(true, false), (true, true), (false, false)] {
                     pointer_input(&mut editor, CanvasInput::ModifiersChanged { shift, alt })?;
                     let after = shown(&mut editor)?;
@@ -935,16 +952,34 @@ fn rotation_controls_keep_plain_hover_and_drag_overlays_with_matching_scale_geom
     for point in [gizmo.center, tip, gizmo.handles[0].1, start] {
         editor.hover_canvas(frame.version.binding, Some(point))?;
         let hovered = editor.overlay();
-        assert!(hovered.active_handle.is_some() || hovered.active_component.is_some());
+        assert!(
+            hovered.feedback.active_handle.is_some() || hovered.feedback.active_component.is_some()
+        );
         if point == gizmo.center {
             assert!(hovered.vertices.iter().any(|v| v.hovered));
         } else if point == tip {
             assert!(hovered.handles.iter().any(|h| h.hovered));
         }
         assert!(hovered.deformers.iter().all(|d| !d.hovered));
-        assert_eq!(hovered.rotation_lines, baseline.rotation_lines);
+        assert_eq!(
+            hovered
+                .rotation_bones
+                .iter()
+                .filter(|bone| bone.selected)
+                .flat_map(OverlayRotationBone::outline)
+                .collect::<Vec<_>>(),
+            baseline
+                .rotation_bones
+                .iter()
+                .filter(|bone| bone.selected)
+                .flat_map(OverlayRotationBone::outline)
+                .collect::<Vec<_>>()
+        );
     }
-    assert_eq!(editor.overlay().active_handle, Some(DeformerHandle::Rotate));
+    assert_eq!(
+        editor.overlay().feedback.active_handle,
+        Some(DeformerHandle::Rotate)
+    );
     let center = gizmo.center;
     let end = ViewportPoint {
         x: center.x - (start.y - center.y),
@@ -968,10 +1003,31 @@ fn rotation_controls_keep_plain_hover_and_drag_overlays_with_matching_scale_geom
     )?;
     shown(&mut editor)?;
     let overlay = editor.overlay();
-    assert_eq!(overlay.rotation_lines.len(), baseline.rotation_lines.len());
+    assert_eq!(
+        overlay
+            .rotation_bones
+            .iter()
+            .filter(|bone| bone.selected)
+            .flat_map(OverlayRotationBone::outline)
+            .collect::<Vec<_>>()
+            .len(),
+        baseline
+            .rotation_bones
+            .iter()
+            .filter(|bone| bone.selected)
+            .flat_map(OverlayRotationBone::outline)
+            .collect::<Vec<_>>()
+            .len()
+    );
     assert_eq!(overlay.guide_lines, baseline.guide_lines);
     assert_eq!(overlay.gizmo_lines, baseline.gizmo_lines);
-    assert!(overlay.interaction_label.unwrap().contains("90.0°"));
+    assert!(
+        overlay
+            .feedback
+            .interaction_label
+            .unwrap()
+            .contains("90.0°")
+    );
     pointer_input(&mut editor, CanvasInput::Cancel)?;
     let frame = shown(&mut editor)?;
     assert!((bone_length(&frame, &object) - initial_radius).abs() < 0.001);
@@ -1044,7 +1100,7 @@ fn alt_rotation_tip_length_is_pose_independent_captured_and_one_undo_step() -> a
     let history = editor.document().unwrap().history_lengths();
     editor.hover_canvas(original.version.binding, Some(start))?;
     editor.update_canvas_modifiers(original.version.binding, false, true, false)?;
-    assert!(editor.overlay().rotation_length_adjusting);
+    assert!(editor.overlay().feedback.rotation_length_adjusting);
     assert!(!editor.overlay().handles[0].selected);
     for finish in 0..3 {
         pointer_input(
@@ -1075,9 +1131,9 @@ fn alt_rotation_tip_length_is_pose_independent_captured_and_one_undo_step() -> a
         assert!(
             (bone_length(&frame, &object) - bone_length(&original, &object) * 1.5).abs() < 0.001
         );
-        assert!(editor.overlay().rotation_length_adjusting);
+        assert!(editor.overlay().feedback.rotation_length_adjusting);
         assert_eq!(
-            editor.overlay().active_gesture,
+            editor.overlay().feedback.active_gesture,
             Some(CanvasGestureKind::BoneLength)
         );
         assert!(!editor.overlay().handles[0].selected);
@@ -1173,7 +1229,7 @@ fn rotation_tip_scale_ignores_perpendicular_motion_and_keeps_the_press_operation
         },
     )?;
     assert_eq!(
-        editor.overlay().active_gesture,
+        editor.overlay().feedback.active_gesture,
         Some(CanvasGestureKind::Scale)
     );
     let end = ViewportPoint {

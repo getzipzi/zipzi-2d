@@ -97,7 +97,7 @@ pub(crate) fn positions_with(
     let mut requested = Vec::new();
     let mut destinations = Vec::new();
     for (target_index, target) in targets.iter().enumerate() {
-        let Some(mesh) = &target.mesh else {
+        let Some(mesh) = target.mesh() else {
             continue;
         };
         for (slot, &id) in target.ids.iter().enumerate() {
@@ -113,7 +113,7 @@ pub(crate) fn positions_with(
             destinations.push((target_index, slot));
         }
     }
-    let mesh_target = targets.iter().find_map(|t| t.mesh.as_ref());
+    let mesh_target = targets.iter().find_map(|t| t.mesh());
     let solved = if let Some(mesh) = mesh_target.filter(|m| !m.original_points) {
         mesh.glue.solve(&requested)?
     } else {
@@ -125,7 +125,7 @@ pub(crate) fn positions_with(
         .fold(0_f32, f32::max);
     let mut by_target = vec![Vec::new(); targets.len()];
     for ((target, slot), delta) in destinations.into_iter().zip(solved) {
-        let mesh = targets[target].mesh.as_ref().unwrap();
+        let mesh = targets[target].mesh().unwrap();
         ensure!(
             delta.x.hypot(delta.y) / mesh.weight <= max_requested * (1. / MIN_GAIN) as f32 + 0.001,
             "Combined Glue and BlendShape influence is too weak at vertex {}: adjust the constraint or use Edit original points",
@@ -134,7 +134,11 @@ pub(crate) fn positions_with(
         by_target[target].push((slot, delta));
     }
     let mut mesh_positions = HashMap::new();
-    for (index, target) in targets.iter().enumerate().filter(|(_, t)| t.mesh.is_some()) {
+    for (index, target) in targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.mesh().is_some())
+    {
         mesh_positions.insert(index, target.mesh_positions(&by_target[index])?);
     }
     Ok(mesh_positions)

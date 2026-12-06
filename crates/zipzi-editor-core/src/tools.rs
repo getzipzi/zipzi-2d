@@ -35,9 +35,10 @@ use zipzi_core::state::DocumentState;
 
 pub use overlay::{
     BoneHandleRestrictions, BoneTransformRing, CanvasGestureKind, CanvasSelectionOperation,
-    GluePointState, OverlayBone, OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayHandle,
-    OverlayMeshStyle, OverlayRotationBone, OverlaySelectionBrush, OverlaySelectionWeights,
-    OverlaySnapshot, OverlayVertex, OverlayVertexKind,
+    GluePointState, OverlayBone, OverlayDeformer, OverlayGeometry, OverlayGlue, OverlayGluePoint,
+    OverlayHandle, OverlayInteractionFeedback, OverlayMeshStyle, OverlayRotationBone,
+    OverlaySelectionBrush, OverlaySelectionWeights, OverlaySnapshot, OverlayVertex,
+    OverlayVertexKind,
 };
 
 pub(crate) const SELECTION_DRAG_DISTANCE: f32 = 3.;
@@ -498,10 +499,10 @@ impl ToolController {
         self.manual.as_ref().is_some_and(|mode| mode.editable())
     }
     pub fn manual_tool(&self) -> Option<ManualTool> {
-        self.manual.as_ref().map(|mode| mode.tool)
+        self.manual.as_ref().map(|mode| mode.tool())
     }
     pub fn manual_target(&self) -> Option<&crate::ManualMeshTarget> {
-        self.manual.as_ref().map(|mode| &mode.target)
+        self.manual.as_ref().map(|mode| mode.target())
     }
     pub fn manual_targets(&self) -> Vec<crate::ManualMeshTarget> {
         self.manual
@@ -562,12 +563,12 @@ impl ToolController {
         self.manual.as_ref()?.edge_at(frame, point)
     }
     pub(crate) fn manual_viewport(&self) -> Option<crate::ViewportId> {
-        self.manual.as_ref().and_then(|m| m.edit_viewport)
+        self.manual.as_ref().and_then(|m| m.edit_viewport())
     }
     pub(crate) fn manual_uv_plane(&self, viewport: crate::ViewportId) -> bool {
         self.manual
             .as_ref()
-            .is_some_and(|m| m.source_view && m.edit_viewport == Some(viewport))
+            .is_some_and(|m| m.source_view() && m.edit_viewport() == Some(viewport))
     }
     pub(crate) fn bind_manual_viewport(&mut self, viewport: crate::ViewportId) {
         if let Some(m) = &mut self.manual {
@@ -575,11 +576,11 @@ impl ToolController {
         }
     }
     pub fn manual_source_view(&self) -> bool {
-        self.manual.as_ref().is_some_and(|mode| mode.source_view)
+        self.manual.as_ref().is_some_and(|mode| mode.source_view())
     }
     pub fn toggle_manual_source_view(&mut self) {
         if let Some(mode) = &mut self.manual {
-            mode.source_view = !mode.source_view;
+            mode.toggle_source_view();
         }
     }
     pub fn refresh_manual_source(&mut self, document: &Document) -> anyhow::Result<()> {
@@ -591,8 +592,7 @@ impl ToolController {
     pub fn after_manual_generation(&mut self, document: &Document) -> anyhow::Result<()> {
         if let Some(mode) = &mut self.manual {
             mode.refresh_source(document)?;
-            mode.selected.clear();
-            mode.selected_edge = None;
+            mode.clear_active_selection();
         }
         Ok(())
     }

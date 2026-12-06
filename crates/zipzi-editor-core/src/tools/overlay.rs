@@ -1,5 +1,6 @@
 //! Overlay data and construction from the displayed scene and current gesture.
 use super::{CanvasFrame, ToolController};
+use crate::picking::ControlDisplayMode;
 use crate::{
     ComponentRef, ControlKind, Document, HitTarget, ModelPoint, ObjectKind, ObjectRef,
     ViewportPoint,
@@ -63,6 +64,11 @@ pub struct OverlayRotationBone {
     pub selected: bool,
     pub hovered: bool,
 }
+impl OverlayRotationBone {
+    pub fn outline(&self) -> [(ViewportPoint, ViewportPoint); 4] {
+        std::array::from_fn(|i| (self.points[i], self.points[(i + 1) % 4]))
+    }
+}
 /// Glue endpoints and the selectable binding controls shown during Mesh Edit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverlayGlue {
@@ -104,19 +110,29 @@ pub struct BoneHandleRestrictions {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OverlaySnapshot {
-    /// The operation owned by this viewport's captured gesture, independent of live keys.
-    pub active_gesture: Option<CanvasGestureKind>,
-    /// Actual selection semantics; captured operations keep their press-time value.
-    pub selection_operation: Option<CanvasSelectionOperation>,
+    pub geometry: std::sync::Arc<OverlayGeometry>,
+    pub feedback: OverlayInteractionFeedback,
+}
+
+impl std::ops::Deref for OverlaySnapshot {
+    type Target = OverlayGeometry;
+
+    fn deref(&self) -> &Self::Target {
+        &self.geometry
+    }
+}
+
+impl std::ops::DerefMut for OverlaySnapshot {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        std::sync::Arc::make_mut(&mut self.geometry)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OverlayGeometry {
     pub selection_weights: Option<OverlaySelectionWeights>,
     /// Brush footprint in viewport logical pixels, shared by painting and inflation.
     pub selection_brush: Option<OverlaySelectionBrush>,
-    pub brush_mode: super::BrushMode,
-    /// Name of the object beneath the pointer in this presented viewport.
-    pub hovered_object_label: Option<String>,
-    pub manual_mesh_feedback: Option<super::ManualMeshFeedback>,
-    /// Referenced Glue endpoints can move and connect, but cannot be deleted.
-    pub manual_mesh_delete_unavailable: bool,
     pub vertices: Vec<OverlayVertex>,
     /// Per-mesh ownership colors in a multi-mesh topology editing session.
     pub mesh_styles: Vec<OverlayMeshStyle>,
@@ -126,14 +142,11 @@ pub struct OverlaySnapshot {
     /// Selected mesh and group boundaries.
     pub accent_lines: Vec<(ViewportPoint, ViewportPoint)>,
     pub hover_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    pub constraint_labels: Vec<(ViewportPoint, String)>,
-    pub constraint_captured: bool,
     pub reference_lines: Vec<(ViewportPoint, ViewportPoint)>,
     /// Source image extent, distinct from editable mesh topology.
     pub image_bounds: Vec<(ViewportPoint, ViewportPoint)>,
     pub deformers: Vec<OverlayDeformer>,
     pub glues: Vec<OverlayGlue>,
-    pub glue_labels: Vec<super::OverlayGlueLabel>,
     pub glue_weights: Vec<super::OverlayGlueWeight>,
     pub glue_weight_meshes: Vec<super::OverlayGlueWeightMesh>,
     pub glue_weight_opacity: f32,
@@ -145,10 +158,47 @@ pub struct OverlaySnapshot {
     pub marquee: Option<(ViewportPoint, ViewportPoint)>,
     /// Sampled freehand path, including the current pointer position.
     pub lasso: Vec<ViewportPoint>,
+    /// Local scale frame in end, upper side, lower side order.
+    pub bone_scale_edges: Option<[(ViewportPoint, ViewportPoint); 3]>,
+    /// Setup length grip position and editability.
+    pub bone_length_handle: Option<(ViewportPoint, bool)>,
+    /// Topmost transform ring around the selected bone in logical viewport pixels.
+    pub bone_ring: Option<BoneTransformRing>,
+    pub gizmo_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    /// Bezier curves remain a backdrop to the stronger tangent controls.
+    pub bezier_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    pub bezier_tangents: Vec<(ViewportPoint, ViewportPoint)>,
+    /// Outer Warp transform frame, distinct from its lattice and Bezier tangents.
+    pub warp_frame_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    pub bones: Vec<OverlayBone>,
+    /// From each visible child root to its visible parent tip in Create Bones.
+    pub bone_parent_links: Vec<(ViewportPoint, ViewportPoint)>,
+    pub rotation_bones: Vec<OverlayRotationBone>,
+    pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
+    pub handles: Vec<OverlayHandle>,
+    pub origin_crosshair: Option<ViewportPoint>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OverlayInteractionFeedback {
+    /// The operation owned by this viewport's captured gesture, independent of live keys.
+    pub active_gesture: Option<CanvasGestureKind>,
+    /// Actual selection semantics; captured operations keep their press-time value.
+    pub selection_operation: Option<CanvasSelectionOperation>,
+    pub brush_mode: super::BrushMode,
+    /// Name of the object beneath the pointer in this presented viewport.
+    pub hovered_object_label: Option<String>,
+    pub manual_mesh_feedback: Option<super::ManualMeshFeedback>,
+    /// Referenced Glue endpoints can move and connect, but cannot be deleted.
+    pub manual_mesh_delete_unavailable: bool,
+    pub constraint_labels: Vec<(ViewportPoint, String)>,
+    pub constraint_captured: bool,
+    pub glue_labels: Vec<super::OverlayGlueLabel>,
     pub unavailable: Option<String>,
     /// Surface this restriction only after an edit attempt, not during pose previews.
     pub unavailable_on_edit_only: bool,
     pub target_label: Option<String>,
+    pub blend_shape_target: bool,
     /// Zero denotes the whole Warp; a positive count denotes the selected controls.
     pub warp_transform_points: Option<usize>,
     pub warp_frame_adjusting: bool,
@@ -162,35 +212,14 @@ pub struct OverlaySnapshot {
     pub point_unavailable: Option<String>,
     /// Operation available at the pointer on the selected bone.
     pub bone_handle_hint: Option<CanvasGestureKind>,
-    /// Local scale frame in end, upper side, lower side order.
-    pub bone_scale_edges: Option<[(ViewportPoint, ViewportPoint); 3]>,
     pub bone_handle_restrictions: BoneHandleRestrictions,
-    /// Setup length grip position and editability.
-    pub bone_length_handle: Option<(ViewportPoint, bool)>,
-    /// Topmost transform ring around the selected bone in logical viewport pixels.
-    pub bone_ring: Option<BoneTransformRing>,
-    pub gizmo_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    /// Bezier curves remain a backdrop to the stronger tangent controls.
-    pub bezier_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    pub bezier_tangents: Vec<(ViewportPoint, ViewportPoint)>,
-    /// Outer Warp transform frame, distinct from its lattice and Bezier tangents.
-    pub warp_frame_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    /// Selected bone outlines use a stronger stroke.
-    pub rotation_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    pub bones: Vec<OverlayBone>,
-    /// From each visible child root to its visible parent tip in Create Bones.
-    pub bone_parent_links: Vec<(ViewportPoint, ViewportPoint)>,
-    pub rotation_bones: Vec<OverlayRotationBone>,
     pub rotation_length_adjusting: bool,
-    pub guide_lines: Vec<(ViewportPoint, ViewportPoint)>,
-    pub handles: Vec<OverlayHandle>,
     pub interaction_label: Option<String>,
     pub pose_label: Option<String>,
     pub pose_handle_label: Option<(ViewportPoint, String)>,
     pub active_handle: Option<crate::DeformerHandle>,
     /// A component under the pointer, or captured by the current edit.
     pub active_component: Option<ComponentRef>,
-    pub origin_crosshair: Option<ViewportPoint>,
 }
 /// Actual captured canvas operations. Rendering clients choose their own cursor artwork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,7 +388,7 @@ impl ToolController {
     /// Status queries share the edit capabilities, without producing screen geometry.
     pub(crate) fn notice(&self, document: &Document, frame: &CanvasFrame) -> Option<String> {
         if let Some(manual) = &self.manual {
-            return manual.diagnostic.clone();
+            return manual.diagnostic().map(str::to_owned);
         }
         if self.active == super::ToolId::Glue {
             return self
@@ -458,7 +487,13 @@ impl ToolController {
         .then(|| self.bone_weight_controls(document))
         .flatten();
         let visibility = self.deformer_visibility_for(frame);
-        let warp_selection = self.warp_selection_gizmo(document, frame);
+        let deformer_handles = !matches!(
+            self.active,
+            super::ToolId::BrushSelect | super::ToolId::BoneWeights
+        );
+        let warp_selection = deformer_handles
+            .then(|| self.warp_selection_gizmo(document, frame))
+            .flatten();
         let selection = self.overlay_selection(document, scene);
         let selection = selection.as_ref();
         let hovered_target = self
@@ -466,12 +501,19 @@ impl ToolController {
             .clone()
             .filter(|_| self.hovered_binding == Some(frame.version.binding));
         let mut out = OverlaySnapshot {
-            editing_bone_weights: self.active == super::ToolId::BoneWeights,
-            active_gesture: self
-                .gesture
-                .as_ref()
-                .filter(|g| g.press().version.binding == frame.version.binding)
-                .map(super::gesture::Gesture::kind),
+            geometry: crate::OverlayGeometry {
+                editing_bone_weights: self.active == super::ToolId::BoneWeights,
+                ..Default::default()
+            }
+            .into(),
+            feedback: crate::OverlayInteractionFeedback {
+                active_gesture: self
+                    .gesture
+                    .as_ref()
+                    .filter(|g| g.press().version.binding == frame.version.binding)
+                    .map(super::gesture::Gesture::kind),
+                ..Default::default()
+            },
             ..Default::default()
         };
         if (self.active == super::ToolId::Select
@@ -551,7 +593,7 @@ impl ToolController {
                 chain.add_parent_links(frame, &endpoints, &mut out);
             }
         }
-        out.glue_labels = self.glue_labels(document, frame);
+        out.feedback.glue_labels = self.glue_labels(document, frame);
         if self.active == super::ToolId::Glue {
             let model = document.model();
             if let Some(glue) =
@@ -561,9 +603,10 @@ impl ToolController {
                     .glue_paint_controls(document, Some(frame))
                     .and_then(|controls| controls.diagnostic)
                 {
-                    out.point_unavailable = Some(reason.message);
+                    out.feedback.point_unavailable = Some(reason.message);
                 }
                 if out
+                    .feedback
                     .glue_labels
                     .iter()
                     .any(|label| label.object.id == glue.id)
@@ -600,15 +643,16 @@ impl ToolController {
             out.selection_brush =
                 self.brush_footprint(frame, settings, operation)
                     .filter(|brush| {
-                        out.point_unavailable.is_none()
+                        out.feedback.point_unavailable.is_none()
                             && super::glue::active_glue(document).is_some()
                             && !out
+                                .feedback
                                 .glue_labels
                                 .iter()
                                 .any(|label| label.hit(brush.position))
                     });
         }
-        out.selection_operation = if let Some(gesture) = self
+        out.feedback.selection_operation = if let Some(gesture) = self
             .gesture
             .as_ref()
             .filter(|g| g.press().version.binding == frame.version.binding)
@@ -659,15 +703,16 @@ impl ToolController {
             self.active,
             visibility,
         );
-        out.warp_frame_adjusting = self
-            .gesture
-            .as_ref()
-            .is_some_and(|g| g.press().adjust_frame)
-            || warp_selection
+        out.feedback.warp_frame_adjusting = deformer_handles
+            && (self
+                .gesture
                 .as_ref()
-                .is_some_and(|g| !g.adjusting.is_empty());
+                .is_some_and(|g| g.press().adjust_frame)
+                || warp_selection
+                    .as_ref()
+                    .is_some_and(|g| !g.adjusting.is_empty()));
         if self.original_points {
-            out.interaction_label =
+            out.feedback.interaction_label =
                 Some("Editing original points · Glue preview remains active".into());
         }
         let origin_pt = ModelPoint::default();
@@ -678,11 +723,13 @@ impl ToolController {
             .filter(|press| press.press().version.binding == frame.version.binding)
             .and_then(|p| p.target())
             .or(hovered_target.as_ref());
-        if active_target.is_some_and(|target| {
-            scene
-                .control(&target.object().id)
-                .is_some_and(|control| control.kind == ControlKind::Warp)
-        }) {
+        if deformer_handles
+            && active_target.is_some_and(|target| {
+                scene
+                    .control(&target.object().id)
+                    .is_some_and(|control| control.kind == ControlKind::Warp)
+            })
+        {
             let local = matches!(active_target, Some(HitTarget::Component(_)))
                 || self
                     .gesture
@@ -696,7 +743,7 @@ impl ToolController {
                 .map_or(self.components.as_slice(), |g| {
                     g.press().components.as_slice()
                 });
-            out.warp_transform_points = Some(if local {
+            out.feedback.warp_transform_points = Some(if local {
                 components
                     .iter()
                     .filter(|c| {
@@ -715,7 +762,7 @@ impl ToolController {
                         .iter()
                         .any(|c| crate::warp_bezier::component(c.id).is_some()))
             {
-                out.warp_bezier_mode = active_target
+                out.feedback.warp_bezier_mode = active_target
                     .and_then(|hit| {
                         document
                             .model()
@@ -725,11 +772,11 @@ impl ToolController {
                     .filter(|mode| *mode != zipzi_core::WarpBezierEditMode::Local);
             }
         }
-        out.active_component = active_target.and_then(|hit| match hit {
+        out.feedback.active_component = active_target.and_then(|hit| match hit {
             HitTarget::Component(component) => Some(component.clone()),
             _ => None,
         });
-        out.deformer_keep_children = active_target.is_some_and(|target| {
+        out.feedback.deformer_keep_children = active_target.is_some_and(|target| {
             scene
                 .control(&target.object().id)
                 .is_some_and(|c| matches!(c.kind, ControlKind::Warp | ControlKind::Rotation))
@@ -737,33 +784,35 @@ impl ToolController {
             .gesture
             .as_ref()
             .is_some_and(|g| g.press().keep_children)
-            && !out.warp_frame_adjusting;
-        out.active_handle = active_target.and_then(|hit| match hit {
+            && !out.feedback.warp_frame_adjusting;
+        out.feedback.active_handle = active_target.and_then(|hit| match hit {
             HitTarget::DeformerHandle(_, handle) => Some(*handle),
             HitTarget::RotationHandle(_) => Some(crate::DeformerHandle::Rotate),
             _ => None,
         });
-        out.rotation_length_adjusting = match self.gesture.as_ref() {
+        out.feedback.rotation_length_adjusting = match self.gesture.as_ref() {
             Some(super::gesture::Gesture::Controls(g)) => g.adjusting_bone_length(),
             Some(_) => false,
-            None => self.alt && out.active_handle == Some(crate::DeformerHandle::RotationScale),
+            None => {
+                self.alt && out.feedback.active_handle == Some(crate::DeformerHandle::RotationScale)
+            }
         };
         let active_control = active_target.and_then(|hit| scene.control(&hit.object().id));
-        out.active_control_kind = active_control.map(|control| control.kind);
-        out.active_handle_radians = active_control
+        out.feedback.active_control_kind = active_control.map(|control| control.kind);
+        out.feedback.active_handle_radians = active_control
             .and_then(|control| scene.gizmo_for_selection(control, t, warp_selection.as_ref()))
             .map_or(0., |g| g.frame_angle);
         let access = self.edit_access(document, scene, selection);
-        if let Some(component) = &out.active_component {
+        if let Some(component) = &out.feedback.active_component {
             if let Some(Err(reason)) = access.probe(component) {
-                out.point_unavailable = Some(reason.into());
+                out.feedback.point_unavailable = Some(reason.into());
             }
         } else if let Some(target) = active_target {
             if matches!(
                 target,
                 HitTarget::DeformerHandle(..) | HitTarget::RotationHandle(..)
             ) {
-                out.point_unavailable = if out.rotation_length_adjusting {
+                out.feedback.point_unavailable = if out.feedback.rotation_length_adjusting {
                     document
                         .ensure_editable(std::slice::from_ref(target.object()))
                         .err()
@@ -847,16 +896,13 @@ impl ToolController {
         for control in &scene.controls {
             #[cfg(feature = "bench-instrumentation")]
             let _span = zipzi_core::benchmark::span("overlay.controls");
-            if !scene.control_visible(control, selection, self.active, visibility) {
+            let display =
+                scene.control_display_mode(control, selection, self.active, visibility, true);
+            if display == ControlDisplayMode::Hidden {
                 continue;
             }
             let selected = selection.contains(&control.object);
-            let detail = selected
-                || self.deformer_visibility.all
-                || self.deformer_visibility.ancestors
-                    && selection
-                        .iter()
-                        .any(|r| scene.ancestors(r).contains(&control.object));
+            let detail = display == ControlDisplayMode::Detail;
             let points = if control.kind == ControlKind::Warp && !detail {
                 Vec::new()
             } else {
@@ -873,6 +919,7 @@ impl ToolController {
                     let endpoints = [&g.mesh_a, &g.mesh_b].map(|mesh| {
                         let object = ObjectRef::new(ObjectKind::Mesh, mesh);
                         let hovered_id = out
+                            .feedback
                             .active_component
                             .as_ref()
                             .filter(|component| component.object == object)
@@ -895,7 +942,7 @@ impl ToolController {
                                 Some(Ok(())) => GluePointState::Editable,
                                 Some(Err(reason)) => {
                                     if hovered {
-                                        out.point_unavailable = Some(reason.into());
+                                        out.feedback.point_unavailable = Some(reason.into());
                                     }
                                     GluePointState::Restricted
                                 }
@@ -937,20 +984,25 @@ impl ToolController {
                 continue;
             }
             let color = display_color(&control.object);
+            if control.kind == ControlKind::Warp && !detail {
+                out.deformers
+                    .extend(scene.control_outline_overlay(control, t, color, selected, hovered));
+                continue;
+            }
             let mut deformer = OverlayDeformer {
                 display_color: color,
-                outline_only: control.kind == ControlKind::Warp && !detail,
+                outline_only: false,
                 kind: control.kind,
                 lines: Vec::new(),
                 selected,
                 hovered,
             };
-            let adjusting_frame = self.active != super::ToolId::BrushSelect
+            let adjusting_frame = deformer_handles
                 && control.kind == ControlKind::Warp
                 && self
                     .warp_frame_state(document, frame.version.binding.viewport, &control.object)
                     .is_some_and(|state| state.info.adjusting);
-            if let Some(bezier) = (selected && self.active != super::ToolId::BrushSelect)
+            if let Some(bezier) = (selected && deformer_handles)
                 .then(|| scene.bezier(&control.object.id))
                 .flatten()
             {
@@ -995,9 +1047,7 @@ impl ToolController {
                 }
             }
             {
-                if control.kind == ControlKind::Warp && !detail {
-                    deformer.lines = scene.warp_outline(control, t);
-                } else if control.kind != ControlKind::Rotation {
+                if control.kind != ControlKind::Rotation {
                     deformer.lines.extend(
                         control
                             .edges
@@ -1005,18 +1055,21 @@ impl ToolController {
                             .filter_map(|&(a, b)| Some((*points.get(a)?, *points.get(b)?))),
                     );
                 }
-                if control.kind == ControlKind::Rotation && !selected {
+                if control.kind == ControlKind::Rotation && (!selected || !deformer_handles) {
                     if let Some(gizmo) = scene.deformer_gizmo(control, t) {
-                        out.rotation_bones.push(OverlayRotationBone {
-                            display_color: color,
-                            points: std::array::from_fn(|i| gizmo.outline[i].0),
-                            scale: scene.rotation_screen_length(control, t)
-                                / control.rotation_bone_length,
-                            selected: false,
-                            hovered: hovered_target
-                                .as_ref()
-                                .is_some_and(|hit| hit.object() == &control.object),
-                        });
+                        out.rotation_bones.push(
+                            scene.rotation_bone_overlay(
+                                control,
+                                t,
+                                &gizmo.outline,
+                                color,
+                                selected,
+                                !selected
+                                    && hovered_target
+                                        .as_ref()
+                                        .is_some_and(|hit| hit.object() == &control.object),
+                            ),
+                        );
                     }
                 }
                 if selected {
@@ -1071,26 +1124,27 @@ impl ToolController {
                             .extend(crate::deformer::sample_grid(control, shape, t));
                     }
                 }
-                if let Some(gizmo) = (control.kind == ControlKind::Rotation
-                    || !warp_selection
-                        .as_ref()
-                        .is_some_and(|s| !s.objects.is_empty()))
+                if let Some(gizmo) = (deformer_handles
+                    && (control.kind == ControlKind::Rotation
+                        || !warp_selection
+                            .as_ref()
+                            .is_some_and(|s| !s.objects.is_empty())))
                 .then(|| scene.gizmo_for_selection(control, t, warp_selection.as_ref()))
                 .flatten()
                 {
                     if control.kind == ControlKind::Rotation {
-                        out.rotation_bones.push(OverlayRotationBone {
-                            display_color: color,
-                            points: std::array::from_fn(|i| gizmo.outline[i].0),
-                            scale: scene.rotation_screen_length(control, t)
-                                / control.rotation_bone_length,
-                            selected: true,
-                            hovered: false,
-                        });
-                        out.rotation_lines.extend(gizmo.outline);
+                        out.rotation_bones.push(scene.rotation_bone_overlay(
+                            control,
+                            t,
+                            &gizmo.outline,
+                            color,
+                            true,
+                            false,
+                        ));
                     } else {
                         out.warp_frame_lines.extend(gizmo.outline);
                     }
+                    let adjusting_length = out.feedback.rotation_length_adjusting;
                     out.handles
                         .extend(
                             gizmo
@@ -1101,7 +1155,7 @@ impl ToolController {
                                     tangent: false,
                                     rotation: control.kind == ControlKind::Rotation,
                                     position,
-                                    editable: if out.rotation_length_adjusting
+                                    editable: if adjusting_length
                                         && control.kind == ControlKind::Rotation
                                     {
                                         document
@@ -1111,7 +1165,7 @@ impl ToolController {
                                         access.object_editable(&control.object)
                                     },
                                     round: matches!(kind, crate::DeformerHandle::Rotate),
-                                    selected: !out.rotation_length_adjusting
+                                    selected: !adjusting_length
                                         && self.gesture.as_ref().is_some_and(|p| {
                                             p.target()
                                                 == Some(&HitTarget::DeformerHandle(
@@ -1157,16 +1211,11 @@ impl ToolController {
             p.overlay(&mut out);
         }
         if let Err(error) = document.ensure_editable(selection) {
-            out.unavailable = Some(error.to_string());
-            out.unavailable_on_edit_only = false;
+            out.feedback.unavailable = Some(error.to_string());
+            out.feedback.unavailable_on_edit_only = false;
         }
         if self.active == super::ToolId::BrushSelect {
-            out.brush_mode = self.brush_mode;
-            out.handles.clear();
-            out.warp_frame_lines.clear();
-            out.warp_frame_adjusting = false;
-            out.warp_transform_points = None;
-            out.warp_bezier_mode = None;
+            out.feedback.brush_mode = self.brush_mode;
             if !matches!(self.gesture, Some(super::gesture::Gesture::Controls(_))) {
                 let operation = match &self.gesture {
                     Some(super::gesture::Gesture::Inflate(g)) if g.shrinking => {
@@ -1263,10 +1312,11 @@ impl ToolController {
 fn describe_edit(out: &mut OverlaySnapshot, access: &super::access::EditAccess, r: &ObjectRef) {
     if let Some(object) = access.object(r) {
         if let Some(reason) = &object.restriction {
-            out.unavailable = Some(reason.to_string());
-            out.unavailable_on_edit_only = object.on_edit_only;
+            out.feedback.unavailable = Some(reason.to_string());
+            out.feedback.unavailable_on_edit_only = object.on_edit_only;
         } else if let Some(label) = &object.label {
-            out.target_label = Some(label.clone());
+            out.feedback.target_label = Some(label.clone());
+            out.feedback.blend_shape_target = object.blend_shape;
         }
     }
 }
@@ -1299,7 +1349,7 @@ impl OverlaySnapshot {
         {
             return;
         }
-        self.hovered_object_label = Some(scene.index.name(object).to_owned());
+        self.feedback.hovered_object_label = Some(scene.index.name(object).to_owned());
         if object.kind == ObjectKind::Mesh
             && let Some(mesh) = scene.mesh(&object.id)
         {

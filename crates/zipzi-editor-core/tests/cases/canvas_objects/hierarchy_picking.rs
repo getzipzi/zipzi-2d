@@ -98,7 +98,10 @@ fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidat
         (rotation_body, "Rotation"),
     ] {
         editor.hover_canvas(f.version.binding, Some(point))?;
-        assert_eq!(editor.overlay().hovered_object_label.as_deref(), Some(name));
+        assert_eq!(
+            editor.overlay().feedback.hovered_object_label.as_deref(),
+            Some(name)
+        );
     }
     editor.execute(EditorCommand::SelectObject(ObjectRef::new(
         ObjectKind::Part,
@@ -109,11 +112,11 @@ fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidat
     let handle = editor.overlay().handles[0].position;
     editor.hover_canvas(f.version.binding, Some(handle))?;
     assert_eq!(
-        editor.overlay().hovered_object_label.as_deref(),
+        editor.overlay().feedback.hovered_object_label.as_deref(),
         Some("Part")
     );
     editor.hover_canvas(f.version.binding, None)?;
-    assert!(editor.overlay().hovered_object_label.is_none());
+    assert!(editor.overlay().feedback.hovered_object_label.is_none());
 
     let mut scene = (*f.geometry).clone();
     let glue = ObjectRef::new(ObjectKind::Glue, "readonly-connection");
@@ -397,7 +400,10 @@ fn rotation_handle_edits_angle_and_escape_restores_pose() -> anyhow::Result<()> 
             alt: false,
         },
     )?;
-    assert_eq!(editor.overlay().active_handle, Some(DeformerHandle::Rotate));
+    assert_eq!(
+        editor.overlay().feedback.active_handle,
+        Some(DeformerHandle::Rotate)
+    );
     crate::support::pointer_input(
         &mut editor,
         CanvasInput::Move {

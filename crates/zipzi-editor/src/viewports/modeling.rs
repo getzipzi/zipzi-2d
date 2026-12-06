@@ -59,7 +59,7 @@ impl ModelingViewport {
                 && let Some((record, plan)) = owner.inspected_constraint_overlay(doc)
             {
                 let mut overlay = doc.constraint_overlay(&frame.canvas, plan, &record, None);
-                overlay.constraint_captured = owner
+                overlay.feedback.constraint_captured = owner
                     .authoring
                     .path_position
                     .as_ref()

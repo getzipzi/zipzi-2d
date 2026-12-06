@@ -124,7 +124,7 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
     let harness = setup(cx);
     present_canvas(&harness, cx);
     cx.update_window(harness.window, |_, window, cx| {
-        let vertices = harness.view.read(cx).editor.overlay().vertices;
+        let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
         let original = harness
             .view
             .read(cx)
@@ -421,6 +421,7 @@ fn weighted_brush_native_primary_drag_moves_by_accumulated_weight_without_repain
                 .editor
                 .overlay()
                 .selection_weights
+                .clone()
                 .unwrap();
             assert_eq!(weights.points.len(), 1);
             assert!((weights.points[0].1 - expected).abs() < 1e-6);
@@ -476,7 +477,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                     ))
                     .unwrap();
             });
-            let vertices = harness.view.read(cx).editor.overlay().vertices;
+            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let origin = window.find("canvas-body").bounds().origin;
             let old = origin + point(px(vertices[2].position.x), px(vertices[2].position.y));
             down(window, cx, old, Modifiers::default());
@@ -517,7 +518,13 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
             }
             down(window, cx, start, Modifiers::default());
             assert_eq!(
-                harness.view.read(cx).editor.overlay().active_gesture,
+                harness
+                    .view
+                    .read(cx)
+                    .editor
+                    .overlay()
+                    .feedback
+                    .active_gesture,
                 Some(zipzi_editor_core::CanvasGestureKind::Move)
             );
             assert_eq!(selected(&harness, cx), vec![vertices[0].id]);
@@ -549,7 +556,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                 if cancel { before } else { after }
             );
             assert_eq!(selected(&harness, cx), vec![vertices[2].id]);
-            let weights = view.editor.overlay().selection_weights.unwrap();
+            let weights = view.editor.overlay().selection_weights.clone().unwrap();
             assert_eq!(weights.points.len(), 1);
             assert_eq!(weights.points[0].1, 0.25);
             assert_eq!(

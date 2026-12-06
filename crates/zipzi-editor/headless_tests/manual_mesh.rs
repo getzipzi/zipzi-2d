@@ -943,7 +943,7 @@ fn manual_mesh_connect_preview_tracks_target_after_cmd_release(cx: &mut TestAppC
             );
             window.render_frame(cx);
             let overlay = h.view.read(cx).editor.overlay_for_viewport(binding);
-            assert_eq!(overlay.manual_mesh_feedback, Some(expected));
+            assert_eq!(overlay.feedback.manual_mesh_feedback, Some(expected));
             assert_eq!(overlay.gizmo_lines.len(), 1);
             assert_eq!(canvas_cursor(&h, cx), Some(cursor));
             assert_eq!(

@@ -330,7 +330,7 @@ fn custom_icon_scale_edges_write_independent_axes_in_both_workspaces() -> anyhow
             })?;
             editor.sync_runtime()?;
             overlay = present(&mut editor, binding, &mut eval)?;
-            let restrictions = &overlay.bone_handle_restrictions;
+            let restrictions = &overlay.feedback.bone_handle_restrictions;
             assert!(
                 restrictions.scale_x.is_none()
                     && restrictions.translate.is_none()
@@ -510,8 +510,11 @@ fn captured_ring_cursor_tracks_pointer_and_keeps_its_tangent_at_pivot() -> anyho
                 },
             )?;
             let overlay = present(&mut editor, binding, &mut eval)?;
-            assert_eq!(overlay.bone_handle_hint, Some(CanvasGestureKind::Rotate));
-            assert!((overlay.active_handle_radians - expected).cos() > 0.9999);
+            assert_eq!(
+                overlay.feedback.bone_handle_hint,
+                Some(CanvasGestureKind::Rotate)
+            );
+            assert!((overlay.feedback.active_handle_radians - expected).cos() > 0.9999);
         }
         editor.update_canvas_gesture(token, CanvasInput::Cancel)?;
     }
@@ -563,8 +566,8 @@ fn modeling_cursor_follows_tilted_shaft_length_and_scale_handles() -> anyhow::Re
     ] {
         editor.hover_canvas(binding, Some(point))?;
         let hovered = editor.overlay_for_viewport(binding);
-        assert_eq!(hovered.bone_handle_hint, Some(gesture));
-        assert!((hovered.active_handle_radians - radians).cos() > 0.9999);
+        assert_eq!(hovered.feedback.bone_handle_hint, Some(gesture));
+        assert!((hovered.feedback.active_handle_radians - radians).cos() > 0.9999);
     }
     Ok(())
 }
@@ -591,7 +594,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
             x: (a.x + b.x) / 2.,
             y: (a.y + b.y) / 2.,
         };
-        let restrictions = &overlay.bone_handle_restrictions;
+        let restrictions = &overlay.feedback.bone_handle_restrictions;
         for reason in [
             &restrictions.translate,
             &restrictions.rotate,
@@ -617,7 +620,7 @@ fn locked_transform_handles_explain_restrictions_on_hover_in_both_workspaces() -
                 editor.hover_canvas(binding, Some(point))?;
                 let hovered = editor.overlay_for_viewport(binding);
                 assert_eq!(
-                    hovered.bone_handle_hint,
+                    hovered.feedback.bone_handle_hint,
                     Some(CanvasGestureKind::Unavailable)
                 );
             } else {

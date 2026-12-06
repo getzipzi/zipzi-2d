@@ -29,22 +29,26 @@ fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()
     let zoom = 6.;
     let unit = BoneScreenSize::for_pose("ik", 1., zoom, 0., 1.).glyph_scale;
     let snapshot = OverlaySnapshot {
-        bones: vec![OverlayBone {
-            display_color: None,
-            origin: center,
-            tip: center,
-            icon: "ik".into(),
-            icon_angle: 0.,
-            icon_size: 1.,
-            scale_y: 1.,
-            zoom,
-            icon_order: 0,
-            constrained: false,
-            foreground: true,
-            color: Some(0xff00_00ff),
-            selected: false,
-            hovered: false,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![OverlayBone {
+                display_color: None,
+                origin: center,
+                tip: center,
+                icon: "ik".into(),
+                icon_angle: 0.,
+                icon_size: 1.,
+                scale_y: 1.,
+                zoom,
+                icon_order: 0,
+                constrained: false,
+                foreground: true,
+                color: Some(0xff00_00ff),
+                selected: false,
+                hovered: false,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = CanvasDrawList::new(
@@ -112,15 +116,19 @@ fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()
 fn parent_link_arrow_paints_over_the_control_at_the_parent_end() -> anyhow::Result<()> {
     let mut render = super::bone_renderer()?;
     let overlay = OverlaySnapshot {
-        bone_parent_links: vec![(p(60., 20.5), p(20., 20.5))],
-        vertices: vec![OverlayVertex {
-            id: 0,
-            kind: K::Mesh,
-            position: p(24., 20.5),
-            selected: true,
-            hovered: false,
-            editable: true,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bone_parent_links: vec![(p(60., 20.5), p(20., 20.5))],
+            vertices: vec![OverlayVertex {
+                id: 0,
+                kind: K::Mesh,
+                position: p(24., 20.5),
+                selected: true,
+                hovered: false,
+                editable: true,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let palette = CanvasPalette {
@@ -166,28 +174,31 @@ fn active_weight_bone_matches_normal_bone_hover() -> anyhow::Result<()> {
     let draw = |icon: &str, editing_bone_weights, selected, hovered| {
         CanvasDrawList::new(
             &OverlaySnapshot {
-                editing_bone_weights,
-                bones: vec![zipzi_editor_core::OverlayBone {
-                    display_color: None,
-                    origin: pivot,
-                    tip: p(76.5, 24.5),
-                    icon: icon.into(),
-                    icon_angle: 0.,
-                    icon_size: 1.,
-                    scale_y: 1.,
-                    icon_order: 0,
-                    constrained: false,
-                    zoom: 1.,
-                    foreground: !icon.is_empty(),
-                    color: Some(0xff8324cc),
-                    selected,
-                    hovered,
-                }],
-                weight_triangles: vec![[
-                    (p(0., 0.), 0x536bffe0),
-                    (p(88., 0.), 0xff8324e0),
-                    (p(0., 64.), 0x00d4abe0),
-                ]],
+                geometry: zipzi_editor_core::OverlayGeometry {
+                    bones: vec![zipzi_editor_core::OverlayBone {
+                        display_color: None,
+                        origin: pivot,
+                        tip: p(76.5, 24.5),
+                        icon: icon.into(),
+                        icon_angle: 0.,
+                        icon_size: 1.,
+                        scale_y: 1.,
+                        icon_order: 0,
+                        constrained: false,
+                        zoom: 1.,
+                        foreground: !icon.is_empty(),
+                        color: Some(0xff8324cc),
+                        selected,
+                        hovered,
+                    }],
+                    weight_triangles: vec![[
+                        (p(0., 0.), 0x536bffe0),
+                        (p(88., 0.), 0xff8324e0),
+                        (p(0., 64.), 0x00d4abe0),
+                    ]],
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
             },
             [88., 48.],
@@ -214,43 +225,48 @@ fn selected_pivot_and_rotation_grip_keep_their_colors_at_fractional_dpi() -> any
     let mut render = super::bone_renderer()?;
     let center = p(20.5, 30.5);
     let mut overlay = OverlaySnapshot {
-        bones: vec![OverlayBone {
-            display_color: None,
-            origin: center,
-            tip: p(85.5, center.y),
-            selected: true,
-            hovered: false,
-            constrained: false,
-            foreground: false,
-            color: Some(0xffffffff),
-            icon: "circle".into(),
-            icon_order: 0,
-            icon_angle: 0.,
-            icon_size: 1.,
-            scale_y: 1.,
-            zoom: 2.,
-        }],
-        vertices: vec![OverlayVertex {
-            id: 0,
-            kind: K::Mesh,
-            position: center,
-            selected: true,
-            hovered: false,
-            editable: true,
-        }],
-        bone_ring: Some(BoneTransformRing {
-            origin: center,
-            direction: [1., 0.],
-            radius: 18.,
-        }),
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![OverlayBone {
+                display_color: None,
+                origin: center,
+                tip: p(85.5, center.y),
+                selected: true,
+                hovered: false,
+                constrained: false,
+                foreground: false,
+                color: Some(0xffffffff),
+                icon: "circle".into(),
+                icon_order: 0,
+                icon_angle: 0.,
+                icon_size: 1.,
+                scale_y: 1.,
+                zoom: 2.,
+            }],
+            vertices: vec![OverlayVertex {
+                id: 0,
+                kind: K::Mesh,
+                position: center,
+                selected: true,
+                hovered: false,
+                editable: true,
+            }],
+            bone_ring: Some(BoneTransformRing {
+                origin: center,
+                direction: [1., 0.],
+                radius: 18.,
+            }),
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let palette = CanvasPalette::new(true);
     let red = expected([1., 0., 0., 1.]);
     let disabled = expected(palette.restricted);
     for (translation_locked, rotation_locked) in [(false, true), (true, false)] {
-        overlay.bone_handle_restrictions.translate = translation_locked.then(|| "Locked".into());
-        overlay.bone_handle_restrictions.rotate = rotation_locked.then(|| "Locked".into());
+        overlay.feedback.bone_handle_restrictions.translate =
+            translation_locked.then(|| "Locked".into());
+        overlay.feedback.bone_handle_restrictions.rotate = rotation_locked.then(|| "Locked".into());
         let list = Arc::new(CanvasDrawList::new(
             &overlay,
             [100., 64.],
@@ -292,22 +308,26 @@ fn selected_pivot_and_rotation_grip_keep_their_colors_at_fractional_dpi() -> any
 fn skeletal_shaft_retains_fill_and_outline_at_a_subpixel_tip() -> anyhow::Result<()> {
     let mut render = super::bone_renderer()?;
     let snapshot = OverlaySnapshot {
-        bones: vec![zipzi_editor_core::OverlayBone {
-            display_color: None,
-            origin: p(10., 20.5),
-            tip: p(90., 20.5),
-            icon_angle: 0.,
-            icon_size: 1.,
-            scale_y: 1.,
-            icon_order: 0,
-            constrained: false,
-            zoom: 1.,
-            foreground: false,
-            icon: String::new(),
-            color: Some(0xffdd42ff),
-            selected: false,
-            hovered: false,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![zipzi_editor_core::OverlayBone {
+                display_color: None,
+                origin: p(10., 20.5),
+                tip: p(90., 20.5),
+                icon_angle: 0.,
+                icon_size: 1.,
+                scale_y: 1.,
+                icon_order: 0,
+                constrained: false,
+                zoom: 1.,
+                foreground: false,
+                icon: String::new(),
+                color: Some(0xffdd42ff),
+                selected: false,
+                hovered: false,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -389,7 +409,11 @@ fn shaft_reaches_its_own_pivot_when_another_pivot_overlaps_the_origin() -> anyho
         ..selected.clone()
     };
     let snapshot = OverlaySnapshot {
-        bones: vec![neighbor, selected],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![neighbor, selected],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -452,7 +476,11 @@ fn translucent_joints_exclude_both_shaft_ends_and_glyph_notches_point_right() ->
         ..parent.clone()
     };
     let overlay = OverlaySnapshot {
-        bones: vec![glyph(40., "circle"), glyph(110., "square"), parent, child],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![glyph(40., "circle"), glyph(110., "square"), parent, child],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = CanvasDrawList::new(
@@ -509,22 +537,26 @@ fn circle_bone_rim_stays_round_at_maximum_zoom() -> anyhow::Result<()> {
     let scale = BoneScreenSize::new(icon_size, MAX_ZOOM, 0.).glyph_scale;
     let extent = [640, 640];
     let overlay = OverlaySnapshot {
-        bones: vec![OverlayBone {
-            display_color: None,
-            origin: p(center, center),
-            tip: p(center, center),
-            zoom: MAX_ZOOM,
-            icon_size,
-            icon_angle: 0.37,
-            icon: "circle".into(),
-            color: Some(0xffffffff),
-            foreground: false,
-            scale_y: 1.,
-            icon_order: 0,
-            constrained: false,
-            selected: false,
-            hovered: false,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![OverlayBone {
+                display_color: None,
+                origin: p(center, center),
+                tip: p(center, center),
+                zoom: MAX_ZOOM,
+                icon_size,
+                icon_angle: 0.37,
+                icon: "circle".into(),
+                color: Some(0xffffffff),
+                foreground: false,
+                scale_y: 1.,
+                icon_order: 0,
+                constrained: false,
+                selected: false,
+                hovered: false,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -587,7 +619,11 @@ fn outlined_constrained_shaft_leaves_the_center_open() -> anyhow::Result<()> {
         ..shaft.clone()
     };
     let overlay = OverlaySnapshot {
-        bones: vec![shaft, solid],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![shaft, solid],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -651,7 +687,11 @@ fn translucent_bone_centers_match_and_cross_ticks_are_uniform() -> anyhow::Resul
         ..cross.clone()
     };
     let snapshot = OverlaySnapshot {
-        bones: vec![shaft, cross],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![shaft, cross],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let faces = CanvasDrawList::new(
@@ -691,22 +731,26 @@ fn cross_outlines_follow_thin_strokes_symmetrically() -> anyhow::Result<()> {
     for icon in ["", "cross"] {
         for icon_angle in [0., std::f32::consts::FRAC_PI_2] {
             let snapshot = OverlaySnapshot {
-                bones: vec![zipzi_editor_core::OverlayBone {
-                    display_color: None,
-                    origin: center,
-                    tip: center,
-                    zoom: 3.,
-                    icon_size: 1.,
-                    icon_angle,
-                    icon: icon.into(),
-                    color: Some(0xffffffff),
-                    foreground: false,
-                    scale_y: 1.,
-                    icon_order: 0,
-                    constrained: false,
-                    selected: false,
-                    hovered: false,
-                }],
+                geometry: zipzi_editor_core::OverlayGeometry {
+                    bones: vec![zipzi_editor_core::OverlayBone {
+                        display_color: None,
+                        origin: center,
+                        tip: center,
+                        zoom: 3.,
+                        icon_size: 1.,
+                        icon_angle,
+                        icon: icon.into(),
+                        color: Some(0xffffffff),
+                        foreground: false,
+                        scale_y: 1.,
+                        icon_order: 0,
+                        constrained: false,
+                        selected: false,
+                        hovered: false,
+                    }],
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
             };
             let list = Arc::new(CanvasDrawList::new(
@@ -819,15 +863,19 @@ fn transformed_ik_icon_covers_later_bones_and_mesh_markers_on_gpu() -> anyhow::R
         ..other.clone()
     };
     let overlay = OverlaySnapshot {
-        bones: vec![ik, other, parent, child, cloak, sleeve, arrow],
-        vertices: vec![OverlayVertex {
-            id: 0,
-            position: center,
-            kind: K::Mesh,
-            selected: true,
-            hovered: false,
-            editable: true,
-        }],
+        geometry: zipzi_editor_core::OverlayGeometry {
+            bones: vec![ik, other, parent, child, cloak, sleeve, arrow],
+            vertices: vec![OverlayVertex {
+                id: 0,
+                position: center,
+                kind: K::Mesh,
+                selected: true,
+                hovered: false,
+                editable: true,
+            }],
+            ..Default::default()
+        }
+        .into(),
         ..Default::default()
     };
     let list = Arc::new(CanvasDrawList::new(
@@ -875,22 +923,26 @@ fn square_face_rotates_and_outline_tracks_its_perimeter() -> anyhow::Result<()> 
     let mut render = super::bone_renderer()?;
     for angle in [0., std::f32::consts::FRAC_PI_2] {
         let overlay = OverlaySnapshot {
-            bones: vec![zipzi_editor_core::OverlayBone {
-                display_color: None,
-                origin: p(60.5, 52.5),
-                tip: p(60.5, 52.5),
-                zoom: 6.,
-                icon_size: 1.5,
-                icon_angle: angle,
-                icon: "square".into(),
-                color: Some(0xffffffff),
-                foreground: false,
-                scale_y: 1.,
-                icon_order: 0,
-                constrained: false,
-                selected: false,
-                hovered: false,
-            }],
+            geometry: zipzi_editor_core::OverlayGeometry {
+                bones: vec![zipzi_editor_core::OverlayBone {
+                    display_color: None,
+                    origin: p(60.5, 52.5),
+                    tip: p(60.5, 52.5),
+                    zoom: 6.,
+                    icon_size: 1.5,
+                    icon_angle: angle,
+                    icon: "square".into(),
+                    color: Some(0xffffffff),
+                    foreground: false,
+                    scale_y: 1.,
+                    icon_order: 0,
+                    constrained: false,
+                    selected: false,
+                    hovered: false,
+                }],
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         let list = Arc::new(CanvasDrawList::new(
@@ -949,22 +1001,26 @@ fn icon_outline_stays_half_a_logical_pixel_at_maximum_zoom() -> anyhow::Result<(
     let center = 160.5;
     for zoom in [3., MAX_ZOOM] {
         let overlay = OverlaySnapshot {
-            bones: vec![OverlayBone {
-                display_color: None,
-                origin: p(center, center),
-                tip: p(center, center),
-                zoom,
-                icon_size: 1.,
-                icon_angle: 0.,
-                icon: "square".into(),
-                color: Some(0xffffffff),
-                foreground: false,
-                scale_y: 1.,
-                icon_order: 0,
-                constrained: false,
-                selected: false,
-                hovered: false,
-            }],
+            geometry: zipzi_editor_core::OverlayGeometry {
+                bones: vec![OverlayBone {
+                    display_color: None,
+                    origin: p(center, center),
+                    tip: p(center, center),
+                    zoom,
+                    icon_size: 1.,
+                    icon_angle: 0.,
+                    icon: "square".into(),
+                    color: Some(0xffffffff),
+                    foreground: false,
+                    scale_y: 1.,
+                    icon_order: 0,
+                    constrained: false,
+                    selected: false,
+                    hovered: false,
+                }],
+                ..Default::default()
+            }
+            .into(),
             ..Default::default()
         };
         let side = 322.;

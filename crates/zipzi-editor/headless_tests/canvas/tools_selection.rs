@@ -178,11 +178,23 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
                 "the second candidate must apply before the frame"
             );
             assert_eq!(evaluations(cx), before + 1);
-            let valid_feedback = harness.view.read(cx).editor.overlay().interaction_label;
+            let valid_feedback = harness
+                .view
+                .read(cx)
+                .editor
+                .overlay()
+                .feedback
+                .interaction_label;
             let invalid = point(px(f32::MAX), from.y);
             window.dispatch_event(move_to(invalid), cx);
             assert_eq!(positions(cx), last_legal);
-            let rejected_feedback = harness.view.read(cx).editor.overlay().interaction_label;
+            let rejected_feedback = harness
+                .view
+                .read(cx)
+                .editor
+                .overlay()
+                .feedback
+                .interaction_label;
             assert!(
                 rejected_feedback.is_some() && rejected_feedback != valid_feedback,
                 "the rejected candidate must report its constraint: {rejected_feedback:?}"
@@ -705,7 +717,7 @@ fn assert_preview_slider_quiet_until_edit_at(
                 .value;
             assert!(value > 0. && value < 1.);
             assert_eq!(
-                view.editor.overlay().unavailable.is_some(),
+                view.editor.overlay().feedback.unavailable.is_some(),
                 !expected_reason.is_empty() || is_blend
             );
             let blocked = !expected_reason.is_empty() || is_blend;
@@ -881,6 +893,7 @@ fn viewport_transform_delta_updates_status_bar_and_clears_on_finish_or_cancel(
                 let delta = view
                     .editor
                     .overlay_for_viewport(token.binding)
+                    .feedback
                     .interaction_label
                     .unwrap();
                 assert!(delta.contains('%'));
@@ -946,7 +959,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
         view.sync_viewport_notice(cx);
     });
     let reason = harness.view.read_with(cx, |view, cx| {
-        let reason = view.editor.overlay().unavailable.unwrap();
+        let reason = view.editor.overlay().feedback.unavailable.unwrap();
         assert_eq!(
             view.feedback.bar.read(cx).displayed_message(),
             Some((reason.as_str(), false))
@@ -966,7 +979,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
     harness.view.update(cx, |view, cx| {
         view.sync_viewport_notice(cx);
         assert_eq!(
-            view.editor.overlay().unavailable.as_deref(),
+            view.editor.overlay().feedback.unavailable.as_deref(),
             Some(reason.as_str())
         );
         assert!(view.feedback.bar.read(cx).displayed_message().is_none());
@@ -1984,6 +1997,7 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
         harness.view.read_with(cx, |view, cx| {
             let overlay = view.editor.overlay();
             let hint = overlay
+                .feedback
                 .point_unavailable
                 .as_deref()
                 .expect("restricted Glue hover must explain its cause");

@@ -51,7 +51,13 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
                     cx,
                 );
                 assert_eq!(
-                    harness.view.read(cx).editor.overlay().active_gesture,
+                    harness
+                        .view
+                        .read(cx)
+                        .editor
+                        .overlay()
+                        .feedback
+                        .active_gesture,
                     Some(CanvasGestureKind::BrushInflate)
                 );
                 (start, before)

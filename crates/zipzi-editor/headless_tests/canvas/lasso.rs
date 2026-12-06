@@ -262,7 +262,7 @@ fn select_all_shortcut_selects_canvas_vertices_and_leaves_text_selection_to_inpu
             window.click_at("canvas-body", point(px(vertex.x), px(vertex.y)), cx);
             window.press("secondary-a", cx);
             window.render_frame(cx);
-            let vertices = harness.view.read(cx).editor.overlay().vertices;
+            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             assert_eq!(vertices.len(), 4);
             assert!(vertices.iter().all(|v| v.selected && v.editable));
             // Leave a partial canvas selection so text Select All cannot silently change it.
@@ -392,7 +392,7 @@ fn selection_tools_native_modifiers_and_shortcuts_preserve_components(cx: &mut T
         let harness = setup(cx);
         present_canvas(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
-            let vertices = harness.view.read(cx).editor.overlay().vertices;
+            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let original = harness
                 .view
                 .read(cx)
@@ -471,7 +471,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
         let harness = setup(cx);
         present_canvas(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
-            let vertices = harness.view.read(cx).editor.overlay().vertices;
+            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let original = harness
                 .view
                 .read(cx)
@@ -521,7 +521,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
                     .any(|v| v.id == vertices[0].id && v.hovered)
             );
             assert_eq!(
-                overlay.active_component.as_ref().map(|c| c.id),
+                overlay.feedback.active_component.as_ref().map(|c| c.id),
                 Some(vertices[0].id)
             );
             assert_eq!(harness.view.read(cx).editor.active_tool(), ToolId::Lasso);
@@ -580,6 +580,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
             assert_eq!(
                 view.editor
                     .overlay()
+                    .feedback
                     .active_component
                     .as_ref()
                     .map(|c| c.id),
@@ -696,7 +697,7 @@ fn lasso_escape_switch_and_focus_loss_discard_native_capture(cx: &mut TestAppCon
     for cancel in 0..3 {
         cx.update_window(harness.window, |_, window, cx| {
             window.click("tool_lasso", cx);
-            let vertices = harness.view.read(cx).editor.overlay().vertices;
+            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let before = selected(&harness, cx);
             draw(
                 &harness,

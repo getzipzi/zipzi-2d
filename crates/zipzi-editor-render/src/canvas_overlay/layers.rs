@@ -437,7 +437,7 @@ impl Builder {
         if self.editing_bone_weights {
             return;
         }
-        let restrictions = &overlay.bone_handle_restrictions;
+        let restrictions = &overlay.feedback.bone_handle_restrictions;
         let handle_color = |reason: &Option<String>| {
             if reason.is_some() {
                 p.restricted
@@ -471,11 +471,12 @@ impl Builder {
         if let Some(ring) = overlay.bone_ring {
             if options.lines {
                 if let Some(edges) = overlay.bone_scale_edges {
-                    let opacity = if overlay.active_gesture == Some(CanvasGestureKind::Rotate) {
-                        0.55
-                    } else {
-                        1.
-                    };
+                    let opacity =
+                        if overlay.feedback.active_gesture == Some(CanvasGestureKind::Rotate) {
+                            0.55
+                        } else {
+                            1.
+                        };
                     for ((a, c), restriction) in edges.into_iter().zip([
                         &restrictions.scale_x,
                         &restrictions.scale_y,

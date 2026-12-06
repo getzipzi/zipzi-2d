@@ -68,10 +68,11 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     use ToolCursor as T;
     let overlay = input.overlay;
     let operation = overlay
+        .feedback
         .selection_operation
         .unwrap_or(CanvasSelectionOperation::Replace);
     let selection_only = matches!(
-        overlay.selection_operation,
+        overlay.feedback.selection_operation,
         Some(CanvasSelectionOperation::Remove | CanvasSelectionOperation::Toggle)
     );
     let standard = |style| Some(T::Standard(style));
@@ -81,7 +82,8 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     if input.panning {
         return standard(C::ClosedHand);
     }
-    if let Some(gesture) = overlay.active_gesture.or(overlay
+    if let Some(gesture) = overlay.feedback.active_gesture.or(overlay
+        .feedback
         .bone_handle_hint
         .filter(|_| !input.hand_tool && input.tool != ToolId::BoneWeights))
     {
@@ -91,26 +93,28 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
         );
         if !selecting
             && !(gesture == G::Move && selection_only)
-            && overlay.point_unavailable.is_some()
+            && overlay.feedback.point_unavailable.is_some()
         {
             return standard(C::OperationNotAllowed);
         }
         return match gesture {
             G::MeshAdd => Some(T::MeshAdd),
-            G::MeshDelete if overlay.manual_mesh_delete_unavailable => {
+            G::MeshDelete if overlay.feedback.manual_mesh_delete_unavailable => {
                 standard(C::OperationNotAllowed)
             }
             G::MeshDelete => Some(T::MeshDelete),
             G::MeshConnect => Some(T::MeshConnect {
-                new_vertex: overlay.manual_mesh_feedback
+                new_vertex: overlay.feedback.manual_mesh_feedback
                     == Some(ManualMeshFeedback::ConnectNewVertex),
             }),
             G::MeshFixEdge => Some(T::MeshFixEdge),
             G::Rotate => Some(T::Rotate(rotation_direction(overlay))),
-            G::BoneLength => Some(T::BoneLength(axis_direction(overlay.active_handle_radians))),
-            G::Scale if overlay.bone_handle_hint == Some(G::Scale) => {
-                Some(T::BoneScale(axis_direction(overlay.active_handle_radians)))
-            }
+            G::BoneLength => Some(T::BoneLength(axis_direction(
+                overlay.feedback.active_handle_radians,
+            ))),
+            G::Scale if overlay.feedback.bone_handle_hint == Some(G::Scale) => Some(T::BoneScale(
+                axis_direction(overlay.feedback.active_handle_radians),
+            )),
             G::Scale => standard(resize_style(handle_direction(overlay))),
             G::Move if selection_only => standard(C::Arrow),
             G::Move => Some(T::Move),
@@ -133,7 +137,7 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
         return standard(C::OpenHand);
     }
     if matches!(input.tool, ToolId::BoneWeights | ToolId::Glue) && input.manual_tool.is_none() {
-        return if overlay.point_unavailable.is_some() {
+        return if overlay.feedback.point_unavailable.is_some() {
             standard(C::OperationNotAllowed)
         } else if input.tool == ToolId::BoneWeights
             && input.window_active
@@ -149,20 +153,20 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
     // Painting a selection is available even when the hovered point cannot be edited.
     if input.tool == ToolId::BrushSelect && input.manual_tool.is_none() {
         return if input.window_active && crate::settings::primary_modifier(input.modifiers) {
-            if overlay.point_unavailable.is_some() {
+            if overlay.feedback.point_unavailable.is_some() {
                 standard(C::OperationNotAllowed)
             } else {
                 Some(T::Move)
             }
         } else {
             Some(T::Brush(
-                if overlay.brush_mode == zipzi_editor_core::BrushMode::Inflate {
+                if overlay.feedback.brush_mode == zipzi_editor_core::BrushMode::Inflate {
                     if input.modifiers.shift {
                         CanvasSelectionOperation::Remove
                     } else {
                         CanvasSelectionOperation::Replace
                     }
-                } else if overlay.brush_mode == zipzi_editor_core::BrushMode::Deform {
+                } else if overlay.feedback.brush_mode == zipzi_editor_core::BrushMode::Deform {
                     CanvasSelectionOperation::Replace
                 } else {
                     operation
@@ -170,39 +174,39 @@ fn resolve_cursor(input: &CursorInput<'_>) -> Option<ToolCursor> {
             ))
         };
     }
-    if overlay.point_unavailable.is_some()
-        && !(overlay.active_component.is_some() && selection_only)
+    if overlay.feedback.point_unavailable.is_some()
+        && !(overlay.feedback.active_component.is_some() && selection_only)
     {
         return standard(C::OperationNotAllowed);
     }
     if let Some(tool) = input.manual_tool {
         let cursor = manual_cursor(
             tool,
-            overlay.manual_mesh_feedback,
-            overlay.selection_operation,
+            overlay.feedback.manual_mesh_feedback,
+            overlay.feedback.selection_operation,
             input.modifiers,
         );
         return Some(
-            if cursor == T::MeshDelete && overlay.manual_mesh_delete_unavailable {
+            if cursor == T::MeshDelete && overlay.feedback.manual_mesh_delete_unavailable {
                 T::Standard(C::OperationNotAllowed)
             } else {
                 cursor
             },
         );
     }
-    if let Some(handle) = overlay.active_handle {
+    if let Some(handle) = overlay.feedback.active_handle {
         return match handle {
             DeformerHandle::Rotate => Some(T::Rotate(rotation_direction(overlay))),
-            DeformerHandle::RotationScale if input.modifiers.alt => {
-                Some(T::BoneLength(axis_direction(overlay.active_handle_radians)))
-            }
+            DeformerHandle::RotationScale if input.modifiers.alt => Some(T::BoneLength(
+                axis_direction(overlay.feedback.active_handle_radians),
+            )),
             DeformerHandle::RotationScale | DeformerHandle::Scale(_) => {
                 standard(resize_style(handle_direction(overlay)))
             }
             DeformerHandle::Move => Some(T::Move),
         };
     }
-    if overlay.active_component.is_some() {
+    if overlay.feedback.active_component.is_some() {
         return if selection_only {
             standard(C::Arrow)
         } else {
@@ -257,25 +261,25 @@ fn manual_cursor(
 }
 
 fn handle_direction(overlay: &OverlaySnapshot) -> u8 {
-    let base = match overlay.active_handle {
+    let base = match overlay.feedback.active_handle {
         Some(DeformerHandle::Scale(index)) => [1., 2., 3., 0.][index as usize % 4],
         _ => 0.,
     };
-    (base + overlay.active_handle_radians / std::f32::consts::FRAC_PI_4)
+    (base + overlay.feedback.active_handle_radians / std::f32::consts::FRAC_PI_4)
         .round()
         .rem_euclid(4.) as u8
 }
 
 fn rotation_direction(overlay: &OverlaySnapshot) -> u8 {
-    let mut radians = if overlay.active_handle_radians.is_finite() {
-        overlay.active_handle_radians
+    let mut radians = if overlay.feedback.active_handle_radians.is_finite() {
+        overlay.feedback.active_handle_radians
     } else {
         0.
     };
     // The artwork's outward normal is -Y, matching a frame's top rotation handle.
     // A Rotation gizmo reports its +X bone axis, so align the normal clockwise.
-    if overlay.bone_handle_hint.is_none()
-        && overlay.active_control_kind == Some(ControlKind::Rotation)
+    if overlay.feedback.bone_handle_hint.is_none()
+        && overlay.feedback.active_control_kind == Some(ControlKind::Rotation)
     {
         radians += std::f32::consts::FRAC_PI_2;
     }

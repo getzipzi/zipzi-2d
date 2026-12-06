@@ -159,9 +159,10 @@ impl ConstraintDraft {
             if let Some(path) = frame.constraint_paths().find(|p| p.member == object.id) {
                 let mut highlight = zipzi_editor_core::OverlaySnapshot::default();
                 path.draw(frame.transform, &mut highlight);
-                overlay.hover_lines.extend(highlight.accent_lines);
+                overlay.hover_lines.append(&mut highlight.accent_lines);
             }
-            overlay.hovered_object_label = Some(doc.object_index().name(object).to_owned());
+            overlay.feedback.hovered_object_label =
+                Some(doc.object_index().name(object).to_owned());
         }
         overlay
     }

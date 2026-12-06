@@ -94,8 +94,12 @@ fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Resul
     });
     super::support::present_canvas(&mut editor)?;
     let overlay = editor.overlay();
-    assert!(overlay.unavailable.is_none(), "{:?}", overlay.unavailable);
-    let label = overlay.target_label.clone();
+    assert!(
+        overlay.feedback.unavailable.is_none(),
+        "{:?}",
+        overlay.feedback.unavailable
+    );
+    let label = overlay.feedback.target_label.clone();
     assert!(
         label
             .as_deref()
@@ -112,7 +116,7 @@ fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Resul
             alt: false,
         },
     )?;
-    let selected = editor.overlay().active_component.unwrap();
+    let selected = editor.overlay().feedback.active_component.unwrap();
     assert_eq!(selected.object, object);
     let slot = original_mesh
         .vertex_ids
@@ -182,7 +186,7 @@ fn mao_artmesh266_is_editable_at_its_initial_parameter_values() -> anyhow::Resul
         value: 1.,
     })?;
     super::support::present_canvas(&mut editor)?;
-    assert_eq!(editor.overlay().target_label, label);
+    assert_eq!(editor.overlay().feedback.target_label, label);
     Ok(())
 }
 
@@ -258,7 +262,7 @@ fn mao_glue_import_roundoff_can_be_painted_canceled_and_undone() -> anyhow::Resu
                 && p.y <= 900.
                 && (p.x - pair.a.x).hypot(p.y - pair.a.y) < 400.
                 && (p.x - pair.b.x).hypot(p.y - pair.b.y) < 400.
-                && !overlay.glue_labels.iter().any(|l| {
+                && !overlay.feedback.glue_labels.iter().any(|l| {
                     p.x >= l.position.x
                         && p.x <= l.position.x + 130.
                         && p.y >= l.position.y
