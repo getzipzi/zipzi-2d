@@ -178,6 +178,91 @@ fn external_status_rename(
 }
 
 #[gpui_kit::test]
+fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{CommandId, PanelKind};
+
+    let (document, assets) = super::document_fixture::animation_document().unwrap();
+    let mesh = document.layers()[0].id.clone();
+    let original_name = document.layers()[0].name.clone();
+    let motion = document.motion_resources()[0].selection.clone();
+    let clip = document.motion_definition(&motion.clip_id).unwrap();
+    let track = clip.tracks[0].id.clone();
+    let endpoint = clip.tracks[0].segments[0].end();
+    let key = endpoint.id.clone();
+    let original_value = endpoint.value;
+    let revised_value = if (original_value - 0.37).abs() > 0.001 {
+        0.37
+    } else {
+        0.63
+    };
+    let h = super::setup_with_document(cx, document, assets);
+    let (runtime, session) = h.view.read_with(cx, |v, _| {
+        (
+            v.editor.runtime_host(),
+            v.editor.document().unwrap().runtime_session_id(),
+        )
+    });
+    let client = runtime.write().register_client().unwrap();
+    runtime.write().attach(client, session).unwrap();
+    let row = format!("parts-item-Mesh:{mesh}");
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .select_motion(v.editor.active_id().unwrap(), motion.clone())
+                .unwrap();
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::PartsTree, None, window, cx);
+            v.redraw(cx);
+        });
+    })
+    .unwrap();
+    let verify = |cx: &mut TestAppContext, expected_name: &str, expected_value: f32| {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find(row.clone()).label(), Some(expected_name));
+            let projection = h.view.read(cx).editor.timeline_projection().unwrap();
+            let point = projection.tracks[&track]
+                .visible_keys(f64::NEG_INFINITY, f64::INFINITY)
+                .iter()
+                .find(|point| point.reference.key_id == key)
+                .unwrap();
+            assert_eq!(point.value, expected_value);
+        })
+        .unwrap();
+    };
+    verify(cx, &original_name, original_value);
+    crate::test_fixture::publish_host(&runtime, client, session, "Rename and key", |edit| {
+        edit.rename(zipzi_sdk::NameTarget::Mesh(&mesh), "Agent mesh".into())?;
+        let mut clip = edit
+            .read_document()?
+            .motion(&motion.clip_id)
+            .unwrap()
+            .clone();
+        std::sync::Arc::make_mut(&mut clip.tracks[0].segments)[0]
+            .end_mut()
+            .value = revised_value;
+        edit.replace_motion(clip)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    verify(cx, "Agent mesh", revised_value);
+    for (command, name, value) in [
+        (CommandId::Undo, original_name.as_str(), original_value),
+        (CommandId::Redo, "Agent mesh", revised_value),
+    ] {
+        cx.update_window(h.window, |_, window, cx| {
+            h.view
+                .update(cx, |v, cx| v.run_command(command, window, cx));
+        })
+        .unwrap();
+        verify(cx, name, value);
+    }
+}
+
+#[gpui_kit::test]
 fn external_status_only_reports_changed_foreign_publications_as_ordinary_feedback(
     cx: &mut TestAppContext,
 ) {

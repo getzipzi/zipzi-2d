@@ -138,6 +138,7 @@ impl TreeRows {
 
         div()
             .id(SharedString::from(format!("{}-item-{key}", prefix)))
+            .aria_label(label.clone())
             .relative()
             .flex()
             .w_full()
