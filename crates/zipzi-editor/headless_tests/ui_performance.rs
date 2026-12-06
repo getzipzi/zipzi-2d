@@ -15,6 +15,92 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
 #[gpui_kit::test]
+fn selection_refreshes_displayed_tree_and_defers_hidden_panel(cx: &mut TestAppContext) {
+    use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef, PanelKind};
+
+    let (mut document, assets) =
+        super::document_fixture::sample_document_with_two_layers().unwrap();
+    let mesh = ObjectRef::new(
+        ObjectKind::Mesh,
+        &document.skeletal_document().mesh_order()[0],
+    );
+    document.select_objects(Vec::new()).unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let hidden = PanelKind::Constraints;
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            let dock = view.dock.as_ref().unwrap();
+            let tree = PanelId::from(dock.part_tree.entity_id());
+            let constraint = PanelId::from(dock.document_panels[&hidden].entity_id());
+            let node = [
+                DockPlacement::Left,
+                DockPlacement::Center,
+                DockPlacement::Right,
+            ]
+            .into_iter()
+            .find_map(|region| dock.area.read(cx).layout(region)?.find_panel_node(tree))
+            .unwrap();
+            let target = InsertTarget::Tabs {
+                node,
+                ix: None,
+                activate: false,
+            };
+            if dock.contains(hidden, cx) {
+                dock.area.update(cx, |area, cx| {
+                    area.move_panel(constraint, target, window, cx)
+                });
+            } else {
+                dock.show(hidden, Some(target), window, cx);
+            }
+            dock.area
+                .update(cx, |area, cx| area.select_panel(tree, window, cx));
+            assert!(dock.contains(hidden, cx));
+            assert!(!dock.displayed(hidden, cx));
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let (constraints, tree) = h.view.read_with(cx, |view, cx| {
+        let dock = view.dock.as_ref().unwrap();
+        assert!(dock.displayed(PanelKind::PartsTree, cx));
+        (
+            dock.document_panels[&hidden].clone(),
+            dock.part_tree.clone(),
+        )
+    });
+    let tree_updates = Rc::new(Cell::new(0));
+    let hidden_updates = Rc::new(Cell::new(0));
+    let _subscriptions = cx.update(|cx| {
+        let visible = tree_updates.clone();
+        let hidden = hidden_updates.clone();
+        [
+            cx.observe(&tree, move |_, _| visible.set(visible.get() + 1)),
+            cx.observe(&constraints, move |_, _| hidden.set(hidden.get() + 1)),
+        ]
+    });
+    h.view.update(cx, |view, cx| {
+        view.editor
+            .execute(EditorCommand::SelectObject(mesh))
+            .unwrap();
+        view.redraw(cx);
+    });
+    cx.run_until_parked();
+    assert!(tree_updates.get() > 0);
+    assert_eq!(hidden_updates.get(), 0);
+
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock.as_ref().unwrap().show(hidden, None, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(hidden_updates.get() > 0);
+}
+
+#[gpui_kit::test]
 fn tree_lock_leaves_an_idle_canvas_untouched(cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
     use zipzi_editor_core::{ObjectKind, ObjectRef};

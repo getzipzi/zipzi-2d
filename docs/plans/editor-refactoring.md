@@ -157,6 +157,8 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 
 窗口同步由编辑事件与绘制前的窗口事件触发。开发会话持久化响应编辑与 Runtime 通知，原生菜单按失效版本更新。Runtime 在 UI 通知任务唤醒前发布外部保存时，绘制前事件会先结算文档的 Busy 或 Ready 状态。730 项 Headless UI 测试通过。
 
+层级树、文档面板、动画资源、Properties、Parameters 和 Timeline 已订阅类型化失效。隐藏 Tab 的过滤在进入实体更新前完成，重新显示时补齐最新数据。Timeline 隐藏时单独处理手势清理。树状态和动画帧由同一总线通知受影响面板，隐藏 Tab 和空闲画布锁定回归覆盖在 731 项通过的 Headless UI 测试中。
+
 [lib.rs](../../crates/zipzi-editor/src/lib.rs#L58) 的 `EditorView` 承载 51 个字段涵盖 10 类职责；[ui.rs](../../crates/zipzi-editor/src/ui.rs#L58) 的 `Render::render()` 在渲染期内同步执行 `sync_runtime()`、`sync_workspace_layout()`、`dev_session.sync()`（写盘）、属性表单提交/取消以及 4 处重入 `self.redraw(cx)`。[menus.rs](../../crates/zipzi-editor/src/menus.rs#L187) 在每次 `EditorView::render()` 中分配能力表、把全部 129 条 `COMMANDS` 求值两遍并克隆 recent files，只为做一次 `menu_state` 相等比对。
 
 同时，17+ 个常驻面板直接 `cx.observe(&owner)`，几乎每次 `redraw()` 都无条件唤醒所有面板（含隐藏 Tab）；为了绕开风暴，树按钮 [locking.rs](../../crates/zipzi-editor/src/panels/hierarchy_tree/locking.rs#L45) 与动画刷新 [lib.rs](../../crates/zipzi-editor/src/lib.rs#L414) 被迫硬编码脆弱的跨面板通知逻辑。伴随暴露的三个独立 UI 热路径/泄漏问题也归入本项根治：

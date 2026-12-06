@@ -143,6 +143,7 @@ impl EditorView {
         if self.menus.needs_refresh() {
             self.refresh_menus(modal, window, cx);
         }
+        self.publish_invalidation(window.is_visible(), modal, cx);
     }
 
     pub(super) fn sync_development_session(&mut self, cx: &mut Context<Self>) {

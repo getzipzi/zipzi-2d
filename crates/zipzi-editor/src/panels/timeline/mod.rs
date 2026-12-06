@@ -185,10 +185,16 @@ impl Timeline {
                         }
                     },
                 ),
-                _observe: cx.observe_in(&upgraded, window, |this, _, window, cx| {
-                    this.sync(window, cx);
-                    cx.notify();
-                }),
+                _observe: crate::invalidation::EditorInvalidation::observe_in(
+                    &owner,
+                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    window,
+                    |this, window, cx| {
+                        this.sync(window, cx);
+                        cx.notify();
+                    },
+                    cx,
+                ),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
                     this.cancel_item_divider(cx);
                     if this.seek_token().is_some()

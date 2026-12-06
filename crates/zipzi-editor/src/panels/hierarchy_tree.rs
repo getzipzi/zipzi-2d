@@ -173,9 +173,12 @@ impl HierarchyTreePanel {
             let focus = cx.focus_handle();
             let sorting = SortState::new(owner.clone(), focus.clone(), window, cx);
             let sorting_observe = cx.observe(&sorting, |_, _, cx| cx.notify());
-            let observe = cx.observe(&owner.upgrade().unwrap(), |_, _, cx| {
-                cx.notify();
-            });
+            let panel = match kind {
+                HierarchyKind::Part => zipzi_editor_core::PanelKind::PartsTree,
+                HierarchyKind::Deformer => zipzi_editor_core::PanelKind::Deformers,
+                HierarchyKind::Bone => zipzi_editor_core::PanelKind::BoneTree,
+            };
+            let observe = crate::invalidation::EditorInvalidation::observe(&owner, panel, cx);
             let thumbnails_observe = cx.observe(&thumbnails, |_, _, cx| cx.notify());
             let search_placeholder = t!("editor.tree_search").into_owned();
             let search =

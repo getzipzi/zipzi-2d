@@ -26,6 +26,7 @@ mod headless_tests;
 mod host;
 mod i18n;
 mod input_routing;
+mod invalidation;
 mod ipc;
 mod keybindings;
 mod launch;
@@ -81,6 +82,7 @@ struct EditorView {
     authoring: authoring::AuthoringSession,
     feedback: status::FeedbackHost,
     window_sync: window_sync::WindowSync,
+    invalidations: invalidation::InvalidationState,
 }
 impl EditorView {
     pub(crate) const STATUS_MESSAGE_TIMEOUT: std::time::Duration =
@@ -122,6 +124,7 @@ impl EditorView {
             authoring: Default::default(),
             feedback: status::FeedbackHost::new(cx),
             window_sync: Default::default(),
+            invalidations: Default::default(),
         };
         let message = if cx.global::<settings::Settings>().notices.is_empty() {
             t!("editor.welcome").into_owned()
@@ -343,74 +346,48 @@ impl EditorView {
         {
             worker.send_for_input(request, input);
         }
-        if let Some(dock) = &self.dock {
-            App::notify(cx, dock.properties.entity_id());
-            App::notify(cx, dock.timeline.entity_id());
-        }
+        self.invalidate_panels(invalidation::ScopedChange::MotionCandidate, cx);
     }
+
     fn notify_animation(&self, cx: &mut Context<Self>) {
+        use zipzi_editor_core::{AnimationPreviewMode, ObjectKind as K};
         self.notify_canvas(cx);
-        if let Some(dock) = &self.dock {
-            dock.notify_displayed(&[zipzi_editor_core::PanelKind::DrawOrder], cx);
-            // Timeline controls already show the pending motion values.
-            let timeline_candidate = self.editor.timeline_edit().is_some()
-                && self
-                    .editor
-                    .animation()
-                    .is_some_and(|a| !a.playing && a.error.is_none());
-            let editing_candidate = timeline_candidate
-                && self.editor.animation().is_some_and(|a| {
-                    a.preview_mode == zipzi_editor_core::AnimationPreviewMode::Editing
-                });
-            if !editing_candidate && dock.displayed(zipzi_editor_core::PanelKind::Parameters, cx) {
-                App::notify(cx, dock.parameters.entity_id());
-            }
-            if !editing_candidate
-                && dock.displayed(zipzi_editor_core::PanelKind::Properties, cx)
-                && !self.editor.motion_head_editable()
-                && self
-                    .editor
-                    .active_inspection()
-                    .and_then(|i| i.object())
-                    .is_some_and(|o| {
-                        matches!(
-                            o.kind,
-                            zipzi_editor_core::ObjectKind::Parameter
-                                | zipzi_editor_core::ObjectKind::Bone
-                                | zipzi_editor_core::ObjectKind::Part
-                                | zipzi_editor_core::ObjectKind::RigConstraint
-                        )
-                    })
-            {
-                App::notify(cx, dock.properties.entity_id());
-            }
-            if !timeline_candidate {
-                App::notify(cx, dock.timeline.entity_id());
-            }
-            if dock.displayed(zipzi_editor_core::PanelKind::Properties, cx)
-                && self
-                    .editor
-                    .active_inspection()
-                    .and_then(|i| i.object())
-                    .is_some_and(|o| {
-                        matches!(
-                            o.kind,
-                            zipzi_editor_core::ObjectKind::PhysicsGroup
-                                | zipzi_editor_core::ObjectKind::PhysicsInput
-                                | zipzi_editor_core::ObjectKind::PhysicsOutput
-                                | zipzi_editor_core::ObjectKind::PhysicsNode
-                        )
-                    })
-            {
-                App::notify(cx, dock.properties.entity_id());
-            }
-            for kind in [zipzi_editor_core::PanelKind::AnimationPose] {
-                if dock.contains(kind, cx) {
-                    App::notify(cx, dock.animation_inspectors[&kind].entity_id());
-                }
-            }
-        }
+        // Existing controls already show the unpresented timeline candidate.
+        let timeline_candidate = self.editor.timeline_edit().is_some()
+            && self
+                .editor
+                .animation()
+                .is_some_and(|a| !a.playing && a.error.is_none());
+        let editing_candidate = timeline_candidate
+            && self
+                .editor
+                .animation()
+                .is_some_and(|a| a.preview_mode == AnimationPreviewMode::Editing);
+        let inspector = self
+            .editor
+            .active_inspection()
+            .and_then(|i| i.object())
+            .is_some_and(|object| {
+                matches!(
+                    object.kind,
+                    K::PhysicsGroup | K::PhysicsInput | K::PhysicsOutput | K::PhysicsNode
+                ) || (!editing_candidate
+                    && !self.editor.motion_head_editable()
+                    && matches!(
+                        object.kind,
+                        K::Parameter | K::Bone | K::Part | K::RigConstraint
+                    ))
+            });
+        self.invalidate_panels(
+            invalidation::ScopedChange::AnimationFrame {
+                parameters: !editing_candidate,
+                timeline: !timeline_candidate,
+                inspector,
+            },
+            cx,
+        );
     }
+
     fn notify_canvas(&self, cx: &mut Context<Self>) {
         if let Some(dock) = &self.dock {
             for canvas in dock.viewport_surfaces() {

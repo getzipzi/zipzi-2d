@@ -53,7 +53,7 @@ impl AnimationPanel {
                 business_scroll: UniformListScrollHandle::new(),
                 resources: resources::ResourceList::default(),
                 location: None,
-                _observe: cx.observe(&owner.upgrade().unwrap(), |_, _, cx| cx.notify()),
+                _observe: crate::invalidation::EditorInvalidation::observe(&owner, kind, cx),
                 owner,
                 kind,
                 focus,

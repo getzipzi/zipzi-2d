@@ -176,12 +176,12 @@ impl PropertiesPanel {
                 .into(),
                 focus: cx.focus_handle(),
                 observed: None,
-                _observe: cx.observe_in(
-                    &owner.upgrade().unwrap(),
+                _observe: crate::invalidation::EditorInvalidation::observe_in(
+                    &owner,
+                    zipzi_editor_core::PanelKind::Properties,
                     window,
-                    |this, _, window, cx| {
-                        this.observe_owner(window, cx);
-                    },
+                    Self::observe_owner,
+                    cx,
                 ),
                 owner,
             }

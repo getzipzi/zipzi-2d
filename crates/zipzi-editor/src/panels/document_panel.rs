@@ -64,7 +64,7 @@ impl DocumentPanel {
     ) -> Entity<Self> {
         cx.new(|cx| Self {
             focus: cx.focus_handle(),
-            _observe: cx.observe(&owner.upgrade().unwrap(), |_, _, cx| cx.notify()),
+            _observe: crate::invalidation::EditorInvalidation::observe(&owner, kind, cx),
             _activation: cx.observe_window_activation(window, |this: &mut Self, window, _| {
                 if !window.is_window_active() {
                     this.dragging = None;

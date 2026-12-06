@@ -205,13 +205,15 @@ impl ParametersPanel {
                     }),
                 ],
                 focus,
-                _observe: cx.observe_in(
-                    &owner.upgrade().unwrap(),
+                _observe: crate::invalidation::EditorInvalidation::observe_in(
+                    &owner,
+                    zipzi_editor_core::PanelKind::Parameters,
                     window,
-                    |this: &mut Self, _, window, cx| {
+                    |this, window, cx| {
                         this.sync_with_editor(window, cx);
                         cx.notify();
                     },
+                    cx,
                 ),
                 _activation: cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                     if !window.is_window_active() {

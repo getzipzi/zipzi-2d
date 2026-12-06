@@ -98,23 +98,13 @@ pub(super) fn execute(
                     if refresh_canvas {
                         owner.refresh_canvas_preview(frame_trace::current_input(), cx);
                     }
-                    if let Some(dock) = &owner.dock {
-                        dock.notify_displayed(
-                            &[
-                                PanelKind::PartsTree,
-                                PanelKind::Deformers,
-                                PanelKind::BoneTree,
-                                PanelKind::DrawOrder,
-                            ],
-                            cx,
-                        );
-                        if locking {
-                            dock.notify_displayed(&[PanelKind::Constraints], cx);
-                        }
-                        if inspector_changed {
-                            dock.notify_displayed(&[PanelKind::Properties], cx);
-                        }
-                    }
+                    owner.invalidate_panels(
+                        crate::invalidation::ScopedChange::TreeState {
+                            locking,
+                            inspector_changed,
+                        },
+                        cx,
+                    );
                 }
                 Ok(()) => owner.redraw(cx),
                 Err(error) => owner.set_edit_error(error.to_string(), cx),
