@@ -149,7 +149,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
                     ""
                 );
                 assert_eq!(document.history_lengths(), (history.0 + 1, 0));
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             });
         })
         .unwrap();
@@ -474,7 +474,7 @@ fn tree_drag_reorders_siblings_once_and_undo_restores_both_rows(cx: &mut TestApp
         );
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.part_tree()[0].children[0].id, second);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             assert_eq!(view.editor.deformer_tree()[0].children[0].id, first);
@@ -575,7 +575,7 @@ fn parameter_names_drag_between_parameters_and_into_empty_groups(cx: &mut TestAp
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let document = view.editor.document().unwrap();
             assert_eq!(
                 document
@@ -707,7 +707,7 @@ fn tree_drag_moves_parts_with_contents_and_can_unassign_meshes(cx: &mut TestAppC
         window.drag(from, to, cx);
         window.render_frame(cx);
         let mesh = harness.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let tree = view.editor.part_tree();
             assert!(tree[0].children.iter().all(|node| node.id != id(103)));
             assert_eq!(tree[1].children[0].id, id(103));
@@ -795,7 +795,7 @@ fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) 
                 .history_lengths(),
             (0, 0)
         );
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }
@@ -848,7 +848,7 @@ fn part_tree_mesh_drag_keeps_the_bone_between_mesh_rows(cx: &mut TestAppContext)
     };
     let children = |cx: &mut TestAppContext| {
         harness.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             view.editor.part_tree()[0]
                 .children
                 .iter()
@@ -935,7 +935,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
     };
     menu(&b.id, "Duplicate bone chain", cx);
     let copied = h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let model = v.editor.document().unwrap().skeletal_document();
         assert_eq!(model.bone_order().len(), 6);
         model
@@ -950,7 +950,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
     });
     menu(&b.id, "Delete bone and promote children", cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let model = v.editor.document().unwrap().skeletal_document();
         assert!(model.bone(&b.id).is_none());
         assert_eq!(
@@ -999,7 +999,7 @@ fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAp
                     window.click(format!("{prefix}-lock-{}", slot.id), cx);
                     harness.view.read_with(cx, |view, _| {
                         let doc = view.editor.document().unwrap();
-                        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                         let state = doc.object_state(&slot);
                         assert_eq!(state.explicit.hidden_in_editor, restricted);
                         assert_eq!(state.explicit.locked, restricted);
@@ -1024,14 +1024,16 @@ fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAp
             window.click(format!("{prefix}-lock-{}", bone.id), cx);
             harness.view.read_with(cx, |view, _| {
                 let doc = view.editor.document().unwrap();
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let state = doc.object_state(&bone);
                 assert_eq!(state.explicit.hidden_in_editor, restricted);
                 assert_eq!(state.explicit.locked, restricted);
                 let child = doc.object_state(&mesh);
                 assert_eq!(child.visible(), !restricted);
                 assert!(!child.explicit.hidden_in_editor);
-                assert!(!child.locked());
+                assert!(!child.explicit.locked);
+                assert_eq!(child.locked(), restricted);
+                assert_eq!(child.locked_by.contains(&bone), restricted);
                 assert_eq!(doc.context().selections, selection);
             });
 
@@ -1142,7 +1144,7 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
         })
         .unwrap();
         harness.view.read_with(cx, |v, _| {
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             let doc = v.editor.document().unwrap();
             assert_eq!(doc.parameter_group_draft(&id(102)).unwrap().parent_id, None);
             assert_eq!(doc.parameter_draft(&id(3)).unwrap().group_id, Some(id(102)));
@@ -1307,7 +1309,7 @@ fn tree_multiselection_moves_as_one_transaction_without_changing_selection(
         window.drag(from, to, cx);
         window.render_frame(cx);
         let view = h.view.read(cx);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document().unwrap().context().selections, meshes);
         let tree = view.editor.part_tree();
         assert_eq!(
@@ -1434,7 +1436,7 @@ fn parameter_row_menu_omits_steps_and_preserves_move_to(cx: &mut TestAppContext)
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(document.parameters()[2].id, id(3));
         assert_eq!(document.context().inspected.as_ref().unwrap().id, inspected);
         assert_eq!(document.history_lengths(), (0, 0));

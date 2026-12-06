@@ -289,7 +289,7 @@ fn canvas_drags_from_header_background_and_keeps_zoom_controls(cx: &mut TestAppC
         let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(canvas), tree.find_panel_node(mesh));
         assert!(window.find("canvas-zoom-controls").visible());
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }
@@ -392,7 +392,7 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
             tree.find_panel_node(motions)
         );
         crate::docking::validate_layout(&area.read(cx).dump(cx), WorkspaceKind::Animation).unwrap();
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }
@@ -603,7 +603,7 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
         let panel = window.find("bone-tree-panel").bounds();
         assert!(panel.left() >= canvas.right());
         assert!(panel.size.width > px(0.));
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
@@ -833,7 +833,7 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find("canvas-toolbar").visible());
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
         assert_eq!(
             harness
                 .view
@@ -878,7 +878,7 @@ fn canvas_in_a_side_dock_remains_a_valid_target_for_new_panels(cx: &mut TestAppC
             crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Modeling).unwrap();
         });
         window.render_frame(cx);
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }

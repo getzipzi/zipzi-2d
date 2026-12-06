@@ -69,6 +69,7 @@ impl PropertiesPanel {
         let observed = self.observed_state(state);
         let form_changed = self.target.as_ref().is_some_and(|target| {
             state
+                .authoring
                 .property_forms
                 .entries
                 .get(target)

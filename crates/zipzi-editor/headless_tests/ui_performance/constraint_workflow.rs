@@ -178,7 +178,7 @@ fn constraint_workflow_skin_and_referenced_delete_are_undoable(cx: &mut TestAppC
         assert!(
             edited.skeletal_constraint(&id).is_none(),
             "delete confirmation: {:?}",
-            h.view.read(cx).edit_error
+            h.view.read(cx).feedback.error
         );
         assert!(
             !edited
@@ -259,6 +259,7 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
                 w.render_frame(cx);
                 let view = h.view.read(cx);
                 let draft = view
+                    .authoring
                     .constraint_order
                     .as_ref()
                     .expect("hover previews the new solve order");
@@ -281,7 +282,7 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
         .unwrap();
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
-            assert!(view.constraint_order.is_none());
+            assert!(view.authoring.constraint_order.is_none());
             let doc = view.editor.document().unwrap();
             assert_eq!(doc.history_lengths(), (if cancel { 2 } else { 3 }, 0));
             if !cancel {
@@ -327,8 +328,8 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
         })
     };
     h.view.update(cx, |v, _| {
-        v._frames = None;
-        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
     });
     let initial = sample(cx);
     let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -368,6 +369,7 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
             cx.update_window(h.window, |_, w, cx| {
                 h.view.update(cx, |v, cx| {
                     let r = v
+                        .presentation
                         .requests
                         .as_ref()
                         .unwrap()
@@ -388,7 +390,9 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
                     );
                 });
                 let v = h.view.read(cx);
-                let f = v.modeling_frame_for(v.viewport_slots[0]).unwrap();
+                let f = v
+                    .modeling_frame_for(v.presentation.viewport_slots[0])
+                    .unwrap();
                 let actual = f.canvas.constraint_bone_world(&bones[1]).unwrap().origin;
                 assert!((actual[0] - next.1[0]).hypot(actual[1] - next.1[1]) < 1e-5);
             })
@@ -399,7 +403,7 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
                 next.0,
                 "mix at delta {delta}: {:?}",
                 h.view.read_with(cx, |v, _| (
-                    v.edit_error.clone(),
+                    v.feedback.error.clone(),
                     v.editor.document().unwrap().has_pending_edit()
                 ))
             );
@@ -930,7 +934,9 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
         present_canvas(&h, cx);
         cx.update_window(h.window, |_, w, cx| {
             let view = h.view.read(cx);
-            let frame = view.modeling_frame_for(view.viewport_slots[0]).unwrap();
+            let frame = view
+                .modeling_frame_for(view.presentation.viewport_slots[0])
+                .unwrap();
             let doc = view.editor.document().unwrap();
             let overlay = view.constraint_draft().unwrap().overlay(doc, &frame.canvas);
             let driven: Vec<_> = overlay.bones.iter().filter(|b| b.selected).collect();
@@ -981,7 +987,7 @@ fn constraint_workflow_ik_picks_create_immediately_and_undo_target_together(
         let frame = &h
             .view
             .read(cx)
-            .modeling_frame_for(h.view.read(cx).viewport_slots[0])
+            .modeling_frame_for(h.view.read(cx).presentation.viewport_slots[0])
             .unwrap()
             .canvas;
         let overlay = doc.constraint_overlay(frame, None, c, None);
@@ -1254,7 +1260,7 @@ fn constraint_workflow_ik_reuses_target_or_places_control_at_clicked_position(
                     let local = zipzi_editor_core::ViewportPoint { x: 34., y: 48. };
                     let view = h.view.read(cx);
                     let frame = &view
-                        .modeling_frame_for(view.viewport_slots[0])
+                        .modeling_frame_for(view.presentation.viewport_slots[0])
                         .unwrap()
                         .canvas;
                     assert!(
@@ -1339,7 +1345,9 @@ fn constraint_workflow_from_empty_selection_picks_ordered_bones_and_references(
                         .unwrap()
                         .unwrap();
                 let [x, y] = world.point([f64::from(before.length) / 2., 0.]);
-                let frame = view.modeling_frame_for(view.viewport_slots[0]).unwrap();
+                let frame = view
+                    .modeling_frame_for(view.presentation.viewport_slots[0])
+                    .unwrap();
                 let screen = frame
                     .canvas
                     .transform
@@ -1475,7 +1483,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
     // Grabbing the edge of the handle without moving must preserve the authored setup.
     cx.update_window(h.window, |_, w, cx| {
         let v = h.view.read(cx);
-        let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+        let f = &v
+            .modeling_frame_for(v.presentation.viewport_slots[0])
+            .unwrap()
+            .canvas;
         let path = f.constraint_paths().find(|p| p.slot == slot).unwrap();
         let handle =
             zipzi_editor_core::constraint_paths::viewport(f.transform, path.handle(0., true));
@@ -1494,7 +1505,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
         let start = cx
             .update_window(h.window, |_, w, cx| {
                 let v = h.view.read(cx);
-                let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+                let f = &v
+                    .modeling_frame_for(v.presentation.viewport_slots[0])
+                    .unwrap()
+                    .canvas;
                 let path = f.constraint_paths().find(|p| p.slot == slot).unwrap();
                 let handle = zipzi_editor_core::constraint_paths::viewport(
                     f.transform,
@@ -1505,10 +1519,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                 w.render_frame(cx);
                 let v = h.view.read(cx);
                 assert!(
-                    v.path_position.is_some(),
+                    v.authoring.path_position.is_some(),
                     "start {handle:?} at {pos:?}, inspection {:?}, error {:?}",
                     v.editor.document().unwrap().context().inspected,
-                    v.edit_error
+                    v.feedback.error
                 );
                 pos
             })
@@ -1547,7 +1561,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                     (shown - current).abs() < 0.001,
                     "inspector position {shown}, candidate {current}"
                 );
-                let frame = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+                let frame = &v
+                    .modeling_frame_for(v.presentation.viewport_slots[0])
+                    .unwrap()
+                    .canvas;
                 let path = frame.constraint_paths().find(|p| p.slot == slot).unwrap();
                 let expected = path.handle(current, true);
                 let actual = frame.constraint_bone_world(&bones[0]).unwrap().origin;
@@ -1589,7 +1606,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
     let shape = cx
         .update_window(h.window, |_, w, cx| {
             let v = h.view.read(cx);
-            let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+            let f = &v
+                .modeling_frame_for(v.presentation.viewport_slots[0])
+                .unwrap()
+                .canvas;
             let path = f.constraint_paths().next().unwrap();
             let shape = path.member.clone();
             let handle = zipzi_editor_core::constraint_paths::viewport(f.transform, path.points[4]);
@@ -1622,7 +1642,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
                 assert_eq!(plan.source().draft, source.draft);
                 assert!(plan.source().sequence > last.sequence);
                 last = plan.source();
-                let frame = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+                let frame = &v
+                    .modeling_frame_for(v.presentation.viewport_slots[0])
+                    .unwrap()
+                    .canvas;
                 let expected = zipzi_editor_core::ViewportPoint {
                     x: handle.x + dx,
                     y: handle.y + dy,
@@ -1669,7 +1692,10 @@ fn constraint_workflow_draw_path_edit_shape_and_drag_position(cx: &mut TestAppCo
         cx.update_window(h.window, |_, w, cx| {
             w.click("constraint-edit-active-path", cx);
             let v = h.view.read(cx);
-            let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+            let f = &v
+                .modeling_frame_for(v.presentation.viewport_slots[0])
+                .unwrap()
+                .canvas;
             let path = f.constraint_paths().find(|p| p.member == shape).unwrap();
             let handle = zipzi_editor_core::constraint_paths::viewport(f.transform, path.points[4]);
             let at = w.find("canvas-body").bounds().origin + point(px(handle.x), px(handle.y));
@@ -1715,7 +1741,10 @@ fn constraint_workflow_auditions_restore_pose_and_replay_identical_physics(
     let (h, bones, _) = arm(cx, false);
     let pose = |h: &Harness, cx: &TestAppContext| {
         h.view.read_with(cx, |v, _| {
-            let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+            let f = &v
+                .modeling_frame_for(v.presentation.viewport_slots[0])
+                .unwrap()
+                .canvas;
             let doc = v.editor.document().unwrap();
             let a = v.audition_active().unwrap();
             a.overlay(doc, f)
@@ -1777,7 +1806,10 @@ fn constraint_workflow_canvas_pick_resolves_current_skin_path(cx: &mut TestAppCo
     let first = cx
         .update_window(h.window, |_, w, cx| {
             let v = h.view.read(cx);
-            let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+            let f = &v
+                .modeling_frame_for(v.presentation.viewport_slots[0])
+                .unwrap()
+                .canvas;
             let p = f.constraint_paths().next().unwrap();
             let at = p.handle(0.4, true);
             let pt = zipzi_editor_core::constraint_paths::viewport(f.transform, at);
@@ -1821,7 +1853,10 @@ fn constraint_workflow_canvas_pick_resolves_current_skin_path(cx: &mut TestAppCo
     });
     present_canvas(&h, cx);
     h.view.read_with(cx, |v, _| {
-        let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+        let f = &v
+            .modeling_frame_for(v.presentation.viewport_slots[0])
+            .unwrap()
+            .canvas;
         let p = f.constraint_paths().find(|p| p.slot == slot).unwrap();
         assert!((p.handle(0.4, true)[1] - first[1]).abs() > 20.);
     });
@@ -1953,13 +1988,14 @@ fn constraint_workflow_swing_presents_bound_artwork_and_returns_to_setup(cx: &mu
     show(&h, PanelKind::Constraints, cx);
     present_canvas(&h, cx);
     h.view.update(cx, |v, _| {
-        v._frames = None;
-        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
     });
     let receive = |h: &Harness, cx: &mut TestAppContext| {
         cx.update_window(h.window, |_, w, cx| {
             h.view.update(cx, |v, cx| {
                 let r = v
+                    .presentation
                     .requests
                     .as_ref()
                     .unwrap()
@@ -2027,7 +2063,10 @@ fn path_handle_uses_the_input_pose_of_its_driven_bone(cx: &mut TestAppContext) {
     });
     present_canvas(&h, cx);
     h.view.read_with(cx, |v, _| {
-        let f = &v.modeling_frame_for(v.viewport_slots[0]).unwrap().canvas;
+        let f = &v
+            .modeling_frame_for(v.presentation.viewport_slots[0])
+            .unwrap()
+            .canvas;
         let model = v.editor.document().unwrap().skeletal_document();
         for ((id, bone), x) in model
             .skeletal_constraint_order()

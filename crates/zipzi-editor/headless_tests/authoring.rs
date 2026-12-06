@@ -22,7 +22,7 @@ fn locking_a_tree_object_settles_its_text_before_making_it_readonly(cx: &mut Tes
         assert!(doc.object_state_index().is_locked(&object));
         assert_eq!(doc.object_index().name(&object), "Renamed before locking");
         assert_eq!(doc.history_lengths(), (2, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -57,7 +57,7 @@ fn deleting_a_parameter_settles_text_once_and_undo_restores_the_committed_name(
         assert!(
             view.editor.document().unwrap().parameters().is_empty(),
             "{:?}",
-            view.edit_error
+            view.feedback.error
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
         view.editor.execute(EditorCommand::Undo).unwrap();
@@ -311,11 +311,12 @@ fn object_creation_commits_valid_text_and_recovers_invalid_text(cx: &mut TestApp
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         let view = h.view.read(cx);
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
         assert_eq!(view.editor.document().unwrap().parameters().len(), 3);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
         assert!(
-            view.property_forms
+            view.authoring
+                .property_forms
                 .entries
                 .values()
                 .all(|form| !form.dirty())

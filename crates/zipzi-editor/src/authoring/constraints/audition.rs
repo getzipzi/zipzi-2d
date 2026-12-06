@@ -70,7 +70,7 @@ pub(crate) fn buttons(
 }
 impl EditorView {
     pub(crate) fn audition_active(&self) -> Option<&Audition> {
-        self.constraint_audition.as_ref().filter(|a| {
+        self.authoring.constraint_audition.as_ref().filter(|a| {
             AuthoringContext::capture(&self.editor) == Some(a.context)
                 && self
                     .editor
@@ -96,7 +96,7 @@ impl EditorView {
                 return;
             }
         };
-        self.constraint_audition = Some(Audition {
+        self.authoring.constraint_audition = Some(Audition {
             context,
             id: id.into(),
             serial,
@@ -113,7 +113,14 @@ impl EditorView {
                     if !v.audition_active().is_some_and(|a| a.serial == serial) {
                         return false;
                     }
-                    if let Err(e) = v.constraint_audition.as_mut().unwrap().pose.sample(tick) {
+                    if let Err(e) = v
+                        .authoring
+                        .constraint_audition
+                        .as_mut()
+                        .unwrap()
+                        .pose
+                        .sample(tick)
+                    {
                         v.stop_audition(cx);
                         v.set_edit_error(e.to_string(), cx);
                         return false;
@@ -129,7 +136,7 @@ impl EditorView {
         .detach();
     }
     pub(crate) fn stop_audition(&mut self, cx: &mut Context<Self>) {
-        if self.constraint_audition.take().is_some() {
+        if self.authoring.constraint_audition.take().is_some() {
             self.notify_constraint_draft(cx);
         }
     }

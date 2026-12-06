@@ -194,7 +194,7 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
         );
         assert_eq!(selected(&harness, cx), before);
         let view = harness.view.read(cx);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             view.editor.document().unwrap().selected_vertex_positions(),
             original
@@ -557,7 +557,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                 (usize::from(!cancel), 0)
             );
             assert!(!view.editor.gesture_active());
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         })
         .unwrap();
     }
@@ -587,7 +587,7 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
     fn cursor(harness: &Harness, window: &mut Window, cx: &mut App) -> Option<ToolCursor> {
         window.render_frame(cx);
         let view = harness.view.read(cx);
-        view.viewport_surface(view.viewport_slots[0], cx)
+        view.viewport_surface(view.presentation.viewport_slots[0], cx)
             .unwrap()
             .read(cx)
             .tool_cursor_kind

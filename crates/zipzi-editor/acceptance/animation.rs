@@ -87,7 +87,7 @@ fn playback(h: &mut Harness, model: usize, samples: usize) -> anyhow::Result<ser
             }
         });
         if tick % 60 == 0 {
-            memory.push(json!({"tick":tick, "rss_bytes":rss(), "gpu_bytes":h.view.read_with(&h.cx, |view, _| view.gpu_device.as_ref().unwrap().current_allocated_size())}));
+            memory.push(json!({"tick":tick, "rss_bytes":rss(), "gpu_bytes":h.view.read_with(&h.cx, |view, _| view.presentation.gpu_device.as_ref().unwrap().current_allocated_size())}));
         }
     }
     update(h, |view, _, cx| {
@@ -112,7 +112,9 @@ fn model(
     let mut h = Harness::new()?;
     // Suppress the app timer because this headless driver owns clock targets.
     // UI commands and actual workers remain unchanged.
-    update(&mut h, |view, _, _| view.animation_clock_running = true)?;
+    update(&mut h, |view, _, _| {
+        view.presentation.animation_clock_running = true
+    })?;
     let other = h
         .view
         .read_with(&h.cx, |view, _| view.editor.active_id().unwrap());

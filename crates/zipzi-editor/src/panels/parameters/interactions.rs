@@ -156,7 +156,7 @@ impl ParametersPanel {
         self.owner.upgrade().is_some_and(|owner| {
             let owner = owner.read(cx);
             !owner.modal
-                && owner.mesh_generation.is_none()
+                && owner.authoring.mesh_generation.is_none()
                 && !owner.editor.is_busy()
                 && owner.editor.active_id() == self.document_id
                 && owner.editor.editing_context().is_some()

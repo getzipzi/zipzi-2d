@@ -49,7 +49,7 @@ impl EditorView {
             .is_ok()
         {
             self.sync_viewport_notice(cx);
-            workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+            workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
             self.notify_canvas(cx);
         }
     }
@@ -66,7 +66,7 @@ impl Render for EditorView {
             Ok(false) => {}
             Err(error) => {
                 let message = error.to_string();
-                if self.edit_error.as_deref() != Some(message.as_str()) {
+                if self.feedback.error.as_deref() != Some(message.as_str()) {
                     self.set_edit_error(message, cx);
                 }
             }
@@ -79,7 +79,8 @@ impl Render for EditorView {
             .into_iter()
             .map(|doc| doc.id)
             .collect();
-        self.property_forms
+        self.authoring
+            .property_forms
             .entries
             .retain(|target, _| open.contains(&target.document));
         self.sync_workspace_layout(window, cx);
@@ -105,11 +106,11 @@ impl Render for EditorView {
             };
             if let Some((target, id, token)) = cleanup {
                 token.cancel(&mut self.editor);
-                if let Some(form) = self.property_forms.entries.get_mut(&target) {
+                if let Some(form) = self.authoring.property_forms.entries.get_mut(&target) {
                     form.reload_field(id);
                 }
             } else if let Some(((target, id, raw), composing)) = pending {
-                if let Some(form) = self.property_forms.entries.get_mut(&target) {
+                if let Some(form) = self.authoring.property_forms.entries.get_mut(&target) {
                     if composing {
                         form.reload_field(id);
                     } else if let Some(spec) = target
@@ -125,7 +126,10 @@ impl Render for EditorView {
                     }
                 }
                 if !composing {
-                    let _ = self.property_forms.commit(&mut self.editor, &target, id);
+                    let _ = self
+                        .authoring
+                        .property_forms
+                        .commit(&mut self.editor, &target, id);
                 }
             }
         }
@@ -134,17 +138,17 @@ impl Render for EditorView {
             self.redraw(cx);
         }
         if let Some(viewport) = self.focused_viewport_id(window, cx) {
-            self.focused_viewport = Some(viewport);
+            self.presentation.focused_viewport = Some(viewport);
         }
         if let Some(session) = &mut self.dev_session {
             if let Err(error) = session.sync(&self.editor) {
                 let message = error.to_string();
-                if self.edit_error.as_deref() != Some(message.as_str()) {
+                if self.feedback.error.as_deref() != Some(message.as_str()) {
                     self.set_edit_error(message, cx);
                 }
             }
         }
-        if preview::device_changed(window, self.gpu_device.as_ref()) {
+        if preview::device_changed(window, self.presentation.gpu_device.as_ref()) {
             self.connect_preview(window, cx);
         }
         let modal = self.modal || window.has_active_dialog(cx);
@@ -164,7 +168,7 @@ impl Render for EditorView {
                 .into_any_element()
         });
         #[cfg(any(test, feature = "test-support"))]
-        let workspace = if let Some(scene) = &self.viewport_scene {
+        let workspace = if let Some(scene) = &self.presentation.viewport_scene {
             Some(
                 div()
                     .id("viewport-test-scene")
@@ -202,7 +206,7 @@ impl Render for EditorView {
             }))
             .child(workspace::render_title_bar(self, modal, window, cx))
             .children(workspace)
-            .child(self.status_bar.clone())
+            .child(self.feedback.bar.clone())
             .child(self.pointer_observer(window, cx))
             // Keep the file drop target above workspace hitboxes and the welcome dialog.
             .child(

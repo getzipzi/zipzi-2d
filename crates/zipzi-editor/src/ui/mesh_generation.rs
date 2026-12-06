@@ -176,7 +176,10 @@ impl MeshGenerationPanel {
             source.alpha_error().unwrap_or_default()
         );
         let context = state.editor.editing_context_token().unwrap();
-        let viewport = state.focused_viewport.unwrap_or(state.viewport_slots[0]);
+        let viewport = state
+            .presentation
+            .focused_viewport
+            .unwrap_or(state.presentation.viewport_slots[0]);
         let texture = source
             .texture
             .as_ref()
@@ -365,7 +368,7 @@ impl MeshGenerationPanel {
             }
         });
         entity.update(cx, |owner, cx| {
-            owner.mesh_generation = Some(panel.clone());
+            owner.authoring.mesh_generation = Some(panel.clone());
             owner.redraw(cx);
         });
         panel.update(cx, |this, cx| this.refresh(cx));
@@ -999,12 +1002,13 @@ impl Render for MeshGenerationPanel {
 }
 impl EditorView {
     fn owns_mesh_generation(&self, id: EntityId) -> bool {
-        self.mesh_generation
+        self.authoring
+            .mesh_generation
             .as_ref()
             .is_some_and(|panel| panel.entity_id() == id)
     }
     pub(crate) fn cancel_mesh_generation(&mut self, cx: &mut Context<Self>) {
-        let Some(panel) = self.mesh_generation.take() else {
+        let Some(panel) = self.authoring.mesh_generation.take() else {
             return;
         };
         let document = panel.read(cx).document;

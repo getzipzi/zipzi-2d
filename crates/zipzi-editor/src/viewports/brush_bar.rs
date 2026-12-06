@@ -383,7 +383,7 @@ impl BrushSelectionBar {
                         owner.set_edit_error(e.to_string(), cx);
                     }
                     owner.notify_canvas(cx);
-                    crate::workspace::status_bar::StatusBar::sync(&owner.status_bar, owner, cx);
+                    crate::workspace::status_bar::StatusBar::sync(&owner.feedback.bar, owner, cx);
                     cx.notify();
                 });
                 cx.notify();

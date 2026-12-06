@@ -23,7 +23,7 @@ impl EditorView {
             self.set_edit_error(error.to_string(), cx);
             return;
         }
-        self.animation_anchor = None;
+        self.presentation.animation_anchor = None;
         if command.id == CommandId::ExportSpine {
             match self.editor.document().unwrap().transfer_snapshot() {
                 Ok(snapshot) => self.review_spine_export(id, snapshot, window, cx),

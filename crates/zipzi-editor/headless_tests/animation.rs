@@ -12,7 +12,7 @@ fn hiding_animation_during_evaluation_reissues_content_when_shown(cx: &mut TestA
     let harness = setup_with_document(cx, document, assets);
     harness.view.update(cx, |view, _| {
         view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
-        let viewport = view.viewport_slots[1];
+        let viewport = view.presentation.viewport_slots[1];
         view.editor.set_viewport_visible(viewport, true);
         view.editor.set_viewport_metrics(
             viewport,
@@ -37,8 +37,8 @@ fn hiding_animation_during_evaluation_reissues_content_when_shown(cx: &mut TestA
         // is delivered, regardless of how fast the worker runs.
         let (mut worker, _results) = crate::animation::AnimationWorker::start();
         worker.send(request);
-        view.animation_worker = Some(worker);
-        view.animation_content = None;
+        view.presentation.animation_worker = Some(worker);
+        view.presentation.animation_content = None;
         view.editor.set_viewport_visible(viewport, false);
         view.request_preview_for_input(0);
         view.editor.set_viewport_visible(viewport, true);
@@ -173,7 +173,7 @@ fn immediate_replay_after_natural_end_starts_with_a_fresh_clock(cx: &mut TestApp
             view.run_command(CommandId::PlayPause, window, cx);
             // The transport can reach its end before the timer's next wake or
             // the final GPU result clears the old wall-clock anchor.
-            view.animation_anchor = Some((
+            view.presentation.animation_anchor = Some((
                 std::time::Instant::now() - std::time::Duration::from_secs(2),
                 0.5,
             ));
@@ -182,7 +182,7 @@ fn immediate_replay_after_natural_end_starts_with_a_fresh_clock(cx: &mut TestApp
             view.run_command(CommandId::PlayPause, window, cx);
             assert!(view.editor.animation().unwrap().playing);
             assert_eq!(view.editor.animation().unwrap().time, 0.);
-            assert_eq!(view.animation_anchor.unwrap().1, 0.);
+            assert_eq!(view.presentation.animation_anchor.unwrap().1, 0.);
         });
     })
     .unwrap();
@@ -790,7 +790,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
                 view.editor.animation().unwrap().expression.as_ref(),
                 Some(id)
             );
-            assert!(view.edit_error.is_none());
+            assert!(view.feedback.error.is_none());
         });
         show_resource_panel(
             &harness,
@@ -856,12 +856,12 @@ fn display_callbacks_sample_fractional_time_and_stop_after_pause(cx: &mut TestAp
         window.click(("animation-motion", 2usize), cx);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PlayPause, window, cx);
-            view.animation_anchor = Some((
+            view.presentation.animation_anchor = Some((
                 std::time::Instant::now() - std::time::Duration::from_micros(8300),
                 0.,
             ));
             view.schedule_animation_frame(window, cx);
-            assert!(view.animation_clock_running);
+            assert!(view.presentation.animation_clock_running);
         });
         window.simulate_next_frame(cx);
         let first = harness.view.read(cx).editor.animation().unwrap().time;
@@ -871,15 +871,15 @@ fn display_callbacks_sample_fractional_time_and_stop_after_pause(cx: &mut TestAp
             (first * 60.).floor() / 60.,
             "display time was quantized to 60 Hz"
         );
-        assert!(harness.view.read(cx).animation_clock_running);
+        assert!(harness.view.read(cx).presentation.animation_clock_running);
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::PlayPause, window, cx);
         });
         window.simulate_next_frame(cx);
         let view = harness.view.read(cx);
         assert_eq!(view.editor.animation().unwrap().time, first);
-        assert!(!view.animation_clock_running);
-        assert!(view.animation_anchor.is_none());
+        assert!(!view.presentation.animation_clock_running);
+        assert!(view.presentation.animation_anchor.is_none());
     })
     .unwrap();
 }
@@ -938,7 +938,7 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
                     .unwrap();
                 view.editor.seek_animation(document, 0.5).unwrap();
                 view.run_command(CommandId::PlayPause, window, cx);
-                view.animation_anchor = Some((anchor, 0.5));
+                view.presentation.animation_anchor = Some((anchor, 0.5));
                 view.schedule_animation_frame(window, cx);
             });
             let before = anchor.elapsed().as_secs_f32();

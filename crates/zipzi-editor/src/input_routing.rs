@@ -55,7 +55,7 @@ impl EditorView {
         }
         if event.keystroke.key == "escape"
             && !window.has_active_dialog(cx)
-            && (self.audition_active().is_some() || self.path_position.is_some())
+            && (self.audition_active().is_some() || self.authoring.path_position.is_some())
         {
             self.stop_audition(cx);
             self.finish_path_position(false, cx);

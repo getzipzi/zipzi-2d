@@ -13,6 +13,7 @@ impl PropertiesPanel {
         let spec = self.field_spec(id).binding;
         let result = owner.update(cx, |state, cx| -> anyhow::Result<_> {
             let form = state
+                .authoring
                 .property_forms
                 .entries
                 .get(&target)
@@ -40,7 +41,7 @@ impl PropertiesPanel {
         match result {
             Ok(token) => self.preview = Some((id, token)),
             Err(error) => owner.update(cx, |state, cx| {
-                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                if let Some(form) = state.authoring.property_forms.entries.get_mut(&target) {
                     form.reload_field(id);
                 }
                 state.set_edit_error(error.to_string(), cx);
@@ -99,7 +100,7 @@ impl PropertiesPanel {
         if let Some(owner) = self.owner.upgrade() {
             let mut notify_panel = true;
             let updated = owner.update(cx, |state, cx| {
-                let Some(form) = state.property_forms.entries.get_mut(&target) else {
+                let Some(form) = state.authoring.property_forms.entries.get_mut(&target) else {
                     return false;
                 };
                 let previous = form.fields[&id].clone();
@@ -246,7 +247,7 @@ impl PropertiesPanel {
             let result = token.finish(&mut state.editor);
             if let (Some(values), Some(form)) = (
                 target.values(&state.editor).ok(),
-                state.property_forms.entries.get_mut(&target),
+                state.authoring.property_forms.entries.get_mut(&target),
             ) {
                 form.sync_definition(target.definition(&state.editor), values);
                 form.reload_field(id);
@@ -275,7 +276,7 @@ impl PropertiesPanel {
             owner.update(cx, |state, cx| {
                 token.cancel(&mut state.editor);
                 if let Some(target) = &self.target {
-                    if let Some(form) = state.property_forms.entries.get_mut(target) {
+                    if let Some(form) = state.authoring.property_forms.entries.get_mut(target) {
                         form.reload_field(id);
                     }
                 }

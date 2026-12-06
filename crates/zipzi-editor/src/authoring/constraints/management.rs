@@ -47,11 +47,12 @@ pub(crate) fn order_row<E: StatefulInteractiveElement + Styled>(
             cx.on_release(move |drag: &mut OrderDrag, cx| {
                 _ = cleanup.update(cx, |view, cx| {
                     if view
+                        .authoring
                         .constraint_order
                         .as_ref()
                         .is_some_and(|o| o.context == drag.context && o.id == drag.id)
                     {
-                        view.constraint_order = None;
+                        view.authoring.constraint_order = None;
                         view.refresh_constraint_canvas(cx);
                     }
                 });
@@ -78,6 +79,7 @@ pub(crate) fn order_row<E: StatefulInteractiveElement + Styled>(
         _ = owner.update(cx, |view, cx| {
             view.preview_constraint_order(drag, index, cx);
             if let Some(p) = view
+                .authoring
                 .constraint_order
                 .take()
                 .filter(|p| p.id == drag.id && p.context == context && p.index == index)
@@ -94,6 +96,7 @@ impl EditorView {
         doc: &zipzi_editor_core::Document,
     ) -> Option<(RigConstraint, Option<&'a SkeletalConstraintPlan>)> {
         let order = self
+            .authoring
             .constraint_order
             .as_ref()
             .filter(|p| AuthoringContext::capture(&self.editor) == Some(p.context));
@@ -116,6 +119,7 @@ impl EditorView {
     fn preview_constraint_order(&mut self, drag: &OrderDrag, index: usize, cx: &mut Context<Self>) {
         if AuthoringContext::capture(&self.editor) != Some(drag.context)
             || self
+                .authoring
                 .constraint_order
                 .as_ref()
                 .is_some_and(|p| p.context == drag.context && p.id == drag.id && p.index == index)
@@ -130,7 +134,7 @@ impl EditorView {
                 index: index as u32,
             }],
         );
-        self.constraint_order = result
+        self.authoring.constraint_order = result
             .map(|plan| OrderPreview {
                 context: drag.context,
                 id: drag.id.clone(),

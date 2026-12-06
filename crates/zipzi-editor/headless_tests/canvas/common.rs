@@ -54,8 +54,9 @@ pub(in crate::headless_tests) fn present_canvas(
 
             let image = crate::preview::test_image();
             assert!(view.editor.present_frame(frame.clone()));
-            view.viewport_frames
-                .entry(view.viewport_slots[0])
+            view.presentation
+                .viewport_frames
+                .entry(view.presentation.viewport_slots[0])
                 .or_default()
                 .modeling = Some(crate::preview::Presented {
                 image,

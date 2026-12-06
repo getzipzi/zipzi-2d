@@ -96,7 +96,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             window.drag(start, start + point(px(15.), px(-24.)), cx);
         })?;
         h.view.read_with(&h.cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             let overlay = view.editor.overlay();
             assert!(!overlay.warp_frame_lines.is_empty());

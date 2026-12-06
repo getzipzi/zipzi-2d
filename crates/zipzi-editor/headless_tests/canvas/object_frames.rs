@@ -6,7 +6,7 @@ use zipzi_editor_core::{EditorCommand, ModelPoint, ObjectKind, ObjectRef};
 fn positions(h: &Harness, object: &ObjectRef, cx: &mut TestAppContext) -> Vec<ModelPoint> {
     present_canvas(h, cx);
     h.view.read_with(cx, |view, _| {
-        view.modeling_frame_for(view.viewport_slots[0])
+        view.modeling_frame_for(view.presentation.viewport_slots[0])
             .unwrap()
             .canvas
             .geometry
@@ -188,7 +188,9 @@ fn rotation_deformer_cursor_uses_bone_normal_during_hover_and_capture(cx: &mut T
                     view.editor.overlay().active_control_kind,
                     Some(zipzi_editor_core::ControlKind::Rotation)
                 );
-                let surface = view.viewport_surface(view.viewport_slots[0], cx).unwrap();
+                let surface = view
+                    .viewport_surface(view.presentation.viewport_slots[0], cx)
+                    .unwrap();
                 assert_eq!(
                     surface.read(cx).tool_cursor_kind,
                     Some(ToolCursor::Rotate(expected))
@@ -331,7 +333,7 @@ fn command_rotation_drag_keeps_child_artwork_fixed_through_native_events(cx: &mu
         assert!((a.x - b.x).hypot(a.y - b.y) < 0.001);
     }
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             view.editor.document().unwrap().history_lengths(),
             (history.0 + 1, 0)
@@ -401,7 +403,7 @@ fn arrows_nudge_canvas_objects_and_points_but_leave_text_carets_alone(cx: &mut T
     .unwrap();
     assert_eq!(positions(&h, &object, cx), local);
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error)
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error)
     });
 }
 
@@ -433,7 +435,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
             let (start, scale) = h.view.read_with(cx, |view, _| {
                 (
                     view.editor.overlay().handles[4].position,
-                    view.modeling_frame_for(view.viewport_slots[0])
+                    view.modeling_frame_for(view.presentation.viewport_slots[0])
                         .unwrap()
                         .canvas
                         .transform
@@ -563,7 +565,7 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
     .unwrap();
     assert_eq!(positions(&h, &object, cx), free);
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
     });
     h.view.update(cx, |view, cx| {

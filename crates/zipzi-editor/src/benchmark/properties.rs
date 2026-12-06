@@ -718,9 +718,9 @@ pub(super) async fn run(
             previous_live = next_live;
             view.update_in(cx, |v, _, _| {
                 ensure!(
-                    v.edit_error.is_none(),
+                    v.feedback.error.is_none(),
                     "property edit failed: {:?}",
-                    v.edit_error
+                    v.feedback.error
                 );
                 ensure!(v.render_error().is_none(), "property render failed");
                 Ok::<_, anyhow::Error>(())

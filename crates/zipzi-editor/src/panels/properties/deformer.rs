@@ -180,7 +180,8 @@ impl PropertiesPanel {
 
 impl EditorView {
     pub(crate) fn property_modeling_viewport(&self) -> Option<zipzi_editor_core::ViewportBinding> {
-        self.focused_viewport
+        self.presentation
+            .focused_viewport
             .and_then(|v| self.editor.viewport_binding(v))
             .filter(|b| b.kind == zipzi_editor_core::ViewportKind::Modeling)
             .or_else(|| self.editor.primary_viewport_binding())

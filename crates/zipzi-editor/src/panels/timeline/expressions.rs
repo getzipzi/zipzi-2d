@@ -671,7 +671,7 @@ impl Timeline {
                 owner.editor.seek_timeline(target.document, 0.)?;
                 owner.inspect_authoring_object(target.document, object, false, window, cx)
             })();
-            owner.animation_anchor = None;
+            owner.presentation.animation_anchor = None;
             owner.complete_edit(result, cx);
         });
     }

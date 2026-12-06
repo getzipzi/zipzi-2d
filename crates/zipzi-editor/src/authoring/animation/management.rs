@@ -193,7 +193,9 @@ impl ReferencePicker {
             })
             .collect();
         let playback = PlaybackDialogGuard::new(context);
-        entity.update(cx, |v, _| v.playback_dialog = Some(playback.clone()));
+        entity.update(cx, |v, _| {
+            v.authoring.playback_dialog = Some(playback.clone())
+        });
         let view = cx.new(|cx| {
             let choice = cx.new(|cx| {
                 SelectState::new(SearchableVec::new(choices), None, window, cx).searchable(true)
@@ -445,7 +447,9 @@ impl DeletionReview {
             }
         }
         let playback = PlaybackDialogGuard::new(context);
-        entity.update(cx, |v, _| v.playback_dialog = Some(playback.clone()));
+        entity.update(cx, |v, _| {
+            v.authoring.playback_dialog = Some(playback.clone())
+        });
         let view = cx.new(|cx| {
             let observe = cx.observe(&entity, |this: &mut Self, owner, cx| {
                 let valid = !owner.read(cx).modal

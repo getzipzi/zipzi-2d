@@ -377,11 +377,11 @@ async fn run_modeling_drags(
         drag.press(cx)?;
         let capture = view.update_in(cx, |view, _, _| -> anyhow::Result<_> {
             ensure!(
-                view.edit_error.is_none()
+                view.feedback.error.is_none()
                     && view.editor.overlay().active_gesture == Some(drag.gesture),
                 "mode {} did not capture the intended bone grip: {:?}",
                 drag.mode,
-                view.edit_error
+                view.feedback.error
             );
             let capture = view
                 .editor
@@ -411,7 +411,7 @@ async fn run_modeling_drags(
         view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
             let document = view.editor.document().unwrap();
             ensure!(
-                view.edit_error.is_none()
+                view.feedback.error.is_none()
                     && view.editor.current_viewport_interaction() == Some(capture)
                     && !document.has_pending_edit()
                     && document.history_lengths().0 == undo_count
@@ -433,10 +433,11 @@ async fn run_modeling_drags(
             position = drag.send_sample(sample, config, late, cx)?;
             let next = view.update_in(cx, |view, _, _| -> anyhow::Result<BoneLocal> {
                 ensure!(
-                    view.edit_error.is_none() && view.editor.viewport_interaction_valid(capture),
+                    view.feedback.error.is_none()
+                        && view.editor.viewport_interaction_valid(capture),
                     "mode {} sample {sample}: bone drag interrupted: {:?}",
                     drag.mode,
-                    view.edit_error
+                    view.feedback.error
                 );
                 local(view)
             })??;
@@ -459,13 +460,13 @@ async fn run_modeling_drags(
         view.update_in(cx, |view, _, cx| -> anyhow::Result<()> {
             let document = view.editor.document().unwrap();
             ensure!(
-                view.edit_error.is_none()
+                view.feedback.error.is_none()
                     && view.editor.current_viewport_interaction().is_none()
                     && !document.has_pending_edit()
                     && document.history_lengths().0 == undo_count + 1,
                 "mode {} did not commit exactly one edit: {:?}",
                 drag.mode,
-                view.edit_error
+                view.feedback.error
             );
             let edited = local(view)?;
             let changed_channel = match drag.mode {

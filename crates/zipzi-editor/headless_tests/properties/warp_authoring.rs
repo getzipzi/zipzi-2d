@@ -42,8 +42,9 @@ fn new_warp_density_matches_properties_and_combined_canvas_controls(cx: &mut Tes
         h.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
             assert!(view.editor.present_frame(frame.clone()));
-            view.viewport_frames
-                .entry(view.viewport_slots[0])
+            view.presentation
+                .viewport_frames
+                .entry(view.presentation.viewport_slots[0])
                 .or_default()
                 .modeling = Some(crate::preview::Presented {
                 image: crate::preview::test_image(),
@@ -77,7 +78,7 @@ fn new_warp_density_matches_properties_and_combined_canvas_controls(cx: &mut Tes
     })
     .unwrap();
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
     });
 }
@@ -137,7 +138,7 @@ fn inline_density_commits_and_undoes_while_bezier_density_keeps_grid_points(
         })
         .unwrap();
         h.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let doc = view.editor.document().unwrap();
             assert_eq!(
                 doc.property_values(&object).unwrap()[&key],
@@ -214,7 +215,7 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
     })
     .unwrap();
     let before = h.view.update(cx, |view, cx| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         view.editor
             .execute(EditorCommand::SelectObject(object.clone()))
             .unwrap();
@@ -272,7 +273,7 @@ fn deformer_properties_reset_reform_auto_and_mode_controls_write_through_the_sha
     })
     .unwrap();
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             view.editor
                 .document()

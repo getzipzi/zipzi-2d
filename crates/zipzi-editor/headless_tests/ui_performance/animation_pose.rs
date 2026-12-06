@@ -133,7 +133,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
                 assert!(
                     value > previous,
                     "At {dx}px rotation was {value}, after {previous}. Edit {candidate:?}, error {:?}",
-                    view.edit_error
+                    view.feedback.error
                 );
                 present_motion(view, cx, &mut evaluator);
                 let frame = view.animation_frame().unwrap().state.viewport;
@@ -374,7 +374,7 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
             .unwrap()
             .1
             .value;
-        assert_eq!(value, 0.45, "{:?}", h.view.read(cx).edit_error);
+        assert_eq!(value, 0.45, "{:?}", h.view.read(cx).feedback.error);
         window.click("timeline-add-expression-entry", cx);
     })
     .unwrap();
@@ -834,7 +834,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
             assert!(
                 h.view.read(cx).editor.timeline_edit().is_some(),
                 "move: {:?}",
-                h.view.read(cx).edit_error
+                h.view.read(cx).feedback.error
             );
             let editor = &h.view.read(cx).editor;
             assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
@@ -861,7 +861,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
     // observing the value-only moves. Hold worker results for manual frame delivery.
     let (worker, _results) = crate::animation::AnimationWorker::start();
     h.view.update(cx, |view, cx| {
-        view.animation_worker = Some(worker);
+        view.presentation.animation_worker = Some(worker);
         present(view, cx);
     });
     cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
@@ -871,7 +871,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         .unwrap();
     let status_renders = h
         .view
-        .read_with(cx, |view, cx| view.status_bar.read(cx).renders());
+        .read_with(cx, |view, cx| view.feedback.bar.read(cx).renders());
     let mut candidate = h
         .view
         .read_with(cx, |view, _| view.editor.timeline_edit().unwrap().identity);
@@ -919,7 +919,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
                 (properties - expected).abs() < 0.002,
                 "Properties rotation {properties}, expected {expected}"
             );
-            assert_eq!(view.status_bar.read(cx).renders(), status_renders);
+            assert_eq!(view.feedback.bar.read(cx).renders(), status_renders);
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         });
     }
@@ -947,7 +947,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
         assert!(
             h.view.read(cx).editor.timeline_edit().is_some(),
             "move: {:?}",
-            h.view.read(cx).edit_error
+            h.view.read(cx).feedback.error
         );
         window.dispatch_event(
             KeyDownEvent {
@@ -1101,7 +1101,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             p.tracks[&p.channel(&channel).unwrap().tracks[0]].keys.len(),
             2,
             "{:?}",
-            v.edit_error
+            v.feedback.error
         );
     })
     .unwrap();

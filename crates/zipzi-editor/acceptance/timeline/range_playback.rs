@@ -10,7 +10,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let mut h = Harness::with_size(1320., 800.)?;
     update(&mut h, |view, window, cx| {
         view.replace_editor(Editor::from_document(document), cx);
-        view.animation_clock_running = true;
+        view.presentation.animation_clock_running = true;
         view.refresh_document(window, cx);
     })?;
     command(&mut h, CommandId::AnimationWorkspace)?;

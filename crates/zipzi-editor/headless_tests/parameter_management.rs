@@ -223,7 +223,7 @@ fn referenced_parameter_delete_opens_review_without_mutating_document(cx: &mut T
                 .unwrap(),
             zipzi_contract::authoring::CapabilityState::Available
         );
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
     cx.update_window(h.window, |_, window, cx| {
         assert!(window.has_active_dialog(cx))
@@ -302,8 +302,8 @@ fn parameter_menu_opens_shared_review_without_recording_a_problem(cx: &mut TestA
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
     h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.reset_viewport_images();
         view.clear_edit_error(cx);
     });
@@ -328,7 +328,7 @@ fn parameter_menu_opens_shared_review_without_recording_a_problem(cx: &mut TestA
             .unwrap();
         window.within("popup-menu").click(i, cx);
         let view = h.view.read(cx);
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
     })
     .unwrap();

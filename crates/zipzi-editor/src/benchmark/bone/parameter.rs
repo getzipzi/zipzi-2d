@@ -307,9 +307,9 @@ pub(in crate::benchmark) async fn run_parameter_bound(
         let (dragging, value) =
             view.update_in(cx, |view, _, cx| -> anyhow::Result<(bool, f32)> {
                 ensure!(
-                    view.edit_error.is_none(),
+                    view.feedback.error.is_none(),
                     "parameter scrub error: {:?}",
-                    view.edit_error
+                    view.feedback.error
                 );
                 let dragging = view
                     .dock

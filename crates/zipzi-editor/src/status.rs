@@ -1,6 +1,6 @@
 //! Independent transient feedback, task progress and retained operation problems.
 use crate::{EditorView, t, workspace::status_bar::StatusBar};
-use gpui_kit::{Context, Task};
+use gpui_kit::{Context, Entity, Task};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use zipzi_editor_core::{DocumentId, LoadProgress};
@@ -11,6 +11,26 @@ pub(crate) use problems::{ProblemOrigin, ProblemReport, ProblemSeverity, Problem
 pub(crate) struct Feedback {
     id: Uuid,
     _expiration: Option<Task<()>>,
+}
+
+pub(super) struct FeedbackHost {
+    pub(crate) error: Option<String>,
+    pub(crate) message: String,
+    pub(crate) transient: Option<Feedback>,
+    pub(crate) viewport_notice: Option<(zipzi_editor_core::DocumentId, String)>,
+    pub(crate) bar: Entity<StatusBar>,
+}
+
+impl FeedbackHost {
+    pub(super) fn new(cx: &mut Context<EditorView>) -> Self {
+        Self {
+            error: None,
+            message: String::new(),
+            transient: None,
+            viewport_notice: None,
+            bar: StatusBar::new(cx.weak_entity(), cx),
+        }
+    }
 }
 
 impl EditorView {
@@ -32,7 +52,8 @@ impl EditorView {
             .into_iter()
             .find(|d| Some(d.id) == document)
             .and_then(|d| d.path);
-        self.status_bar
+        self.feedback
+            .bar
             .read(cx)
             .problems
             .clone()
@@ -60,28 +81,28 @@ impl EditorView {
     }
 
     fn show_feedback(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
-        self.message = if error { String::new() } else { text.clone() };
-        self.edit_error = error.then_some(text);
-        self.feedback = Some(Feedback {
+        self.feedback.message = if error { String::new() } else { text.clone() };
+        self.feedback.error = error.then_some(text);
+        self.feedback.transient = Some(Feedback {
             id: Uuid::new_v4(),
             _expiration: None,
         });
         self.resume_feedback(cx);
-        StatusBar::sync(&self.status_bar, self, cx);
+        StatusBar::sync(&self.feedback.bar, self, cx);
     }
 
     fn pause_feedback(&mut self) {
-        if let Some(feedback) = &mut self.feedback {
+        if let Some(feedback) = &mut self.feedback.transient {
             feedback.id = Uuid::new_v4();
             feedback._expiration = None;
         }
     }
 
     fn resume_feedback(&mut self, cx: &mut Context<Self>) {
-        if self.status_bar.read(cx).has_tasks() {
+        if self.feedback.bar.read(cx).has_tasks() {
             return;
         }
-        let Some(feedback) = &mut self.feedback else {
+        let Some(feedback) = &mut self.feedback.transient else {
             return;
         };
         if feedback._expiration.is_some() {
@@ -95,6 +116,7 @@ impl EditorView {
             let _ = this.update(cx, |this, cx| {
                 if this
                     .feedback
+                    .transient
                     .as_ref()
                     .is_some_and(|feedback| feedback.id == id)
                 {
@@ -105,28 +127,28 @@ impl EditorView {
     }
 
     fn clear_feedback(&mut self, cx: &mut Context<Self>) {
-        self.feedback = None;
-        self.message.clear();
-        self.edit_error = None;
-        StatusBar::sync(&self.status_bar, self, cx);
+        self.feedback.transient = None;
+        self.feedback.message.clear();
+        self.feedback.error = None;
+        StatusBar::sync(&self.feedback.bar, self, cx);
     }
 
     pub(crate) fn clear_edit_error(&mut self, cx: &mut Context<Self>) {
-        if self.edit_error.is_some() {
+        if self.feedback.error.is_some() {
             self.clear_feedback(cx);
         }
     }
 
     pub(crate) fn clear_status_message(&mut self, message: &str, cx: &mut Context<Self>) {
-        if self.message == message {
+        if self.feedback.message == message {
             self.clear_feedback(cx);
         }
     }
 
     pub(crate) fn replace_status_message(&mut self, old: &str, new: &str, cx: &mut Context<Self>) {
-        if self.message == old {
-            self.message = new.to_owned();
-            StatusBar::sync(&self.status_bar, self, cx);
+        if self.feedback.message == old {
+            self.feedback.message = new.to_owned();
+            StatusBar::sync(&self.feedback.bar, self, cx);
         }
     }
 
@@ -137,7 +159,7 @@ impl EditorView {
         progress: LoadProgress,
         cx: &mut Context<Self>,
     ) -> Uuid {
-        let id = self.status_bar.update(cx, |bar, cx| {
+        let id = self.feedback.bar.update(cx, |bar, cx| {
             bar.begin_load(source, importing, progress, cx)
         });
         self.pause_feedback();
@@ -145,7 +167,8 @@ impl EditorView {
     }
 
     pub(crate) fn finish_load_status(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        self.status_bar
+        self.feedback
+            .bar
             .update(cx, |bar, cx| bar.finish_task(id, cx));
         self.resume_feedback(cx);
     }
@@ -157,7 +180,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Uuid {
         let id = self
-            .status_bar
+            .feedback
+            .bar
             .update(cx, |bar, cx| bar.begin_save(source, progress, cx));
         self.pause_feedback();
         id
@@ -170,7 +194,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Uuid {
         let id = self
-            .status_bar
+            .feedback
+            .bar
             .update(cx, |bar, cx| bar.begin_task(label, source, cx));
         self.pause_feedback();
         id
@@ -199,7 +224,8 @@ impl EditorView {
             warnings,
         );
         let count = report.messages.len();
-        self.status_bar
+        self.feedback
+            .bar
             .read(cx)
             .problems
             .clone()
@@ -220,7 +246,8 @@ impl EditorView {
             Some(source.to_owned()),
             vec![error.clone()],
         );
-        self.status_bar
+        self.feedback
+            .bar
             .read(cx)
             .problems
             .clone()
@@ -239,7 +266,8 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let title = self.problem_title(document, title);
-        self.status_bar
+        self.feedback
+            .bar
             .read(cx)
             .problems
             .clone()

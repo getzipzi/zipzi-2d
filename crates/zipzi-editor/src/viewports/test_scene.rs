@@ -15,13 +15,13 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<ViewportId> {
-        self.focused_viewport = None;
+        self.presentation.focused_viewport = None;
         self.input_router.menu_target.set(None);
-        if let Some(previous) = self.viewport_scene.take() {
+        if let Some(previous) = self.presentation.viewport_scene.take() {
             for (id, _) in previous.instances {
                 self.editor.unregister_viewport(id);
-                self.viewport_frames.remove(&id);
-                if let Some(requests) = &self.requests {
+                self.presentation.viewport_frames.remove(&id);
+                if let Some(requests) = &self.presentation.requests {
                     requests.cancel(id);
                 }
             }
@@ -49,7 +49,7 @@ impl EditorView {
             scene.instances.push((id, kind));
         }
         let ids = scene.instances.iter().map(|(id, _)| *id).collect();
-        self.viewport_scene = Some(scene);
+        self.presentation.viewport_scene = Some(scene);
         self.sync_viewport_visibility(window, cx);
         self.redraw(cx);
         ids

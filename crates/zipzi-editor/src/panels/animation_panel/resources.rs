@@ -102,7 +102,7 @@ impl AnimationPanel {
                 Choice::Expression(id) => owner.editor.select_expression(document, id),
             };
             let start = play && result.is_ok();
-            owner.animation_anchor = None;
+            owner.presentation.animation_anchor = None;
             owner.complete_edit(result, cx);
             if start {
                 owner.run_command(CommandId::PlayPause, window, cx);

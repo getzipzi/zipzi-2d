@@ -181,7 +181,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     .unwrap()
                     .contains("23.4°")
             );
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
         for (shift, alt, expected) in [
             (true, false, -30.),
@@ -264,7 +264,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     .as_f64()
                     .unwrap();
             assert!((scale - 1.5).abs() < 0.001);
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
         });
         let pose = h.view.read_with(&h.cx, |view, _| {
@@ -344,7 +344,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let index_view = view.editor.document().unwrap().view();
             assert_eq!(index_view.object_details_json(&object).unwrap(), pose);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (4, 0));
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     }
     Ok(())

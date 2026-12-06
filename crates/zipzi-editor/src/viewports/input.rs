@@ -267,7 +267,7 @@ impl ViewportSurface {
                 let owner = self.owner.clone();
                 let handled = owner
                     .update(cx, |owner, cx| {
-                        if owner.mesh_generation.is_some() {
+                        if owner.authoring.mesh_generation.is_some() {
                             return false;
                         }
                         if !owner.editor.has_presented_frame(

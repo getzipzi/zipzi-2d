@@ -516,7 +516,9 @@ impl DeletionDialog {
         let nodes = choices(ObjectKind::PhysicsNode);
         let samples = choices(ObjectKind::BindingSample);
         let playback = PlaybackDialogGuard::new(context);
-        entity.update(cx, |v, _| v.playback_dialog = Some(playback.clone()));
+        entity.update(cx, |v, _| {
+            v.authoring.playback_dialog = Some(playback.clone())
+        });
         let view = cx.new(|cx| {
             let destination = cx.new(|cx| {
                 SelectState::new(SearchableVec::new(parts), None, window, cx).searchable(true)

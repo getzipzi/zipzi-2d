@@ -34,7 +34,8 @@ pub(crate) struct TextureLoad {
 }
 impl EditorView {
     pub(crate) fn pending_texture_imports(&self) -> Vec<String> {
-        self.texture_loads
+        self.authoring
+            .texture_loads
             .iter()
             .filter(|(_, r)| {
                 r.token.is_none() && self.editor.editing_context_token() == Some(r.context.editing)
@@ -43,7 +44,8 @@ impl EditorView {
             .collect()
     }
     pub(crate) fn texture_loading(&self, asset: &str) -> bool {
-        self.texture_loads
+        self.authoring
+            .texture_loads
             .get(asset)
             .is_some_and(|r| self.editor.editing_context_token() == Some(r.context.editing))
     }
@@ -68,7 +70,7 @@ impl EditorView {
             );
             if control == Control::Cancel {
                 if let Some(id) = asset {
-                    self.texture_loads.remove(&id);
+                    self.authoring.texture_loads.remove(&id);
                 }
                 self.redraw(cx);
                 return Ok(());
@@ -137,7 +139,7 @@ impl EditorView {
             .clone()
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let serial = uuid::Uuid::new_v4();
-        self.texture_loads.insert(
+        self.authoring.texture_loads.insert(
             key.clone(),
             TextureLoad {
                 context,
@@ -175,7 +177,7 @@ impl EditorView {
                         }
                     };
                     if path.is_none() {
-                        v.texture_loads.remove(&key);
+                        v.authoring.texture_loads.remove(&key);
                     }
                     v.redraw(cx);
                     path
@@ -217,13 +219,14 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         if self
+            .authoring
             .texture_loads
             .get(key)
             .is_none_or(|r| r.serial != serial)
         {
             return;
         }
-        let request = self.texture_loads.remove(key).unwrap();
+        let request = self.authoring.texture_loads.remove(key).unwrap();
         // Import has no existing resource token: conservatively reject intervening
         // edits too. Existing resources carry the exact captured publication.
         if self.editor.editing_context_token() != Some(request.context.editing)

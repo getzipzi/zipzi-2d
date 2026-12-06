@@ -555,7 +555,7 @@ fn mesh_drag_into_warp_preserves_rendered_positions_and_undo(cx: &mut TestAppCon
     })
     .unwrap();
     h.view.update(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         assert_eq!(d.part_tree(), organization);
@@ -621,7 +621,7 @@ fn mesh_drag_into_rotation_preserves_rendered_positions_and_undo(cx: &mut TestAp
     .unwrap();
     settle(cx);
     h.view.update(cx, |v, cx| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (history.0 + 1, 0));
         assert_eq!(d.part_tree(), organization);
@@ -714,7 +714,7 @@ fn whole_rotation_parent_drag_preserves_rendered_mesh_and_undo(cx: &mut TestAppC
         .unwrap();
         settle(cx);
         h.view.update(cx, |v, _| {
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             assert_eq!(
                 v.editor.document().unwrap().history_lengths(),
                 (history.0 + step + 1, 0)

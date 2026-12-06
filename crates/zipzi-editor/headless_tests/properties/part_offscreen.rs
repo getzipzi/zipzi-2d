@@ -51,7 +51,7 @@ fn part_offscreen_checkbox_reveals_settings_and_undo_preserves_the_part(cx: &mut
             PropertyValue::Float(0.45)
         );
         assert_eq!(doc.history_lengths(), (2, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     click(&h, "property-toggle-offscreen", cx);
     h.view.read_with(cx, |view, _| {
@@ -171,7 +171,7 @@ fn part_offscreen_removal_retires_focused_inputs_and_delayed_events(cx: &mut Tes
                 doc.property_values(&part).unwrap()[&schema::part::OFFSCREEN.key],
                 PropertyValue::Bool(false)
             );
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
         // Recreating the form must not replay the discarded 45/99 draft.
         click(&h, "property-toggle-offscreen", cx);

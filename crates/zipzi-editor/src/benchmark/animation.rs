@@ -365,9 +365,9 @@ async fn run_timeline_navigation(
         })??;
         changed += view.update_in(cx, |v, _, _| -> anyhow::Result<u64> {
             ensure!(
-                v.edit_error.is_none(),
+                v.feedback.error.is_none(),
                 "Timeline input failed: {:?}",
-                v.edit_error
+                v.feedback.error
             );
             let after = (
                 v.editor.timeline_view().cloned(),

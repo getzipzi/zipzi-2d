@@ -114,7 +114,9 @@ impl PropertiesPanel {
                         if let Some((id, token)) = preview {
                             token.cancel(&mut state.editor);
                             if let Some(target) = target {
-                                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                                if let Some(form) =
+                                    state.authoring.property_forms.entries.get_mut(&target)
+                                {
                                     form.reload_field(id);
                                 }
                             }

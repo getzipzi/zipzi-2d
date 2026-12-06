@@ -85,7 +85,8 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
                     .overlay()
                     .selection_brush
                     .unwrap()
-                    .operation == zipzi_editor_core::CanvasSelectionOperation::Remove
+                    .operation
+                    == zipzi_editor_core::CanvasSelectionOperation::Remove
             );
         })
         .unwrap();
@@ -127,7 +128,7 @@ fn inflation_native_hold_runs_on_frames_shift_contracts_and_finish_or_escape_sto
             );
             assert!(!view.editor.gesture_active());
             assert!(!view.editor.document().unwrap().has_pending_edit());
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     }
 }

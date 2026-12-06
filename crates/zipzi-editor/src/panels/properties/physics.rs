@@ -140,7 +140,7 @@ impl PropertiesPanel {
                         .execute_physics_authoring(context.document, &plan)?;
                     Ok(())
                 })();
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
                 owner.redraw(cx);
                 result
             })
@@ -167,7 +167,7 @@ impl PropertiesPanel {
             .owner
             .update(cx, |owner, cx| {
                 let result = change(&mut owner.editor, context.document);
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
                 owner.redraw(cx);
                 result
             })

@@ -62,7 +62,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
                 })
                 .unwrap();
         }
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.redraw(cx);
         let document = view.editor.document().unwrap();
         let initial_x = document.skeletal_document().bone(&bone_id).unwrap().setup.x;
@@ -158,6 +158,7 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
             window.dispatch_event(move_to(offset), cx);
             h.view.update(cx, |view, cx| {
                 let request = view
+                    .presentation
                     .requests
                     .as_ref()
                     .unwrap()

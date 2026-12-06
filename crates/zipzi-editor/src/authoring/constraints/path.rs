@@ -308,7 +308,7 @@ impl EditorView {
             d.sketch = Some(sketch);
             Ok(())
         });
-        if let Some(d) = self.constraint_draft.as_mut()
+        if let Some(d) = self.authoring.constraint_draft.as_mut()
             && let Some(error) = &d.error
         {
             if d.creating {
@@ -358,7 +358,7 @@ impl EditorView {
         ) {
             return;
         }
-        let Some(d) = self.constraint_draft.as_mut() else {
+        let Some(d) = self.authoring.constraint_draft.as_mut() else {
             return;
         };
         let Some(sketch) = &mut d.sketch else {
@@ -497,7 +497,7 @@ impl PositionDrag {
 }
 impl EditorView {
     pub(crate) fn finish_path_position(&mut self, commit: bool, cx: &mut Context<Self>) {
-        if let Some(d) = self.path_position.take() {
+        if let Some(d) = self.authoring.path_position.take() {
             if commit {
                 let result = self.editor.finish_property_edit(&d.token);
                 self.complete_edit(result, cx);
@@ -518,13 +518,14 @@ impl EditorView {
             return false;
         }
         if self
+            .authoring
             .path_position
             .as_ref()
             .is_some_and(|d| !self.editor.property_edit_owned(&d.token))
         {
-            self.path_position = None;
+            self.authoring.path_position = None;
         }
-        if self.path_position.is_none() {
+        if self.authoring.path_position.is_none() {
             let CanvasInput::Down { point, .. } = input else {
                 return false;
             };
@@ -565,7 +566,7 @@ impl EditorView {
             );
             match result {
                 Ok(token) => {
-                    self.path_position = Some(PositionDrag {
+                    self.authoring.path_position = Some(PositionDrag {
                         binding: frame.version.binding,
                         token,
                         patch,
@@ -581,7 +582,7 @@ impl EditorView {
             self.notify_canvas(cx);
             return true;
         }
-        let d = self.path_position.as_mut().unwrap();
+        let d = self.authoring.path_position.as_mut().unwrap();
         if d.binding != frame.version.binding {
             return false;
         }

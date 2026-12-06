@@ -37,7 +37,7 @@ fn timeline_ruler_routes_loop_and_playhead_gestures_and_switches_playing_clocks(
             v.editor
                 .set_animation_preview_mode(document, AnimationPreviewMode::Editing)
                 .unwrap();
-            v.animation_clock_running = true;
+            v.presentation.animation_clock_running = true;
             v.redraw(c);
         });
         w.render_frame(c);
@@ -170,7 +170,7 @@ fn timeline_ruler_routes_loop_and_playhead_gestures_and_switches_playing_clocks(
         assert!(w.try_find("timeline-loop-clear").is_none());
         let view = h.view.read(c);
         let timeline = view.dock.as_ref().unwrap().timeline.clone();
-        let status = view.status_bar.clone();
+        let status = view.feedback.bar.clone();
         let move_updates = timeline.read(c).pointer_move_updates();
         let status_updates = Rc::new(Cell::new(0));
         let updates = status_updates.clone();
@@ -321,7 +321,7 @@ fn timeline_range_clock_scales_wall_time_and_settles_before_a_speed_change(
                     .set_animation_playback_speed(document, speed)
                     .unwrap();
                 view.editor.toggle_animation().unwrap();
-                view.animation_anchor = Some((start, 0.));
+                view.presentation.animation_anchor = Some((start, 0.));
                 view.settle_animation_clock_at(start + Duration::from_secs_f64(seconds));
                 let animation = view.editor.animation().unwrap();
                 assert_eq!(animation.playback_clock_time(), 0.5);
@@ -333,21 +333,21 @@ fn timeline_range_clock_scales_wall_time_and_settles_before_a_speed_change(
                 .set_animation_playback_speed(document, 0.5)
                 .unwrap();
             view.editor.toggle_animation().unwrap();
-            view.animation_anchor = Some((start, 0.));
+            view.presentation.animation_anchor = Some((start, 0.));
             let speed_change = start + Duration::from_millis(500);
             view.settle_animation_clock_at(speed_change);
             assert_eq!(view.editor.animation().unwrap().time, 0.5);
             view.editor
                 .set_animation_playback_speed(document, 2.)
                 .unwrap();
-            view.animation_anchor = Some((
+            view.presentation.animation_anchor = Some((
                 speed_change,
                 view.editor.animation().unwrap().playback_clock_time(),
             ));
             view.settle_animation_clock_at(speed_change + Duration::from_millis(125));
             assert_eq!(view.editor.animation().unwrap().time, 0.25);
             view.editor.pause_animation();
-            view.animation_anchor = None;
+            view.presentation.animation_anchor = None;
         });
     })
     .unwrap();

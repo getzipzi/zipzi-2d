@@ -41,11 +41,11 @@ impl EditorView {
         {
             return;
         }
-        self.focused_viewport = None;
+        self.presentation.focused_viewport = None;
         self.input_router.menu_target.set(None);
         self.reset_viewport_images();
-        self.animation_anchor = None;
-        self.frozen_frames.clear();
+        self.presentation.animation_anchor = None;
+        self.presentation.frozen_frames.clear();
         let mut switch_error = None;
         if let Some(dock) = &mut self.dock {
             if let Err(error) = dock.switch(workspace, window, cx) {
@@ -78,7 +78,7 @@ impl EditorView {
         let mut dock = DockWorkspace::new(
             self.editor.workspace(),
             cx.weak_entity(),
-            self.viewport_slots,
+            self.presentation.viewport_slots,
             self.mesh_thumbnails.clone(),
             window,
             cx,

@@ -121,11 +121,12 @@ fn request_save(
 fn external_feedback_hosted(cx: &mut TestAppContext) -> (Harness, DesktopHost) {
     let (h, host) = hosted(cx);
     h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.reset_viewport_images();
         view.clear_edit_error(cx);
-        view.status_bar
+        view.feedback
+            .bar
             .read(cx)
             .problems
             .clone()
@@ -137,7 +138,8 @@ fn external_feedback_hosted(cx: &mut TestAppContext) -> (Harness, DesktopHost) {
 
 fn external_feedback(h: &Harness, cx: &TestAppContext) -> Option<(String, bool)> {
     h.view.read_with(cx, |view, cx| {
-        view.status_bar
+        view.feedback
+            .bar
             .read(cx)
             .displayed_message()
             .map(|(message, error)| (message.to_owned(), error))
@@ -268,12 +270,13 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
     cx.run_until_parked();
     assert_eq!(external_feedback(&h, cx), None);
     assert_eq!(
-        h.view.read_with(cx, |view, _| view.message.clone()),
+        h.view
+            .read_with(cx, |view, _| view.feedback.message.clone()),
         "External changes applied"
     );
     let problems = h
         .view
-        .read_with(cx, |view, cx| view.status_bar.read(cx).problems.clone());
+        .read_with(cx, |view, cx| view.feedback.bar.read(cx).problems.clone());
     assert_eq!(problems.read_with(cx, |p, _| p.counts()), (1, 0));
     for width in [800., 1100.] {
         cx.simulate_window_resize(h.window, size(px(width), px(740.)));
@@ -479,10 +482,10 @@ fn rendering_external_busy_job_before_notification_freezes_and_restores_the_view
         harness.view.read_with(cx, |view, _| {
             assert!(view.editor.is_busy());
             assert!(view.editor.document().is_none());
-            let state = &view.menu_state.commands[menu_index];
+            let state = &view.menus.state.commands[menu_index];
             assert!(!state.enabled);
             assert_eq!(state.disabled_reason, Some(CommandDisabledReason::Busy));
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
         let work = host.runtime.write().take_work(job).unwrap();
         host.runtime.write().complete(work.run()).unwrap();
@@ -493,8 +496,8 @@ fn rendering_external_busy_job_before_notification_freezes_and_restores_the_view
         harness.view.read_with(cx, |view, _| {
             assert!(!view.editor.is_busy());
             assert!(view.editor.document().is_some());
-            assert!(view.menu_state.commands[menu_index].enabled);
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.menus.state.commands[menu_index].enabled);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     })
     .unwrap();
@@ -548,7 +551,7 @@ fn closing_dirty_last_window_supports_cancel_and_discard(cx: &mut TestAppContext
             if !discard {
                 assert!(view.editor.document().unwrap().modified());
             }
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     }
     assert!(
@@ -592,7 +595,7 @@ fn closing_last_window_saves_before_quitting(cx: &mut TestAppContext) {
         assert!(view.editor.exiting());
         assert_eq!(view.editor.document_count(), 0);
         assert!(!view.modal);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     assert!(
         host.runtime
@@ -641,7 +644,7 @@ fn close_project_saves_before_releasing_its_session(cx: &mut TestAppContext) {
         assert_eq!(view.editor.document_count(), 1);
         assert!(!view.modal);
         assert!(!view.editor.exiting());
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     assert_eq!(
         host.runtime
@@ -685,7 +688,7 @@ fn close_project_cancelled_picker_or_failed_save_preserves_document(cx: &mut Tes
             assert!(view.editor.document().unwrap().modified());
             assert!(!view.editor.exiting());
             assert!(!view.modal);
-            assert_eq!(view.edit_error.is_some(), fail);
+            assert_eq!(view.feedback.error.is_some(), fail);
         });
         assert_eq!(
             host.runtime
@@ -726,7 +729,7 @@ fn cancelling_close_save_picker_or_failing_save_preserves_unsaved_document(
             assert!(!view.editor.exiting());
             assert!(!view.modal);
             assert!(view.editor.document().unwrap().modified());
-            assert_eq!(view.edit_error.is_some(), fail);
+            assert_eq!(view.feedback.error.is_some(), fail);
         });
     }
 }
@@ -780,7 +783,7 @@ fn disconnected_sdk_does_not_delay_close_for_reconnect_grace(cx: &mut TestAppCon
     harness.view.read_with(cx, |view, _| {
         assert!(view.editor.exiting());
         assert_eq!(view.editor.document_count(), 0);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     assert!(
         host.runtime
@@ -1032,7 +1035,7 @@ fn save_and_close(cx: &mut TestAppContext, fail: bool, reopen_before_completion:
             assert_eq!(document.modified(), fail);
             if fail {
                 assert_eq!(document.path(), old_path.as_deref());
-                assert!(view.edit_error.is_some());
+                assert!(view.feedback.error.is_some());
             } else {
                 assert_eq!(document.path(), target.canonicalize().ok().as_deref());
             }
@@ -1103,7 +1106,7 @@ fn quit_reports_an_attached_peer_without_reentering_the_close_loop(cx: &mut Test
             view.close(window, cx);
             assert!(!view.editor.exiting());
             assert!(!view.modal);
-            assert!(view.edit_error.is_some());
+            assert!(view.feedback.error.is_some());
             assert_eq!(view.editor.document_count(), 1);
         });
     })
@@ -1197,7 +1200,7 @@ fn r2_detached_tab_save_failure_is_visible(cx: &mut TestAppContext) {
     );
     harness.view.read_with(cx, |view, _| {
         assert!(
-            view.edit_error.is_some(),
+            view.feedback.error.is_some(),
             "failed save was consumed without showing an error"
         );
     });

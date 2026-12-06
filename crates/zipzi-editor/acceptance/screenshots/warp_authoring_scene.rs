@@ -309,7 +309,7 @@ pub(super) fn run_keep_children(directory: &std::path::Path) -> anyhow::Result<(
         })?;
         let pixels = h.capture()?;
         h.view.read_with(&h.cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             let frame = &view.modeling_frame().unwrap().canvas;
             let after = frame

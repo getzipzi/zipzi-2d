@@ -64,62 +64,21 @@ struct EditorView {
     host: Option<host::DesktopHost>,
     window: AnyWindowHandle,
     _runtime_events: Option<Task<()>>,
-    project_queue: std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
-    dropped_files: std::collections::VecDeque<project::DroppedFile>,
-    project_wake: async_channel::Sender<()>,
-    _project_requests: Task<()>,
-    project_queue_dialog: Option<Subscription>,
     input_router: input_routing::InputRouter,
     focus: FocusHandle,
     modal: bool,
-    native_modals: std::collections::HashSet<uuid::Uuid>,
     welcome: Option<Entity<ui::welcome::WelcomePanel>>,
     welcome_pending: bool,
-    constraint_draft: Option<authoring::constraints::ConstraintDraft>,
-    path_position: Option<authoring::constraints::path::PositionDrag>,
-    constraint_audition: Option<authoring::constraints::audition::Audition>,
-    constraint_order: Option<authoring::constraints::management::OrderPreview>,
-    dialog_property_preview: Option<zipzi_editor_core::PropertyEditToken>,
-    exit_on_window_close: bool,
-    focused_viewport: Option<zipzi_editor_core::ViewportId>,
-    frozen_frames: std::collections::HashMap<
-        zipzi_editor_core::DocumentId,
-        std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
-    >,
-    project_io_activity: std::collections::HashMap<zipzi_runtime::JobId, uuid::Uuid>,
     editor: Editor,
-    pub(crate) mesh_generation: Option<Entity<ui::mesh_generation::MeshGenerationPanel>>,
-    property_forms: properties::form::PropertyForms,
-    playback_dialog: Option<authoring::PlaybackDialogGuard>,
-    texture_loads: std::collections::HashMap<String, authoring::texture::TextureLoad>,
-    viewport_slots: [zipzi_editor_core::ViewportId; 2],
-    #[cfg(any(test, feature = "test-support"))]
-    viewport_scene: Option<viewports::ViewportScene>,
     mesh_thumbnails: Entity<mesh_thumbnails::MeshThumbnails>,
     dock: Option<docking::DockWorkspace>,
     ui_subscriptions: Vec<Subscription>,
-    viewport_frames:
-        std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
-    animation_content: Option<zipzi_editor_core::AnimationEvaluated>,
-    animation_worker: Option<animation::AnimationWorker>,
-    _animation_results: Option<Task<()>>,
-    animation_anchor: Option<(std::time::Instant, f64)>,
-    animation_clock_running: bool,
-    menu_state: menus::MenuState,
-    native_menu_refresh_pending: bool,
-    scene_creation_menus: menus::SceneCreationMenuCache,
-    edit_error: Option<String>,
-    message: String,
-    feedback: Option<status::Feedback>,
-    viewport_notice: Option<(zipzi_editor_core::DocumentId, String)>,
-    requests: Option<preview::RequestSender>,
-    gpu_device: Option<preview::Device>,
-    _frames: Option<Task<()>>,
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    ready_previews:
-        Option<worker_queue::MailboxDrain<Option<zipzi_editor_core::ViewportId>, preview::Frame>>,
-    status_bar: Entity<workspace::status_bar::StatusBar>,
+    menus: menus::MenuController,
     dev_session: Option<dev_session::DevSession>,
+    presentation: presentation::PresentationHost,
+    project_io: project::ProjectIoController,
+    authoring: authoring::AuthoringSession,
+    feedback: status::FeedbackHost,
 }
 impl EditorView {
     pub(crate) const STATUS_MESSAGE_TIMEOUT: std::time::Duration =
@@ -140,76 +99,26 @@ impl EditorView {
             .as_ref()
             .map(|host| host.project_queue.clone())
             .unwrap_or_default();
-        let (project_wake, project_requests) = async_channel::bounded(1);
-        project_queue
-            .lock()
-            .unwrap()
-            .notify_on_enqueue(project_wake.clone());
         let mut editor = Self {
             tool_cursors: tool_cursors::ToolCursors::get_or_init(cx),
             host: host.clone(),
             window: window.window_handle(),
-            project_queue,
-            dropped_files: Default::default(),
-            project_wake,
-            _project_requests: cx.spawn_in(window, async move |this, cx| {
-                while project_requests.recv().await.is_ok() {
-                    if this
-                        .update_in(cx, |this, window, cx| this.drain_project_queue(window, cx))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }),
-            project_queue_dialog: None,
             _runtime_events: None,
             input_router: Default::default(),
             focus,
             modal: false,
-            native_modals: Default::default(),
             welcome: None,
             welcome_pending: true,
-            dialog_property_preview: None,
-            constraint_draft: None,
-            constraint_order: None,
-            constraint_audition: None,
-            path_position: None,
-            exit_on_window_close: false,
-            focused_viewport: None,
-            frozen_frames: Default::default(),
-            project_io_activity: Default::default(),
             editor,
-            property_forms: Default::default(),
-            mesh_generation: None,
-            playback_dialog: None,
-            texture_loads: Default::default(),
-            viewport_slots: std::array::from_fn(|_| zipzi_editor_core::ViewportId::new()),
-            #[cfg(any(test, feature = "test-support"))]
-            viewport_scene: None,
             mesh_thumbnails: mesh_thumbnails::MeshThumbnails::new(cx),
             dock: None,
             ui_subscriptions: Vec::new(),
-            viewport_frames: Default::default(),
-            animation_content: None,
-            animation_worker: None,
-            _animation_results: None,
-            animation_anchor: None,
-            animation_clock_running: false,
-            menu_state: menus::MenuState::default(),
-            native_menu_refresh_pending: false,
-            scene_creation_menus: Default::default(),
-            edit_error: None,
-            message: String::new(),
-            feedback: None,
-            viewport_notice: None,
-            requests: None,
-            gpu_device: None,
-            _frames: None,
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            ready_previews: None,
-            status_bar: workspace::status_bar::StatusBar::new(cx.weak_entity(), cx),
+            menus: menus::MenuController::default(),
             dev_session: dev_session::DevSession::from_env(),
+            presentation: Default::default(),
+            project_io: project::ProjectIoController::new(project_queue, window, cx),
+            authoring: Default::default(),
+            feedback: status::FeedbackHost::new(cx),
         };
         let message = if cx.global::<settings::Settings>().notices.is_empty() {
             t!("editor.welcome").into_owned()
@@ -299,12 +208,12 @@ impl EditorView {
         .flatten()
         .zip(self.editor.active_id())
         .map(|(reason, document)| (document, reason));
-        if notice == self.viewport_notice {
+        if notice == self.feedback.viewport_notice {
             return;
         }
-        let previous = std::mem::replace(&mut self.viewport_notice, notice.clone());
+        let previous = std::mem::replace(&mut self.feedback.viewport_notice, notice.clone());
         if let Some((_, reason)) = notice {
-            if self.edit_error.is_none() {
+            if self.feedback.error.is_none() {
                 self.set_status_message(reason, cx);
             }
         } else if let Some((_, reason)) = previous {
@@ -381,7 +290,7 @@ impl EditorView {
         if !pending {
             self.notify_canvas(cx);
         }
-        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
     }
 
     fn redraw(&mut self, cx: &mut Context<Self>) {
@@ -389,11 +298,11 @@ impl EditorView {
     }
 
     fn redraw_for_input(&mut self, input: u64, cx: &mut Context<Self>) {
-        if self.constraint_audition.is_some() && self.audition_active().is_none() {
-            self.constraint_audition = None;
+        if self.authoring.constraint_audition.is_some() && self.audition_active().is_none() {
+            self.authoring.constraint_audition = None;
         }
-        if self.constraint_draft.is_some() && self.constraint_draft().is_none() {
-            self.constraint_draft = None;
+        if self.authoring.constraint_draft.is_some() && self.constraint_draft().is_none() {
+            self.authoring.constraint_draft = None;
             if let Some(dock) = &self.dock {
                 App::notify(cx, dock.properties.entity_id());
                 App::notify(cx, dock.bone_tree.entity_id());
@@ -404,7 +313,7 @@ impl EditorView {
         self.request_preview_for_input(input);
         self.sync_animation_clock(cx);
         self.sync_viewport_notice(cx);
-        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
         cx.notify();
     }
 
@@ -422,7 +331,7 @@ impl EditorView {
     }
 
     fn refresh_motion_candidate(&mut self, input: u64, cx: &mut Context<Self>) {
-        if let Some(worker) = &mut self.animation_worker
+        if let Some(worker) = &mut self.presentation.animation_worker
             && let Some(request) = self.editor.animation_request()
         {
             worker.send_for_input(request, input);
@@ -502,7 +411,7 @@ impl EditorView {
             }
         }
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(scene) = &self.viewport_scene {
+        if let Some(scene) = &self.presentation.viewport_scene {
             for surface in &scene.surfaces {
                 App::notify(cx, surface.entity_id());
             }
@@ -517,7 +426,7 @@ impl EditorView {
         self.request_preview_for_input(input);
         self.sync_viewport_notice(cx);
         self.notify_canvas(cx);
-        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
     }
 
     fn request_preview(&mut self) {

@@ -96,7 +96,7 @@ fn properties_create_axis_samples_and_target_editing_form_a_workflow(cx: &mut Te
     let b = create(&h, cx);
     let axis = add_axis(&h, &b, cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (2, 0));
         assert_eq!(doc.context().active_binding.as_ref(), Some(&b));
@@ -231,7 +231,8 @@ fn structural_undo_invalidates_dialog_and_late_context_controls(cx: &mut TestApp
     });
     click(&h, "binding-dialog-cancel", cx);
     run(&h, axis, Control::RemoveAxis, cx); // The removed axis cannot be reused.
-    h.view.read_with(cx, |v, _| assert!(v.edit_error.is_some()));
+    h.view
+        .read_with(cx, |v, _| assert!(v.feedback.error.is_some()));
 }
 #[gpui_kit::test]
 fn pending_axis_does_not_hide_existing_keyform_pad(cx: &mut TestAppContext) {
@@ -261,7 +262,7 @@ fn pending_axis_does_not_hide_existing_keyform_pad(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error)
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error)
     });
 }
 
@@ -307,7 +308,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.context().active_binding.as_ref(), Some(&b));
         assert!(matches!(
@@ -383,7 +384,7 @@ fn binding_creation_settles_inline_hex_text_but_cancels_unaccepted_popup_color(
         }
         run(&h, object.clone(), Control::Create, cx);
         h.view.read_with(cx, |v, _| {
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             let d = v.editor.document().unwrap();
             assert!(d.ordinary_binding(&object).is_some());
             assert_eq!(d.history_lengths(), (if popup { 1 } else { 2 }, 0));

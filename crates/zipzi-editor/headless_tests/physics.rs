@@ -287,7 +287,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
                     .cursor_preview_bindings()
                     .contains_key(&output),
                 "remove did not commit: {:?}, button {button:?} in {table:?}",
-                view.edit_error,
+                view.feedback.error,
             );
         });
         window.render_frame(cx);
@@ -554,7 +554,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
             window
                 .try_find("business-dialog-reason")
                 .and_then(|e| e.label().map(str::to_owned)),
-            harness.view.read(cx).edit_error
+            harness.view.read(cx).feedback.error
         );
         harness.view.read_with(cx, |view, _| {
             assert_eq!(
@@ -969,7 +969,7 @@ fn physics_list_toggle_is_undoable_without_selecting_the_group(cx: &mut TestAppC
         window.render_frame(cx);
         assert_eq!(window.within(second).find(toggle).checked(), Some(true));
         h.view.read_with(cx, |v, _| {
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             let doc = v.editor.document().unwrap();
             let physics = doc.physics_definition().unwrap();
             assert!(physics.data.settings[0].enabled);
@@ -1041,7 +1041,7 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         let order: Vec<_> = d
             .physics_definition()

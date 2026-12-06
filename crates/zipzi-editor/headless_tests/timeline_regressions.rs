@@ -238,7 +238,7 @@ fn motion_property_scrubs_use_unit_steps_and_commit_once(cx: &mut TestAppContext
             .unwrap();
         harness.view.read_with(cx, |view, _| {
             let target = crate::properties::target(&view.editor).unwrap();
-            let form = &view.property_forms.entries[&target];
+            let form = &view.authoring.property_forms.entries[&target];
             let spec = target
                 .definition(&view.editor)
                 .fields
@@ -409,7 +409,7 @@ fn multi_track_shortcut_paste_ignores_single_channel_target(cx: &mut TestAppCont
         window.render_frame(cx);
         window.press("secondary-v", cx);
         let view = harness.view.read(cx);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         let p = view.editor.timeline_projection().unwrap();
         assert!(
             p.tracks

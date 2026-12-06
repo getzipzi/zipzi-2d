@@ -63,7 +63,7 @@ impl EditorView {
                 });
         }
         if id.spec().scope == zipzi_editor_core::CommandScope::Viewport {
-            if let Some(viewport) = self.focused_viewport {
+            if let Some(viewport) = self.presentation.focused_viewport {
                 return self
                     .editor
                     .viewport_binding(viewport)
@@ -103,11 +103,11 @@ impl EditorView {
         if id == CommandId::DeleteObject && self.has_focused_input(window, cx) {
             return;
         }
-        if self.mesh_generation.is_some() && id == CommandId::CancelGesture {
+        if self.authoring.mesh_generation.is_some() && id == CommandId::CancelGesture {
             self.cancel_mesh_generation(cx);
             return;
         }
-        if self.mesh_generation.is_some() && id == CommandId::GenerateMesh {
+        if self.authoring.mesh_generation.is_some() && id == CommandId::GenerateMesh {
             self.cancel_mesh_generation(cx);
             return;
         }
@@ -172,7 +172,7 @@ impl EditorView {
                         | CommandId::TimelineStart
                         | CommandId::TimelineEnd
                 ) {
-                    self.animation_anchor = None;
+                    self.presentation.animation_anchor = None;
                 }
                 if matches!(
                     id,
@@ -349,8 +349,8 @@ impl EditorView {
                 }
                 CommandId::ResetShortcuts => match keybindings::reset(cx) {
                     Ok(()) => {
-                        self.menu_state = Default::default();
-                        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+                        self.menus.state = Default::default();
+                        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
                         cx.notify();
                     }
                     Err(e) => self.set_edit_error(e.to_string(), cx),

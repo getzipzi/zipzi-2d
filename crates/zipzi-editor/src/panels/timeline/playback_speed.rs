@@ -74,7 +74,7 @@ impl Timeline {
                             let result = owner
                                 .editor
                                 .set_animation_playback_speed(context.document, *speed);
-                            owner.animation_anchor = None;
+                            owner.presentation.animation_anchor = None;
                             owner.complete_edit(result, cx);
                         });
                     }

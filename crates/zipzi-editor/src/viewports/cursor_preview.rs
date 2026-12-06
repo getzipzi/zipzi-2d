@@ -95,7 +95,7 @@ pub(super) fn controls(owner: WeakEntity<EditorView>, state: PreviewControls) ->
                             toggle(&mut effects);
                             let result =
                                 view.editor.set_animation_preview_effects(document, effects);
-                            view.animation_anchor = None;
+                            view.presentation.animation_anchor = None;
                             view.complete_edit(result, cx);
                         });
                     }),
@@ -138,7 +138,7 @@ pub(super) fn controls(owner: WeakEntity<EditorView>, state: PreviewControls) ->
                     }
                     let enabled = !view.editor.cursor_physics_active();
                     let result = view.editor.set_physics_cursor(document, enabled);
-                    view.animation_anchor = None;
+                    view.presentation.animation_anchor = None;
                     view.complete_edit(result, cx);
                 });
             }),
@@ -155,7 +155,7 @@ pub(super) fn controls(owner: WeakEntity<EditorView>, state: PreviewControls) ->
                         let manual = view.editor.animation().unwrap().physics_preview.manual
                             && !view.editor.cursor_physics_active();
                         let result = view.editor.set_physics_manual(document, !manual);
-                        view.animation_anchor = None;
+                        view.presentation.animation_anchor = None;
                         view.complete_edit(result, cx);
                     });
                 }),

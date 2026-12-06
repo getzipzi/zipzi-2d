@@ -517,7 +517,7 @@ fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) 
             );
             present_canvas(&h, cx);
             h.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let d = view.editor.document().unwrap();
                 assert_eq!(d.history_lengths(), history);
                 let controls = view.editor.bone_weight_controls().unwrap();
@@ -633,7 +633,7 @@ fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) 
                 let cursor = |w: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
                     w.render_frame(cx);
                     let view = h.view.read(cx);
-                    view.viewport_surface(view.viewport_slots[0], cx)
+                    view.viewport_surface(view.presentation.viewport_slots[0], cx)
                         .unwrap()
                         .read(cx)
                         .tool_cursor_kind
@@ -684,7 +684,7 @@ fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) 
             drop(subscription);
             present_canvas(&h, cx);
             let w = h.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let controls = view.editor.bone_weight_controls().unwrap();
                 let doc = view.editor.document().unwrap();
                 let model = doc.skeletal_document();
@@ -802,7 +802,7 @@ fn bone_weights_drag_presents_candidate_and_rolls_back(cx: &mut TestAppContext) 
     .unwrap();
     present_canvas(&h, cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert!((v.editor.bone_weight_controls().unwrap().uniform.unwrap() - 0.6).abs() < 0.0001);
     });
     cx.update_window(h.window, |_, w, cx| {
@@ -908,9 +908,9 @@ fn rigid_bind_auto_append_and_reopen(cx: &mut TestAppContext) {
         }
         w.press("escape", cx);
         assert!(
-            h.view.read(cx).edit_error.is_none(),
+            h.view.read(cx).feedback.error.is_none(),
             "{:?}",
-            h.view.read(cx).edit_error
+            h.view.read(cx).feedback.error
         );
     })
     .unwrap();
@@ -1185,9 +1185,9 @@ fn imported_shoulder_add_moves_sparse_vertex_until_update(cx: &mut TestAppContex
             press(w, at, cx);
             release(w, at, cx);
             assert!(
-                h.view.read(cx).edit_error.is_none(),
+                h.view.read(cx).feedback.error.is_none(),
                 "{:?}",
-                h.view.read(cx).edit_error
+                h.view.read(cx).feedback.error
             );
         })
         .unwrap();

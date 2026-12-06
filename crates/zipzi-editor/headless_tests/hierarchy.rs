@@ -45,7 +45,7 @@ fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
                     start.elapsed()
                 );
                 harness.view.read_with(cx, |view, _| {
-                    assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                    assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                     let doc = view.editor.document().unwrap();
                     let state = doc.object_state(target).explicit;
                     assert_eq!(state.locked, original.locked ^ (lock && active));
@@ -532,7 +532,7 @@ fn visibility_eyes_toggle_all_scene_object_kinds_without_changing_selection(
             for expected in [false, true] {
                 window.click(format!("parts-vis-{}", target.id), cx);
                 harness.view.read_with(cx, |view, _| {
-                    assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                    assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                     let doc = view.editor.document().unwrap();
                     assert_eq!(doc.object_state(&target).visible(), expected);
                     assert_eq!(doc.object_index().get(&target).unwrap().enabled, Some(true));
@@ -608,7 +608,7 @@ fn deformer_tree_controls_inherit_to_descendants_and_sync_with_part_tree(cx: &mu
         window.click(format!("parts-lock-{}", parent.id), cx);
         harness.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
-            assert!(view.edit_error.is_none());
+            assert!(view.feedback.error.is_none());
             for object in [&parent, &child, &mesh] {
                 let state = doc.object_state(object);
                 assert!(state.visible() && !state.locked());

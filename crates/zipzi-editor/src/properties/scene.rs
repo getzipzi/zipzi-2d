@@ -118,7 +118,7 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
     {
         rows.push(DetailRow::property(
             "constraint-order",
-            t!("skeletal.constraint_order"),
+            t!("skeletal.authoring.constraint_order"),
             (order + 1).to_string(),
         ));
     }

@@ -66,7 +66,7 @@ impl Timeline {
                     .as_ref()
                     .ok()
                     .map(|token| (*token, owner.editor.document().unwrap().model_generation()));
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
                 owner.complete_edit(result.map(|_| ()), cx);
                 started
             })

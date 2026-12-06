@@ -6,11 +6,12 @@ use std::{path::PathBuf, time::Duration};
 fn setup_status(cx: &mut TestAppContext) -> Harness {
     let h = setup(cx);
     h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.reset_viewport_images();
         view.clear_edit_error(cx);
-        view.status_bar
+        view.feedback
+            .bar
             .read(cx)
             .problems
             .clone()
@@ -24,7 +25,7 @@ fn status_problems_keep_errors_after_feedback_and_deduplicate_reports(cx: &mut T
     let h = setup_status(cx);
     let problems = h
         .view
-        .read_with(cx, |view, cx| view.status_bar.read(cx).problems.clone());
+        .read_with(cx, |view, cx| view.feedback.bar.read(cx).problems.clone());
     h.view.update(cx, |view, cx| {
         view.set_edit_error("Cannot save the project", cx);
         view.set_edit_error("Cannot save the project", cx);
@@ -35,8 +36,8 @@ fn status_problems_keep_errors_after_feedback_and_deduplicate_reports(cx: &mut T
     cx.run_until_parked();
     assert_eq!(problems.read_with(cx, |p, _| p.counts()), (1, 0));
     h.view.read_with(cx, |view, _| {
-        assert!(view.message.is_empty());
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.message.is_empty());
+        assert!(view.feedback.error.is_none());
     });
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
@@ -83,7 +84,7 @@ fn status_problems_keep_warning_sources_full_details_and_other_reports_when_dism
     let h = setup_status(cx);
     let problems = h
         .view
-        .read_with(cx, |view, cx| view.status_bar.read(cx).problems.clone());
+        .read_with(cx, |view, cx| view.feedback.bar.read(cx).problems.clone());
     let first = h
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
@@ -142,7 +143,7 @@ fn status_problems_acknowledge_and_resolve_renderer_faults(cx: &mut TestAppConte
     let h = setup_status(cx);
     let problems = h
         .view
-        .read_with(cx, |view, cx| view.status_bar.read(cx).problems.clone());
+        .read_with(cx, |view, cx| view.feedback.bar.read(cx).problems.clone());
     problems.update(cx, |p, cx| {
         p.sync_renderer(None, Some("GPU fault".into()), cx);
         p.dismiss_all(cx);
@@ -178,9 +179,9 @@ fn status_problems_retain_actual_model3_import_warnings_without_a_modal(cx: &mut
     cx.simulate_path_prompt_response(|_| Some(vec![entry.clone()]));
     cx.run_until_parked();
     h.view.read_with(cx, |view, cx| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document_count(), 2);
-        let problems = view.status_bar.read(cx).problems.read(cx);
+        let problems = view.feedback.bar.read(cx).problems.read(cx);
         assert!(problems.counts().1 > 0);
         assert_eq!(problems.reports()[0].path.as_ref(), Some(&entry));
         assert_eq!(

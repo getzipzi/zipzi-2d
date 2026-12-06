@@ -134,7 +134,9 @@ impl MoveDestinationPicker {
             .collect();
         let playback = resource.then(|| crate::authoring::PlaybackDialogGuard::new(context));
         if let Some(guard) = &playback {
-            entity.update(cx, |state, _| state.playback_dialog = Some(guard.clone()));
+            entity.update(cx, |state, _| {
+                state.authoring.playback_dialog = Some(guard.clone())
+            });
         }
         let view = cx.new(|cx| {
             let destination = cx.new(|cx| {

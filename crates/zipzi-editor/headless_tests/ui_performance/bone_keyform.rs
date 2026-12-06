@@ -41,8 +41,8 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     let parameter_id = document.parameters()[0].id.clone();
     let h = setup_with_document(cx, document, assets);
     let binding_id = h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         let doc_id = view.editor.active_id().unwrap();
         let plan = view
             .editor
@@ -96,6 +96,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
          window: Option<&mut gpui_kit::Window>,
          cx: &mut gpui_kit::Context<crate::EditorView>| {
             let request = view
+                .presentation
                 .requests
                 .as_ref()
                 .unwrap()
@@ -205,7 +206,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         .unwrap();
     let (properties, status_bar) = h.view.read_with(cx, |view, _| {
         let dock = view.dock.as_ref().unwrap();
-        (dock.properties.clone(), view.status_bar.clone())
+        (dock.properties.clone(), view.feedback.bar.clone())
     });
     let owner_notifications = Rc::new(Cell::new(0));
     let seen = owner_notifications.clone();
@@ -248,7 +249,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             }
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
             let target = crate::properties::target(&view.editor).unwrap();
-            let field = &view.property_forms.entries[&target].fields
+            let field = &view.authoring.property_forms.entries[&target].fields
                 [&zipzi_editor_core::property::bone::X.key];
             assert!((field.parsed.as_ref().unwrap().number().unwrap() - f64::from(x)).abs() < 1e-3);
             let expected_baseline = match input {

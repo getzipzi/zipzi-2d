@@ -328,7 +328,7 @@ impl ConstraintDraft {
 
 impl EditorView {
     pub(crate) fn constraint_draft(&self) -> Option<&ConstraintDraft> {
-        self.constraint_draft.as_ref().filter(|d| {
+        self.authoring.constraint_draft.as_ref().filter(|d| {
             AuthoringContext::capture(&self.editor) == Some(d.context)
                 && self
                     .editor
@@ -345,13 +345,14 @@ impl EditorView {
         if let Some(d) = self.constraint_draft() {
             return d.preview.as_ref().map(|p| p.artwork.clone());
         }
-        self.constraint_order
+        self.authoring
+            .constraint_order
             .as_ref()
             .filter(|p| AuthoringContext::capture(&self.editor) == Some(p.context))
             .map(|p| p.plan.artwork.clone())
     }
     pub(super) fn refresh_constraint_canvas(&mut self, cx: &mut Context<Self>) {
-        if self.requests.is_some() {
+        if self.presentation.requests.is_some() {
             self.request_preview_for_input(gpui_kit::frame_trace::current_input());
         }
         self.notify_canvas(cx);
@@ -377,7 +378,7 @@ impl EditorView {
                 .document()
                 .is_some_and(|d| !d.object_state_index().is_locked(o))
         });
-        if let Some(d) = &mut self.constraint_draft
+        if let Some(d) = &mut self.authoring.constraint_draft
             && d.hover != object
         {
             d.hover = object;
@@ -402,7 +403,7 @@ impl EditorView {
             draft.record.bones.clear();
             draft.step = Step::Bones;
         }
-        self.constraint_draft = Some(draft);
+        self.authoring.constraint_draft = Some(draft);
         if self
             .constraint_draft()
             .is_some_and(|d| d.creating && d.preview.is_some())
@@ -560,7 +561,7 @@ impl EditorView {
         if self.constraint_draft().is_none() {
             return;
         }
-        let draft = self.constraint_draft.as_mut().unwrap();
+        let draft = self.authoring.constraint_draft.as_mut().unwrap();
         draft.error = apply(draft, self.editor.document().unwrap())
             .err()
             .map(|e| e.to_string());
@@ -711,7 +712,7 @@ impl EditorView {
         });
         match result {
             Ok(result) => {
-                self.constraint_draft = None;
+                self.authoring.constraint_draft = None;
                 if let Some(object) = result.suggested_selection.first() {
                     let result = self.inspect_authoring_object(
                         context.editing.document,
@@ -724,7 +725,7 @@ impl EditorView {
                 }
             }
             Err(e) => {
-                self.constraint_draft = None;
+                self.authoring.constraint_draft = None;
                 self.set_edit_error(e.to_string(), cx);
             }
         }
@@ -732,7 +733,7 @@ impl EditorView {
     }
 
     pub(crate) fn cancel_constraint(&mut self, cx: &mut Context<Self>) {
-        self.constraint_draft = None;
+        self.authoring.constraint_draft = None;
         self.notify_constraint_draft(cx);
     }
 }

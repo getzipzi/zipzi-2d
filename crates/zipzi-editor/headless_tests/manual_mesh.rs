@@ -3,14 +3,14 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
 
 fn canvas_cursor(h: &Harness, cx: &gpui_kit::App) -> Option<gpui_kit::CursorStyle> {
     let view = h.view.read(cx);
-    view.viewport_surface(view.viewport_slots[0], cx)
+    view.viewport_surface(view.presentation.viewport_slots[0], cx)
         .unwrap()
         .read(cx)
         .tool_cursor
 }
 fn canvas_cursor_kind(h: &Harness, cx: &gpui_kit::App) -> Option<crate::tool_cursors::ToolCursor> {
     let view = h.view.read(cx);
-    view.viewport_surface(view.viewport_slots[0], cx)
+    view.viewport_surface(view.presentation.viewport_slots[0], cx)
         .unwrap()
         .read(cx)
         .tool_cursor_kind
@@ -23,8 +23,9 @@ pub(super) fn present(h: &Harness, cx: &mut TestAppContext) {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
 
             assert!(view.editor.present_frame(frame.clone()));
-            view.viewport_frames
-                .entry(view.viewport_slots[0])
+            view.presentation
+                .viewport_frames
+                .entry(view.presentation.viewport_slots[0])
                 .or_default()
                 .modeling = Some(crate::preview::Presented {
                 image: crate::preview::test_image(),
@@ -59,7 +60,8 @@ fn enter(cx: &mut TestAppContext) -> Harness {
     assert!(h.view.read_with(cx, |v, _| v.editor.manual_active()));
     h.view.read_with(cx, |view, cx| {
         let message = view
-            .status_bar
+            .feedback
+            .bar
             .read(cx)
             .displayed_message()
             .map(|(text, _)| text)
@@ -81,7 +83,7 @@ fn double_click_mesh_enters_edit_without_adding_or_moving_points(cx: &mut TestAp
     present(&h, cx);
     let (click_point, original) = h.view.read_with(cx, |view, _| {
         let frame = &view
-            .modeling_frame_for(view.viewport_slots[0])
+            .modeling_frame_for(view.presentation.viewport_slots[0])
             .unwrap()
             .canvas;
         let point = (1..10)
@@ -142,7 +144,7 @@ fn double_click_mesh_enters_edit_without_adding_or_moving_points(cx: &mut TestAp
         assert!(!view.editor.gesture_active());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert_eq!(view.editor.manual_target().unwrap().object, original.object);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -295,7 +297,7 @@ fn manual_mesh_source_padding_button_updates_texture_and_undo_in_both_views(
                 (original.width + 8, original.height + 8)
             );
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
-            assert!(view.edit_error.is_none());
+            assert!(view.feedback.error.is_none());
         });
         cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
             .unwrap();
@@ -324,7 +326,7 @@ fn manual_mesh_entry_reports_shared_source_texture(cx: &mut TestAppContext) {
         window.click("tool_manual_mesh", cx);
         assert!(!h.view.read(cx).editor.manual_active());
         assert!(
-            h.view.read(cx).edit_error.is_some(),
+            h.view.read(cx).feedback.error.is_some(),
             "Unsupported targets need an explanation, not an inert button"
         );
     })
@@ -716,7 +718,7 @@ fn manual_mesh_native_cursor_yields_to_shortcuts_and_modal(cx: &mut TestAppConte
         window.render_frame(cx);
         let cursor = |cx: &gpui_kit::App| {
             let view = h.view.read(cx);
-            view.viewport_surface(view.viewport_slots[0], cx)
+            view.viewport_surface(view.presentation.viewport_slots[0], cx)
                 .unwrap()
                 .read(cx)
                 .tool_cursor
@@ -1014,7 +1016,7 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
             h.view.read(cx).editor.document().unwrap().history_lengths(),
             (1, 0)
         );
-        assert!(h.view.read(cx).edit_error.is_none());
+        assert!(h.view.read(cx).feedback.error.is_none());
         assert_eq!(
             reconnect.label(),
             Some(crate::t!("editor.tool_manual_reconnect").as_ref())
@@ -1029,7 +1031,7 @@ fn manual_mesh_right_click_opens_menu_without_editing_geometry(cx: &mut TestAppC
         assert!(window.try_find("popup-menu").is_none());
         assert!(h.view.read(cx).editor.manual_active());
         assert_eq!(h.view.read(cx).editor.layers()[0].vertices, 5);
-        assert!(h.view.read(cx).edit_error.is_none());
+        assert!(h.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }
@@ -1051,7 +1053,7 @@ fn manual_mesh_tree_selection_exits_and_selects_in_one_click(cx: &mut TestAppCon
             view.editor.active_inspection().unwrap().object(),
             Some(other)
         );
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     })
     .unwrap();
@@ -1078,7 +1080,7 @@ fn manual_mesh_property_rename_and_new_parameter_exit_and_complete(cx: &mut Test
     present(&h, cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert!(!view.editor.manual_active());
         assert_eq!(
             doc.context().inspected.as_ref().unwrap().kind,
@@ -1124,7 +1126,7 @@ fn manual_mesh_other_tool_buttons_and_shortcuts_exit_in_one_action(cx: &mut Test
                 "{tool:?} did not exit Mesh Edit"
             );
             assert_eq!(h.view.read(cx).editor.active_tool(), tool);
-            assert!(h.view.read(cx).edit_error.is_none());
+            assert!(h.view.read(cx).feedback.error.is_none());
             window.render_frame(cx);
             window.click("tool_manual_mesh", cx);
             assert!(h.view.read(cx).editor.manual_active());
@@ -1203,7 +1205,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
     assert!(after.meshing.as_ref().unwrap().constraints.is_empty());
     h.view.read_with(cx, |view, _| {
         assert!(view.editor.manual_active());
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (2, 0));
     });
     cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
@@ -1254,7 +1256,7 @@ fn manual_mesh_context_menu_sets_and_releases_constraints_with_undo(cx: &mut Tes
     assert_eq!(fixed.triangles, before.triangles);
     h.view.read_with(cx, |view, _| {
         assert!(view.editor.manual_active());
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
     });
     cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))

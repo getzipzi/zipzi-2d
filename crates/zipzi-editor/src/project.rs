@@ -128,6 +128,51 @@ fn identify_dropped_json(path: PathBuf) -> Option<LoadRequest> {
         .then_some(LoadRequest::Model3(path))
 }
 
+pub(super) struct ProjectIoController {
+    pub(crate) project_queue:
+        std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
+    pub(crate) dropped_files: std::collections::VecDeque<project::DroppedFile>,
+    pub(crate) project_wake: async_channel::Sender<()>,
+    pub(crate) _project_requests: Task<()>,
+    pub(crate) project_queue_dialog: Option<Subscription>,
+    pub(crate) native_modals: std::collections::HashSet<uuid::Uuid>,
+    pub(crate) exit_on_window_close: bool,
+    pub(crate) project_io_activity: std::collections::HashMap<zipzi_runtime::JobId, uuid::Uuid>,
+}
+
+impl ProjectIoController {
+    pub(super) fn new(
+        project_queue: std::sync::Arc<std::sync::Mutex<zipzi_runtime::protocol::ProjectOpenQueue>>,
+        window: &mut Window,
+        cx: &mut Context<EditorView>,
+    ) -> Self {
+        let (project_wake, project_requests) = async_channel::bounded(1);
+        project_queue
+            .lock()
+            .unwrap()
+            .notify_on_enqueue(project_wake.clone());
+        Self {
+            project_queue,
+            project_wake,
+            _project_requests: cx.spawn_in(window, async move |this, cx| {
+                while project_requests.recv().await.is_ok() {
+                    if this
+                        .update_in(cx, |this, window, cx| this.drain_project_queue(window, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }),
+            project_queue_dialog: None,
+            dropped_files: Default::default(),
+            native_modals: Default::default(),
+            exit_on_window_close: false,
+            project_io_activity: Default::default(),
+        }
+    }
+}
+
 impl EditorView {
     pub(super) fn begin_native_modal(
         &mut self,
@@ -136,7 +181,7 @@ impl EditorView {
     ) -> ModalGuard {
         let id = uuid::Uuid::new_v4();
         let (open, closed) = async_channel::bounded(1);
-        self.native_modals.insert(id);
+        self.project_io.native_modals.insert(id);
         self.modal = true;
         cx.spawn_in(window, async move |this, cx| {
             let _ = closed.recv().await;
@@ -151,7 +196,7 @@ impl EditorView {
     }
 
     fn release_native_modal(&mut self, id: uuid::Uuid) -> bool {
-        if !self.native_modals.remove(&id) || !self.native_modals.is_empty() {
+        if !self.project_io.native_modals.remove(&id) || !self.project_io.native_modals.is_empty() {
             return false;
         }
         self.modal = false;
@@ -161,12 +206,12 @@ impl EditorView {
 
     pub(super) fn wake_project_queue(&self) {
         if self.has_queued_files() {
-            let _ = self.project_wake.try_send(());
+            let _ = self.project_io.project_wake.try_send(());
         }
     }
 
     fn release_closed_preview_resources(&self, closed: DocumentId) {
-        if let Some(requests) = &self.requests {
+        if let Some(requests) = &self.presentation.requests {
             requests.retain_documents(
                 self.editor.documents().into_iter().map(|d| d.id).collect(),
                 closed,
@@ -196,7 +241,7 @@ impl EditorView {
         }
     }
     pub(super) fn refresh_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focused_viewport = None;
+        self.presentation.focused_viewport = None;
         self.input_router.menu_target.set(None);
         self.sync_workspace_layout(window, cx);
         if let Some(dock) = &self.dock {
@@ -207,12 +252,12 @@ impl EditorView {
                 }
             }
         }
-        self.animation_anchor = None;
+        self.presentation.animation_anchor = None;
         let active = self.editor.active_id();
-        self.animation_content = None;
+        self.presentation.animation_content = None;
         self.mesh_thumbnails
             .update(cx, |cache, cx| cache.sync_document(active, window, cx));
-        self.viewport_frames.retain(|_, state| {
+        self.presentation.viewport_frames.retain(|_, state| {
             state
                 .modeling
                 .as_ref()
@@ -222,14 +267,15 @@ impl EditorView {
                     .as_ref()
                     .is_some_and(|frame| Some(frame.state.identity.document) == active)
         });
-        if let Some(frozen) = active.and_then(|id| self.frozen_frames.get(&id)) {
+        if let Some(frozen) = active.and_then(|id| self.presentation.frozen_frames.get(&id)) {
             for (&id, state) in frozen {
-                self.viewport_frames
+                self.presentation
+                    .viewport_frames
                     .entry(id)
                     .or_insert_with(|| state.clone());
             }
         }
-        for state in self.viewport_frames.values_mut() {
+        for state in self.presentation.viewport_frames.values_mut() {
             state.error = None;
         }
         self.redraw(cx);
@@ -279,7 +325,7 @@ impl EditorView {
         );
         let picker = cx.prompt_for_new_path_with_extension(&directory, Some(&suggested), "zipzi");
         self.editor.pause_animation();
-        self.animation_anchor = None;
+        self.presentation.animation_anchor = None;
         let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -422,12 +468,14 @@ impl EditorView {
             }
         };
         if self.editor.active_id() == Some(id) {
-            self.frozen_frames.insert(id, self.viewport_frames.clone());
+            self.presentation
+                .frozen_frames
+                .insert(id, self.presentation.viewport_frames.clone());
         }
         cx.notify();
         let job = task.job_id();
         let activity = self.begin_save_status(path, task.progress(), cx);
-        self.project_io_activity.insert(job, activity);
+        self.project_io.project_io_activity.insert(job, activity);
         let runtime = self.editor.runtime_host();
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -460,7 +508,7 @@ impl EditorView {
             let job = match outcome.as_ref() {
                 ProjectIoOutcome::Save { job, .. } | ProjectIoOutcome::Load { job, .. } => *job,
             };
-            if let Some(activity) = self.project_io_activity.remove(&job) {
+            if let Some(activity) = self.project_io.project_io_activity.remove(&job) {
                 self.finish_load_status(activity, cx);
             }
             match outcome.as_ref() {
@@ -471,7 +519,7 @@ impl EditorView {
                     result,
                     ..
                 } => {
-                    self.frozen_frames.remove(document);
+                    self.presentation.frozen_frames.remove(document);
                     let open = self.editor.documents().iter().any(|d| d.id == *document);
                     match result {
                         Ok(receipt) => {
@@ -635,7 +683,8 @@ impl EditorView {
     ) {
         match self.editor.prepare_reopen(id, &path) {
             Ok(task) => {
-                self.property_forms
+                self.authoring
+                    .property_forms
                     .entries
                     .retain(|target, _| target.document != id);
                 self.run_load(task, path, false, window, cx);
@@ -663,7 +712,7 @@ impl EditorView {
             return;
         }
         const MAX_PENDING_DROPPED_FILES: usize = 128;
-        let remaining = MAX_PENDING_DROPPED_FILES - self.dropped_files.len();
+        let remaining = MAX_PENDING_DROPPED_FILES - self.project_io.dropped_files.len();
         let requests = paths
             .paths()
             .iter()
@@ -676,7 +725,7 @@ impl EditorView {
                 cx,
             );
         } else if !requests.is_empty() {
-            self.dropped_files.extend(requests);
+            self.project_io.dropped_files.extend(requests);
             self.drain_project_queue(window, cx);
         }
     }
@@ -693,7 +742,8 @@ impl EditorView {
                 }))
     }
     pub(super) fn has_queued_files(&self) -> bool {
-        !self.dropped_files.is_empty() || !self.project_queue.lock().unwrap().is_empty()
+        !self.project_io.dropped_files.is_empty()
+            || !self.project_io.project_queue.lock().unwrap().is_empty()
     }
 
     pub(super) fn enqueue_projects(
@@ -702,7 +752,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let result = self.project_queue.lock().unwrap().enqueue(paths);
+        let result = self.project_io.project_queue.lock().unwrap().enqueue(paths);
         if let Err(error) = result {
             self.set_edit_error(error, cx);
         }
@@ -710,15 +760,15 @@ impl EditorView {
     }
     pub(super) fn drain_project_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_queued_files() {
-            self.project_queue_dialog.take();
+            self.project_io.project_queue_dialog.take();
             return;
         }
         if self.project_queue_blocked(window, cx) {
-            if self.project_queue_dialog.is_none()
+            if self.project_io.project_queue_dialog.is_none()
                 && window.has_active_dialog(cx)
                 && let Some(root) = window.root::<gpui_kit::component::Root>().flatten()
             {
-                self.project_queue_dialog =
+                self.project_io.project_queue_dialog =
                     Some(cx.observe_in(&root, window, |view, _, window, cx| {
                         if !view.project_queue_blocked(window, cx) {
                             view.wake_project_queue();
@@ -727,11 +777,11 @@ impl EditorView {
             }
             return;
         }
-        self.project_queue_dialog.take();
+        self.project_io.project_queue_dialog.take();
         // Keep the item at the head while the worker identifies it. Later drops
         // retain their order even when the first skeleton is a large export.
-        if self.project_queue.lock().unwrap().is_empty()
-            && let Some(DroppedFile::Json(path)) = self.dropped_files.front_mut()
+        if self.project_io.project_queue.lock().unwrap().is_empty()
+            && let Some(DroppedFile::Json(path)) = self.project_io.dropped_files.front_mut()
         {
             if let Some(path) = path.take() {
                 let probe = cx
@@ -740,9 +790,11 @@ impl EditorView {
                 cx.spawn_in(window, async move |this, cx| {
                     let request = probe.await;
                     let _ = this.update_in(cx, |view, window, cx| {
-                        view.dropped_files.pop_front();
+                        view.project_io.dropped_files.pop_front();
                         if let Some(request) = request {
-                            view.dropped_files.push_front(DroppedFile::Ready(request));
+                            view.project_io
+                                .dropped_files
+                                .push_front(DroppedFile::Ready(request));
                         }
                         view.drain_project_queue(window, cx);
                     });
@@ -760,14 +812,13 @@ impl EditorView {
                 return;
             }
         }
-        let project = self.project_queue.lock().unwrap().pop();
-        let request =
-            project
-                .map(LoadRequest::Open)
-                .or_else(|| match self.dropped_files.pop_front()? {
-                    DroppedFile::Ready(request) => Some(request),
-                    _ => unreachable!("front was checked before loading"),
-                });
+        let project = self.project_io.project_queue.lock().unwrap().pop();
+        let request = project.map(LoadRequest::Open).or_else(|| {
+            match self.project_io.dropped_files.pop_front()? {
+                DroppedFile::Ready(request) => Some(request),
+                _ => unreachable!("front was checked before loading"),
+            }
+        });
         if let Some(request) = request {
             if let LoadRequest::Open(path) = &request
                 && !path.exists()
@@ -791,7 +842,7 @@ impl EditorView {
         let mut settings = cx.global::<settings::Settings>().clone();
         let error = settings.push_recent_file(path).err().map(|e| e.to_string());
         cx.set_global(settings);
-        self.menu_state = Default::default();
+        self.menus.state = Default::default();
         if let Some(e) = error {
             self.set_edit_error(e, cx);
         } else {
@@ -805,7 +856,7 @@ impl EditorView {
         let mut settings = cx.global::<settings::Settings>().clone();
         let error = settings.clear_recent_files().err().map(|e| e.to_string());
         cx.set_global(settings);
-        self.menu_state = Default::default();
+        self.menus.state = Default::default();
         if let Some(e) = error {
             self.set_edit_error(e, cx);
         } else {
@@ -819,7 +870,7 @@ impl EditorView {
             .err()
             .map(|e| e.to_string());
         cx.set_global(settings);
-        self.menu_state = Default::default();
+        self.menus.state = Default::default();
         if let Some(e) = error {
             self.set_edit_error(e, cx);
         } else {
@@ -852,7 +903,7 @@ impl EditorView {
             cx.prompt_for_paths(options)
         };
         self.editor.pause_animation();
-        self.animation_anchor = None;
+        self.presentation.animation_anchor = None;
         let modal = self.begin_native_modal(window, cx);
         self.redraw(cx);
         cx.spawn_in(window, async move |this, cx| match picker.await {
@@ -928,7 +979,7 @@ impl EditorView {
     ) {
         let job = task.job_id();
         let activity = self.begin_load_status(source, importing, task.progress(), cx);
-        self.project_io_activity.insert(job, activity);
+        self.project_io.project_io_activity.insert(job, activity);
         let runtime = self.editor.runtime_host();
         let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
@@ -1004,26 +1055,26 @@ impl EditorView {
                 return;
             }
         }
-        self.exit_on_window_close = on_window_close;
+        self.project_io.exit_on_window_close = on_window_close;
         match self.editor.request_exit() {
             Ok(()) => self.continue_exit(window, cx),
             Err(error) => {
-                self.exit_on_window_close = false;
+                self.project_io.exit_on_window_close = false;
                 self.set_edit_error(error.to_string(), cx);
             }
         }
     }
     fn window_exit_interrupted(&mut self) -> bool {
         if !self.editor.exiting() {
-            self.exit_on_window_close = false;
+            self.project_io.exit_on_window_close = false;
         }
-        if !self.exit_on_window_close {
+        if !self.project_io.exit_on_window_close {
             return false;
         }
         if let Some(host) = &self.host {
             if host.keep_running_without_windows() {
                 self.editor.cancel_exit();
-                self.exit_on_window_close = false;
+                self.project_io.exit_on_window_close = false;
                 return true;
             }
             host.release_disconnected_clients();
@@ -1097,7 +1148,7 @@ impl EditorView {
                     cx,
                 );
                 self.editor.pause_animation();
-                self.animation_anchor = None;
+                self.presentation.animation_anchor = None;
                 let modal = self.begin_native_modal(window, cx);
                 cx.notify();
                 cx.spawn_in(window, async move |this, cx| {
@@ -1110,7 +1161,8 @@ impl EditorView {
                         }
                         match choice {
                             Some(1) => {
-                                this.property_forms
+                                this.authoring
+                                    .property_forms
                                     .entries
                                     .retain(|target, _| target.document != id);
                                 let was_active = this.editor.active_id() == Some(id);

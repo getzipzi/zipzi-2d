@@ -350,7 +350,7 @@ fn row_menu_wraps_all_selected_meshes_instead_of_the_clicked_parent(cx: &mut Tes
         assert_eq!(doc.object_details_json(&new).unwrap()["part_id"], part.id);
         assert_eq!(doc.context().selections, [new]);
         assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -621,7 +621,7 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
             let index = crate::authoring::creation_commands()
                 .position(|id| id == C::CreateDeformationMesh)
                 .unwrap();
-            let reason = view.menu_state.creation_reasons[index].as_ref().unwrap();
+            let reason = view.menus.state.creation_reasons[index].as_ref().unwrap();
             assert!(reason.contains("Choose a mesh or deformer"));
             assert!(
                 !view
@@ -689,7 +689,7 @@ fn menu_feedback_explains_deletion_locks_and_rejects_changed_document(cx: &mut T
             h.view.read(cx).editor.document().unwrap().history_lengths(),
             history
         );
-        assert!(h.view.read(cx).edit_error.is_none());
+        assert!(h.view.read(cx).feedback.error.is_none());
         assert!(
             h.view
                 .read(cx)

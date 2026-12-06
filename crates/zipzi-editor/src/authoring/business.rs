@@ -119,7 +119,7 @@ impl EditorView {
                 cx,
             )?;
         }
-        self.animation_anchor = None;
+        self.presentation.animation_anchor = None;
         self.clear_edit_error(cx);
         self.redraw(cx);
         Ok(())
@@ -388,7 +388,9 @@ impl BusinessDialog {
             })
             .collect();
         let playback = PlaybackDialogGuard::new(context);
-        entity.update(cx, |v, _| v.playback_dialog = Some(playback.clone()));
+        entity.update(cx, |v, _| {
+            v.authoring.playback_dialog = Some(playback.clone())
+        });
         let picking = source.is_some();
         let view = cx.new(|cx| {
             let destination = cx.new(|cx| {

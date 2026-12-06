@@ -80,7 +80,7 @@ fn deformer_color_resets_share_mesh_controls_and_remain_undoable(cx: &mut TestAp
             })
             .unwrap();
             h.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();
                 assert_eq!(
                     doc.property_values(&object).unwrap()[&key],

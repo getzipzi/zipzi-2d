@@ -739,8 +739,9 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
                         .unwrap();
                     submitted.command.wait_until_completed();
                     assert!(view.editor.present_frame(canvas.clone()));
-                    view.viewport_frames
-                        .entry(view.viewport_slots[0])
+                    view.presentation
+                        .viewport_frames
+                        .entry(view.presentation.viewport_slots[0])
                         .or_default()
                         .modeling = Some(crate::preview::Presented {
                         image: submitted.image,

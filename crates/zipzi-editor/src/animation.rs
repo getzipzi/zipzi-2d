@@ -220,8 +220,8 @@ impl EditorView {
     }
     pub(super) fn init_animation(&mut self, cx: &mut Context<Self>) {
         let (worker, results) = AnimationWorker::start();
-        self.animation_worker = Some(worker);
-        self._animation_results = Some(cx.spawn(async move |this, cx| {
+        self.presentation.animation_worker = Some(worker);
+        self.presentation._animation_results = Some(cx.spawn(async move |this, cx| {
             while let Ok(frame) = results.recv().await {
                 if this
                     .update(cx, |this, cx| {
@@ -231,7 +231,7 @@ impl EditorView {
                         }
                         match frame.result {
                             Ok(evaluated) => {
-                                this.animation_content = Some(evaluated.clone());
+                                this.presentation.animation_content = Some(evaluated.clone());
                                 this.render_animation(evaluated, frame.trace_id);
                             }
                             Err(error) => {
@@ -295,16 +295,16 @@ impl EditorView {
                 .animation()
                 .is_some_and(|animation| animation.playing);
         if !playing {
-            self.animation_anchor = None;
+            self.presentation.animation_anchor = None;
             return;
         }
-        if self.animation_anchor.is_none() {
-            self.animation_anchor = Some((
+        if self.presentation.animation_anchor.is_none() {
+            self.presentation.animation_anchor = Some((
                 Instant::now(),
                 self.editor.animation().unwrap().playback_clock_time(),
             ));
         }
-        if !self.animation_clock_running {
+        if !self.presentation.animation_clock_running {
             // Render installs the first display callback; subsequent callbacks
             // reschedule themselves without rebuilding the editor UI.
             cx.notify();
@@ -321,27 +321,28 @@ impl EditorView {
 
     pub(super) fn schedule_animation_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.cursor_preview_clock_blocked(window, cx) {
-            self.animation_anchor = None;
+            self.presentation.animation_anchor = None;
             return;
         }
-        if self.editor.cursor_physics_active() && self.animation_anchor.is_none() {
+        if self.editor.cursor_physics_active() && self.presentation.animation_anchor.is_none() {
             self.sync_animation_clock(cx);
         }
-        if self.animation_anchor.is_none() || self.animation_clock_running {
+        if self.presentation.animation_anchor.is_none() || self.presentation.animation_clock_running
+        {
             return;
         }
-        self.animation_clock_running = true;
+        self.presentation.animation_clock_running = true;
         let view = cx.weak_entity();
         window.on_next_frame(move |window, cx| {
             let _ = view.update(cx, |this, cx| {
                 if this.cursor_preview_clock_blocked(window, cx) {
-                    this.animation_clock_running = false;
-                    this.animation_anchor = None;
+                    this.presentation.animation_clock_running = false;
+                    this.presentation.animation_anchor = None;
                     return;
                 }
                 this.sync_animation_clock(cx);
-                this.animation_clock_running = false;
-                if this.animation_anchor.is_none() {
+                this.presentation.animation_clock_running = false;
+                if this.presentation.animation_anchor.is_none() {
                     return;
                 }
                 // Display cadence chooses the sample time, never the physics
@@ -349,7 +350,7 @@ impl EditorView {
                 this.settle_animation_clock();
                 this.request_preview();
                 if !this.editor.animation().is_some_and(|a| a.playing) {
-                    this.animation_anchor = None;
+                    this.presentation.animation_anchor = None;
                     this.notify_animation(cx);
                     return;
                 }
@@ -363,7 +364,7 @@ impl EditorView {
     }
 
     pub(crate) fn settle_animation_clock_at(&mut self, now: Instant) {
-        let Some((anchor, time)) = self.animation_anchor else {
+        let Some((anchor, time)) = self.presentation.animation_anchor else {
             return;
         };
         let elapsed = now.duration_since(anchor);

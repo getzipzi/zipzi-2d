@@ -94,7 +94,7 @@ impl PropertiesPanel {
             animation_pose: state.editor.timeline_edit().map(|edit| edit.identity),
         });
         if snapshot == self.snapshot {
-            if let Some(form) = state.property_forms.entries.get(&target) {
+            if let Some(form) = state.authoring.property_forms.entries.get(&target) {
                 if form != &self.form {
                     self.form.clone_from(form);
                 }
@@ -129,7 +129,7 @@ impl PropertiesPanel {
                 window.focus(&self.focus, cx);
             }
             owner.update(cx, |state, _| {
-                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                if let Some(form) = state.authoring.property_forms.entries.get_mut(&target) {
                     for key in removed {
                         form.reload_field(key);
                     }
@@ -146,6 +146,7 @@ impl PropertiesPanel {
             // field's committed value until release so it can accept more input.
             if let Some((id, properties::PreviewToken::Timeline { .. })) = &self.preview
                 && let Some(baseline) = state
+                    .authoring
                     .property_forms
                     .entries
                     .get(&target)
@@ -165,6 +166,7 @@ impl PropertiesPanel {
             }
             self.form = owner.update(cx, |state, _| {
                 state
+                    .authoring
                     .property_forms
                     .sync(&target, target.definition(&state.editor), values)
                     .clone()
@@ -282,7 +284,7 @@ impl PropertiesPanel {
             })
             .collect();
         owner.update(cx, |state, cx| {
-            if let Some(form) = state.property_forms.entries.get_mut(previous) {
+            if let Some(form) = state.authoring.property_forms.entries.get_mut(previous) {
                 for (id, raw, settled, composing) in inputs {
                     if composing {
                         form.reload_field(id);
@@ -294,6 +296,7 @@ impl PropertiesPanel {
                 }
             }
             let pending: Vec<_> = state
+                .authoring
                 .property_forms
                 .entries
                 .get(previous)
@@ -307,7 +310,12 @@ impl PropertiesPanel {
                 .unwrap_or_default();
             let changed = !pending.is_empty();
             for id in pending {
-                if let Err(error) = state.property_forms.commit(&mut state.editor, previous, id) {
+                if let Err(error) =
+                    state
+                        .authoring
+                        .property_forms
+                        .commit(&mut state.editor, previous, id)
+                {
                     state.set_edit_error(error.to_string(), cx);
                 }
             }

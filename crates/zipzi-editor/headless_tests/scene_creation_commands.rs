@@ -30,7 +30,7 @@ fn scene_creation_retains_invalid_input_feedback(cx: &mut TestAppContext) {
         assert_eq!(doc.history_lengths(), (2, 0));
         assert_eq!(doc.object_index().name(&mesh), "Mesh");
         assert!(
-            view.edit_error.is_some(),
+            view.feedback.error.is_some(),
             "invalid text must be explained after creating"
         );
     });
@@ -133,7 +133,7 @@ fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestApp
             assert_eq!(doc.history_lengths().0, initial + 1);
             let model = doc.skeletal_document();
             assert_eq!(model.mesh_attachment(&mesh.id), Some(bone.id.as_str()));
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     };
     assert_created(cx);
@@ -200,7 +200,7 @@ fn creation_menu_cache_reuses_pose_previews_and_tracks_structural_changes(cx: &m
     assert!(!native_action(&h, C::CreateMesh, cx).2);
     let builds = |cx: &TestAppContext| {
         h.view
-            .read_with(cx, |view, _| view.scene_creation_menus.builds)
+            .read_with(cx, |view, _| view.menus.scene_creation.builds)
     };
     let initial = builds(cx);
     for value in [0.25, 0.5, 0.75] {
@@ -343,7 +343,7 @@ fn every_scene_command_source_uses_the_same_owner_defaults_and_single_history(
                 let owner = tree.iter().find(|n| n.id == part.id).unwrap();
                 assert!(super::scene_creation::find_node(&owner.children, &created).is_some());
                 assert_eq!(doc.history_lengths(), (history, 0));
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             });
         }
     }
@@ -675,7 +675,7 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
         cx.run_until_parked();
     }
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error)
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error)
     });
     let angle = |cx: &TestAppContext| {
         h.view.read_with(cx, |view, _| {

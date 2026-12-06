@@ -209,7 +209,7 @@ fn mesh_scene_demand_keeps_the_last_legal_candidate_and_settles_at_the_boundary(
                 );
             }
             let view = harness.view.read(cx);
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert!(!view.editor.gesture_active());
             assert_eq!(
                 view.editor.document().unwrap().history_lengths(),
@@ -688,12 +688,12 @@ fn assert_preview_slider_quiet_until_edit_at(
         cx.run_until_parked();
         present_canvas(&harness, cx);
         harness.view.update(cx, |view, cx| {
-            for frame in view.viewport_frames.values_mut() {
+            for frame in view.presentation.viewport_frames.values_mut() {
                 frame.error = None;
             }
             // Frame adoption synchronizes these notices in the real preview worker.
             view.sync_viewport_notice(cx);
-            crate::workspace::status_bar::StatusBar::sync(&view.status_bar, view, cx);
+            crate::workspace::status_bar::StatusBar::sync(&view.feedback.bar, view, cx);
             let value = view
                 .editor
                 .document()
@@ -716,9 +716,9 @@ fn assert_preview_slider_quiet_until_edit_at(
                     .iter()
                     .all(|v| v.editable == !blocked)
             );
-            assert!(view.edit_error.is_none());
+            assert!(view.feedback.error.is_none());
             assert_eq!(
-                view.status_bar.read(cx).displayed_message(),
+                view.feedback.bar.read(cx).displayed_message(),
                 Some(("Ready", false))
             );
         });
@@ -774,7 +774,7 @@ fn assert_preview_slider_quiet_until_edit_at(
         );
         harness
             .view
-            .read_with(cx, |view, _| assert!(view.edit_error.is_none()));
+            .read_with(cx, |view, _| assert!(view.feedback.error.is_none()));
         window.dispatch_event(
             MouseMoveEvent {
                 position: start + point(px(-20.), px(10.)),
@@ -786,11 +786,11 @@ fn assert_preview_slider_quiet_until_edit_at(
         );
         harness.view.read_with(cx, |view, _| {
             if expected_reason.is_empty() {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 assert!(view.editor.document().unwrap().has_pending_edit());
                 return;
             }
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert!(!view.editor.document().unwrap().has_pending_edit());
             assert!(view.editor.overlay().vertices.iter().all(|v| !v.selected));
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
@@ -807,7 +807,7 @@ fn assert_preview_slider_quiet_until_edit_at(
         );
         if expected_reason.is_empty() {
             harness.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             });
         }
@@ -835,7 +835,7 @@ fn viewport_transform_delta_updates_status_bar_and_clears_on_finish_or_cancel(
         present_canvas(&harness, cx);
         harness.view.update(cx, |view, cx| {
             // Synthetic frames have no running preview worker.
-            for frame in view.viewport_frames.values_mut() {
+            for frame in view.presentation.viewport_frames.values_mut() {
                 frame.error = None;
             }
             view.set_status_message("Ready", cx);
@@ -886,21 +886,21 @@ fn viewport_transform_delta_updates_status_bar_and_clears_on_finish_or_cancel(
                 assert!(delta.contains('%'));
                 let delta = format!("Whole Warp · {delta}");
                 assert_ne!(previous.as_ref(), Some(&delta));
-                crate::workspace::status_bar::StatusBar::sync(&view.status_bar, view, cx);
+                crate::workspace::status_bar::StatusBar::sync(&view.feedback.bar, view, cx);
                 assert_eq!(
-                    view.status_bar.read(cx).displayed_message(),
+                    view.feedback.bar.read(cx).displayed_message(),
                     Some((delta.as_str(), false))
                 );
                 previous = Some(delta);
             }
             view.set_edit_error("Operation failed", cx);
             assert_eq!(
-                view.status_bar.read(cx).displayed_message(),
+                view.feedback.bar.read(cx).displayed_message(),
                 Some(("Operation failed", true))
             );
             view.clear_edit_error(cx);
             assert_eq!(
-                view.status_bar.read(cx).displayed_message(),
+                view.feedback.bar.read(cx).displayed_message(),
                 Some((previous.as_deref().unwrap(), false))
             );
             view.editor
@@ -913,8 +913,8 @@ fn viewport_transform_delta_updates_status_bar_and_clears_on_finish_or_cancel(
                     },
                 )
                 .unwrap();
-            crate::workspace::status_bar::StatusBar::sync(&view.status_bar, view, cx);
-            assert_eq!(view.status_bar.read(cx).displayed_message(), None);
+            crate::workspace::status_bar::StatusBar::sync(&view.feedback.bar, view, cx);
+            assert_eq!(view.feedback.bar.read(cx).displayed_message(), None);
         });
     }
 }
@@ -931,7 +931,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
     });
     harness.view.update(cx, |view, cx| {
         // This test presents a synthetic frame without starting the preview worker.
-        for frame in view.viewport_frames.values_mut() {
+        for frame in view.presentation.viewport_frames.values_mut() {
             frame.error = None;
         }
         view.editor
@@ -948,7 +948,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
     let reason = harness.view.read_with(cx, |view, cx| {
         let reason = view.editor.overlay().unavailable.unwrap();
         assert_eq!(
-            view.status_bar.read(cx).displayed_message(),
+            view.feedback.bar.read(cx).displayed_message(),
             Some((reason.as_str(), false))
         );
         reason
@@ -969,7 +969,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
             view.editor.overlay().unavailable.as_deref(),
             Some(reason.as_str())
         );
-        assert!(view.status_bar.read(cx).displayed_message().is_none());
+        assert!(view.feedback.bar.read(cx).displayed_message().is_none());
         view.editor
             .execute(EditorCommand::SetObjectsLocked {
                 objects: vec![object.clone()],
@@ -986,7 +986,7 @@ fn viewport_editing_notice_uses_timed_status_message_without_a_canvas_banner(
             .unwrap();
         view.sync_viewport_notice(cx);
         assert_eq!(
-            view.status_bar.read(cx).displayed_message(),
+            view.feedback.bar.read(cx).displayed_message(),
             Some(("Operation failed", true))
         );
     });
@@ -1065,8 +1065,9 @@ fn losing_the_presented_frame_rolls_back_a_live_edit_and_notifies_observers(
             view.editor.document().unwrap().selected_vertex_positions(),
             original
         );
-        view.viewport_frames
-            .entry(view.viewport_slots[0])
+        view.presentation
+            .viewport_frames
+            .entry(view.presentation.viewport_slots[0])
             .or_default()
             .modeling = None;
         original
@@ -1159,7 +1160,7 @@ fn surface_click_and_tool_shortcuts_use_document_selection(cx: &mut TestAppConte
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
             let checked = |id| {
-                view.menu_state.commands[zipzi_editor_core::COMMANDS
+                view.menus.state.commands[zipzi_editor_core::COMMANDS
                     .iter()
                     .position(|spec| spec.id == id)
                     .unwrap()]
@@ -1333,7 +1334,7 @@ fn helper_menu_toggles_preserve_selection_history_and_canvas_focus(cx: &mut Test
             assert!(window.try_find("popup-menu").is_none());
             harness.view.read_with(cx, |view, cx| {
                 assert_eq!(view.editor.deformer_visibility(), expected);
-                assert_eq!(view.menu_state.deformer_visibility, expected);
+                assert_eq!(view.menus.state.deformer_visibility, expected);
                 assert_eq!(
                     view.editor.document().unwrap().context().selections,
                     original
@@ -1369,7 +1370,7 @@ fn vertex_drag_commits_once_and_shortcut_undo_redo_restores_geometry(cx: &mut Te
         let from = origin + point(px(start.x), px(start.y));
         window.drag(from, from + point(px(-24.), px(12.)), cx);
         harness.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let positions = view.editor.document().unwrap().selected_vertex_positions();
             assert_ne!(positions[1], original[1]);
             for i in [0, 2, 3] {
@@ -1460,7 +1461,7 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
             );
             window.render_frame(cx);
             harness.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 assert!(view.editor.document().unwrap().has_pending_edit());
                 assert_ne!(
                     view.editor.document().unwrap().selected_vertex_positions(),
@@ -1729,7 +1730,8 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
         harness.view.update(cx, |view, _| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
             assert!(view.editor.present_frame(frame.clone()));
-            view.viewport_frames
+            view.presentation
+                .viewport_frames
                 .entry(frame.version.binding.viewport)
                 .or_default()
                 .modeling = Some(crate::preview::Presented {
@@ -1953,7 +1955,7 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
     cx.run_until_parked();
     present_canvas(&harness, cx);
     harness.view.update(cx, |view, cx| {
-        for frame in view.viewport_frames.values_mut() {
+        for frame in view.presentation.viewport_frames.values_mut() {
             frame.error = None;
         }
         view.set_status_message("Ready", cx);
@@ -1986,9 +1988,9 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
                 .as_deref()
                 .expect("restricted Glue hover must explain its cause");
             assert!(hint.contains("Pose") && hint.contains("0.5"), "{hint}");
-            assert!(view.edit_error.is_none());
+            assert!(view.feedback.error.is_none());
             assert_eq!(
-                view.status_bar.read(cx).displayed_message(),
+                view.feedback.bar.read(cx).displayed_message(),
                 Some((hint, false))
             );
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
@@ -2003,9 +2005,9 @@ fn glue_restricted_point_explains_its_parameter_on_hover_without_an_error(cx: &m
     harness.view.update(cx, |view, cx| {
         let binding = view.modeling_frame().unwrap().canvas.version.binding;
         view.editor.hover_canvas(binding, None).unwrap();
-        crate::workspace::status_bar::StatusBar::sync(&view.status_bar, view, cx);
+        crate::workspace::status_bar::StatusBar::sync(&view.feedback.bar, view, cx);
         assert_eq!(
-            view.status_bar.read(cx).displayed_message(),
+            view.feedback.bar.read(cx).displayed_message(),
             Some(("Ready", false))
         );
     });

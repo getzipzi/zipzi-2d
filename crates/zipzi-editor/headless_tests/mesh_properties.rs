@@ -294,8 +294,9 @@ fn present_properties_canvas(h: &Harness, cx: &mut TestAppContext) {
         h.view.update(cx, |view, cx| {
             let frame = view.editor.preview().unwrap().canvas.unwrap();
             assert!(view.editor.present_frame(frame.clone()));
-            view.viewport_frames
-                .entry(view.viewport_slots[0])
+            view.presentation
+                .viewport_frames
+                .entry(view.presentation.viewport_slots[0])
                 .or_default()
                 .modeling = Some(crate::preview::Presented {
                 image: crate::preview::test_image(),
@@ -430,7 +431,7 @@ fn mesh_properties_part_masks_and_blends(cx: &mut TestAppContext) {
         );
         assert_eq!(values[&mesh::INVERTED_MASK.key], PropertyValue::Bool(true));
         assert_eq!(values[&mesh::CULLING.key], PropertyValue::Bool(true));
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
 }
 
@@ -475,7 +476,7 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
         );
         assert_eq!(doc.context().inspected.as_ref(), Some(&object));
         assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     })
     .unwrap();
     command(&h, EditorCommand::Undo, cx);
@@ -532,7 +533,7 @@ fn mesh_properties_deformer_select_reparents_to_warp_and_root_with_undo(cx: &mut
             PropertyValue::Text(String::new())
         );
         assert_eq!(doc.history_lengths(), history);
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         let panel = view.dock.as_ref().unwrap().properties.read(cx);
         assert!(
             panel
@@ -962,7 +963,7 @@ fn mesh_color_suffix_resets_use_defaults_and_preserve_keyform_history(cx: &mut T
             doc.property_values(&object).unwrap()[&mesh::MULTIPLY.key],
             PropertyValue::Color([1.; 3])
         );
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
 }
 

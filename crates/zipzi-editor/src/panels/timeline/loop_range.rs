@@ -520,7 +520,7 @@ impl Timeline {
                 .is_some_and(|animation| animation.playing)
             {
                 owner.editor.pause_animation();
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
                 owner.redraw(cx);
             }
         });
@@ -634,7 +634,7 @@ impl Timeline {
             if result.is_ok() {
                 let playback = owner.editor.animation().unwrap();
                 if was_range != playback.is_range_playing() || !playback.playing {
-                    owner.animation_anchor = None;
+                    owner.presentation.animation_anchor = None;
                 }
                 owner.redraw(cx);
             }

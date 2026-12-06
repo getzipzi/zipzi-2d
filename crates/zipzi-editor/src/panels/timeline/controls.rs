@@ -334,7 +334,7 @@ impl Timeline {
                     let result = owner
                         .editor
                         .set_animation_preview_loop(document, !animation.preview_loop);
-                    owner.animation_anchor = None;
+                    owner.presentation.animation_anchor = None;
                     owner.complete_edit(result, cx);
                 });
             }

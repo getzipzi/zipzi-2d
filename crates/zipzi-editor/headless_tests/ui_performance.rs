@@ -26,9 +26,9 @@ fn tree_lock_leaves_an_idle_canvas_untouched(cx: &mut TestAppContext) {
     doc.select_objects(Vec::new()).unwrap();
     let h = setup_with_document(cx, doc, assets);
     let canvas = h.view.update(cx, |view, _| {
-        view._frames = None;
+        view.presentation._frames = None;
         let requests = crate::preview::RequestSender::deferred();
-        view.requests = Some(requests);
+        view.presentation.requests = Some(requests);
         view.dock.as_ref().unwrap().active_viewport().clone()
     });
     cx.run_until_parked();
@@ -65,15 +65,15 @@ fn tree_state_buttons_refresh_the_tree_and_canvas_without_notifying_the_owner(
     doc.select_object(selected).unwrap();
     let h = setup_with_document(cx, doc, assets);
     let properties = h.view.update(cx, |view, _| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.dock.as_ref().unwrap().properties.clone()
     });
     cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
         .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
-        view.requests.as_ref().unwrap().take_pending();
+        view.presentation.requests.as_ref().unwrap().take_pending();
     });
     let owner_notifications = Rc::new(Cell::new(0));
     let property_notifications = Rc::new(Cell::new(0));
@@ -98,7 +98,14 @@ fn tree_state_buttons_refresh_the_tree_and_canvas_without_notifying_the_owner(
                     .object_state(&other)
                     .locked()
             );
-            assert!(view.requests.as_ref().unwrap().take_pending().is_none());
+            assert!(
+                view.presentation
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .is_none()
+            );
         });
         window.render_frame(cx);
         window.click(format!("parts-vis-{}", other.id), cx);
@@ -111,7 +118,13 @@ fn tree_state_buttons_refresh_the_tree_and_canvas_without_notifying_the_owner(
                     .object_state(&other)
                     .visible()
             );
-            let request = view.requests.as_ref().unwrap().take_pending().unwrap();
+            let request = view
+                .presentation
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .unwrap();
             view.receive_viewport_frame(
                 crate::preview::Frame {
                     binding: Some(request.binding),
@@ -260,8 +273,8 @@ fn object_display_color_previews_in_tree_and_viewport_without_evaluating_model(
     let h = setup_with_document(cx, doc, assets);
     cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |view, cx| {
-            view._frames = None;
-            view.requests = Some(crate::preview::RequestSender::deferred());
+            view.presentation._frames = None;
+            view.presentation.requests = Some(crate::preview::RequestSender::deferred());
             let preview = view.editor.preview().unwrap();
             let binding = preview.canvas.as_ref().unwrap().version.binding;
             view.receive_viewport_frame_in(
@@ -344,7 +357,14 @@ fn object_display_color_previews_in_tree_and_viewport_without_evaluating_model(
                 assert!(Arc::ptr_eq(&doc.object_index(), &index));
                 assert_eq!(view.editor.evaluation_count(), evaluations);
                 assert_eq!(doc.history_lengths(), history);
-                assert!(view.requests.as_ref().unwrap().take_pending().is_none());
+                assert!(
+                    view.presentation
+                        .requests
+                        .as_ref()
+                        .unwrap()
+                        .take_pending()
+                        .is_none()
+                );
                 color
             }));
         }
@@ -443,8 +463,8 @@ fn check_mesh_appearance_scrub(
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
     let panel = h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.sync_viewport_notice(cx);
         view.dock.as_ref().unwrap().properties.clone()
     });
@@ -501,7 +521,13 @@ fn check_mesh_appearance_scrub(
                     baseline_view.object_details_json(&object).unwrap()["appearance"]["opacity"],
                     serde_json::json!(initial),
                 );
-                let request = view.requests.as_ref().unwrap().take_pending().unwrap();
+                let request = view
+                    .presentation
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .unwrap();
                 view.receive_viewport_frame_in(
                     crate::preview::Frame {
                         binding: Some(request.binding),
@@ -527,7 +553,7 @@ fn check_mesh_appearance_scrub(
                 let input = panel.read(cx).field_input(schema::mesh::OPACITY.key);
                 let displayed = input.read(cx).value().parse::<f32>().unwrap() / 100.;
                 assert!((displayed - candidate).abs() < 1e-6);
-                assert!(view.edit_error.is_none());
+                assert!(view.feedback.error.is_none());
                 last = candidate;
             });
         })
@@ -594,8 +620,8 @@ fn part_offscreen_opacity_scrub_updates_the_presented_frame_without_owner_notifi
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
     let panel = h.view.update(cx, |v, cx| {
-        v._frames = None;
-        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
         v.sync_viewport_notice(cx);
         v.dock.as_ref().unwrap().properties.clone()
     });
@@ -638,6 +664,7 @@ fn part_offscreen_opacity_scrub_updates_the_presented_frame_without_owner_notifi
                 .unwrap();
             assert!((shown / 100. - opacity).abs() < 1e-5);
             let request = v
+                .presentation
                 .requests
                 .as_ref()
                 .unwrap()
@@ -785,8 +812,8 @@ fn assert_draw_order_scrub(
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
     let panel = h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.sync_viewport_notice(cx);
         view.dock.as_ref().unwrap().properties.clone()
     });
@@ -825,6 +852,7 @@ fn assert_draw_order_scrub(
                     assert_eq!(doc.skeletal_document().evaluation_layout_id(), layout);
                 }
                 let request = v
+                    .presentation
                     .requests
                     .as_ref()
                     .unwrap()
@@ -922,8 +950,8 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
     let parameter = document.parameters()[0].id.clone();
     let h = setup_with_document(cx, document, assets);
     h.view.update(cx, |view, _| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
     });
     let mut frames = Vec::new();
     for value in [0.25, 0.75] {
@@ -933,7 +961,13 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
                 value,
             });
             view.complete_preview_edit(result, cx);
-            let request = view.requests.as_ref().unwrap().take_pending().unwrap();
+            let request = view
+                .presentation
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .unwrap();
             frames.push(crate::preview::Frame {
                 binding: Some(request.binding),
                 trace_id: request.trace_id,
@@ -952,7 +986,7 @@ fn newer_canvas_pose_is_not_replaced_by_a_late_worker_frame(cx: &mut TestAppCont
         {
             let viewport = latest.binding.unwrap().viewport;
             let (sender, receiver) = crate::worker_queue::mailbox();
-            view.ready_previews = Some(receiver.drain_handle());
+            view.presentation.ready_previews = Some(receiver.drain_handle());
             sender.send(Some(viewport), latest).unwrap();
             let frame = view.take_ready_preview(viewport).unwrap();
             view.latch_ready_preview(frame, None, cx);
@@ -985,8 +1019,8 @@ fn parameter_previews_refresh_the_canvas_only_when_the_new_frame_arrives(cx: &mu
         view.dock.as_ref().unwrap().active_viewport().clone()
     });
     h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.sync_viewport_notice(cx);
     });
     cx.run_until_parked();
@@ -1006,7 +1040,12 @@ fn parameter_previews_refresh_the_canvas_only_when_the_new_frame_arrives(cx: &mu
         cx.run_until_parked();
         assert_eq!(notifications.get(), 0, "input refreshed the old canvas");
         let request = h.view.read_with(cx, |view, _| {
-            view.requests.as_ref().unwrap().take_pending().unwrap()
+            view.presentation
+                .requests
+                .as_ref()
+                .unwrap()
+                .take_pending()
+                .unwrap()
         });
         assert_ne!(last_revision, Some(request.revision));
         last_revision = Some(request.revision);
@@ -1046,7 +1085,7 @@ fn parameter_previews_refresh_the_canvas_only_when_the_new_frame_arrives(cx: &mu
     }
     // A missing worker must still refresh and expose the preview error.
     h.view.update(cx, |view, cx| {
-        view.requests = None;
+        view.presentation.requests = None;
         let result = view.editor.execute(EditorCommand::SetPreviewParameter {
             parameter_id: parameter,
             value: 0.,
@@ -1057,7 +1096,7 @@ fn parameter_previews_refresh_the_canvas_only_when_the_new_frame_arrives(cx: &mu
     assert!(notifications.get() > 0);
     h.view.read_with(cx, |view, _| {
         assert!(
-            view.viewport_frames[&view.viewport_slots[0]]
+            view.presentation.viewport_frames[&view.presentation.viewport_slots[0]]
                 .error
                 .is_some()
         )
@@ -1124,7 +1163,7 @@ fn timeline_channel_scrubs_reuse_overview_and_do_not_notify_the_editor_owner(
         cx.update(|cx| cx.observe(&harness.view, move |_, _| observed.set(observed.get() + 1)));
     let status_bar = harness
         .view
-        .read_with(cx, |view, _| view.status_bar.clone());
+        .read_with(cx, |view, _| view.feedback.bar.clone());
     let before = timeline.read_with(cx, |timeline, _| {
         (
             timeline.renders(),
@@ -1693,7 +1732,7 @@ fn physics_resource_commits_reuse_controls_but_keep_revision_and_structure_guard
         .unwrap();
         cx.run_until_parked();
         h.view.read_with(cx, |v, cx| {
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             let doc = v.editor.document().unwrap();
             assert_eq!(
                 doc.physics_definition().unwrap().data.settings[0].inputs[0].weight,
@@ -1837,7 +1876,8 @@ fn physics_resource_revision_refresh_discards_unsubmitted_widget_text(cx: &mut T
             "External name"
         );
         assert!(
-            !v.property_forms
+            !v.authoring
+                .property_forms
                 .dirty_document(v.editor.active_id().unwrap())
         );
     });
@@ -2041,12 +2081,12 @@ fn parameter_number_changes_request_distinct_poses_without_editor_notifications(
     let history = document.history_lengths();
     let h = setup_with_document(cx, document, assets);
     h.view.update(cx, |view, _| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
-        view.edit_error = None;
-        view.message.clear();
-        view.feedback = None;
-        for frame in view.viewport_frames.values_mut() {
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
+        view.feedback.error = None;
+        view.feedback.message.clear();
+        view.feedback.transient = None;
+        for frame in view.presentation.viewport_frames.values_mut() {
             frame.error = None;
         }
     });
@@ -2084,6 +2124,7 @@ fn parameter_number_changes_request_distinct_poses_without_editor_notifications(
         cx.run_until_parked();
         h.view.update(cx, |view, cx| {
             let request = view
+                .presentation
                 .requests
                 .as_ref()
                 .unwrap()
@@ -2125,11 +2166,11 @@ fn parameter_number_changes_request_distinct_poses_without_editor_notifications(
 fn transient_feedback_only_notifies_the_status_bar(cx: &mut TestAppContext) {
     let h = setup(cx);
     h.view.update(cx, |v, _| {
-        v.requests = Some(crate::preview::RequestSender::deferred());
-        v.edit_error = None;
-        v.message.clear();
-        v.feedback = None;
-        for frame in v.viewport_frames.values_mut() {
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
+        v.feedback.error = None;
+        v.feedback.message.clear();
+        v.feedback.transient = None;
+        for frame in v.presentation.viewport_frames.values_mut() {
             frame.error = None;
         }
     });
@@ -2151,7 +2192,7 @@ fn transient_feedback_only_notifies_the_status_bar(cx: &mut TestAppContext) {
             .unwrap();
         h.view.read_with(cx, |v, cx| {
             assert_eq!(
-                v.status_bar.read(cx).displayed_message(),
+                v.feedback.bar.read(cx).displayed_message(),
                 Some((message, false))
             );
         });
@@ -2184,15 +2225,17 @@ fn draw_order_keyboard_preview_crosses_neighbor_and_commits_or_cancels(cx: &mut 
     let history = doc.history_lengths();
     let h = setup_with_document(cx, doc, assets);
     let panel = h.view.update(cx, |v, cx| {
-        v._frames = None;
-        v.requests = Some(crate::preview::RequestSender::deferred());
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
         v.sync_viewport_notice(cx);
         v.dock.as_ref().unwrap().properties.clone()
     });
     super::properties::show(&h, "property-input-draw_order", cx);
     cx.update_window(h.window, |_, w, cx| {
         let view = h.view.read(cx);
-        let surface = view.viewport_surface(view.viewport_slots[0], cx).unwrap();
+        let surface = view
+            .viewport_surface(view.presentation.viewport_slots[0], cx)
+            .unwrap();
         w.focus(&surface.read(cx).focus_handle(cx), cx);
         w.activate_window();
         w.render_frame(cx);
@@ -2238,7 +2281,13 @@ fn draw_order_keyboard_preview_crosses_neighbor_and_commits_or_cancels(cx: &mut 
                 );
                 assert_eq!(doc.context().selection.as_ref(), Some(&selected));
                 assert_eq!(doc.history_lengths(), history);
-                let request = v.requests.as_ref().unwrap().take_pending().unwrap();
+                let request = v
+                    .presentation
+                    .requests
+                    .as_ref()
+                    .unwrap()
+                    .take_pending()
+                    .unwrap();
                 v.receive_viewport_frame_in(
                     crate::preview::Frame {
                         binding: Some(request.binding),
@@ -2389,7 +2438,7 @@ fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
                 panel.read(cx).benchmark_slider_dragging(),
                 "head editable: {}, error: {:?}, channel: {:?}",
                 h.view.read(cx).editor.motion_head_editable(),
-                h.view.read(cx).edit_error,
+                h.view.read(cx).feedback.error,
                 h.view.read(cx).editor.motion_field_command(&channel, None)
             );
             let mut previous = None;

@@ -59,6 +59,7 @@ impl ModelingViewport {
             {
                 let mut overlay = doc.constraint_overlay(&frame.canvas, plan, &record, None);
                 overlay.constraint_captured = owner
+                    .authoring
                     .path_position
                     .as_ref()
                     .is_some_and(|d| d.captured(&frame.canvas));
@@ -184,7 +185,7 @@ impl ViewportSurface {
         let _ = self.owner.update(cx, |owner, cx| {
             if owner.modal
                 || owner.editor.is_busy()
-                || owner.mesh_generation.is_some()
+                || owner.authoring.mesh_generation.is_some()
                 || !owner.editor.viewport_interaction_valid(ticket.owner)
             {
                 return;
@@ -218,7 +219,7 @@ impl ViewportSurface {
         let surface = cx.weak_entity();
         let surface_id = cx.entity_id();
         let _ = owner.update(cx, |owner, cx| {
-            if owner.mesh_generation.is_some() {
+            if owner.authoring.mesh_generation.is_some() {
                 return;
             }
             if owner.modal
@@ -250,11 +251,11 @@ impl ViewportSurface {
                 && self.interaction.is_none()
                 && owner.constraint_draft().is_none()
                 && owner.audition_active().is_none()
-                && owner.path_position.is_none()
+                && owner.authoring.path_position.is_none()
             {
                 return;
             }
-            if owner.path_position.is_some()
+            if owner.authoring.path_position.is_some()
                 && let Some(frame) = owner.editor.displayed_modeling_frame(binding).cloned()
                 && owner.path_position_input(input, &frame, cx)
             {
@@ -475,7 +476,11 @@ impl ViewportSurface {
                     self.interaction = update.capture;
                     if previous != self.interaction {
                         self.discard_mesh_input();
-                        crate::workspace::status_bar::StatusBar::sync(&owner.status_bar, owner, cx);
+                        crate::workspace::status_bar::StatusBar::sync(
+                            &owner.feedback.bar,
+                            owner,
+                            cx,
+                        );
                     }
                     if matches!(
                         input,
@@ -541,7 +546,7 @@ impl ViewportSurface {
                             } else {
                                 owner.notify_canvas(cx);
                                 crate::workspace::status_bar::StatusBar::sync(
-                                    &owner.status_bar,
+                                    &owner.feedback.bar,
                                     owner,
                                     cx,
                                 );
@@ -550,10 +555,18 @@ impl ViewportSurface {
                             owner.redraw(cx);
                         }
                     } else if moving {
-                        crate::workspace::status_bar::StatusBar::sync(&owner.status_bar, owner, cx);
+                        crate::workspace::status_bar::StatusBar::sync(
+                            &owner.feedback.bar,
+                            owner,
+                            cx,
+                        );
                         owner.notify_canvas(cx);
                     } else {
-                        crate::workspace::status_bar::StatusBar::sync(&owner.status_bar, owner, cx);
+                        crate::workspace::status_bar::StatusBar::sync(
+                            &owner.feedback.bar,
+                            owner,
+                            cx,
+                        );
                         cx.notify();
                     }
                 }

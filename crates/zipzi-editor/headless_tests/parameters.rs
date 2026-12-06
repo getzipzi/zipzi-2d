@@ -961,7 +961,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
         slide(window, good, false, cx);
         window.simulate_next_frame(cx);
         assert!(
-            harness.view.read(cx).edit_error.is_none(),
+            harness.view.read(cx).feedback.error.is_none(),
             "superseded targets are skipped"
         );
 
@@ -971,7 +971,8 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
         window.simulate_next_frame(cx);
         let view = harness.view.read(cx);
         assert!(
-            view.edit_error
+            view.feedback
+                .error
                 .as_ref()
                 .is_some_and(|error| error.contains("NON_FINITE"))
         );
@@ -979,7 +980,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
         assert_eq!(panel.read(cx).parameter_display_in_test(&id, cx).0, 0.25);
         slide(window, good_changed, false, cx);
         release(window, good_changed, cx);
-        assert!(harness.view.read(cx).edit_error.is_none());
+        assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }

@@ -35,7 +35,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
                 .is_empty()
         );
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
     });
     cx.update_window(h.window, |_, window, _cx| {
         assert!(
@@ -150,7 +150,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         let v = h.view.read(cx);
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         let entries = &d.expression_definition(&expression).unwrap().entries;
         assert_eq!(entries.len(), 1);
@@ -245,7 +245,7 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
     })
     .unwrap();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.motion_registration(entry).unwrap().1.fade_in, Some(0.35));
         assert_eq!(
@@ -305,7 +305,7 @@ fn resource_moves_do_not_activate_and_deferred_actions_reject_changed_context(
             let history = v.editor.document().unwrap().history_lengths();
             v.run_animation_action(context, AnimationAction::Step(source, true), window, cx);
             assert_eq!(v.editor.document().unwrap().history_lengths(), history);
-            assert!(v.edit_error.is_some());
+            assert!(v.feedback.error.is_some());
             v.run_command(CommandId::Undo, window, cx);
             assert_eq!(
                 v.editor.animation().unwrap().motion.as_ref(),
@@ -346,7 +346,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
     })
     .unwrap();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.expression_entry(&entry).unwrap().1.value, 0.6);
         assert_eq!(d.history_lengths(), (1, 0));
@@ -372,7 +372,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
         assert!(
             v.editor.document().unwrap().has_pending_edit(),
             "{:?}",
-            v.edit_error
+            v.feedback.error
         );
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
     });
@@ -382,7 +382,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
     })
     .unwrap();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
         assert_eq!(
             v.editor.animation().unwrap().expression.as_ref(),
@@ -453,7 +453,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
             .unwrap();
             cx.run_until_parked();
             h.view.read_with(cx, |v, _| {
-                assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+                assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
                 let doc = v.editor.document().unwrap();
                 assert!(doc.has_pending_edit());
                 assert_eq!(doc.property_values(&object).unwrap()[&key], original);
@@ -468,7 +468,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
             })
             .unwrap();
             h.view.update(cx, |v, cx| {
-                assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+                assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
                 let doc = v.editor.document().unwrap();
                 assert!(!doc.has_pending_edit());
                 let value = doc.property_values(&object).unwrap()[&key].clone();
@@ -524,7 +524,7 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (1, 0));
         assert_eq!(
@@ -547,7 +547,7 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
     })
     .unwrap();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (2, 0));
         assert_eq!(
@@ -646,7 +646,7 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.motion_groups()[0].entries.len(), 1);
         let selected = v.editor.animation().unwrap().motion.as_ref().unwrap();

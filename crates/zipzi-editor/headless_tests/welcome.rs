@@ -99,7 +99,7 @@ fn welcome_external_open_dismisses_without_blocking_queue(cx: &mut TestAppContex
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document_count(), 1);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -174,6 +174,6 @@ fn welcome_recent_button_opens_project(cx: &mut TestAppContext) {
     harness.view.read_with(cx, |view, _| {
         assert!(view.welcome.is_none());
         assert_eq!(view.editor.document_count(), 2);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }

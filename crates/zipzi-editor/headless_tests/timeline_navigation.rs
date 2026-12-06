@@ -160,7 +160,7 @@ fn fast_seek_to_retained_tail_holds_the_composed_endpoint(cx: &mut TestAppContex
                 assert_eq!(view.editor.animation().unwrap().edit_time, tail);
                 assert!(!view.editor.editing_input_active());
                 assert_eq!(view.editor.document().unwrap().history_lengths(), history);
-                let problems = view.status_bar.read(cx).problems.read(cx).reports();
+                let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
                 assert!(problems.is_empty(), "{problems:?}");
                 present_motion(view, cx, &mut AnimationEvaluator::default());
                 let shown = &view.displayed_animation().unwrap().motion_positions[0];

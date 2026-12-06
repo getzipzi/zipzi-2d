@@ -137,7 +137,7 @@ fn continue_remembers_settings_before_native_save_cancellation(cx: &mut TestAppC
     settle(cx);
     harness.view.read_with(cx, |view, _| {
         assert!(!view.modal);
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(
             view.editor
                 .document()
@@ -263,7 +263,10 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             }
             assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
             assert_eq!(
-                window.within("settings-spine-alpha").find(alpha_index).checked(),
+                window
+                    .within("settings-spine-alpha")
+                    .find(alpha_index)
+                    .checked(),
                 Some(true),
             );
             let restored = Settings::from_store(

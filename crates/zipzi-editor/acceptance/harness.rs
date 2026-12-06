@@ -111,9 +111,9 @@ impl Harness {
                         view.render_error()
                     );
                     anyhow::ensure!(
-                        view.edit_error.is_none(),
+                        view.feedback.error.is_none(),
                         "Editor failed: {:?}",
-                        view.edit_error
+                        view.feedback.error
                     );
                     let current = if view.editor.active_id().is_none() {
                         true

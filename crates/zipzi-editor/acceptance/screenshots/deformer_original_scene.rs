@@ -117,7 +117,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             assert!((a.x - b.x).hypot(a.y - b.y) < 0.001);
         }
         h.view.read_with(&h.cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (5, 0));
         });
         save(

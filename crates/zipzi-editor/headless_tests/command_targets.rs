@@ -218,7 +218,7 @@ fn viewport_render_failures_stay_with_their_owner_and_stale_errors_are_ignored(
                 window,
                 cx,
             );
-            for state in view.viewport_frames.values_mut() {
+            for state in view.presentation.viewport_frames.values_mut() {
                 state.error = None;
             }
             let binding = view.editor.viewport_binding(ids[0]).unwrap();
@@ -291,7 +291,10 @@ fn local_shortcuts_follow_the_focused_instance_in_a_dual_viewport_scene(cx: &mut
     })
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
-        assert_eq!(harness.view.read(cx).focused_viewport, Some(ids[1]));
+        assert_eq!(
+            harness.view.read(cx).presentation.focused_viewport,
+            Some(ids[1])
+        );
         window.dispatch_action(Box::new(RunCommand::new(CommandId::ZoomIn)), cx);
     })
     .unwrap();

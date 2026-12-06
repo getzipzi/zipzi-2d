@@ -402,7 +402,8 @@ fn project_select_opens_and_clears_recent_projects(cx: &mut TestAppContext) {
             harness
                 .view
                 .read(cx)
-                .edit_error
+                .feedback
+                .error
                 .as_ref()
                 .unwrap()
                 .contains("missing.zipzi")

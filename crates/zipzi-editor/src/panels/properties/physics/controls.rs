@@ -351,7 +351,7 @@ impl PropertiesPanel {
                         },
                     )
                 })();
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
                 owner.redraw(cx);
                 result
             })

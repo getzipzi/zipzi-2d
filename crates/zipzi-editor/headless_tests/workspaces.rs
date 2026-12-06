@@ -182,7 +182,7 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
                 canvas
             );
             assert!(!view.editor.document().unwrap().modified());
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     })
     .unwrap();
@@ -434,7 +434,7 @@ fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut Tes
                     .panel(mesh)
                     .is_some()
             );
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -480,7 +480,7 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         window.simulate_next_frame(cx);
-        assert!(harness.view.read(cx).edit_error.is_some());
+        assert!(harness.view.read(cx).feedback.error.is_some());
         assert!(window.try_find("animation-timeline").is_some());
         window.click("workspace-modeling", cx);
         window.render_frame(cx);

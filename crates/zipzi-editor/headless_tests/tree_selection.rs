@@ -173,7 +173,7 @@ fn state_menu_targets_selection_and_other_branches_through_search(cx: &mut TestA
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(doc.context().selections, selection);
             assert!(doc.object_state(&part).visible());
             assert!(!doc.object_state(&part).locked());

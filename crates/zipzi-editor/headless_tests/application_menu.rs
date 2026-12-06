@@ -126,7 +126,7 @@ fn application_menu_preserves_text_undo_when_editor_rebuilds_menus(cx: &mut Test
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(input.read(cx).value().as_ref(), "replacement");
-        assert!(harness.view.read(cx).menu_state.text);
+        assert!(harness.view.read(cx).menus.state.text);
         let edit = cx
             .get_menus()
             .unwrap()
@@ -136,7 +136,7 @@ fn application_menu_preserves_text_undo_when_editor_rebuilds_menus(cx: &mut Test
 
         window.click("application-menu", cx);
         window.render_frame(cx);
-        assert!(!harness.view.read(cx).menu_state.text);
+        assert!(!harness.view.read(cx).menus.state.text);
         let menus = cx.get_menus().unwrap();
         let gpui_kit::OwnedMenuItem::Action { action, .. } = &menus[edit].items[0] else {
             panic!("Edit menu must start with Undo");

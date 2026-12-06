@@ -151,7 +151,7 @@ fn lasso_cursor_keeps_press_time_selection_after_modifiers_are_released(cx: &mut
             window.render_frame(cx);
             let cursor = |cx: &App| {
                 let view = h.view.read(cx);
-                view.viewport_surface(view.viewport_slots[0], cx)
+                view.viewport_surface(view.presentation.viewport_slots[0], cx)
                     .unwrap()
                     .read(cx)
                     .tool_cursor_kind
@@ -200,7 +200,7 @@ fn idle_lasso_cursor_updates_modifiers_while_canvas_is_not_focused(cx: &mut Test
         window.render_frame(cx);
         let cursor = |cx: &App| {
             let view = h.view.read(cx);
-            view.viewport_surface(view.viewport_slots[0], cx)
+            view.viewport_surface(view.presentation.viewport_slots[0], cx)
                 .unwrap()
                 .read(cx)
                 .tool_cursor_kind
@@ -332,7 +332,7 @@ fn draw(
         window.render_frame(cx);
     }
     let view = harness.view.read(cx);
-    assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+    assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     assert!(view.editor.gesture_active());
     let is_lasso = view.editor.active_tool() == ToolId::Lasso;
     assert_eq!(!view.editor.overlay().lasso.is_empty(), is_lasso);
@@ -346,7 +346,7 @@ fn draw(
             zipzi_editor_core::CanvasSelectionOperation::Replace
         };
         assert_eq!(
-            view.viewport_surface(view.viewport_slots[0], cx)
+            view.viewport_surface(view.presentation.viewport_slots[0], cx)
                 .unwrap()
                 .read(cx)
                 .tool_cursor_kind,
@@ -528,7 +528,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
             {
                 let view = harness.view.read(cx);
                 assert_eq!(
-                    view.viewport_surface(view.viewport_slots[0], cx)
+                    view.viewport_surface(view.presentation.viewport_slots[0], cx)
                         .unwrap()
                         .read(cx)
                         .tool_cursor_kind,
@@ -573,7 +573,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
             );
             window.render_frame(cx);
             let view = harness.view.read(cx);
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert!(view.editor.document().unwrap().has_pending_edit());
             assert!(view.editor.overlay().lasso.is_empty());
             assert!(view.editor.overlay().marquee.is_none());

@@ -177,14 +177,15 @@ fn motion_duration_handle_previews_cancels_and_commits(cx: &mut TestAppContext) 
             let doc = view.editor.document().unwrap();
             assert!(!doc.has_pending_edit());
             assert!(
-                view.status_bar
+                view.feedback
+                    .bar
                     .read(cx)
                     .problems
                     .read(cx)
                     .reports()
                     .is_empty(),
                 "{:?}",
-                view.status_bar.read(cx).problems.read(cx).reports()
+                view.feedback.bar.read(cx).problems.read(cx).reports()
             );
             if commit {
                 assert_eq!(doc.history_lengths().0, history.0 + 1);
@@ -345,7 +346,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
         .unwrap();
         cx.run_until_parked();
         h.view.read_with(cx, |view, cx| {
-            let problems = view.status_bar.read(cx).problems.read(cx).reports();
+            let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
             assert!(problems.is_empty(), "{problems:?}");
             let duration = view
                 .editor
@@ -365,7 +366,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
         press(window, start, cx);
         slide(window, end, false, cx);
         let view = h.view.read(cx);
-        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert!(problems.is_empty(), "{problems:?}");
         release(window, end, cx);
         let view = h.view.read(cx);
@@ -379,7 +380,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
             view.editor.animation().unwrap().edit_time,
             view.editor.timeline_projection().unwrap().display_end as f32
         );
-        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert!(problems.is_empty(), "{problems:?}");
         h.view.update(cx, |view, cx| {
             present_motion(view, cx, &mut AnimationEvaluator::default());

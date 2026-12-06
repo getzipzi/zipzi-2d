@@ -73,7 +73,7 @@ fn file_drop_opens_and_imports_a_mixed_batch_in_order(cx: &mut TestAppContext) {
         assert_eq!(documents[2].title.as_deref(), Some("layered"));
         assert!(documents[2].path.is_none() && documents[2].modified);
         assert_eq!(cx.global::<Settings>().recent_files.paths.len(), 1);
-        let problems = view.status_bar.read(cx).problems.read(cx);
+        let problems = view.feedback.bar.read(cx).problems.read(cx);
         let failed_sources: Vec<_> = problems
             .reports()
             .iter()
@@ -143,7 +143,7 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document_count(), 1);
         assert_eq!(view.editor.document().unwrap().import_name(), Some("model"));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -235,7 +235,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
             .map(|d| d.title.as_deref().unwrap())
             .collect();
         assert_eq!(titles, ["actor", "skeleton", "renamed", "binary", "loose"]);
-        let reports = view.status_bar.read(cx).problems.read(cx).reports();
+        let reports = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert!(
             !reports
                 .iter()
@@ -266,8 +266,8 @@ fn psd_picker_opens_an_unsaved_document_and_save_asks_for_a_path(cx: &mut TestAp
     assert!(!cx.did_prompt_for_new_path());
     let imported = harness.view.read_with(cx, |view, cx| {
         assert!(!view.modal);
-        assert!(view.status_bar.read(cx).load_states().is_empty());
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.bar.read(cx).load_states().is_empty());
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.documents().len(), 2);
         let document = view.editor.document().unwrap();
         assert!(document.path().is_none());
@@ -289,7 +289,7 @@ fn psd_picker_opens_an_unsaved_document_and_save_asks_for_a_path(cx: &mut TestAp
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
         assert_eq!(view.editor.active_id(), imported);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert!(!view.editor.document().unwrap().modified());
         assert_eq!(
             cx.global::<Settings>().recent_files.paths,
@@ -320,10 +320,10 @@ fn failed_or_cancelled_psd_picker_preserves_the_active_document(cx: &mut TestApp
         assert!(!cx.did_prompt_for_new_path());
         harness.view.read_with(cx, |view, cx| {
             assert!(!view.modal);
-            assert!(view.status_bar.read(cx).load_states().is_empty());
+            assert!(view.feedback.bar.read(cx).load_states().is_empty());
             assert_eq!(view.editor.active_id(), original);
             assert_eq!(view.editor.documents().len(), 1);
-            assert_eq!(view.edit_error.is_some(), source.is_some());
+            assert_eq!(view.feedback.error.is_some(), source.is_some());
         });
     }
 }
@@ -341,8 +341,8 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         .update_window(harness.window, |_, window, cx| {
             let result = harness.view.update(cx, |view, cx| {
                 // This test advances status lifetimes without a GPU worker.
-                view._frames = None;
-                view.requests = Some(crate::preview::RequestSender::deferred());
+                view.presentation._frames = None;
+                view.presentation.requests = Some(crate::preview::RequestSender::deferred());
                 view.reset_viewport_images();
                 view.clear_edit_error(cx);
                 let first_task = view
@@ -355,7 +355,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
                     .prepare_load(LoadRequest::Psd(second_path.clone()))
                     .unwrap()
                     .unwrap();
-                let bar = view.status_bar.clone();
+                let bar = view.feedback.bar.clone();
                 let first =
                     view.begin_load_status(first_path.clone(), false, first_task.progress(), cx);
                 let second =
@@ -374,7 +374,10 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
             view.set_status_message("Saved another document", cx);
         });
         assert_eq!(bar.read(cx).displayed_message(), None);
-        assert_eq!(harness.view.read(cx).message, "Saved another document");
+        assert_eq!(
+            harness.view.read(cx).feedback.message,
+            "Saved another document"
+        );
         window.render_frame(cx);
         // Tasks take the shared center slot; ordinary feedback waits.
         assert!(window.try_find("app-status-tasks").is_some());
@@ -475,7 +478,7 @@ fn save_as_replaces_existing_project_after_a_failed_save(cx: &mut TestAppContext
     .unwrap();
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
         assert!(!view.editor.is_busy());
     });
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
@@ -492,7 +495,7 @@ fn save_as_replaces_existing_project_after_a_failed_save(cx: &mut TestAppContext
     harness.view.read_with(cx, |view, cx| {
         assert!(!view.modal);
         assert!(!view.editor.is_busy());
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert!(!view.editor.document().unwrap().modified());
         assert_eq!(view.editor.active_id(), Some(document));
         assert_eq!(
@@ -553,7 +556,7 @@ fn open_picker_queues_multiple_files_and_keeps_valid_projects_after_failure(
         assert!(titles.iter().any(|name| name == "角色 one"));
         assert!(titles.iter().any(|name| name == "角色 two"));
         assert_eq!(cx.global::<Settings>().recent_files.paths.len(), 2);
-        assert!(view.project_queue.lock().unwrap().is_empty());
+        assert!(view.project_io.project_queue.lock().unwrap().is_empty());
     });
 }
 
@@ -570,7 +573,7 @@ fn queued_project_resumes_on_dialog_close_without_polling(cx: &mut TestAppContex
     cx.update_window(harness.window, |_, window, cx| {
         window.open_dialog(cx, |dialog, _, _| dialog.title("Block project open"));
         window.render_frame(cx);
-        let queue = &harness.view.read(cx).project_queue;
+        let queue = &harness.view.read(cx).project_io.project_queue;
         queue.lock().unwrap().enqueue(vec![path.clone()]).unwrap();
     })
     .unwrap();
@@ -676,7 +679,7 @@ fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mu
     assert_eq!(recent_updates.get(), 1);
     harness.view.read_with(cx, |view, cx| {
         assert_eq!(cx.global::<Settings>().recent_files.paths, [path.clone()]);
-        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
         let mut warnings = problems.iter().filter(|report| {
             matches!(report.origin, ProblemOrigin::Operation(_))
                 && report.severity == ProblemSeverity::Warning
@@ -725,8 +728,8 @@ fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mu
         assert!(view.editor.document().unwrap().modified());
         assert!(!view.modal);
         assert_eq!(view.editor.pending_io_count(), 0);
-        assert!(view.status_bar.read(cx).load_states().is_empty());
-        let problems = view.status_bar.read(cx).problems.read(cx).reports();
+        assert!(view.feedback.bar.read(cx).load_states().is_empty());
+        let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert_eq!(
             problems
                 .iter()

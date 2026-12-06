@@ -44,7 +44,7 @@ impl EditorView {
         {
             sync_inputs = true;
             if target.document == id && self.editor.editing_context() == Some(target.context) {
-                if let Some(form) = self.property_forms.entries.get_mut(&target) {
+                if let Some(form) = self.authoring.property_forms.entries.get_mut(&target) {
                     let spec = target
                         .definition(&self.editor)
                         .fields
@@ -78,6 +78,7 @@ impl EditorView {
                     return Ok(());
                 }
                 let form = self
+                    .authoring
                     .property_forms
                     .entries
                     .get(&target)
@@ -101,7 +102,7 @@ impl EditorView {
                 token.cancel(&mut self.editor);
                 self.set_edit_error(error.to_string(), cx);
             }
-            if let Some(form) = self.property_forms.entries.get_mut(&target) {
+            if let Some(form) = self.authoring.property_forms.entries.get_mut(&target) {
                 if let Some(values) = target.values(&self.editor).ok() {
                     form.sync_definition(target.definition(&self.editor), values);
                     form.reload_field(field);
@@ -124,11 +125,17 @@ impl EditorView {
             }
         }
         if boundary != InputBoundary::Discard {
-            if let Some(error) = self.property_forms.settle_document(&mut self.editor, id) {
+            if let Some(error) = self
+                .authoring
+                .property_forms
+                .settle_document(&mut self.editor, id)
+            {
                 self.set_edit_error(error, cx);
             }
         } else {
-            self.property_forms.discard_document(&self.editor, id);
+            self.authoring
+                .property_forms
+                .discard_document(&self.editor, id);
         }
         if let Some(panel) = self.dock.as_ref().map(|dock| dock.properties.clone()) {
             let target = panel
@@ -137,7 +144,7 @@ impl EditorView {
                 .filter(|target| target.document == id)
                 .cloned();
             if let Some(form) = target
-                .and_then(|target| self.property_forms.entries.get(&target))
+                .and_then(|target| self.authoring.property_forms.entries.get(&target))
                 .cloned()
             {
                 panel.update(cx, |panel, cx| {

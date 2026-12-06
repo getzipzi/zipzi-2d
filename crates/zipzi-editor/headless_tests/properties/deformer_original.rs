@@ -18,7 +18,7 @@ fn deformer_properties_original_actions_and_auto_toggle_are_persistent_and_undoa
     let h = setup_with_document(cx, document, assets);
     press(&h, "property-original-update", cx);
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         let doc = view.editor.document().unwrap();
         assert_eq!(
             doc.deformer_original_info(&object).unwrap().source,
@@ -104,7 +104,7 @@ fn deformer_properties_original_restore_reviews_shared_density_and_cancel_is_unc
         })
         .unwrap();
         h.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             let doc = view.editor.document().unwrap();
             assert_eq!(
                 doc.property_values(&object).unwrap()[&schema::deformer::ROWS.key],

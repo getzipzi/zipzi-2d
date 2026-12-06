@@ -60,6 +60,7 @@ impl PropertiesPanel {
                         let matches_draft = this.owner.upgrade().is_some_and(|owner| {
                             owner
                                 .read(cx)
+                                .authoring
                                 .property_forms
                                 .entries
                                 .get(this.target.as_ref().unwrap())
@@ -638,7 +639,7 @@ impl PropertiesPanel {
             let mut options = self.number_options(id, disabled);
             if id == zipzi_editor_core::property::constraint::POSITION.key
                 && let Some(owner) = self.owner.upgrade()
-                && let Some(drag) = &owner.read(cx).path_position
+                && let Some(drag) = &owner.read(cx).authoring.path_position
                 && let Some(target) = &self.target
                 && let Some(value) = drag.value_for(&target.object)
             {

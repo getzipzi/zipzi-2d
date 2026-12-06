@@ -80,6 +80,19 @@ impl ActionAvailability {
     }
 }
 
+#[derive(Default)]
+pub(super) struct AuthoringSession {
+    pub(crate) constraint_draft: Option<authoring::constraints::ConstraintDraft>,
+    pub(crate) path_position: Option<authoring::constraints::path::PositionDrag>,
+    pub(crate) constraint_audition: Option<authoring::constraints::audition::Audition>,
+    pub(crate) constraint_order: Option<authoring::constraints::management::OrderPreview>,
+    pub(crate) dialog_property_preview: Option<zipzi_editor_core::PropertyEditToken>,
+    pub(crate) mesh_generation: Option<Entity<ui::mesh_generation::MeshGenerationPanel>>,
+    pub(crate) property_forms: properties::form::PropertyForms,
+    pub(crate) playback_dialog: Option<authoring::PlaybackDialogGuard>,
+    pub(crate) texture_loads: std::collections::HashMap<String, authoring::texture::TextureLoad>,
+}
+
 impl EditorView {
     /// Keep menu labels compact; explain unavailable actions through normal feedback.
     pub(crate) fn authoring_menu_feedback(

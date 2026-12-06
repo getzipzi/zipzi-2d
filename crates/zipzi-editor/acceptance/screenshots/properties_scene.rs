@@ -235,7 +235,7 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                 window.press("enter", cx);
                 if rejected {
                     harness.view.update(cx, |view, cx| {
-                        assert!(view.edit_error.is_some());
+                        assert!(view.feedback.error.is_some());
                         let doc = view.editor.document().unwrap();
                         let parameter = doc.parameter_draft(&doc.parameters()[0].id).unwrap();
                         assert_eq!(parameter.minimum, 10.);

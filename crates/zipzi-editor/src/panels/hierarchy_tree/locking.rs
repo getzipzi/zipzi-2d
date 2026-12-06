@@ -83,8 +83,8 @@ pub(super) fn execute(
                         && modified
                             == owner.editor.document().is_some_and(|doc| doc.modified())
                         && history == (owner.editor.can_undo(), owner.editor.can_redo())
-                        && owner.constraint_draft.is_none()
-                        && owner.constraint_audition.is_none() =>
+                        && owner.authoring.constraint_draft.is_none()
+                        && owner.authoring.constraint_audition.is_none() =>
                 {
                     let inspector_changed = inspector.is_some_and(|(before, options_changed)| {
                         options_changed

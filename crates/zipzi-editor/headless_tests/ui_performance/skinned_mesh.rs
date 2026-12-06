@@ -111,7 +111,7 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
                 .unwrap();
             present_canvas(&h, cx);
             h.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let document = view.editor.document().unwrap();
                 let candidate = document.skeletal_document();
                 let canvas = &view.modeling_frame().unwrap().canvas;

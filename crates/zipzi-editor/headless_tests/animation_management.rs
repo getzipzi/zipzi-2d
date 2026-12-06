@@ -83,7 +83,7 @@ fn right_click_content_copy_inspects_new_content_without_activating_it(cx: &mut 
     cx.run_until_parked();
     menu(&h, "Copy Motion Content", cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
         let copied = &doc.motion_groups()[0].entries[2];
@@ -136,7 +136,7 @@ fn reference_picker_inserts_after_captured_registration_and_inherits_without_pre
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
         assert_eq!(doc.motion_groups()[0].entries[..2], group.entries);
@@ -169,7 +169,7 @@ fn group_copy_and_empty_group_reference_keep_shared_content_and_playback(cx: &mu
     });
     action(&h, A::CopyMotion(source, Copy::Group), cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let groups = v.editor.document().unwrap().motion_groups();
         assert_eq!(groups.len(), 2);
         assert_ne!(groups[0].entries[0].id, groups[1].entries[0].id);
@@ -189,7 +189,7 @@ fn group_copy_and_empty_group_reference_keep_shared_content_and_playback(cx: &mu
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert_eq!(
             doc.motion_groups()
@@ -241,7 +241,7 @@ fn deletion_review_defaults_to_cancel_and_executes_the_reported_migration(cx: &m
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert!(doc.motion_groups().is_empty());
         assert_eq!(doc.history_lengths(), (1, 0));
@@ -327,7 +327,7 @@ fn deleting_shared_clip_reviews_all_usages_cleans_preview_and_does_not_autoplay_
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert!(doc.motion_definition(&clip.id).is_none());
         assert_eq!(doc.history_lengths(), (1, 0));
@@ -496,7 +496,7 @@ fn group_menu_dissolve_preserves_all_registrations_and_preview(cx: &mut TestAppC
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let doc = v.editor.document().unwrap();
         assert!(doc.motion_groups().is_empty());
         for entry in &group.entries {
@@ -549,7 +549,7 @@ fn expression_deletion_clears_only_expression_preview_and_empty_group_requires_r
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert!(
             v.editor
                 .document()

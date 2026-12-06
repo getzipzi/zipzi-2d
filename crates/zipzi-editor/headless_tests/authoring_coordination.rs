@@ -112,7 +112,7 @@ fn locked_folder_toolbar_command_and_row_share_domain_reason_but_inspection_stay
                 Some(group.clone())
             );
             assert_eq!(v.editor.document().unwrap().history_lengths(), history);
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         });
     })
     .unwrap();
@@ -184,7 +184,7 @@ fn created_business_object_uses_workspace_inspector_without_activating_animation
             h.view.read(cx).editor.active_inspection().unwrap().object(),
             created
         );
-        assert!(h.view.read(cx).edit_error.is_none());
+        assert!(h.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
 }

@@ -51,7 +51,7 @@ fn recent_files_record_clear_and_missing_handling(cx: &mut TestAppContext) {
     let (recent, error) = cx.read(|cx| {
         let settings = cx.global::<Settings>();
         let view = harness.view.read(cx);
-        (settings.recent_files.clone(), view.edit_error.clone())
+        (settings.recent_files.clone(), view.feedback.error.clone())
     });
     assert!(!recent.paths.contains(&missing_file));
     assert!(error.is_some_and(|e| e.contains("model_missing.zipzi")));
@@ -89,7 +89,7 @@ fn recent_files_open_and_save_keep_one_project_archive(cx: &mut TestAppContext) 
     .unwrap();
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             cx.global::<Settings>().recent_files.paths,
             vec![project.clone()]
@@ -103,7 +103,7 @@ fn recent_files_open_and_save_keep_one_project_archive(cx: &mut TestAppContext) 
     .unwrap();
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             cx.global::<Settings>().recent_files.paths,
             vec![project.clone()]

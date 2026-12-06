@@ -17,7 +17,7 @@ impl EditorView {
             .map(|surface| surface.read(cx).input_region.clone())
             .collect();
         #[cfg(any(test, feature = "test-support"))]
-        if self.viewport_scene.is_some() {
+        if self.presentation.viewport_scene.is_some() {
             return regions;
         }
         if let Some(dock) = &self.dock {
@@ -51,6 +51,7 @@ impl EditorView {
         let preserve_playback = self.editor.cursor_physics_active()
             || !self.modal
                 && self
+                    .authoring
                     .playback_dialog
                     .as_ref()
                     .is_some_and(|guard| guard.valid(&self.editor));
@@ -66,6 +67,7 @@ impl EditorView {
             && !self.modal
             && window.has_active_dialog(cx)
             && self
+                .authoring
                 .dialog_property_preview
                 .as_ref()
                 .is_some_and(|token| self.editor.property_edit_owned(token));
@@ -111,7 +113,7 @@ impl EditorView {
                     );
                 }
                 if this.editor.cursor_physics_active() {
-                    this.animation_anchor = None;
+                    this.presentation.animation_anchor = None;
                 }
                 if !window.is_window_active() || this.editor.cursor_physics_active() {
                     this.redraw(cx);
@@ -125,9 +127,13 @@ impl EditorView {
             .map(|dock| dock.visible_viewports(cx))
             .unwrap_or_default();
         #[cfg(any(test, feature = "test-support"))]
-        let visible = self.viewport_scene.as_ref().map_or(visible, |scene| {
-            scene.instances.iter().map(|(id, _)| *id).collect()
-        });
+        let visible = self
+            .presentation
+            .viewport_scene
+            .as_ref()
+            .map_or(visible, |scene| {
+                scene.instances.iter().map(|(id, _)| *id).collect()
+            });
         let editing = self.editor.gesture_active();
         let mut changed = false;
         for viewport in self.editor.viewport_ids() {
@@ -136,8 +142,8 @@ impl EditorView {
             self.editor.set_viewport_visible(viewport, displayed);
             changed |= before != self.editor.viewport_binding(viewport);
             if !displayed {
-                self.viewport_frames.remove(&viewport);
-                if let Some(requests) = &self.requests {
+                self.presentation.viewport_frames.remove(&viewport);
+                if let Some(requests) = &self.presentation.requests {
                     requests.cancel(viewport);
                 }
             }
@@ -147,7 +153,7 @@ impl EditorView {
 
     pub(super) fn sync_viewports(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(scene) = &self.viewport_scene {
+        if let Some(scene) = &self.presentation.viewport_scene {
             for &(id, kind) in &scene.instances {
                 self.editor
                     .register_viewport(id, kind)
@@ -159,7 +165,7 @@ impl EditorView {
             zipzi_editor_core::ViewportKind::Animation,
         ]
         .into_iter()
-        .zip(self.viewport_slots)
+        .zip(self.presentation.viewport_slots)
         {
             self.editor
                 .register_primary_viewport(viewport, kind)
@@ -172,7 +178,7 @@ impl EditorView {
             let visible = window.is_visible()
                 && dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx);
             #[cfg(any(test, feature = "test-support"))]
-            let visible = visible && self.viewport_scene.is_none();
+            let visible = visible && self.presentation.viewport_scene.is_none();
             self.editor
                 .set_timeline_visible(dock.timeline.read(cx).id, visible);
             let inspector_visible = window.is_visible()

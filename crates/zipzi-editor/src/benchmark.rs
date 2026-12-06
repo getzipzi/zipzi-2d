@@ -712,7 +712,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                     })?;
                     view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
                         ensure!(
-                            view.edit_error.is_none()
+                            view.feedback.error.is_none()
                                 && view.editor.gesture_active()
                                 && view.editor.overlay().active_gesture == Some(deformation::mesh_gesture(mode))
                                 && !view.editor.document().unwrap().has_pending_edit(),
@@ -923,9 +923,9 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                     if drag.is_some() {
                         view.update_in(cx, |view, _, _| -> anyhow::Result<()> {
                             ensure!(
-                                view.edit_error.is_none(),
+                                view.feedback.error.is_none(),
                                 "canvas edit failed: {:?}",
-                                view.edit_error
+                                view.feedback.error
                             );
                             ensure!(
                                 view.editor.gesture_active(),
@@ -1001,7 +1001,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                 }
                 if let Some(undo_count) = undo_count {
                     let changed_vertices = view.update_in(cx, |view, _, cx| -> anyhow::Result<_> {
-                        ensure!(view.edit_error.is_none(), "could not commit canvas gesture");
+                        ensure!(view.feedback.error.is_none(), "could not commit canvas gesture");
                         ensure!(
                             !view.editor.gesture_active()
                                 && view.editor.document().unwrap().history_lengths().0 == undo_count + 1,

@@ -76,7 +76,7 @@ fn disjoint_selected_rows_move_through_hidden_neighbors_with_one_history_entry(
         assert_eq!(d.context().selections, [m[1].clone(), m[3].clone()]);
         assert_eq!(d.context().inspected.as_ref(), Some(&m[3]));
         assert_eq!(d.history_lengths(), (7, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     cx.update_window(h.window, |_, window, cx| {
         assert_eq!(window.find("parts-tree-search").value(), Some("Keep"));
@@ -117,7 +117,7 @@ fn keyboard_steps_preserve_disjoint_selection_and_repeated_boundary_steps_are_no
         let d = view.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (8, 0));
         assert_eq!(d.context().selections, [m[1].clone(), m[3].clone()]);
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -175,7 +175,8 @@ fn locked_boundary_member_prevents_other_selected_blocks_from_moving(cx: &mut Te
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (7, 0));
         assert!(
-            view.edit_error
+            view.feedback
+                .error
                 .as_ref()
                 .is_some_and(|error| error.contains("Unlock"))
         );
@@ -198,7 +199,7 @@ fn selecting_parent_and_child_never_steps_the_child_a_second_time(cx: &mut TestA
     );
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (6, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
 
@@ -234,7 +235,8 @@ fn deformation_parent_mismatch_rejects_the_batch_with_localized_reason(cx: &mut 
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert!(
-            view.edit_error
+            view.feedback
+                .error
                 .as_ref()
                 .is_some_and(|error| error.contains("same deformation parent"))
         );

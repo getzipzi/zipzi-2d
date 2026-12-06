@@ -98,7 +98,7 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
             window.render_frame(cx);
             let view = h.view.read(cx);
             assert_eq!(
-                view.viewport_surface(view.viewport_slots[0], cx)
+                view.viewport_surface(view.presentation.viewport_slots[0], cx)
                     .unwrap()
                     .read(cx)
                     .tool_cursor_kind,
@@ -133,7 +133,7 @@ fn warp_grid_and_bezier_cursor_controls_share_one_surface_without_mode_switches(
     .unwrap();
     assert_eq!(points(&h, &object, cx), before);
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     });
 }
@@ -154,7 +154,9 @@ fn warp_native_rotation_handle_cancel_commit_and_history(cx: &mut TestAppContext
         cx.update_window(h.window, |_, window, cx| {
             window.activate_window();
             let (start, center) = h.view.read_with(cx, |view, _| {
-                let frame = view.modeling_frame_for(view.viewport_slots[0]).unwrap();
+                let frame = view
+                    .modeling_frame_for(view.presentation.viewport_slots[0])
+                    .unwrap();
                 let control = frame
                     .canvas
                     .geometry
@@ -223,7 +225,7 @@ fn warp_native_rotation_handle_cancel_commit_and_history(cx: &mut TestAppContext
         })
         .unwrap();
         h.view.read_with(cx, |view, _| {
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert!(!view.editor.gesture_active());
             assert_eq!(
                 view.editor
@@ -317,7 +319,7 @@ fn warp_native_shift_drag_keeps_selection_and_holds_axis_while_shift_is_held(
     assert!((after[0]["x"].as_f64().unwrap() - 20.).abs() < 0.02);
     assert_eq!(after[0]["y"], 0.);
     h.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(
             view.editor
                 .warp_transform_target(&object)

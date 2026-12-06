@@ -65,9 +65,9 @@ pub(super) async fn run(
             .await;
         view.update_in(cx, |v, _, cx| -> anyhow::Result<()> {
             ensure!(
-                v.edit_error.is_none(),
+                v.feedback.error.is_none(),
                 "selection error: {:?}",
-                v.edit_error
+                v.feedback.error
             );
             let document = v.editor.document().unwrap();
             ensure!(

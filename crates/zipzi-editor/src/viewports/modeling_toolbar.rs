@@ -19,6 +19,7 @@ pub(super) fn render_secondary(
     };
     let state = owner.read(cx);
     if state
+        .authoring
         .mesh_generation
         .as_ref()
         .is_some_and(|panel| panel.read(cx).viewport == canvas.viewport)
@@ -187,7 +188,8 @@ fn render_mesh_edit_bar(
         let label = command.spec().label;
         let canvas = cx.entity();
         let owner = owner.clone();
-        let generating = state.mesh_generation.is_some() && command == CommandId::GenerateMesh;
+        let generating =
+            state.authoring.mesh_generation.is_some() && command == CommandId::GenerateMesh;
         let button = compact::button(Button::new(id))
             .when(generating, |button| compact::toggle(button, true))
             .when(

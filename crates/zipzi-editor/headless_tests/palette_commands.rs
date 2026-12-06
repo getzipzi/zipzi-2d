@@ -56,7 +56,7 @@ fn focused_tree_move_uses_full_order_under_filter_and_preserves_inspection(
         assert_eq!(doc.part_tree()[0].children[1].id, first);
         assert_eq!(doc.context().inspected.as_ref().unwrap().id, second);
         assert_eq!(doc.history_lengths(), (1, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     cx.update_window(h.window, |_, window, cx| {
         assert_eq!(window.find("parts-tree-search").value(), Some("Second"));
@@ -145,7 +145,7 @@ fn all_selected_shortcut_is_noop_and_locked_members_cannot_move(cx: &mut TestApp
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.context().selections.len(), 2);
         assert_eq!(doc.history_lengths(), (0, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     cx.update_window(h.window, |_, window, cx| {
         window.click(format!("parts-item-Mesh:{}", meshes[1].id), cx);
@@ -164,7 +164,8 @@ fn all_selected_shortcut_is_noop_and_locked_members_cannot_move(cx: &mut TestApp
         assert_eq!(doc.history_lengths(), (1, 0));
         assert_eq!(doc.part_tree()[0].children[1].id, meshes[1].id);
         assert!(
-            view.edit_error
+            view.feedback
+                .error
                 .as_ref()
                 .is_some_and(|error| error.contains("Unlock"))
         );

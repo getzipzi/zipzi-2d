@@ -63,7 +63,7 @@ impl TimelineOperation {
                     .cancel_timeline_edit_for(binding.document, token);
             }
             Self::Scrub(token) if owner.editor.cancel_timeline_scrub(token) => {
-                owner.animation_anchor = None;
+                owner.presentation.animation_anchor = None;
             }
             Self::Duration(_, token) | Self::Expression(_, token, _) => {
                 owner.editor.cancel_property_edit(&token);

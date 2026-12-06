@@ -87,7 +87,7 @@ fn deformer_properties_part_and_parent_choices_use_native_plans(cx: &mut TestApp
             PropertyValue::Text(String::new())
         );
         assert_eq!(doc.history_lengths(), (2, 0));
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
     h.view.update(cx, |view, cx| {
         let result = view.editor.execute(zipzi_editor_core::EditorCommand::Undo);
@@ -168,7 +168,7 @@ fn deformer_properties_rotation_inputs_keep_precision_and_switch_concrete_forms(
     .unwrap();
     harness.view.read_with(cx, |view, _| {
         use schema::deformer as fields;
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         let doc = view.editor.document().unwrap();
         let values = doc.property_values(&rotation).unwrap();
         assert_eq!(
@@ -333,7 +333,7 @@ fn mesh_draw_order_and_opacity_edit_validate_and_restore_automatic_order(cx: &mu
             PropertyValue::Float(0.35)
         );
         assert_eq!(doc.history_lengths(), (3, 0));
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
     });
     cx.update_window(harness.window, |_, window, cx| {
         let panel = harness
@@ -435,7 +435,7 @@ fn part_properties_edit_text_and_toggles_with_document_history(cx: &mut TestAppC
         let input = panel.read(cx).field_input(schema::part::NAME.key);
         assert_eq!(input.read(cx).value().as_ref(), "Edited Part");
         assert!(gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window));
-        let forms = &harness.view.read(cx).property_forms.entries;
+        let forms = &harness.view.read(cx).authoring.property_forms.entries;
         assert!(
             forms.values().any(|form| form
                 .fields
@@ -592,6 +592,7 @@ fn parameter_fields_submit_individually_and_invalid_blur_restores_committed_valu
     fill(&harness, "property-input-maximum", "20", cx);
     harness.view.read_with(cx, |view, _| {
         let form = view
+            .authoring
             .property_forms
             .entries
             .values()
@@ -599,7 +600,7 @@ fn parameter_fields_submit_individually_and_invalid_blur_restores_committed_valu
             .unwrap();
         assert_eq!(form.fields[&schema::parameter::MINIMUM.key].raw, "0");
         assert!(!form.fields[&schema::parameter::MINIMUM.key].dirty());
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
     });
     fill(&harness, "property-input-default_value", "15", cx);
     fill(&harness, "property-input-minimum", "10", cx);
@@ -617,6 +618,7 @@ fn parameter_fields_submit_individually_and_invalid_blur_restores_committed_valu
         assert_eq!(doc.history_lengths(), (3, 0));
         assert!(
             !view
+                .authoring
                 .property_forms
                 .dirty_document(view.editor.active_id().unwrap())
         );
@@ -719,7 +721,7 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
     })
     .unwrap();
     harness.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
         let target = crate::properties::PropertyTarget {
             selection: Vec::new(),
             edit_head: None,
@@ -730,7 +732,7 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
             context: zipzi_editor_core::EditingContext::Modeling,
             object: part,
         };
-        let form = &view.property_forms.entries[&target];
+        let form = &view.authoring.property_forms.entries[&target];
         assert_eq!(form.fields[&schema::part::NAME.key].raw, "External name");
         assert!(!form.dirty());
     });
@@ -816,6 +818,7 @@ fn properties_save_reverts_invalid_input_and_saves_the_visible_committed_value(
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
         assert!(
             !view
+                .authoring
                 .property_forms
                 .dirty_document(view.editor.active_id().unwrap())
         );
@@ -932,6 +935,7 @@ fn properties_hiding_panel_cancels_drag_and_late_release_cannot_commit(cx: &mut 
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert!(
             !view
+                .authoring
                 .property_forms
                 .dirty_document(view.editor.active_id().unwrap())
         );
@@ -990,11 +994,11 @@ fn properties_ime_composition_does_not_submit_or_save_partial_text(cx: &mut Test
                 zipzi_editor_core::CommandId::CreateParameterGroup,
             ] {
                 view.run_command(command, window, cx);
-                assert!(view.edit_error.is_some());
+                assert!(view.feedback.error.is_some());
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
             }
             view.save(false, window, cx);
-            assert!(view.edit_error.is_some());
+            assert!(view.feedback.error.is_some());
             assert!(!view.modal);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
             view.close_active(window, cx);
@@ -1015,7 +1019,7 @@ fn properties_ime_composition_does_not_submit_or_save_partial_text(cx: &mut Test
             PropertyValue::Text("名称".into())
         );
         assert_eq!(doc.history_lengths(), (1, 0));
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
 }
 
@@ -1148,6 +1152,7 @@ fn switching_objects_settles_only_the_previous_objects_input(cx: &mut TestAppCon
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
         assert!(
             !view
+                .authoring
                 .property_forms
                 .dirty_document(view.editor.active_id().unwrap())
         );
@@ -1213,6 +1218,7 @@ fn switching_objects_during_ime_composition_does_not_publish_partial_text(cx: &m
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert!(
             !view
+                .authoring
                 .property_forms
                 .dirty_document(view.editor.active_id().unwrap())
         );
@@ -1278,7 +1284,7 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
     let harness = setup_with_document(cx, document, assets);
 
     harness.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
 
     // Enter an invalid value that violates parameter range (min 999 > max 100)
@@ -1292,6 +1298,7 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
     // Form does NOT cache the error, input restores baseline committed value, and edit_error is set
     harness.view.read_with(cx, |view, _| {
         let form = view
+            .authoring
             .property_forms
             .entries
             .values()
@@ -1299,7 +1306,7 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
             .unwrap();
         assert_eq!(form.fields[&schema::parameter::MINIMUM.key].raw, "0");
         assert!(!form.fields[&schema::parameter::MINIMUM.key].dirty());
-        assert!(view.edit_error.is_some());
+        assert!(view.feedback.error.is_some());
     });
 
     cx.update_window(harness.window, |_, window, cx| {
@@ -1315,8 +1322,8 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
 
     // Status message / edit error is cleared
     harness.view.read_with(cx, |view, _| {
-        assert!(view.edit_error.is_none());
-        assert!(view.message.is_empty());
+        assert!(view.feedback.error.is_none());
+        assert!(view.feedback.message.is_empty());
     });
 
     // Test set_status_message
@@ -1328,8 +1335,8 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
     .unwrap();
 
     harness.view.read_with(cx, |view, _| {
-        assert_eq!(view.message, "Temporary notification");
-        assert!(view.edit_error.is_none());
+        assert_eq!(view.feedback.message, "Temporary notification");
+        assert!(view.feedback.error.is_none());
     });
 
     cx.background_executor
@@ -1337,8 +1344,8 @@ fn form_error_routes_to_status_bar_and_clears_after_timeout(cx: &mut TestAppCont
     cx.run_until_parked();
 
     harness.view.read_with(cx, |view, _| {
-        assert!(view.message.is_empty());
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.message.is_empty());
+        assert!(view.feedback.error.is_none());
     });
 }
 

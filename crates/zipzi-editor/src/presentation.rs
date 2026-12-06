@@ -2,6 +2,53 @@
 use crate::*;
 use zipzi_editor_core::{ViewportId, ViewportKind};
 
+pub(super) struct PresentationHost {
+    pub(crate) focused_viewport: Option<zipzi_editor_core::ViewportId>,
+    pub(crate) frozen_frames: std::collections::HashMap<
+        zipzi_editor_core::DocumentId,
+        std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
+    >,
+    pub(crate) viewport_slots: [zipzi_editor_core::ViewportId; 2],
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) viewport_scene: Option<viewports::ViewportScene>,
+    pub(crate) viewport_frames:
+        std::collections::HashMap<zipzi_editor_core::ViewportId, presentation::ViewportFrames>,
+    pub(crate) animation_content: Option<zipzi_editor_core::AnimationEvaluated>,
+    pub(crate) animation_worker: Option<animation::AnimationWorker>,
+    pub(crate) _animation_results: Option<Task<()>>,
+    pub(crate) animation_anchor: Option<(std::time::Instant, f64)>,
+    pub(crate) animation_clock_running: bool,
+    pub(crate) requests: Option<preview::RequestSender>,
+    pub(crate) gpu_device: Option<preview::Device>,
+    pub(crate) _frames: Option<Task<()>>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub(crate) ready_previews:
+        Option<worker_queue::MailboxDrain<Option<zipzi_editor_core::ViewportId>, preview::Frame>>,
+}
+
+impl Default for PresentationHost {
+    fn default() -> Self {
+        Self {
+            focused_viewport: None,
+            frozen_frames: Default::default(),
+            viewport_slots: std::array::from_fn(|_| ViewportId::new()),
+            #[cfg(any(test, feature = "test-support"))]
+            viewport_scene: None,
+            viewport_frames: Default::default(),
+            animation_content: None,
+            animation_worker: None,
+            _animation_results: None,
+            animation_anchor: None,
+            animation_clock_running: false,
+            requests: None,
+            gpu_device: None,
+            _frames: None,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            ready_previews: None,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct ViewportFrames {
     pub modeling: Option<preview::Presented>,
@@ -19,7 +66,7 @@ impl EditorView {
         #[cfg(any(test, feature = "test-support"))]
         let surfaces = {
             let mut surfaces = surfaces;
-            if let Some(scene) = &self.viewport_scene {
+            if let Some(scene) = &self.presentation.viewport_scene {
                 surfaces.extend(scene.surfaces.iter().cloned());
             }
             surfaces
@@ -38,7 +85,7 @@ impl EditorView {
         cx: &App,
     ) -> Option<Entity<viewports::ViewportSurface>> {
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(scene) = &self.viewport_scene {
+        if let Some(scene) = &self.presentation.viewport_scene {
             if let Some(surface) = scene
                 .surfaces
                 .iter()
@@ -63,7 +110,7 @@ impl EditorView {
             return false;
         }
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(scene) = &self.viewport_scene {
+        if let Some(scene) = &self.presentation.viewport_scene {
             return scene.instances.iter().any(|(id, _)| *id == viewport);
         }
         self.dock
@@ -71,7 +118,8 @@ impl EditorView {
             .is_some_and(|dock| dock.visible_viewports(cx).contains(&viewport))
     }
     pub(crate) fn modeling_frame_for(&self, viewport: ViewportId) -> Option<&preview::Presented> {
-        self.viewport_frames
+        self.presentation
+            .viewport_frames
             .get(&viewport)?
             .modeling
             .as_ref()
@@ -87,7 +135,8 @@ impl EditorView {
         &self,
         viewport: ViewportId,
     ) -> Option<&animation::Presented> {
-        self.viewport_frames
+        self.presentation
+            .viewport_frames
             .get(&viewport)?
             .animation
             .as_ref()
@@ -100,13 +149,17 @@ impl EditorView {
             })
     }
     pub(crate) fn modeling_frame(&self) -> Option<&preview::Presented> {
-        self.modeling_frame_for(self.viewport_slots[0])
+        self.modeling_frame_for(self.presentation.viewport_slots[0])
     }
     pub(crate) fn animation_frame(&self) -> Option<&animation::Presented> {
-        self.animation_frame_for(self.viewport_slots[1])
+        self.animation_frame_for(self.presentation.viewport_slots[1])
     }
     pub(crate) fn viewport_error(&self, viewport: ViewportId) -> Option<&String> {
-        self.viewport_frames.get(&viewport)?.error.as_ref()
+        self.presentation
+            .viewport_frames
+            .get(&viewport)?
+            .error
+            .as_ref()
     }
     pub(crate) fn render_error(&self) -> Option<String> {
         self.editor
@@ -115,20 +168,20 @@ impl EditorView {
             .cloned()
     }
     pub(crate) fn reset_viewport_images(&mut self) {
-        self.viewport_frames.clear();
-        self.animation_content = None;
+        self.presentation.viewport_frames.clear();
+        self.presentation.animation_content = None;
     }
 
     pub(crate) fn connect_preview(&mut self, window: &Window, cx: &mut Context<Self>) {
-        self._frames = None;
+        self.presentation._frames = None;
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
-            self.ready_previews = None;
+            self.presentation.ready_previews = None;
         }
-        self.requests = None;
+        self.presentation.requests = None;
         self.reset_viewport_images();
         self.editor.invalidate_animation();
-        self.frozen_frames.clear();
+        self.presentation.frozen_frames.clear();
         self.editor.invalidate_preview();
         #[cfg(any(test, feature = "test-support"))]
         if cx.is_test() {
@@ -144,22 +197,25 @@ impl EditorView {
         let (requests, frames, device) = match preview::start(window) {
             Ok(connection) => connection,
             Err(error) => {
-                for viewport in self.viewport_slots {
-                    self.viewport_frames.entry(viewport).or_default().error =
-                        Some(error.to_string());
+                for viewport in self.presentation.viewport_slots {
+                    self.presentation
+                        .viewport_frames
+                        .entry(viewport)
+                        .or_default()
+                        .error = Some(error.to_string());
                 }
                 return;
             }
         };
-        if self.animation_worker.is_none() {
+        if self.presentation.animation_worker.is_none() {
             self.init_animation(cx);
         }
-        self.gpu_device = device;
+        self.presentation.gpu_device = device;
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         if !std::env::var("ZIPZI_PREVIEW_LATCH").is_ok_and(|value| value == "0") {
-            self.ready_previews = Some(frames.drain_handle());
+            self.presentation.ready_previews = Some(frames.drain_handle());
         }
-        self._frames = Some(cx.spawn_in(window, async move |this, cx| {
+        self.presentation._frames = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(frame) = frames.recv().await {
                 if this
                     .update_in(cx, |this, window, cx| {
@@ -171,7 +227,7 @@ impl EditorView {
                 }
             }
         }));
-        self.requests = Some(requests);
+        self.presentation.requests = Some(requests);
         self.redraw(cx);
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -189,12 +245,13 @@ impl EditorView {
         let Some(binding) = frame.binding else {
             if let Err(error) = frame.image {
                 for binding in self.editor.visible_viewport_bindings() {
-                    self.viewport_frames
+                    self.presentation
+                        .viewport_frames
                         .entry(binding.viewport)
                         .or_default()
                         .error = Some(error.clone());
                 }
-                workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+                workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
                 self.notify_canvas(cx);
             }
             return;
@@ -219,7 +276,11 @@ impl EditorView {
                         frame_trace::emit(frame.trace_id, "rejected", &[]);
                         return;
                     }
-                    let previous = self.viewport_frames.entry(binding.viewport).or_default();
+                    let previous = self
+                        .presentation
+                        .viewport_frames
+                        .entry(binding.viewport)
+                        .or_default();
                     let changed = previous.animation.as_ref().is_none_or(|frame| {
                         !std::sync::Arc::ptr_eq(&frame.state.snapshot, &state.snapshot)
                     });
@@ -228,7 +289,7 @@ impl EditorView {
                     previous.error = None;
                     frame_trace::emit(frame.trace_id, "accepted", &[]);
                     self.sync_animation_clock(cx);
-                    workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+                    workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
                     if changed {
                         self.notify_animation(cx);
                     } else {
@@ -237,11 +298,12 @@ impl EditorView {
                 }
                 Err(error) => {
                     if self.editor.accepts_animation_viewport_error(state.viewport) {
-                        self.viewport_frames
+                        self.presentation
+                            .viewport_frames
                             .entry(binding.viewport)
                             .or_default()
                             .error = Some(error);
-                        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+                        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
                         self.notify_viewport(binding.viewport, cx);
                     }
                 }
@@ -253,7 +315,7 @@ impl EditorView {
             return;
         }
         self.sync_viewport_notice(cx);
-        workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+        workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
         frame_trace::emit(trace_id, "preview_frame_refresh", &[]);
         self.notify_viewport(binding.viewport, cx);
         self.notify_adopted_pose_panels(binding, window, cx);
@@ -301,7 +363,7 @@ impl EditorView {
                         dock.properties.update(cx, |panel, cx| {
                             panel.sync_modeling_pose_in_place(
                                 &self.editor,
-                                &mut self.property_forms,
+                                &mut self.authoring.property_forms,
                                 window,
                                 cx,
                             )
@@ -341,7 +403,11 @@ impl EditorView {
                     frame_trace::emit(frame.trace_id, "rejected", &[]);
                     return false;
                 }
-                let state = self.viewport_frames.entry(binding.viewport).or_default();
+                let state = self
+                    .presentation
+                    .viewport_frames
+                    .entry(binding.viewport)
+                    .or_default();
                 state.modeling = Some(preview::Presented { image, canvas });
                 state.stats = frame.stats;
                 state.error = None;
@@ -354,7 +420,8 @@ impl EditorView {
                 {
                     return false;
                 }
-                self.viewport_frames
+                self.presentation
+                    .viewport_frames
                     .entry(binding.viewport)
                     .or_default()
                     .error = Some(error);
@@ -371,7 +438,7 @@ impl EditorView {
             }
         }
         #[cfg(any(test, feature = "test-support"))]
-        if let Some(scene) = &self.viewport_scene {
+        if let Some(scene) = &self.presentation.viewport_scene {
             for surface in &scene.surfaces {
                 if surface.read(cx).viewport == viewport {
                     App::notify(cx, surface.entity_id());
@@ -427,7 +494,8 @@ impl EditorView {
                 Ok(None) => {}
                 Err(error) => {
                     failed = true;
-                    self.viewport_frames
+                    self.presentation
+                        .viewport_frames
                         .entry(binding.viewport)
                         .or_default()
                         .error = Some(error.to_string())
@@ -443,23 +511,24 @@ impl EditorView {
         });
         if animation_visible {
             if let Some(request) = self.editor.animation_request() {
-                if let Some(worker) = &mut self.animation_worker {
+                if let Some(worker) = &mut self.presentation.animation_worker {
                     worker.send_for_input(request, input);
                 }
             }
             if let Some(content) = self
+                .presentation
                 .animation_content
                 .clone()
                 .filter(|content| self.editor.animation_content_valid(content.identity))
             {
                 self.render_animation(content, frame_trace::next_id());
             }
-        } else if let Some(worker) = &mut self.animation_worker {
+        } else if let Some(worker) = &mut self.presentation.animation_worker {
             if worker.suspend() {
                 // The cancelled request must not suppress its replacement when
                 // a hidden viewport returns before any content was delivered.
                 self.editor.invalidate_animation_requests();
-                self.animation_content = None;
+                self.presentation.animation_content = None;
             }
         }
         requested && !failed
@@ -467,11 +536,13 @@ impl EditorView {
     pub(crate) fn send_viewport_request(&mut self, request: preview::Request) -> bool {
         let binding = request.binding;
         if self
+            .presentation
             .requests
             .as_ref()
             .is_none_or(|requests| requests.send(request).is_err())
         {
-            self.viewport_frames
+            self.presentation
+                .viewport_frames
                 .entry(binding.viewport)
                 .or_default()
                 .error = Some(t!("editor.preview_stopped").into_owned());
@@ -489,7 +560,10 @@ impl EditorView {
         {
             return None;
         }
-        self.ready_previews.as_ref()?.try_take(Some(viewport))
+        self.presentation
+            .ready_previews
+            .as_ref()?
+            .try_take(Some(viewport))
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -506,7 +580,7 @@ impl EditorView {
             // This viewport is already rendering the adopted pose. Async
             // delivery still notifies when a result arrives after this point.
             self.sync_viewport_notice(cx);
-            workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);
+            workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
             if let Some(binding) = binding {
                 self.notify_adopted_pose_panels(binding, window, cx);
             }

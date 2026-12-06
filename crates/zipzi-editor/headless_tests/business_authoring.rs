@@ -68,7 +68,7 @@ fn pose_toolbar_creates_singleton_empty_group_members_and_links_with_undo(cx: &m
     let h = setup(cx, false);
     create(&h, 0, cx);
     let root = h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let p = v.editor.document().unwrap().pose_definition().unwrap();
         assert_eq!(p.groups.len(), 1);
         assert!(p.groups[0].entries.is_empty());
@@ -89,7 +89,7 @@ fn pose_toolbar_creates_singleton_empty_group_members_and_links_with_undo(cx: &m
     .unwrap();
     create(&h, 2, cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (3, 0));
         let p = d.pose_definition().unwrap();
@@ -142,7 +142,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
     });
     choose(&h, "property-select-target", &name, cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let p = v.editor.document().unwrap().pose_definition().unwrap();
         assert_eq!(p.groups[0].name, "Blink");
         assert_eq!(
@@ -165,7 +165,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
             v.editor.active_inspection().unwrap().object(),
             Some(R::new(K::Pose, &root)),
             "{:?}",
-            v.edit_error
+            v.feedback.error
         )
     });
     show(&h, "property-custom-fade_in", cx);
@@ -175,7 +175,7 @@ fn pose_name_root_fade_and_member_part_use_ordinary_properties(cx: &mut TestAppC
         .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert_eq!(
             v.editor
                 .document()
@@ -302,7 +302,7 @@ fn pose_migration_picker_shows_effects_and_moves_members_by_identity(cx: &mut Te
     .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.pose_definition().unwrap().groups.len(), 1);
         assert_eq!(d.pose_definition().unwrap().groups[0].entries, entries);
@@ -426,7 +426,7 @@ fn business_creation_commands_share_capabilities_and_root_physics_settings(
         .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.physics_definition().unwrap().data.meta.fps, Some(48.));
         assert_eq!(d.history_lengths(), (2, 0));
@@ -490,7 +490,7 @@ fn pose_group_right_click_copy_captures_source_and_shortcut_reorders(cx: &mut Te
     .unwrap();
     cx.run_until_parked();
     let copy = h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let p = v.editor.document().unwrap().pose_definition().unwrap();
         assert_eq!(p.groups.len(), 2);
         assert_ne!(p.groups[1].entries[0].id, original.entries[0].id);
@@ -502,7 +502,7 @@ fn pose_group_right_click_copy_captures_source_and_shortcut_reorders(cx: &mut Te
         .unwrap();
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert_eq!(
             v.editor
                 .document()
@@ -565,7 +565,7 @@ fn output_destination_picker_requires_explicit_node_and_never_chooses_by_positio
     choose(&h, "business-output-node", "1", cx);
     click(&h, "business-dialog-submit", cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         let g = &d.physics_definition().unwrap().data.settings[1];
         assert_eq!(g.outputs[0].id, output.id);
@@ -619,7 +619,7 @@ fn dedicated_node_copy_preserves_reference_and_root_inspection_stays_on_root(
     click(&h, "physics-fold-physics-inputs", cx);
     click(&h, "physics-node-copy", cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         let g = &d.physics_definition().unwrap().data.settings[0];
         assert_eq!(g.vertices.len(), count + 1);
@@ -819,7 +819,7 @@ fn deleting_last_physics_channel_keeps_parent_available_for_creation(cx: &mut Te
                 child.kind
             );
             assert_eq!(d.history_lengths(), (2, 0));
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         });
     }
 }

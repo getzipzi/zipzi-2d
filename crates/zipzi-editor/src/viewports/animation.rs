@@ -168,7 +168,7 @@ impl ViewportSurface {
                         let changed = owner.editor.hover_animation_object(binding, point);
                         if changed {
                             crate::workspace::status_bar::StatusBar::sync(
-                                &owner.status_bar,
+                                &owner.feedback.bar,
                                 owner,
                                 cx,
                             );

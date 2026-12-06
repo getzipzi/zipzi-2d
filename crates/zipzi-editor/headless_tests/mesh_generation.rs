@@ -82,7 +82,7 @@ fn viewport_generation_stages_preview_cancel_apply_and_undo(cx: &mut TestAppCont
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
         assert_eq!(v.editor.layers()[0].vertices, 4);
-        assert!(v.mesh_generation.is_none());
+        assert!(v.authoring.mesh_generation.is_none());
     });
     open(&h, cx);
     click(&h, "mesh-generation-submit", cx);
@@ -92,7 +92,7 @@ fn viewport_generation_stages_preview_cancel_apply_and_undo(cx: &mut TestAppCont
     .unwrap();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
-        assert!(v.mesh_generation.is_none());
+        assert!(v.authoring.mesh_generation.is_none());
     });
     cx.update_window(h.window, |_, w, cx| {
         h.view
@@ -125,7 +125,7 @@ fn invalid_inputs_clear_candidate_and_escape_discards_the_session(cx: &mut TestA
     .unwrap();
     settle(cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.mesh_generation.is_none());
+        assert!(v.authoring.mesh_generation.is_none());
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
     });
 }
@@ -407,7 +407,7 @@ fn generation_preserves_camera_navigation_and_discards_on_document_switch(cx: &m
     .unwrap();
     settle(cx);
     h.view.read_with(cx, |v, _| {
-        assert!(v.mesh_generation.is_some());
+        assert!(v.authoring.mesh_generation.is_some());
         assert!(v.editor.view().zoom > zoom);
     });
     // Start another request, then switch documents before its debounce completes.
@@ -423,7 +423,7 @@ fn generation_preserves_camera_navigation_and_discards_on_document_switch(cx: &m
     .unwrap();
     settle(cx);
     h.view
-        .read_with(cx, |v, _| assert!(v.mesh_generation.is_none()));
+        .read_with(cx, |v, _| assert!(v.authoring.mesh_generation.is_none()));
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
             v.editor.activate(original).unwrap();

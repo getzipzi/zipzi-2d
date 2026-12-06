@@ -55,6 +55,13 @@ impl SceneCreationMenuCache {
     }
 }
 
+#[derive(Default)]
+pub(super) struct MenuController {
+    pub(crate) state: MenuState,
+    pub(crate) scene_creation: SceneCreationMenuCache,
+    pending_after_draw: bool,
+}
+
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct MenuState {
     pub commands: Vec<zipzi_editor_core::CommandState>,
@@ -167,16 +174,16 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
 
 impl EditorView {
     pub(crate) fn refresh_native_menus_after_draw(&mut self, window: &Window, cx: &Context<Self>) {
-        if self.native_menu_refresh_pending {
+        if self.menus.pending_after_draw {
             return;
         }
-        self.native_menu_refresh_pending = true;
+        self.menus.pending_after_draw = true;
         let owner = cx.weak_entity();
         // Frame callbacks run before drawing. Let the first frame show the edit.
         window.on_next_frame(move |window, _| {
             window.on_next_frame(move |window, cx| {
                 let _ = owner.update(cx, |view, cx| {
-                    view.native_menu_refresh_pending = false;
+                    view.menus.pending_after_draw = false;
                     let modal = view.modal || window.has_active_dialog(cx);
                     view.refresh_menus(modal, window, cx);
                 });
@@ -193,9 +200,11 @@ impl EditorView {
         let _span = benchmark::parameter_overlay::ui_span("ui.refresh_menus");
         let text = self.has_focused_input(window, cx);
         let property_form_edit = self.dock.as_ref().is_some_and(|dock| {
-            dock.properties
-                .read(cx)
-                .active_property_edit(&self.property_forms, window, cx)
+            dock.properties.read(cx).active_property_edit(
+                &self.authoring.property_forms,
+                window,
+                cx,
+            )
         });
         let property_state = |id, mut state: zipzi_editor_core::CommandState| {
             if property_form_edit
@@ -209,7 +218,7 @@ impl EditorView {
         if !self.editor.is_busy()
             && self.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
         {
-            self.scene_creation_menus.refresh(&self.editor);
+            self.menus.scene_creation.refresh(&self.editor);
         }
         // Only structural creation queries are cached; preview/focus-dependent
         // checked and enabled states still use the current editor context.
@@ -228,7 +237,7 @@ impl EditorView {
             })
             .map(|id| {
                 let capability = if id.scene_creation_type().is_some() {
-                    self.scene_creation_menus.states[&id].clone()
+                    self.menus.scene_creation.states[&id].clone()
                 } else {
                     std::sync::Arc::new(self.editor.authoring_command_capability(id))
                 };
@@ -236,6 +245,7 @@ impl EditorView {
             })
             .collect();
         let settings = cx.global::<settings::Settings>();
+        let mut targets = Vec::with_capacity(COMMANDS.len());
         let state = MenuState {
             color_theme: theme::current(cx),
             workspace: self.editor.workspace(),
@@ -252,6 +262,7 @@ impl EditorView {
                     } else {
                         self.viewport_command(s.id, zipzi_editor_core::CommandSource::NativeMenu)
                     };
+                    targets.push(command.target);
                     let state = if let Some(capability) = capabilities.get(&s.id) {
                         self.editor
                             .command_state_with_authoring_capability(command, capability)
@@ -276,31 +287,17 @@ impl EditorView {
                     }
                 })
                 .collect(),
-            targets: COMMANDS
-                .iter()
-                .map(|spec| {
-                    if spec.id == CommandId::DeleteObject {
-                        self.object_deletion_invocation(
-                            zipzi_editor_core::CommandSource::NativeMenu,
-                            window,
-                            cx,
-                        )
-                    } else {
-                        self.viewport_command(spec.id, zipzi_editor_core::CommandSource::NativeMenu)
-                    }
-                    .target
-                })
-                .collect(),
+            targets,
             text,
             modal,
             welcome: self.welcome.is_some(),
             recent_files: settings.recent_files.paths.clone(),
             language: settings.language.clone(),
         };
-        if self.menu_state == state {
+        if self.menus.state == state {
             return;
         }
-        self.menu_state = state;
+        self.menus.state = state;
         let recent_files = &settings.recent_files.paths;
         let recent_menu = if recent_files.is_empty() {
             Menu::new(t!("menu.open_recent"))
@@ -321,22 +318,18 @@ impl EditorView {
                 .items(items)
         };
         let item = |id: CommandId| {
-            let command = if id == CommandId::DeleteObject {
-                self.object_deletion_invocation(
-                    zipzi_editor_core::CommandSource::NativeMenu,
-                    window,
-                    cx,
-                )
-            } else {
-                self.viewport_command(id, zipzi_editor_core::CommandSource::NativeMenu)
+            let ordinal = id as usize;
+            let command = zipzi_editor_core::Command {
+                id,
+                target: self.menus.state.targets[ordinal],
+                source: zipzi_editor_core::CommandSource::NativeMenu,
             };
-            let state =
-                self.menu_state.commands[COMMANDS.iter().position(|spec| spec.id == id).unwrap()];
+            let state = self.menus.state.commands[ordinal];
             let mut label = t!(id.spec().label).into_owned();
             if !state.enabled {
                 if let Some(reason) = crate::authoring::creation_commands()
                     .position(|command| command == id)
-                    .and_then(|i| self.menu_state.creation_reasons[i].as_ref())
+                    .and_then(|i| self.menus.state.creation_reasons[i].as_ref())
                 {
                     label = format!("{label} · {reason}");
                 }

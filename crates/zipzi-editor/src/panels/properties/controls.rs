@@ -163,7 +163,7 @@ impl PropertiesPanel {
         let spec = self.field_spec(id).binding;
         if let Some(owner) = self.owner.upgrade() {
             owner.update(cx, |state, _| {
-                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                if let Some(form) = state.authoring.property_forms.entries.get_mut(&target) {
                     form.edit(&spec, raw.clone());
                 }
             });
@@ -179,7 +179,9 @@ impl PropertiesPanel {
                         self.cancel_preview(cx);
                         if let Some(owner) = self.owner.upgrade() {
                             owner.update(cx, |state, _| {
-                                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                                if let Some(form) =
+                                    state.authoring.property_forms.entries.get_mut(&target)
+                                {
                                     form.edit(&spec, raw);
                                 }
                             });
@@ -190,7 +192,9 @@ impl PropertiesPanel {
                     self.cancel_preview(cx);
                     if let Some(owner) = self.owner.upgrade() {
                         owner.update(cx, |state, _| {
-                            if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                            if let Some(form) =
+                                state.authoring.property_forms.entries.get_mut(&target)
+                            {
                                 form.edit(&spec, raw);
                             }
                         });
@@ -206,6 +210,7 @@ impl PropertiesPanel {
         let owner = self.owner.upgrade()?;
         let field = &owner
             .read(cx)
+            .authoring
             .property_forms
             .entries
             .get(self.target.as_ref()?)?
@@ -227,7 +232,10 @@ impl PropertiesPanel {
         if let Some(owner) = self.owner.upgrade() {
             owner.update(cx, |state, cx| {
                 match crate::worker::trace_operation("property_commit", || {
-                    state.property_forms.commit(&mut state.editor, &target, id)
+                    state
+                        .authoring
+                        .property_forms
+                        .commit(&mut state.editor, &target, id)
                 }) {
                     Ok(()) => {
                         state.clear_edit_error(cx);
@@ -257,7 +265,7 @@ impl PropertiesPanel {
         }
         if let Some(owner) = self.owner.upgrade() {
             owner.update(cx, |state, cx| {
-                if let Some(form) = state.property_forms.entries.get_mut(&target) {
+                if let Some(form) = state.authoring.property_forms.entries.get_mut(&target) {
                     form.set_value(&spec.binding, value);
                 }
                 cx.notify();
@@ -276,7 +284,7 @@ impl PropertiesPanel {
             owner.update(cx, |state, cx| {
                 if let (Some(values), Some(form)) = (
                     target.values(&state.editor).ok(),
-                    state.property_forms.entries.get_mut(&target),
+                    state.authoring.property_forms.entries.get_mut(&target),
                 ) {
                     form.sync_definition(target.definition(&state.editor), values);
                     form.reload_field(id);

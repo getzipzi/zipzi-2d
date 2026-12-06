@@ -113,12 +113,12 @@ fn new_texture_inspects_immediately_and_cancelled_chooser_keeps_empty_resource(
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(!v.modal);
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (1, 0));
         let info = d.texture_info(&asset.id).unwrap();
         assert!(matches!(info.asset.content, AssetContent::Empty));
-        assert!(v.texture_loads.is_empty());
+        assert!(v.authoring.texture_loads.is_empty());
     });
     run(&h, Some(asset.id.clone()), Control::Delete, cx);
     h.view.read_with(cx, |v, _| {
@@ -169,7 +169,7 @@ fn direct_import_cancel_invalid_png_and_success_have_atomic_history(cx: &mut Tes
     cx.simulate_path_prompt_response(|_| Some(vec![invalid]));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
-        assert!(v.edit_error.is_some());
+        assert!(v.feedback.error.is_some());
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
         assert_eq!(
             v.editor
@@ -187,7 +187,7 @@ fn direct_import_cancel_invalid_png_and_success_have_atomic_history(cx: &mut Tes
     cx.run_until_parked();
     let asset = selected(&h, cx);
     h.view.update(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.history_lengths(), (1, 0));
         assert!(matches!(
@@ -274,7 +274,7 @@ fn mesh_properties_omit_texture_and_replacement_refreshes_existing_resource_user
     cx.simulate_path_prompt_response(|_| Some(vec![path]));
     cx.run_until_parked();
     h.view.update(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert_eq!(d.texture_info(&asset.id).unwrap().users, [mesh.clone()]);
         assert!(
@@ -356,7 +356,7 @@ fn delete_reviews_real_users_requires_replacement_and_can_cancel(cx: &mut TestAp
     click(&h, "deletion-choice-0-0", cx);
     click(&h, "tree-deletion-submit", cx);
     h.view.update(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
         assert!(d.texture_info(&source.id).is_err());
         assert_eq!(d.texture_info(&replacement.id).unwrap().users.len(), 2);
@@ -469,7 +469,7 @@ fn image_result_after_document_switch_back_is_discarded(cx: &mut TestAppContext)
             AssetContent::Empty
         ));
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
-        assert!(v.texture_loads.is_empty());
+        assert!(v.authoring.texture_loads.is_empty());
     });
 }
 #[gpui_kit::test]
@@ -533,7 +533,7 @@ fn missing_source_can_be_repaired_without_replacing_the_resource_or_meshes(
     cx.simulate_path_prompt_response(|_| Some(vec![path]));
     cx.run_until_parked();
     h.view.update(cx, |v, _| {
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let info = v
             .editor
             .document()

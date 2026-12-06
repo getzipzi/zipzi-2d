@@ -12,8 +12,8 @@ fn advance(cx: &mut TestAppContext, seconds: u64) {
 fn setup_status(cx: &mut TestAppContext) -> Harness {
     let h = setup(cx);
     h.view.update(cx, |view, cx| {
-        view._frames = None;
-        view.requests = Some(crate::preview::RequestSender::deferred());
+        view.presentation._frames = None;
+        view.presentation.requests = Some(crate::preview::RequestSender::deferred());
         view.reset_viewport_images();
         view.clear_edit_error(cx);
     });
@@ -23,7 +23,7 @@ fn setup_status(cx: &mut TestAppContext) -> Harness {
 #[gpui_kit::test]
 fn an_older_status_timeout_cannot_clear_a_newer_status(cx: &mut TestAppContext) {
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.status_bar.clone());
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     h.view
         .update(cx, |view, cx| view.set_status_message("First", cx));
     advance(cx, 2);
@@ -36,16 +36,16 @@ fn an_older_status_timeout_cannot_clear_a_newer_status(cx: &mut TestAppContext) 
     advance(cx, 2);
     bar.read_with(cx, |bar, _| assert_eq!(bar.displayed_message(), None));
     h.view.read_with(cx, |view, _| {
-        assert!(view.message.is_empty());
-        assert!(view.edit_error.is_none());
-        assert!(view.feedback.is_none());
+        assert!(view.feedback.message.is_empty());
+        assert!(view.feedback.error.is_none());
+        assert!(view.feedback.transient.is_none());
     });
 }
 
 #[gpui_kit::test]
 fn clearing_error_feedback_does_not_resurrect_an_old_success(cx: &mut TestAppContext) {
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.status_bar.clone());
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
     advance(cx, 1);
@@ -70,14 +70,14 @@ fn a_normal_status_can_cover_an_error_and_duplicates_refresh_their_lifetime(
     cx: &mut TestAppContext,
 ) {
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.status_bar.clone());
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     h.view
         .update(cx, |view, cx| view.set_edit_error("Old failure", cx));
     advance(cx, 1);
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
     h.view
-        .read_with(cx, |view, _| assert!(view.edit_error.is_none()));
+        .read_with(cx, |view, _| assert!(view.feedback.error.is_none()));
     advance(cx, 2);
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
@@ -93,7 +93,7 @@ fn a_normal_status_can_cover_an_error_and_duplicates_refresh_their_lifetime(
 fn status_tasks_defer_only_the_latest_feedback_until_all_tasks_finish(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt;
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.status_bar.clone());
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     let (first, second) = h.view.update(cx, |view, cx| {
         let first = view.begin_operation_status(
             "Importing".into(),
@@ -148,7 +148,7 @@ fn status_tasks_defer_only_the_latest_feedback_until_all_tasks_finish(cx: &mut T
 #[gpui_kit::test]
 fn status_starting_a_task_pauses_visible_feedback_until_completion(cx: &mut TestAppContext) {
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.status_bar.clone());
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
     advance(cx, 2);

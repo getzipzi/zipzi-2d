@@ -60,7 +60,7 @@ impl StatusBar {
     pub(crate) fn sync_owner(owner: &Entity<EditorView>, cx: &mut App) {
         let (entity, next) = {
             let view = owner.read(cx);
-            (view.status_bar.clone(), snapshot_state(view))
+            (view.feedback.bar.clone(), snapshot_state(view))
         };
         if entity.read(cx).state.as_ref() != Some(&next) {
             entity.update(cx, |this, cx| {
@@ -118,7 +118,7 @@ impl Render for StatusBar {
 }
 
 fn snapshot_state(view: &EditorView) -> StatusBarState {
-    let error = view.edit_error.clone().or_else(|| view.render_error());
+    let error = view.feedback.error.clone().or_else(|| view.render_error());
     let interaction_message = view
         .editor
         .current_viewport_interaction()
@@ -186,7 +186,7 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
                 })
                 .flatten()
         })
-        .unwrap_or_else(|| view.message.clone());
+        .unwrap_or_else(|| view.feedback.message.clone());
     StatusBarState {
         error,
         message,

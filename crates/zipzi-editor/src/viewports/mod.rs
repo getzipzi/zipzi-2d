@@ -186,7 +186,7 @@ impl ViewportSurface {
                     let id = cx.entity_id();
                     let owner = this.owner.clone();
                     _ = owner.update(cx, |owner, _| {
-                        owner.focused_viewport = Some(this.viewport);
+                        owner.presentation.focused_viewport = Some(this.viewport);
                         if let Some(dock) = &mut owner.dock {
                             dock.activate_viewport(id);
                         }
@@ -371,6 +371,7 @@ impl Render for ViewportSurface {
             overlay.lines.clear();
         }
         let generation_panel = state
+            .authoring
             .mesh_generation
             .as_ref()
             .filter(|panel| panel.read(cx).viewport == self.viewport)

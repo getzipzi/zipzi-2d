@@ -186,7 +186,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             window.render_frame(cx);
             window.click(lock, cx);
             h.view.read_with(cx, |view, _| {
-                assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();
                 assert!(doc.object_state(object).visible());
                 assert!(!doc.object_state(object).locked());
@@ -304,12 +304,12 @@ fn double_click_play_restart_and_keyboard_browsing_preserve_transport_contract(
         harness
             .view
             .update(cx, |view, _| view.editor.advance_animation_clock(0.75));
-        let anchor = harness.view.read(cx).animation_anchor;
+        let anchor = harness.view.read(cx).presentation.animation_anchor;
         window.click(("animation-motion", 0usize), cx);
         let animation = harness.view.read(cx).editor.animation().unwrap();
         assert!(animation.playing);
         assert_eq!(animation.time, 0.75);
-        assert_eq!(harness.view.read(cx).animation_anchor, anchor);
+        assert_eq!(harness.view.read(cx).presentation.animation_anchor, anchor);
         window.double_click(("animation-motion", 0usize), cx);
         let animation = harness.view.read(cx).editor.animation().unwrap();
         assert!(animation.playing, "double click restarts a playing motion");

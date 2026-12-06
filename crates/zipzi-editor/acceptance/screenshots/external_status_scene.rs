@@ -95,7 +95,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let frame = h.capture()?;
     save(&frame, directory, "external-other-project-applied.png")?;
     anyhow::ensure!(
-        h.view.read_with(&h.cx, |view, _| view.message.clone())
+        h.view
+            .read_with(&h.cx, |view, _| view.feedback.message.clone())
             == "Background-rig · External changes applied"
     );
     h.cx.update_window(h.window, |_, window, _| {
@@ -111,13 +112,17 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     peer.join().unwrap()?;
     h.cx.run_until_parked();
     anyhow::ensure!(
-        !h.view.read_with(&h.cx, |view, _| view.message.is_empty()),
+        !h.view
+            .read_with(&h.cx, |view, _| view.feedback.message.is_empty()),
         "disconnect must not erase a commit notice"
     );
     h.cx.advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
     h.cx.run_until_parked();
     h.capture()?;
-    anyhow::ensure!(h.view.read_with(&h.cx, |view, _| view.message.is_empty()));
+    anyhow::ensure!(
+        h.view
+            .read_with(&h.cx, |view, _| view.feedback.message.is_empty())
+    );
     h.cx.update_window(h.window, |_, window, _| {
         anyhow::ensure!(
             window.try_find("app-external-status").is_none(),

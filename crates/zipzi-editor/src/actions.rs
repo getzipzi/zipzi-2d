@@ -131,7 +131,7 @@ impl EditorView {
             .when(!modal, |e| {
                 e.on_action(cx.listener(|this, action: &RunCommand, window, cx| {
                     if let Some(viewport) = this.focused_viewport_id(window, cx) {
-                        this.focused_viewport = Some(viewport);
+                        this.presentation.focused_viewport = Some(viewport);
                     }
                     let command = action.invocation.unwrap_or_else(|| {
                         if action.id == CommandId::DeleteObject {
@@ -174,8 +174,8 @@ impl EditorView {
                                 cx,
                             );
                             window.set_window_title(&t!("app.title"));
-                            this.menu_state = menus::MenuState::default();
-                            workspace::status_bar::StatusBar::sync(&this.status_bar, this, cx);
+                            this.menus.state = menus::MenuState::default();
+                            workspace::status_bar::StatusBar::sync(&this.feedback.bar, this, cx);
                             cx.refresh_windows();
                         }
                         Err(error) => {

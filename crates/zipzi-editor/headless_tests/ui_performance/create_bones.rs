@@ -163,7 +163,7 @@ fn create_bones_hover_and_click_an_existing_bone_to_branch(cx: &mut TestAppConte
     present_canvas(&h, cx);
     let cursor = |cx: &App| {
         let view = h.view.read(cx);
-        view.viewport_surface(view.viewport_slots[0], cx)
+        view.viewport_surface(view.presentation.viewport_slots[0], cx)
             .unwrap()
             .read(cx)
             .tool_cursor_kind

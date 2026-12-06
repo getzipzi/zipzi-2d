@@ -224,7 +224,7 @@ fn row_creation_uses_clicked_container_instead_of_current_selection(cx: &mut Tes
         let body = tree.iter().find(|node| node.id == id(102)).unwrap();
         assert_eq!(body.children[0].id, object.id);
         assert_eq!(doc.history_lengths(), (1, 0));
-        assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
@@ -342,8 +342,8 @@ fn menu_feedback_explains_locked_creation_without_publication(cx: &mut TestAppCo
             .expect("locked creation reason");
 
         window.within("popup-menu").click(index, cx);
-        assert!(h.view.read(cx).message.starts_with("Unlock"));
-        assert!(h.view.read(cx).edit_error.is_none());
+        assert!(h.view.read(cx).feedback.message.starts_with("Unlock"));
+        assert!(h.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
     h.view.read_with(cx, |view, _| {
@@ -443,7 +443,7 @@ fn offscreen_is_absent_from_creation_menu_and_toolbar_dispatches_scene_types(
             let owner = tree.iter().find(|node| node.id == part.id).unwrap();
             assert_eq!(find_node(&owner.children, &created).unwrap().kind, kind);
             assert_eq!(doc.history_lengths(), (offset + 2, 0));
-            assert!(view.edit_error.is_none(), "{:?}", view.edit_error);
+            assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
     }
 }
@@ -473,7 +473,7 @@ fn parts_header_creates_a_part_through_new_object_and_reports_a_locked_parent(
         let parent = tree.iter().find(|node| node.id == parent.id).unwrap();
         assert!(parent.children.iter().any(|node| node.id == created.id));
         assert_eq!(d.history_lengths(), (1, 0));
-        assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
     });
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
@@ -503,7 +503,7 @@ fn parts_header_creates_a_part_through_new_object_and_reports_a_locked_parent(
         super::create_panel_object(window, "parts-tree-create", 0, cx);
         h.view.read_with(cx, |v, _| {
             assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0));
-            assert!(v.edit_error.is_none(), "{:?}", v.edit_error);
+            assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         });
     })
     .unwrap();
@@ -974,7 +974,7 @@ fn object_deletion_reviews_mask_cleanup_and_undo_restores_the_reference(cx: &mut
             V::Masks(vec![])
         );
         assert_eq!(document.history_lengths(), (4, 0));
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
     });
     h.view.update(cx, |view, cx| {
         view.editor.execute(EditorCommand::Undo).unwrap();

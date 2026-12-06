@@ -244,7 +244,7 @@ fn multi_mesh_native_padding_uses_current_target_and_source_view_is_disabled(
                     }
             );
         }
-        assert!(view.edit_error.is_none());
+        assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
     });
     cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
