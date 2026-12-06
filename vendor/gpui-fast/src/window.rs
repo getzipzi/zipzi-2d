@@ -2752,9 +2752,9 @@ impl Window {
         subscription
     }
 
-    /// Whether the view was explicitly invalidated before the current draw.
+    /// Whether this view or the entire window has been invalidated for the current draw.
     pub fn is_view_invalidated(&self, entity: EntityId) -> bool {
-        self.invalidator.inner.borrow().dirty_views.contains(&entity)
+        self.refreshing || self.invalidator.inner.borrow().dirty_views.contains(&entity)
     }
 
     /// Schedule a frame to be drawn on the next animation frame.

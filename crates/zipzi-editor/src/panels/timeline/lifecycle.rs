@@ -140,7 +140,7 @@ impl Timeline {
                         .is_some_and(|p| p.editable)
             })
     }
-    pub(super) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let scale = compact::scale(cx);
         if self.ui_scale != scale {
             self.cancel(window, cx);

@@ -171,7 +171,6 @@ impl Render for Timeline {
         {
             self.renders += 1;
         }
-        self.sync(window, cx);
         if self.graph.get().size.height > px(0.) {
             self.body_height = self.graph.get().size.height.as_f32();
         }

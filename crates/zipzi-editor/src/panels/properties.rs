@@ -220,7 +220,7 @@ impl crate::docking::header::PanelHeader for PropertiesPanel {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let button = self
             .inspection_lock_button(cx)
-            .disabled(self.inspection_lock_disabled(window, cx));
+            .disabled(self.inspection_lock_disabled(window.has_active_dialog(cx), cx));
         super::toolbar::PanelToolbar::new("properties-panel-toolbar")
             .action(move |_| button)
             .into_any_element()
@@ -233,13 +233,18 @@ impl PropertiesPanel {
         window: &mut Window,
         cx: &mut App,
     ) -> (bool, bool, String) {
-        panel.update(cx, |panel, cx| {
-            (
-                panel.locked_target.is_some(),
-                panel.inspection_lock_disabled(window, cx),
-                rust_i18n::locale().to_string(),
-            )
-        })
+        let dialog = window.has_active_dialog(cx);
+        let panel = panel.read(cx);
+        (
+            panel.locked_target.is_some(),
+            panel.inspection_lock_disabled(dialog, cx),
+            rust_i18n::locale().to_string(),
+        )
+    }
+
+    pub(crate) fn prepare_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_form(window, cx);
+        self.remember_observed(cx);
     }
 
     fn resolved_target(&self, editor: &zipzi_editor_core::Editor) -> Option<PropertyTarget> {
@@ -304,13 +309,13 @@ impl PropertiesPanel {
             }))
     }
 
-    fn inspection_lock_disabled(&self, window: &mut Window, cx: &mut App) -> bool {
+    fn inspection_lock_disabled(&self, dialog: bool, cx: &App) -> bool {
         !self.visible
             || self.owner.upgrade().is_none_or(|owner| {
                 let state = owner.read(cx);
                 state.modal || state.editor.is_busy() || state.editor.exiting()
             })
-            || window.has_active_dialog(cx)
+            || dialog
             || self
                 .target
                 .as_ref()
@@ -319,7 +324,7 @@ impl PropertiesPanel {
 
     fn toggle_inspection_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_form(window, cx);
-        if self.inspection_lock_disabled(window, cx) {
+        if self.inspection_lock_disabled(window.has_active_dialog(cx), cx) {
             return;
         }
         self.finish_text_preview(cx);
@@ -787,8 +792,6 @@ impl Render for PropertiesPanel {
             self.renders += 1;
         }
         self.physics.visible = false;
-        self.sync_form(window, cx);
-        self.remember_observed(cx);
         let root = div()
             .id("properties-panel")
             .test_support()

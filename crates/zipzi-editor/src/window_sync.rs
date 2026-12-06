@@ -56,7 +56,8 @@ impl EditorView {
                     .as_ref()
                     .is_some_and(|changes| changes.try_recv().is_ok());
                 let invalidated = window.is_view_invalidated(owner.entity_id());
-                if changed || runtime || invalidated || view.window_sync.pending {
+                let reconcile = changed || runtime || invalidated || view.window_sync.pending;
+                if reconcile {
                     owner.update(cx, |view, cx| {
                         // Runtime can lend a session to a worker before its UI task
                         // wakes. Synchronize only after a published change signal.
@@ -80,6 +81,25 @@ impl EditorView {
                         }
                         view.sync_window(window, cx);
                     });
+                }
+                let Some(dock) = owner.read(cx).dock.as_ref().filter(|_| window.is_visible())
+                else {
+                    return;
+                };
+                use zipzi_editor_core::PanelKind;
+                let properties = ((reconcile
+                    || window.is_view_invalidated(dock.properties.entity_id()))
+                    && dock.displayed(PanelKind::Properties, cx))
+                .then(|| dock.properties.clone());
+                let timeline = ((reconcile
+                    || window.is_view_invalidated(dock.timeline.entity_id()))
+                    && dock.displayed(PanelKind::AnimationTimeline, cx))
+                .then(|| dock.timeline.clone());
+                if let Some(properties) = properties {
+                    properties.update(cx, |panel, cx| panel.prepare_draw(window, cx));
+                }
+                if let Some(timeline) = timeline {
+                    timeline.update(cx, |panel, cx| panel.sync(window, cx));
                 }
             }));
     }
