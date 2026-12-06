@@ -407,78 +407,30 @@ impl Document {
             return Ok(());
         }
         let changed = self.pending_changed();
-        if let Some(mut pending) = self.take_gesture() {
-            let property = pending.property_index_target();
-            if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
-                if changed {
-                    if let Err(error) = pending.edit.commit_to(&mut self.session) {
-                        if pending.edit.is_active() {
-                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
-                        } else {
-                            self.restore_gesture_index(&pending);
-                        }
-                        self.invalidate_editor_state_projection();
-                        return Err(error.into());
-                    }
-                    self.session.acknowledge_receipts();
-                    self.pristine_blank = None;
+        let Some(mut pending) = self.take_gesture() else {
+            return Ok(());
+        };
+        if !changed {
+            self.restore_cancelled_gesture(&pending);
+            return Ok(());
+        }
+
+        let before = self.session.document();
+        let receipt = match pending.edit.commit_to(&mut self.session) {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                if pending.edit.is_active() {
+                    self.active_candidate = Some(ActiveCandidate::Edit(pending));
                 } else {
-                    self.restore_gesture_index(&pending);
+                    self.restore_cancelled_gesture(&pending);
                 }
-                self.invalidate_editor_state_projection();
-                return Ok(());
+                return Err(error.into());
             }
-            if changed
-                && property.as_ref().is_some_and(|p| {
-                    matches!(
-                        p.kind,
-                        crate::ObjectKind::ExpressionEntry | crate::ObjectKind::MotionRegistration
-                    )
-                })
-            {
-                let before = self.session.document();
-                let receipt = match pending.edit.commit_to(&mut self.session) {
-                    Ok(receipt) => receipt,
-                    Err(error) => {
-                        if pending.edit.is_active() {
-                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
-                            return Err(error.into());
-                        }
-                        self.restore_gesture_index(&pending);
-                        return Err(error.into());
-                    }
-                };
-                if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-                    self.pristine_blank = None;
-                }
-                self.consume_authoring_receipt(&receipt, Some(&before));
-                return Ok(());
-            }
-            self.invalidate_projection(
-                matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
-            );
-            if changed {
-                let parameter = matches!(&pending.original, PendingOriginal::Properties(object, _, _) if object.kind == crate::ObjectKind::Parameter);
-                let receipt = match pending.edit.commit_to(&mut self.session) {
-                    Ok(receipt) => receipt,
-                    Err(error) => {
-                        if pending.edit.is_active() {
-                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
-                            return Err(error.into());
-                        }
-                        self.restore_gesture_index(&pending);
-                        return Err(error.into());
-                    }
-                };
-                self.animation_input_revision = receipt.version.revision;
-                if parameter {
-                    self.reconcile_parameter_preview()?;
-                }
-                self.session.acknowledge_receipts();
-                self.pristine_blank = None;
-            } else {
-                self.restore_gesture_index(&pending);
-            }
+        };
+        self.consume_authoring_receipt(&receipt, Some(&before));
+        if matches!(&pending.original, PendingOriginal::Properties(object, _, _) if object.kind == crate::ObjectKind::Parameter)
+        {
+            self.reconcile_parameter_preview()?;
         }
         Ok(())
     }
@@ -490,17 +442,21 @@ impl Document {
             return;
         }
         if let Some(pending) = self.take_gesture() {
-            if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
-                self.invalidate_editor_state_projection();
-            } else if matches!(pending.original, PendingOriginal::ExpressionEntry(_)) {
-                self.invalidate_expression_projection();
-            } else {
-                self.invalidate_projection(
-                    matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
-                );
-            }
-            self.restore_gesture_index(&pending);
+            self.restore_cancelled_gesture(&pending);
         }
+    }
+
+    fn restore_cancelled_gesture(&mut self, pending: &PendingEdit) {
+        if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
+            self.invalidate_editor_state_projection();
+        } else if matches!(pending.original, PendingOriginal::ExpressionEntry(_)) {
+            self.invalidate_expression_projection();
+        } else {
+            self.invalidate_projection(
+                matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
+            );
+        }
+        self.restore_gesture_index(pending);
     }
 
     fn restore_gesture_index(&self, pending: &PendingEdit) {
@@ -558,19 +514,15 @@ impl Document {
         // Visibility affects Editor preview even though it is not a runtime
         // evaluation input. Lock-only history keeps the current playback source.
         let after = self.model();
-        let before = before.editor_state();
-        let after = after.editor_state();
-        if !before.hidden_objects().eq(after.hidden_objects()) {
+        let diff = zipzi_core::state::EditorStateDiff::between(
+            before.editor_state(),
+            after.editor_state(),
+        );
+        if !diff.visibility.is_empty() {
             self.animation_input_revision = self.session.version().revision;
             return Ok(false);
         }
-        Ok(Self::writes_only_editor_state(&receipt.writes)
-            && before != after
-            && before.rotation_bone_lengths == after.rotation_bone_lengths
-            && before.rotation_bone_reference_scales == after.rotation_bone_reference_scales
-            && before.rotation_bone_angle_offsets == after.rotation_bone_angle_offsets
-            && before.cursor_preview_bindings == after.cursor_preview_bindings
-            && before.breath_preview_parameters == after.breath_preview_parameters)
+        Ok(receipt.writes.only_editor_state_changed() && diff.only_locks())
     }
 
     pub(super) fn after_history(&mut self, topology_changed: bool) {
@@ -593,6 +545,52 @@ mod tests {
     use crate::{ObjectKind, ObjectRef};
     use std::sync::atomic::Ordering;
     use zipzi_core::Vec2;
+
+    #[test]
+    fn display_color_history_does_not_take_the_lock_only_path() -> Result<()> {
+        let mut doc = Document::new_blank()?;
+        let id = uuid::Uuid::new_v4().to_string();
+        doc.session.edit("Part", None, |edit| {
+            edit.create_part(zipzi_core::Part {
+                id: id.clone(),
+                runtime_id: id.clone(),
+                name: "Part".into(),
+                ..Default::default()
+            })
+        })?;
+        let part = ObjectRef::new(ObjectKind::Part, &id);
+        let color = [30, 80, 120];
+        doc.set_object_property(
+            &part,
+            crate::property::display_color::PATH,
+            serde_json::json!(color),
+        )?;
+        assert!(!doc.apply_history(false)?);
+        assert_eq!(doc.display_color(&part), None);
+        assert!(!doc.apply_history(true)?);
+        assert_eq!(doc.display_color(&part), Some(color));
+
+        doc.set_objects_locked(std::slice::from_ref(&part), true)?;
+        assert!(doc.apply_history(false)?);
+        assert!(!doc.object_state(&part).locked());
+        assert!(doc.apply_history(true)?);
+        assert!(doc.object_state(&part).locked());
+
+        let mut flags = doc.model().editor_state().clone();
+        let state = flags.objects.get_mut(&id).unwrap();
+        state.locked = false;
+        state.display_color = None;
+        doc.session.edit("Unlock and clear color", None, |edit| {
+            edit.replace_editor_state(flags)
+        })?;
+        assert!(!doc.apply_history(false)?);
+        assert!(doc.object_state(&part).locked());
+        assert_eq!(doc.display_color(&part), Some(color));
+        assert!(!doc.apply_history(true)?);
+        assert!(!doc.object_state(&part).locked());
+        assert_eq!(doc.display_color(&part), None);
+        Ok(())
+    }
 
     #[test]
     fn opacity_gestures_refresh_indexes_and_restore_committed_values_on_every_exit() -> Result<()> {

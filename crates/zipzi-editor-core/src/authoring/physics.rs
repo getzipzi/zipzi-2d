@@ -68,12 +68,7 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
-        self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+        let receipt = self.publish_preview(plan)?;
         Ok(self.authoring_result(receipt).with_preview(plan))
     }
 }

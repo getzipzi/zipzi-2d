@@ -336,10 +336,7 @@ impl Document {
                 .collect(),
             _ => vec![],
         };
-        let name = std::iter::once(name.clone())
-            .chain((2..).map(|i| format!("{name} {i}")))
-            .find(|s| !existing.contains(&s.as_str()))
-            .unwrap();
+        let name = unique_name(&name, |candidate| existing.contains(&candidate));
 
         let mut created_kind = None;
         let next = |order: Vec<String>, id: &str| {
@@ -624,12 +621,7 @@ impl Document {
         })
     }
     pub fn execute_business(&mut self, plan: &BusinessPlan) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.preview.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
-        self.consume_authoring_receipt(&receipt, None);
+        let receipt = self.publish_preview(&plan.preview)?;
         Ok(self.authoring_result(receipt).with_preview(&plan.preview))
     }
 }

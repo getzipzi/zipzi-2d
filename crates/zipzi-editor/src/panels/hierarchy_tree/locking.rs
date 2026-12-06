@@ -9,7 +9,8 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 use std::collections::HashSet;
 use zipzi_editor_core::{
-    DocumentId, EditingContext, EditorCommand, ObjectKind, ObjectRef, PanelKind, TreeNode,
+    DocumentChange, DocumentId, EditingContext, EditorCommand, ObjectKind, ObjectRef, PanelKind,
+    TreeNode,
 };
 
 pub(super) fn execute(
@@ -43,6 +44,7 @@ pub(super) fn execute(
                 return;
             }
             let modified = owner.editor.document().is_some_and(|doc| doc.modified());
+            let revision = owner.editor.document().map(|doc| doc.model_generation());
             let history = (owner.editor.can_undo(), owner.editor.can_redo());
             let inspector = match &command {
                 EditorCommand::SetObjectsLocked { objects, .. } => {
@@ -63,8 +65,7 @@ pub(super) fn execute(
                 }
                 _ => None,
             };
-            let locking = matches!(&command, EditorCommand::SetObjectsLocked { .. });
-            let refresh_canvas = !locking || owner.editor.lock_edit_affects_viewport();
+            let lock_affects_viewport = owner.editor.lock_edit_affects_viewport();
             let result = match command {
                 EditorCommand::SelectObject(source)
                     if owner.editor.editing_context() == Some(EditingContext::Animation) =>
@@ -75,11 +76,19 @@ pub(super) fn execute(
                 }
                 command => owner.editor.execute_for(document, command),
             };
+            let changed = owner
+                .editor
+                .document()
+                .filter(|doc| Some(doc.model_generation()) != revision);
+            let locking =
+                changed.is_some_and(|doc| doc.document_effect_is_only(DocumentChange::Locks));
+            let visibility =
+                changed.is_some_and(|doc| doc.document_effect_is_only(DocumentChange::Visibility));
             // In particular, commit text before applying a lock that would make
             // its queued blur read-only. Keep any input-recovery explanation.
             match result {
                 Ok(())
-                    if tree_state
+                    if (locking || visibility)
                         && modified
                             == owner.editor.document().is_some_and(|doc| doc.modified())
                         && history == (owner.editor.can_undo(), owner.editor.can_redo())
@@ -95,7 +104,7 @@ pub(super) fn execute(
                         owner.refresh_native_menus_after_draw(window, cx);
                     }
                     owner.sync_runtime_editor_context();
-                    if refresh_canvas {
+                    if !locking || lock_affects_viewport {
                         owner.refresh_canvas_preview(frame_trace::current_input(), cx);
                     }
                     owner.invalidate_panels(

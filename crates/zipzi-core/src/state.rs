@@ -54,14 +54,14 @@ pub use crate::model_validation::expression_projection::{
 pub use domains::OwnedDocument;
 
 pub use crate::model_validation::SceneLockParents;
-pub use writes::{RecordChange, RecordDomain, RecordWrite, RootDomain, WriteSet};
+pub use writes::{EditorStateDiff, RecordChange, RecordDomain, RecordWrite, RootDomain, WriteSet};
 pub use zipzi_contract::kernel::{AssetContent, AssetRecord, ContentId, ResourceKey};
 
 use crate::document::*;
 use crate::draw_order::DrawOrderGroup;
 use crate::types::*;
 use crate::{
-    ModelSetup, Parameter, Status, document::valid_uuid, document::validate_parameter_range,
+    document::valid_uuid, document::validate_parameter_range, ModelSetup, Parameter, Status,
 };
 use records::Records;
 use std::{

@@ -151,15 +151,7 @@ impl Document {
             );
         }
         let id = Uuid::new_v4().to_string();
-        let unique = |names: Vec<&str>| {
-            if !names.contains(&name.as_str()) {
-                return name.clone();
-            }
-            (2..)
-                .map(|n| format!("{name} {n}"))
-                .find(|n| !names.contains(&n.as_str()))
-                .unwrap()
-        };
+        let unique = |names: Vec<&str>| unique_name(&name, |candidate| names.contains(&candidate));
         let mut edits = vec![];
         match kind {
             ObjectKind::Motion => {
@@ -526,12 +518,7 @@ impl Document {
         &mut self,
         plan: &AnimationLibraryPlan,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.preview.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
-        self.consume_authoring_receipt(&receipt, None);
+        let receipt = self.publish_preview(&plan.preview)?;
         Ok(self.authoring_result(receipt).with_preview(&plan.preview))
     }
 }

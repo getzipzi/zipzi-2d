@@ -3,11 +3,7 @@ use super::*;
 use anyhow::Result;
 use zipzi_contract::authoring::OrganizationCapabilities;
 use zipzi_contract::document::OrganizationEdit;
-#[derive(Debug, Clone)]
-pub struct OrganizationAuthoringCapabilities {
-    pub domain: OrganizationCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type OrganizationAuthoringCapabilities = super::SessionCapabilities<OrganizationCapabilities>;
 
 impl Document {
     pub fn plan_parameter_object_deletion(
@@ -45,15 +41,19 @@ impl Document {
         &self,
         object: &ObjectRef,
     ) -> Result<OrganizationAuthoringCapabilities> {
-        let kind = match object.kind {
-            ObjectKind::Parameter => zipzi_contract::authoring::ObjectKind::Parameter,
-            ObjectKind::ParameterGroup => zipzi_contract::authoring::ObjectKind::CdiParameterGroup,
-            ObjectKind::Part => zipzi_contract::authoring::ObjectKind::Part,
-            ObjectKind::Mesh => zipzi_contract::authoring::ObjectKind::Mesh,
-            ObjectKind::Deformer => zipzi_contract::authoring::ObjectKind::Transform,
-            ObjectKind::Offscreen => zipzi_contract::authoring::ObjectKind::Offscreen,
-            _ => anyhow::bail!("Expected an organization object"),
-        };
+        anyhow::ensure!(
+            matches!(
+                object.kind,
+                ObjectKind::Parameter
+                    | ObjectKind::ParameterGroup
+                    | ObjectKind::Part
+                    | ObjectKind::Mesh
+                    | ObjectKind::Deformer
+                    | ObjectKind::Offscreen
+            ),
+            "Expected an organization object"
+        );
+        let kind = object.kind.sdk_kind().unwrap();
         Ok(OrganizationAuthoringCapabilities {
             domain: self.model().organization_capabilities(kind, &object.id)?,
             session_reason: self
@@ -77,11 +77,8 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<zipzi_core::state::OrganizationOutcome>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
+        let receipt = self.publish_preview(plan)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
             self.reconcile_parameter_preview()?;
             self.context.reconcile(&self.object_index());
         }

@@ -434,11 +434,7 @@ impl Document {
         let (_, receipt) = self.session.edit(label, Some(version), |edit| {
             edit.replace_editor_state(state)
         })?;
-        self.session.acknowledge_receipts();
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.invalidate_editor_state_projection();
-            self.pristine_blank = None;
-        }
+        self.consume_authoring_receipt(&receipt, Some(view.model()));
         Ok(())
     }
 

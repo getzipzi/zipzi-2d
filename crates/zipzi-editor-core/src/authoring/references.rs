@@ -7,24 +7,16 @@ use zipzi_contract::document::ReferenceEdit;
 use zipzi_contract::document::ReferenceFields;
 use zipzi_contract::document::ReferenceSelectionField;
 
-#[derive(Debug, Clone)]
-pub struct ReferenceAuthoringCapabilities {
-    pub domain: ReferenceCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
-fn editor_kind(k: zipzi_contract::authoring::ObjectKind) -> Option<ObjectKind> {
-    Some(match k {
-        zipzi_contract::authoring::ObjectKind::ModelParameterGroup => {
-            ObjectKind::ModelParameterGroup
-        }
-        zipzi_contract::authoring::ObjectKind::ModelParameterMember => {
-            ObjectKind::ModelParameterMember
-        }
-        zipzi_contract::authoring::ObjectKind::ModelHitArea => ObjectKind::ModelHitArea,
-        zipzi_contract::authoring::ObjectKind::CdiCombinedSet => ObjectKind::CdiCombinedSet,
-        zipzi_contract::authoring::ObjectKind::CdiCombinedMember => ObjectKind::CdiCombinedMember,
-        _ => return None,
-    })
+pub type ReferenceAuthoringCapabilities = super::SessionCapabilities<ReferenceCapabilities>;
+fn is_reference_kind(kind: ObjectKind) -> bool {
+    matches!(
+        kind,
+        ObjectKind::ModelParameterGroup
+            | ObjectKind::ModelParameterMember
+            | ObjectKind::ModelHitArea
+            | ObjectKind::CdiCombinedSet
+            | ObjectKind::CdiCombinedMember
+    )
 }
 impl Document {
     pub fn reference_collection(&self, c: &ReferenceCollection) -> Result<Vec<ObjectRef>> {
@@ -35,7 +27,8 @@ impl Document {
             .filter_map(|id| {
                 model
                     .reference_object_kind(&id)
-                    .and_then(editor_kind)
+                    .map(ObjectKind::from_sdk)
+                    .filter(|&kind| is_reference_kind(kind))
                     .map(|kind| ObjectRef::new(kind, id))
             })
             .collect())
@@ -45,20 +38,11 @@ impl Document {
         &self,
         object: &ObjectRef,
     ) -> Result<ReferenceAuthoringCapabilities> {
-        let k = match object.kind {
-            ObjectKind::ModelParameterGroup => {
-                zipzi_contract::authoring::ObjectKind::ModelParameterGroup
-            }
-            ObjectKind::ModelParameterMember => {
-                zipzi_contract::authoring::ObjectKind::ModelParameterMember
-            }
-            ObjectKind::ModelHitArea => zipzi_contract::authoring::ObjectKind::ModelHitArea,
-            ObjectKind::CdiCombinedSet => zipzi_contract::authoring::ObjectKind::CdiCombinedSet,
-            ObjectKind::CdiCombinedMember => {
-                zipzi_contract::authoring::ObjectKind::CdiCombinedMember
-            }
-            _ => anyhow::bail!("Expected a reference object"),
-        };
+        anyhow::ensure!(
+            is_reference_kind(object.kind),
+            "Expected a reference object"
+        );
+        let k = object.kind.sdk_kind().unwrap();
         Ok(ReferenceAuthoringCapabilities {
             domain: self.model().reference_capabilities(k, &object.id)?,
             session_reason: self
@@ -70,37 +54,16 @@ impl Document {
         &self,
         id: &str,
     ) -> Result<crate::FieldCapture<ReferenceFields>> {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured.snapshot.document().reference_fields(id)?;
-        Ok(crate::FieldCapture {
-            source,
-            id: id.into(),
-            owner: None,
-            value,
-        })
+        self.capture_field(|document| Ok((id.into(), None, document.reference_fields(id)?)))
     }
     pub fn reference_selection_address(
         &self,
         owner: &str,
         field: ReferenceSelectionField,
     ) -> Result<crate::FieldCapture<(ReferenceSelectionField, Vec<String>)>> {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured
-            .snapshot
-            .document()
-            .reference_selection(owner, field)?
-            .to_vec();
-        Ok(crate::FieldCapture {
-            source,
-            id: owner.into(),
-            owner: None,
-            value: (field, value),
+        self.capture_field(|document| {
+            let value = document.reference_selection(owner, field)?.to_vec();
+            Ok((owner.into(), None, (field, value)))
         })
     }
     pub fn plan_reference_field_patch(
@@ -158,11 +121,8 @@ impl Document {
         &mut self,
         p: &crate::EditPreview<zipzi_core::state::ReferenceOutcome>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = p.publish(&mut self.session)?;
+        let receipt = self.publish_preview(p)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, Some(p.baseline().document()));
             self.context.reconcile(&self.object_index());
         }
         Ok(self.authoring_result(receipt).with_preview(p))

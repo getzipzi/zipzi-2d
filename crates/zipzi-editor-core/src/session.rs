@@ -294,62 +294,53 @@ impl DocumentSession {
         {
             return self.switch_manual_mesh(mesh);
         }
-        // Only mesh commands and view/history controls belong to the mode.
-        // All other intents leave through the same lifecycle before execution.
-        if !command.preserves_manual_mesh() {
+        use crate::editor::CommandEffect as E;
+        let policy = command.policy();
+        let effect = policy.effect;
+        // Commands that leave Mesh Edit settle it before adopting another input.
+        if !policy.preserves_manual_mesh {
             self.exit_manual_mesh();
         }
-        if self.document.has_inspector_edit()
-            && !matches!(
-                &command,
-                EditorCommand::FinishEdit | EditorCommand::CancelEdit
-            )
-        {
+        if self.document.has_inspector_edit() && !matches!(effect, E::Finish | E::Cancel) {
             self.document.cancel_edit();
             self.animation.playback.property_preview_changed();
             self.invalidate_scene();
-            if matches!(&command, EditorCommand::Undo | EditorCommand::Redo) {
+            if effect == E::History {
                 return Ok(());
             }
         }
         if self.animation.timeline.edit.is_some() {
-            match command {
-                EditorCommand::Undo | EditorCommand::Redo | EditorCommand::CancelEdit => {
+            match effect {
+                E::History | E::Cancel => {
                     self.cancel_timeline_edit();
                     return Ok(());
                 }
-                EditorCommand::FinishEdit => self.finish_timeline_edit()?,
+                E::Finish => self.finish_timeline_edit()?,
                 _ => self.cancel_timeline_edit(),
             }
         }
-        if matches!(command, EditorCommand::FinishEdit) && self.modeling.tools.manual_active() {
+        if effect == E::Finish && self.modeling.tools.manual_active() {
             if self.modeling.tools.settle_manual(&mut self.document)? {
                 self.invalidate_scene();
             }
-        } else if !matches!(command, EditorCommand::SetBoneWeightMode(_))
-            || self.modeling.tools.dragging()
-        {
+        } else if !policy.preserves_idle_gesture || self.modeling.tools.dragging() {
             // An idle brush mode switch reuses the current pointer for immediate cursor feedback.
             self.cancel_gesture();
         }
-        let visibility_only = matches!(
-            &command,
-            EditorCommand::SetObjectVisible { .. } | EditorCommand::SetObjectsVisible { .. }
-        );
-        let presentation_only = match &command {
-            EditorCommand::PreviewOpacity(_) | EditorCommand::PreviewName(_) => true,
-            EditorCommand::SetObjectProperties { object, patch } => {
-                patch.mesh_presentation_only(object.kind)
-                    || (matches!(
-                        object.kind,
-                        crate::ObjectKind::Mesh | crate::ObjectKind::Slot
-                    ) && patch.preserves_structure()
-                        && patch.affects_draw_groups())
-            }
-            EditorCommand::FinishEdit | EditorCommand::CancelEdit => {
-                self.document.previews_mesh_render_properties()
-            }
-            _ => visibility_only && !self.document.has_pending_edit(),
+        if effect == E::Tool {
+            return self.execute_modeling_tool(command);
+        }
+
+        let had_pending = self.document.has_pending_edit();
+        let had_property = self.document.has_inspector_edit();
+        let visibility_only = effect == E::Visibility;
+        let presentation_only = match effect {
+            E::AppearancePreview => true,
+            E::Property {
+                reusable_geometry, ..
+            } => reusable_geometry,
+            E::Finish | E::Cancel => self.document.previews_mesh_render_properties(),
+            _ => visibility_only && !had_pending,
         };
         let reusable = if presentation_only {
             self.geometry
@@ -358,52 +349,21 @@ impl DocumentSession {
         } else {
             None
         };
-        let had_pending = self.document.has_pending_edit();
-        let had_property = self.document.has_inspector_edit();
-        let display_only = match &command {
-            EditorCommand::FinishEdit | EditorCommand::CancelEdit => {
-                self.document.previews_display_color()
-            }
-            EditorCommand::SetObjectProperties { patch, .. } => {
-                !had_pending
-                    && patch.preview_write() == Some(crate::property::PropertyWrite::DisplayColor)
-            }
+        let display_only = match effect {
+            E::Finish | E::Cancel => self.document.previews_display_color(),
+            E::Property { display_color, .. } => !had_pending && display_color,
             _ => false,
         };
         let evaluation_before = self.document.evaluation_revision();
-        let history_model = matches!(&command, EditorCommand::Undo | EditorCommand::Redo)
-            .then(|| self.document.model());
-        let is_lock = matches!(&command, EditorCommand::SetObjectsLocked { .. });
+        let history_model = (effect == E::History).then(|| self.document.model());
         let preview_before = self.document.preview_revision();
-        let parameter_preview = matches!(
-            &command,
-            EditorCommand::SetPreviewParameter { .. } | EditorCommand::SetPreviewParameters { .. }
-        );
         let parameter_floor = self.parameter_preview_floor;
         let model_generation = self.document.model_generation();
-        let is_preview = matches!(
-            &command,
-            EditorCommand::SetPreviewParameter { .. }
-                | EditorCommand::SetPreviewParameters { .. }
-                | EditorCommand::PreviewKeyform { .. }
-        );
-        let selection = matches!(
-            &command,
-            EditorCommand::Select(_)
-                | EditorCommand::SelectObjects(_)
-                | EditorCommand::SelectCanvasObjects(_)
-                | EditorCommand::SelectObject(_)
-                | EditorCommand::OpenBinding(_)
-                | EditorCommand::Navigate(_)
-                | EditorCommand::NavigateBack
-        );
-        let context_only = selection
-            || matches!(
-                &command,
-                EditorCommand::FocusParameter(_) | EditorCommand::ToggleParameterLink { .. }
-            );
-        let invalidate =
-            !(context_only || matches!(&command, EditorCommand::FinishEdit)) || had_pending;
+        let selection = effect == E::Selection;
+        let is_lock = effect == E::Locks;
+        let parameter_preview = effect == E::ParameterPreview;
+        let is_preview = matches!(effect, E::ParameterPreview | E::PosePreview);
+        let invalidate = !matches!(effect, E::Selection | E::Context | E::Finish) || had_pending;
         let mut lock_history = false;
         let result = match command {
             EditorCommand::CreateParameter(draft) => {
@@ -443,18 +403,6 @@ impl DocumentSession {
                 id,
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
-            EditorCommand::SetTool(tool) => {
-                self.modeling.tools.set_tool(tool, &mut self.document);
-                return Ok(());
-            }
-            EditorCommand::SetBrushSelectionSettings(settings) => {
-                self.modeling.tools.brushes.selection = settings.validate()?;
-                return Ok(());
-            }
-            EditorCommand::SetBoneBrushSettings(settings) => {
-                self.modeling.tools.brushes.bone = settings.validate()?;
-                return Ok(());
-            }
             EditorCommand::ToggleWeightBinding => {
                 ensure!(
                     self.modeling.tools.active == crate::ToolId::BoneWeights,
@@ -491,44 +439,6 @@ impl DocumentSession {
                 let scene = self.scene()?.1;
                 self.document
                     .edit_weight_bindings(&scene, edit, &self.modeling.tools.components)
-            }
-            EditorCommand::SetWeightBone(id) => {
-                ensure!(
-                    self.modeling
-                        .tools
-                        .pick_weight_bone(&self.document, &id, false),
-                    "Choose a bone bound to this mesh"
-                );
-                return Ok(());
-            }
-            EditorCommand::SetBoneWeightMode(mode) => {
-                self.modeling.tools.bone_weight_mode = mode;
-                return Ok(());
-            }
-            EditorCommand::SetGlueBrushSettings(settings) => {
-                self.modeling.tools.brushes.glue = settings.validate()?;
-                return Ok(());
-            }
-            EditorCommand::SetGlueBrushMode(mode) => {
-                self.modeling.tools.glue_brush_mode = mode;
-                return Ok(());
-            }
-            EditorCommand::SetBrushMode(mode) => {
-                if self.modeling.tools.brush_mode != mode {
-                    if self.modeling.tools.cancel(&mut self.document) {
-                        self.invalidate_scene();
-                    }
-                    self.modeling.tools.brush_mode = mode;
-                }
-                return Ok(());
-            }
-            EditorCommand::SetBrushSelectionSize(diameter) => {
-                self.modeling
-                    .tools
-                    .brushes
-                    .selection
-                    .set_diameter(diameter)?;
-                return Ok(());
             }
             EditorCommand::GenerateMeshGrid {
                 object,
@@ -582,39 +492,12 @@ impl DocumentSession {
                 )?;
                 self.modeling.tools.refresh_manual_source(&self.document)
             }
-            EditorCommand::ToggleDeformers => {
-                self.modeling.tools.deformer_visibility.all =
-                    !self.modeling.tools.deformer_visibility.all;
-                return Ok(());
-            }
-            EditorCommand::ToggleAncestorDeformers => {
-                self.modeling.tools.deformer_visibility.ancestors =
-                    !self.modeling.tools.deformer_visibility.ancestors;
-                return Ok(());
-            }
             EditorCommand::SelectObjects(objects) => self.document.select_objects(objects),
             EditorCommand::SelectCanvasObjects(objects) => {
                 self.document.select_canvas_objects(objects)
             }
             EditorCommand::SetObjectsLocked { objects, locked } => {
                 self.document.set_objects_locked(&objects, locked)
-            }
-            EditorCommand::ToggleOriginalPoints => {
-                self.modeling.tools.cancel(&mut self.document);
-                self.modeling.tools.original_points = !self.modeling.tools.original_points;
-                self.modeling.tools.clear_selection();
-                self.invalidate_scene();
-                return Ok(());
-            }
-            EditorCommand::ToggleWarpWhole => {
-                self.modeling.tools.cancel(&mut self.document);
-                self.modeling.tools.warp_frames.clear();
-                self.modeling.tools.warp_whole = !self.modeling.tools.warp_whole;
-                return Ok(());
-            }
-            EditorCommand::ToggleDeformerGrid => {
-                self.modeling.tools.deformer_grid = !self.modeling.tools.deformer_grid;
-                return Ok(());
             }
             EditorCommand::AdjustDeformer { object, adjustment } => {
                 self.document.adjust_deformer(&object, adjustment)
@@ -759,6 +642,22 @@ impl DocumentSession {
                 .document
                 .apply_history(matches!(command, EditorCommand::Redo))
                 .map(|only_locks| lock_history = only_locks),
+            EditorCommand::SetTool(_)
+            | EditorCommand::SetBrushSelectionSettings(_)
+            | EditorCommand::SetBoneBrushSettings(_)
+            | EditorCommand::SetWeightBone(_)
+            | EditorCommand::SetBoneWeightMode(_)
+            | EditorCommand::SetGlueBrushSettings(_)
+            | EditorCommand::SetGlueBrushMode(_)
+            | EditorCommand::SetBrushMode(_)
+            | EditorCommand::SetBrushSelectionSize(_)
+            | EditorCommand::ToggleDeformers
+            | EditorCommand::ToggleAncestorDeformers
+            | EditorCommand::ToggleOriginalPoints
+            | EditorCommand::ToggleWarpWhole
+            | EditorCommand::ToggleDeformerGrid => {
+                unreachable!("tool command was routed separately")
+            }
         };
         if selection && self.modeling.tools.original_points {
             self.invalidate_scene();
@@ -800,6 +699,89 @@ impl DocumentSession {
         self.reconcile_animation();
         result
     }
+    fn execute_modeling_tool(&mut self, command: EditorCommand) -> Result<()> {
+        match command {
+            EditorCommand::SetTool(tool) => {
+                self.modeling.tools.set_tool(tool, &mut self.document);
+                Ok(())
+            }
+            EditorCommand::SetBrushSelectionSettings(settings) => {
+                self.modeling.tools.brushes.selection = settings.validate()?;
+                Ok(())
+            }
+            EditorCommand::SetBoneBrushSettings(settings) => {
+                self.modeling.tools.brushes.bone = settings.validate()?;
+                Ok(())
+            }
+            EditorCommand::SetWeightBone(id) => {
+                ensure!(
+                    self.modeling
+                        .tools
+                        .pick_weight_bone(&self.document, &id, false),
+                    "Choose a bone bound to this mesh"
+                );
+                Ok(())
+            }
+            EditorCommand::SetBoneWeightMode(mode) => {
+                self.modeling.tools.bone_weight_mode = mode;
+                Ok(())
+            }
+            EditorCommand::SetGlueBrushSettings(settings) => {
+                self.modeling.tools.brushes.glue = settings.validate()?;
+                Ok(())
+            }
+            EditorCommand::SetGlueBrushMode(mode) => {
+                self.modeling.tools.glue_brush_mode = mode;
+                Ok(())
+            }
+            EditorCommand::SetBrushMode(mode) => {
+                if self.modeling.tools.brush_mode != mode {
+                    if self.modeling.tools.cancel(&mut self.document) {
+                        self.invalidate_scene();
+                    }
+                    self.modeling.tools.brush_mode = mode;
+                }
+                Ok(())
+            }
+            EditorCommand::SetBrushSelectionSize(diameter) => {
+                self.modeling
+                    .tools
+                    .brushes
+                    .selection
+                    .set_diameter(diameter)?;
+                Ok(())
+            }
+            EditorCommand::ToggleDeformers => {
+                self.modeling.tools.deformer_visibility.all =
+                    !self.modeling.tools.deformer_visibility.all;
+                Ok(())
+            }
+            EditorCommand::ToggleAncestorDeformers => {
+                self.modeling.tools.deformer_visibility.ancestors =
+                    !self.modeling.tools.deformer_visibility.ancestors;
+                Ok(())
+            }
+            EditorCommand::ToggleOriginalPoints => {
+                self.modeling.tools.cancel(&mut self.document);
+                self.modeling.tools.original_points = !self.modeling.tools.original_points;
+                self.modeling.tools.clear_selection();
+                self.invalidate_scene();
+                Ok(())
+            }
+            EditorCommand::ToggleWarpWhole => {
+                self.modeling.tools.cancel(&mut self.document);
+                self.modeling.tools.warp_frames.clear();
+                self.modeling.tools.warp_whole = !self.modeling.tools.warp_whole;
+                Ok(())
+            }
+            EditorCommand::ToggleDeformerGrid => {
+                self.modeling.tools.deformer_grid = !self.modeling.tools.deformer_grid;
+                Ok(())
+            }
+            _ => unreachable!("only tool commands reach modeling tool dispatch"),
+        }
+    }
+
     pub fn scene(&mut self) -> Result<(SceneSnapshot, Arc<CanvasScene>)> {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.scene");

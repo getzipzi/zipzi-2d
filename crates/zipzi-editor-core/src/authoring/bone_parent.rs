@@ -104,9 +104,7 @@ impl Document {
         &mut self,
         plan: &BoneReparentPlan,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+        let receipt = self.publish_preview(plan)?;
         self.context.reconcile(&self.object_index());
         let mut result = self.authoring_result(receipt);
         result.suggested_selection = vec![plan.outcome.bone.clone()];
@@ -171,8 +169,7 @@ impl crate::Editor {
             .execute_authoring(|document| {
                 document.ensure_authoring_idle()?;
                 let plan = EditPreview::prepare(&document.session, label, None, apply)?;
-                let receipt = plan.publish(&mut document.session)?;
-                document.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+                let receipt = document.publish_preview(&plan)?;
                 document.context.reconcile(&document.object_index());
                 let mut result = document.authoring_result(receipt);
                 if let Some(id) = &plan.outcome {

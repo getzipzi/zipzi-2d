@@ -199,6 +199,8 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 ### 7. 用 `DocumentEffect`、`CommandPolicy` 与 `publish_preview` 统一命令/发布/失效编排
 
+命令准入与编辑意图已集中到穷举策略。属性、手势以及常规作者工具共用回执消费，Runtime 混合批次、Undo/Redo、显示色与锁定均有回归覆盖。Core、边界与集成门共 887 项通过，其中混合批次同时验证了网格标签、动作键值及对应的失效域。
+
 [session.rs](../../crates/zipzi-editor-core/src/session.rs#L222)（581 行 `execute_with_parameter_revision`）与 [workspace.rs](../../crates/zipzi-editor-core/src/workspace.rs#L346) 在执行命令前靠 11–12 组分散的 `matches!(&command, ...)` 和布尔标志猜测副作用，约 14 个纯工具开关在 `match` 中途早退绕过收尾逻辑。`authoring/` 下 ~15 个复制粘贴的 `execute_*` 适配器已出现行为漂移：[bone_parent.rs](../../crates/zipzi-editor-core/src/authoring/bone_parent.rs#L103) 与 [constraints.rs](../../crates/zipzi-editor-core/src/authoring/constraints.rs#L356) 漏清 `pristine_blank = None`；[binding.rs](../../crates/zipzi-editor-core/src/authoring/binding.rs#L75) 漏调 `ensure_authoring_idle()`；7 处 `execute_*` 传 `before = None` 放弃增量刷新。
 
 此外，[publication.rs](../../crates/zipzi-editor-core/src/authoring/publication.rs#L437) 手工维护 `ALL_RECORD_DOMAINS`/`ALL_CONTENT_ROOTS` 数组，[edits.rs](../../crates/zipzi-editor-core/src/document/edits.rs#L606) 用负向字段排除判断 `only_locks`（已漏掉 `display_color`），新增域或字段会静默破坏失效逻辑；[edits.rs](../../crates/zipzi-editor-core/src/document/edits.rs#L385) 的 `finish_edit` 在 `commit_to` 成功前就调用 `invalidate_projection`，提交失败且草稿仍活跃时会导致缓存被提前撕毁。

@@ -5,24 +5,24 @@ use zipzi_contract::authoring::SceneContentCapabilities;
 use zipzi_contract::document::SceneContentEdit;
 use zipzi_contract::document::SceneContentTarget;
 use zipzi_contract::document::SceneContentValue;
-#[derive(Debug, Clone)]
-pub struct SceneContentAuthoringCapabilities {
-    pub domain: SceneContentCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type SceneContentAuthoringCapabilities = super::SessionCapabilities<SceneContentCapabilities>;
 impl Document {
     pub fn scene_content_capabilities(
         &self,
         object: &ObjectRef,
     ) -> Result<SceneContentAuthoringCapabilities> {
-        let kind = match object.kind {
-            ObjectKind::Mesh => zipzi_contract::authoring::ObjectKind::Mesh,
-            ObjectKind::Deformer => zipzi_contract::authoring::ObjectKind::Transform,
-            ObjectKind::Glue => zipzi_contract::authoring::ObjectKind::Glue,
-            ObjectKind::GlueVertexPair => zipzi_contract::authoring::ObjectKind::GlueVertexPair,
-            ObjectKind::Offscreen => zipzi_contract::authoring::ObjectKind::Offscreen,
-            _ => anyhow::bail!("Expected a content owner"),
-        };
+        anyhow::ensure!(
+            matches!(
+                object.kind,
+                ObjectKind::Mesh
+                    | ObjectKind::Deformer
+                    | ObjectKind::Glue
+                    | ObjectKind::GlueVertexPair
+                    | ObjectKind::Offscreen
+            ),
+            "Expected a content owner"
+        );
+        let kind = object.kind.sdk_kind().unwrap();
         Ok(SceneContentAuthoringCapabilities {
             domain: self.model().scene_content_capabilities(kind, &object.id)?,
             session_reason: self
@@ -40,19 +40,9 @@ impl Document {
             zipzi_contract::document::SceneContentValue,
         )>,
     > {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured
-            .snapshot
-            .document()
-            .scene_content_value(owner, &target)?;
-        Ok(crate::FieldCapture {
-            source,
-            id: owner.into(),
-            owner: None,
-            value: (target, value),
+        self.capture_field(|document| {
+            let value = document.scene_content_value(owner, &target)?;
+            Ok((owner.into(), None, (target, value)))
         })
     }
     pub fn plan_scene_content_patch(
@@ -99,11 +89,8 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<zipzi_core::state::SceneContentOutcome>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
+        let receipt = self.publish_preview(plan)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, None);
             self.context.reconcile(&self.object_index());
         }
         Ok(self.authoring_result(receipt).with_preview(plan))

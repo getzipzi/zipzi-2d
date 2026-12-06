@@ -544,17 +544,14 @@ impl Document {
         anyhow::ensure!(!name.is_empty(), "Object name is required");
         let (part, parent) = self.bone_placement(projection, selection)?;
         let model = self.model();
-        let mut display_name = name.to_owned();
-        if let Some(rig) = model.rig() {
-            let names: std::collections::HashSet<_> =
-                rig.bones.iter().map(|b| b.name.as_str()).collect();
-            for i in 2.. {
-                if !names.contains(display_name.as_str()) {
-                    break;
-                }
-                display_name = format!("{name} {i}");
-            }
-        }
+        let display_name = model.rig().map_or_else(
+            || name.to_owned(),
+            |rig| {
+                let names: std::collections::HashSet<_> =
+                    rig.bones.iter().map(|b| b.name.as_str()).collect();
+                unique_name(name, |candidate| names.contains(candidate))
+            },
+        );
         let origin = empty_origin.unwrap_or_default();
         let setup = match &parent {
             Some((_, length)) => zipzi_core::skeleton::BoneLocal {
@@ -836,16 +833,7 @@ impl Document {
             })
             .map(|info| info.name.as_str())
             .collect();
-        if !names.contains(name) {
-            return Ok(name.to_owned());
-        }
-        for suffix in 2.. {
-            let candidate = format!("{name} {suffix}");
-            if !names.contains(candidate.as_str()) {
-                return Ok(candidate);
-            }
-        }
-        unreachable!()
+        Ok(unique_name(name, |candidate| names.contains(candidate)))
     }
 
     // `after_selection` distinguishes sibling insertion from container append.
@@ -927,10 +915,7 @@ impl Document {
     ) -> anyhow::Result<OperationResult> {
         match &plan.plan {
             CreationPlan::Object(plan) => {
-                self.ensure_authoring_idle()?;
-                let receipt = plan.publish(&mut self.session)?;
-                self.pristine_blank = None;
-                self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+                let receipt = self.publish_preview(plan)?;
                 self.context.reconcile(&self.object_index());
                 let mut result = self.authoring_result(receipt);
                 result.suggested_selection = vec![plan.outcome.clone()];

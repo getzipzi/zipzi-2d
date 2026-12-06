@@ -146,23 +146,191 @@ pub enum EditorCommand {
     Redo,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct CommandPolicy {
+    pub effect: CommandEffect,
+    pub requires_active_document: bool,
+    pub available_in_animation: bool,
+    pub preserves_manual_mesh: bool,
+    pub preserves_idle_gesture: bool,
+    pub clears_bone_chain: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommandEffect {
+    Authoring,
+    Property {
+        reusable_geometry: bool,
+        display_color: bool,
+    },
+    Selection,
+    Context,
+    Visibility,
+    Locks,
+    AppearancePreview,
+    PosePreview,
+    ParameterPreview,
+    Finish,
+    Cancel,
+    History,
+    Tool,
+}
+
 impl EditorCommand {
-    pub(crate) fn preserves_manual_mesh(&self) -> bool {
-        matches!(
-            self,
-            Self::GenerateMeshGrid { .. }
-                | Self::ApplyMeshGeneration(_)
-                | Self::SetMeshConstraint { .. }
-                | Self::ToggleDeformers
-                | Self::ToggleAncestorDeformers
-                | Self::ToggleDeformerGrid
-                | Self::ToggleWarpWhole
-                | Self::ToggleOriginalPoints
-                | Self::FinishEdit
-                | Self::CancelEdit
-                | Self::Undo
-                | Self::Redo
-        )
+    /// One policy for workspace admission, live-edit ownership and presentation.
+    pub(crate) fn policy(&self) -> CommandPolicy {
+        use self::EditorCommand::*;
+        use crate::ObjectKind as K;
+        use CommandEffect as E;
+
+        const MODELING: CommandPolicy = CommandPolicy {
+            effect: E::Authoring,
+            requires_active_document: false,
+            available_in_animation: false,
+            preserves_manual_mesh: false,
+            preserves_idle_gesture: false,
+            clears_bone_chain: false,
+        };
+        const ACTIVE: CommandPolicy = CommandPolicy {
+            requires_active_document: true,
+            ..MODELING
+        };
+        const SHARED_ACTIVE: CommandPolicy = CommandPolicy {
+            available_in_animation: true,
+            ..ACTIVE
+        };
+        const MANUAL: CommandPolicy = CommandPolicy {
+            preserves_manual_mesh: true,
+            ..MODELING
+        };
+        const SHARED_MANUAL: CommandPolicy = CommandPolicy {
+            available_in_animation: true,
+            ..MANUAL
+        };
+        const TOOL: CommandPolicy = CommandPolicy {
+            effect: E::Tool,
+            ..MODELING
+        };
+
+        match self {
+            CreateParameter(_)
+            | CreateParameterChecked { .. }
+            | UpdateParameter { .. }
+            | DeleteParameter { .. }
+            | CreateParameterGroup { .. }
+            | UpdateParameterGroup { .. }
+            | DeleteParameterGroup { .. }
+            | EditRig { .. } => ACTIVE,
+            SetBoneSetup { .. } | SetSetupSkins { .. } | ReplacePhysics { .. } => SHARED_ACTIVE,
+            GenerateMeshGrid { .. } | ApplyMeshGeneration(_) => CommandPolicy {
+                preserves_manual_mesh: true,
+                ..ACTIVE
+            },
+            SetMeshConstraint { .. } => MANUAL,
+            SetObjectsLocked { .. } => CommandPolicy {
+                effect: E::Locks,
+                ..SHARED_ACTIVE
+            },
+            SetObjectVisible { .. } | SetObjectsVisible { .. } => CommandPolicy {
+                effect: E::Visibility,
+                ..SHARED_ACTIVE
+            },
+            SetObjectProperties { object, patch } => CommandPolicy {
+                effect: E::Property {
+                    reusable_geometry: patch.mesh_presentation_only(object.kind)
+                        || (matches!(object.kind, K::Mesh | K::Slot)
+                            && patch.preserves_structure()
+                            && patch.affects_draw_groups()),
+                    display_color: patch.preview_write()
+                        == Some(crate::property::PropertyWrite::DisplayColor),
+                },
+                available_in_animation: matches!(
+                    object.kind,
+                    K::Motion
+                        | K::MotionGroup
+                        | K::MotionRegistration
+                        | K::Expression
+                        | K::ExpressionEntry
+                        | K::PhysicsGroup
+                        | K::Physics
+                        | K::Pose
+                        | K::PoseGroup
+                        | K::PoseEntry
+                        | K::PoseLink
+                ) || (object.kind == K::Document
+                    && patch.is_motion_effect_mapping()),
+                ..ACTIVE
+            },
+            SetObjectProperty { .. }
+            | EditSelectedParameterKeyforms { .. }
+            | ToggleWeightBinding
+            | UpdateWeightBindings
+            | AutoBoneWeights
+            | AdjustDeformer { .. }
+            | AdjustWarp { .. }
+            | WarpShape { .. }
+            | DeformerOriginal { .. } => MODELING,
+            SelectCanvasObjects(_) => CommandPolicy {
+                effect: E::Selection,
+                ..ACTIVE
+            },
+            Select(_) | SelectObjects(_) | SelectObject(_) | OpenBinding(_) | Navigate(_)
+            | NavigateBack => CommandPolicy {
+                effect: E::Selection,
+                ..MODELING
+            },
+            FocusParameter(_) | ToggleParameterLink { .. } => CommandPolicy {
+                effect: E::Context,
+                ..MODELING
+            },
+            SetPreviewParameter { .. } | SetPreviewParameters { .. } => CommandPolicy {
+                effect: E::ParameterPreview,
+                ..MODELING
+            },
+            PreviewKeyform { .. } => CommandPolicy {
+                effect: E::PosePreview,
+                ..MODELING
+            },
+            PreviewOpacity(_) | PreviewName(_) => CommandPolicy {
+                effect: E::AppearancePreview,
+                ..MODELING
+            },
+            FinishEdit => CommandPolicy {
+                effect: E::Finish,
+                ..SHARED_MANUAL
+            },
+            CancelEdit => CommandPolicy {
+                effect: E::Cancel,
+                ..SHARED_MANUAL
+            },
+            Undo | Redo => CommandPolicy {
+                effect: E::History,
+                ..SHARED_MANUAL
+            },
+            SetTool(_) => CommandPolicy {
+                clears_bone_chain: true,
+                ..TOOL
+            },
+            SetBoneWeightMode(_) => CommandPolicy {
+                preserves_idle_gesture: true,
+                ..TOOL
+            },
+            SetBrushSelectionSize(_)
+            | SetBrushSelectionSettings(_)
+            | SetBrushMode(_)
+            | SetBoneBrushSettings(_)
+            | SetWeightBone(_)
+            | SetGlueBrushSettings(_)
+            | SetGlueBrushMode(_) => TOOL,
+            ToggleDeformers
+            | ToggleAncestorDeformers
+            | ToggleDeformerGrid
+            | ToggleWarpWhole
+            | ToggleOriginalPoints => CommandPolicy {
+                effect: E::Tool,
+                ..MANUAL
+            },
+        }
     }
 }
 

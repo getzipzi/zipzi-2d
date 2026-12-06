@@ -4,6 +4,16 @@ use zipzi_core::document::MotionRegistration;
 use zipzi_core::state::{DocumentState, RecordChange, RecordDomain, RootDomain, WriteSet};
 
 impl Document {
+    pub(super) fn publish_preview<T>(
+        &mut self,
+        preview: &crate::EditPreview<T>,
+    ) -> Result<Publication> {
+        self.ensure_authoring_idle()?;
+        let receipt = preview.publish(&mut self.session)?;
+        self.consume_authoring_receipt(&receipt, Some(preview.baseline().document()));
+        Ok(receipt)
+    }
+
     pub(in crate::document) fn invalidate_expression_projection(&mut self) {
         self.invalidate_projection(false);
         self.animation_catalog.get_mut().unwrap().take();
@@ -20,15 +30,6 @@ impl Document {
         });
     }
 
-    pub(in crate::document) fn writes_only_editor_state(writes: &WriteSet) -> bool {
-        writes.root_changed(RootDomain::EditorState)
-            && !writes.animation_inputs_changed()
-            && writes.records().is_empty()
-            && !writes.setup_changed()
-            && !ALL_RECORD_DOMAINS.iter().any(|d| writes.order_changed(*d))
-            && !ALL_CONTENT_ROOTS.iter().any(|d| writes.root_changed(*d))
-    }
-
     /// Published writes are the shared input for native edits, history and
     /// remote clients. They describe persistent records, not obsolete field logs.
     pub(in crate::document) fn consume_authoring_receipt(
@@ -39,27 +40,38 @@ impl Document {
         if receipt.kind == zipzi_sdk::PublicationKind::Unchanged {
             return;
         }
+        self.pristine_blank = None;
+        let after = self.session.document();
+        let cached = if before.is_none() && receipt.content == after.content_id() {
+            self.projections.published_model_before(receipt.version)
+        } else {
+            None
+        };
+        let effect = DocumentEffect::from_publication(receipt, before.or(cached.as_ref()), &after);
+        self.record_document_effect(effect);
         if receipt.kind == zipzi_sdk::PublicationKind::Replace {
             self.animation_catalog.get_mut().unwrap().take();
             self.after_history(true);
             return;
         }
         let writes = &receipt.writes;
-        if Self::writes_only_editor_state(writes) {
+        if writes.only_editor_state_changed() {
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();
             return;
         }
-        let after = self.session.document();
+        let before = before.or(cached.as_ref());
         let rig_topology_changed =
             before.is_none_or(|old| old.canvas_topology_id() != after.canvas_topology_id());
-        let scene = writes.records().iter().any(|r| match r.domain {
+        let scene = writes.records().iter().any(|record| match record.domain {
             RecordDomain::Mesh | RecordDomain::Slot | RecordDomain::Bone => rig_topology_changed,
+            RecordDomain::Part => before
+                .and_then(|old| old.part(&record.id))
+                .zip(after.part(&record.id))
+                .is_none_or(|(old, new)| old.name != new.name || old.parent_id != new.parent_id),
             domain => scene_record(domain),
         }) || writes.order_changed(RecordDomain::Bone)
-            || ALL_RECORD_DOMAINS
-                .iter()
-                .any(|d| scene_record(*d) && writes.order_changed(*d))
+            || writes.changed_orders().any(scene_record)
             || writes.root_changed(RootDomain::SkinSettings)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.root_changed(RootDomain::HierarchyOrder);
@@ -99,7 +111,7 @@ pub(in crate::document) fn keeps_hierarchy_trees(
     after: &DocumentState,
 ) -> bool {
     !writes.setup_changed()
-        && !ALL_CONTENT_ROOTS.iter().any(|r| writes.root_changed(*r))
+        && writes.changed_content_roots().next().is_none()
         && writes.records().iter().all(|record| match record.domain {
             RecordDomain::Mesh => before
                 .mesh(&record.id)
@@ -122,19 +134,11 @@ pub(in crate::document) fn refresh_index(
     before: &DocumentState,
     after: &DocumentState,
 ) -> bool {
-    if ALL_RECORD_DOMAINS
-        .iter()
-        .any(|domain| writes.order_changed(*domain))
-        || writes.root_changed(RootDomain::EditorState)
-    {
+    if writes.changed_orders().next().is_some() || writes.root_changed(RootDomain::EditorState) {
         return false;
     }
 
-    for root in ALL_CONTENT_ROOTS
-        .iter()
-        .copied()
-        .filter(|root| writes.root_changed(*root))
-    {
+    for root in writes.changed_content_roots() {
         if !refresh_root(index, root, before, after) {
             return false;
         }
@@ -421,58 +425,15 @@ fn same_motion_registrations(before: &[MotionRegistration], after: &[MotionRegis
         })
 }
 
-const ALL_RECORD_DOMAINS: &[RecordDomain] = &[
-    RecordDomain::Asset,
-    RecordDomain::Parameter,
-    RecordDomain::Part,
-    RecordDomain::Transform,
-    RecordDomain::Mesh,
-    RecordDomain::Binding,
-    RecordDomain::SceneBinding,
-    RecordDomain::BlendKeyTable,
-    RecordDomain::BlendConstraint,
-    RecordDomain::BlendBinding,
-    RecordDomain::Glue,
-    RecordDomain::Offscreen,
-    RecordDomain::Expression,
-    RecordDomain::Motion,
-    RecordDomain::Bone,
-    RecordDomain::Slot,
-    RecordDomain::Skin,
-    RecordDomain::SkeletalConstraint,
-    RecordDomain::DrawingGroup,
-];
-const ALL_CONTENT_ROOTS: &[RootDomain] = &[
-    RootDomain::SkinSettings,
-    RootDomain::DrawOrderGroups,
-    RootDomain::DisplayInfo,
-    RootDomain::HierarchyOrder,
-    RootDomain::MotionGroups,
-    RootDomain::MotionRoots,
-    RootDomain::Pose,
-    RootDomain::Physics,
-    RootDomain::MissingAttachments,
-    RootDomain::Model3Settings,
-    RootDomain::PackageAttachments,
-];
 fn scene_record(domain: RecordDomain) -> bool {
-    matches!(
-        domain,
-        RecordDomain::Mesh
-            | RecordDomain::Part
-            | RecordDomain::Transform
-            | RecordDomain::Binding
-            | RecordDomain::SceneBinding
-            | RecordDomain::BlendBinding
-            | RecordDomain::BlendKeyTable
-            | RecordDomain::BlendConstraint
-            | RecordDomain::Glue
-            | RecordDomain::Offscreen
-            | RecordDomain::Slot
-            | RecordDomain::Skin
-            | RecordDomain::SkeletalConstraint
-            | RecordDomain::DrawingGroup
-    )
+    use RecordDomain::*;
+    match domain {
+        Mesh | Part | Transform | Binding | SceneBinding | BlendBinding | BlendKeyTable
+        | BlendConstraint | Glue | Offscreen | Slot | Skin | SkeletalConstraint | DrawingGroup => {
+            true
+        }
+        Asset | Parameter | Expression | Motion | Bone => false,
+    }
 }
 
 #[cfg(test)]

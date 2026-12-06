@@ -4,11 +4,8 @@ use anyhow::Result;
 use zipzi_contract::document::DocumentAuthoringEdit;
 use zipzi_contract::document::ResourceEdit;
 
-#[derive(Debug, Clone)]
-pub struct ResourceAuthoringCapabilities {
-    pub domain: zipzi_contract::authoring::ResourceCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type ResourceAuthoringCapabilities =
+    super::SessionCapabilities<zipzi_contract::authoring::ResourceCapabilities>;
 #[derive(Debug, Clone)]
 pub struct TextureInfo {
     pub asset: zipzi_core::state::AssetRecord,
@@ -178,21 +175,12 @@ impl Document {
         id: &str,
     ) -> Result<crate::FieldCapture<zipzi_core::state::AssetRecord>> {
         self.ensure_authoring_idle()?;
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured
-            .snapshot
-            .document()
-            .asset(id)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("Texture no longer exists"))?;
-        Ok(crate::FieldCapture {
-            source,
-            id: id.into(),
-            owner: None,
-            value,
+        self.capture_field(|document| {
+            let value = document
+                .asset(id)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("Texture no longer exists"))?;
+            Ok((id.into(), None, value))
         })
     }
 
@@ -216,21 +204,12 @@ impl Document {
         id: &str,
     ) -> Result<crate::FieldCapture<zipzi_core::document::PackageAttachment>> {
         self.ensure_authoring_idle()?;
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured
-            .snapshot
-            .document()
-            .attachment(id)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("Attachment no longer exists"))?;
-        Ok(crate::FieldCapture {
-            source,
-            id: id.into(),
-            owner: None,
-            value,
+        self.capture_field(|document| {
+            let value = document
+                .attachment(id)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("Attachment no longer exists"))?;
+            Ok((id.into(), None, value))
         })
     }
     pub fn replace_attachment_content(
@@ -267,25 +246,14 @@ impl Document {
         &mut self,
         p: &crate::EditPreview<zipzi_core::state::DocumentOutcome>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = p.publish(&mut self.session)?;
-        Ok(self.resource_operation_result(receipt, Some(p.baseline().document())))
+        let receipt = self.publish_preview(p)?;
+        Ok(self.authoring_result(receipt))
     }
     pub fn document_field_address(
         &self,
         f: zipzi_contract::document::DocumentField,
     ) -> Result<crate::FieldCapture<zipzi_contract::document::DocumentValue>> {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured.snapshot.document().document_value(f)?;
-        Ok(crate::FieldCapture {
-            source,
-            id: captured.snapshot.document().id().into(),
-            owner: None,
-            value,
-        })
+        self.capture_field(|document| Ok((document.id().into(), None, document.document_value(f)?)))
     }
     pub fn plan_document_field_patch(
         &self,
@@ -310,10 +278,7 @@ impl Document {
         receipt: zipzi_sdk::Publication,
         before: Option<&zipzi_core::state::DocumentState>,
     ) -> OperationResult {
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, before);
-        }
+        self.consume_authoring_receipt(&receipt, before);
         self.authoring_result(receipt)
     }
 }

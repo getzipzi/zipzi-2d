@@ -5,11 +5,7 @@ use zipzi_contract::authoring::PoseCapabilities;
 use zipzi_contract::document::PoseEdit;
 use zipzi_contract::document::PoseFields;
 
-#[derive(Debug, Clone)]
-pub struct PoseAuthoringCapabilities {
-    pub domain: PoseCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type PoseAuthoringCapabilities = super::SessionCapabilities<PoseCapabilities>;
 impl Document {
     pub fn pose_authoring_capabilities(
         &self,
@@ -46,29 +42,15 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
-        }
+        let receipt = self.publish_preview(plan)?;
         Ok(self.authoring_result(receipt).with_preview(plan))
     }
     pub fn pose_field_address(&self, id: &str) -> Result<crate::FieldCapture<PoseFields>> {
-        let source = self.session.sourced_snapshot();
-        let value = source
-            .snapshot
-            .document()
-            .pose_fields(id)
-            .ok_or_else(|| zipzi_sdk::Status::error("MISSING_POSE_OBJECT", id))?;
-        Ok(FieldCapture {
-            source: match source.source {
-                zipzi_sdk::QuerySource::Published(v) => v,
-                _ => unreachable!(),
-            },
-            id: id.into(),
-            owner: None,
-            value,
+        self.capture_field(|document| {
+            let value = document
+                .pose_fields(id)
+                .ok_or_else(|| zipzi_sdk::Status::error("MISSING_POSE_OBJECT", id))?;
+            Ok((id.into(), None, value))
         })
     }
     pub fn plan_pose_field_patch(

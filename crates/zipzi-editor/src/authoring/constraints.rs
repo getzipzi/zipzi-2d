@@ -469,21 +469,13 @@ impl EditorView {
             || label.to_string(),
             |bone| format!("{} {}", bone.name, label),
         );
-        let name = (1..)
-            .map(|n| {
-                if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{base} {n}")
-                }
+        let name = zipzi_editor_core::unique_name(&base, |candidate| {
+            model.skeletal_constraint_order().iter().any(|id| {
+                model
+                    .skeletal_constraint(id)
+                    .is_some_and(|constraint| constraint.name == candidate)
             })
-            .find(|s| {
-                !model
-                    .skeletal_constraint_order()
-                    .iter()
-                    .any(|id| model.skeletal_constraint(id).is_some_and(|c| &c.name == s))
-            })
-            .unwrap();
+        });
         let record = RigConstraint {
             id: uuid::Uuid::new_v4().to_string(),
             name,

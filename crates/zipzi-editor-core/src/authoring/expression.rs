@@ -40,29 +40,18 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        self.expression_operation_result(receipt, plan.baseline().document())
-            .map(|result| result.with_preview(plan))
+        let receipt = self.publish_preview(plan)?;
+        Ok(self.authoring_result(receipt).with_preview(plan))
     }
     pub fn expression_entry_address(
         &self,
         id: &str,
     ) -> Result<crate::FieldCapture<ExpressionEntryFields>> {
-        let source = self.session.sourced_snapshot();
-        let (owner, entry) = source
-            .snapshot
-            .document()
-            .expression_entry(id)
-            .ok_or_else(|| zipzi_sdk::Status::error("MISSING_EXPRESSION_ENTRY", id))?;
-        Ok(FieldCapture {
-            source: match source.source {
-                zipzi_sdk::QuerySource::Published(v) => v,
-                _ => unreachable!(),
-            },
-            id: id.into(),
-            owner: Some(owner.id.clone()),
-            value: entry.into(),
+        self.capture_field(|document| {
+            let (owner, entry) = document
+                .expression_entry(id)
+                .ok_or_else(|| zipzi_sdk::Status::error("MISSING_EXPRESSION_ENTRY", id))?;
+            Ok((id.into(), Some(owner.id.clone()), entry.into()))
         })
     }
     pub fn begin_expression_entry_edit(
@@ -217,18 +206,8 @@ impl Document {
                 self.refresh_expression_index(draft, &after, &owner);
             }
         }
-        self.expression_operation_result(result?, &before)
-    }
-
-    fn expression_operation_result(
-        &mut self,
-        receipt: zipzi_sdk::Publication,
-        before: &zipzi_core::state::DocumentState,
-    ) -> Result<OperationResult> {
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, Some(before));
-        }
+        let receipt = result?;
+        self.consume_authoring_receipt(&receipt, Some(&before));
         Ok(self.authoring_result(receipt))
     }
 }

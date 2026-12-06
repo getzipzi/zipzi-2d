@@ -350,7 +350,8 @@ impl Editor {
     }
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
-        if matches!(command, EditorCommand::SetTool(_))
+        let policy = command.policy();
+        if policy.clears_bone_chain
             && self
                 .bone_chain
                 .as_ref()
@@ -360,51 +361,16 @@ impl Editor {
         }
         ensure!(
             self.entry(id)?.context == crate::EditingContext::Modeling
-                || matches!(
-                    command,
-                    EditorCommand::Undo
-                        | EditorCommand::SetObjectVisible { .. }
-                        | EditorCommand::SetObjectsVisible { .. }
-                        | EditorCommand::SetObjectsLocked { .. }
-                        | EditorCommand::ReplacePhysics { .. }
-                        | EditorCommand::SetBoneSetup { .. }
-                        | EditorCommand::SetSetupSkins { .. }
-                        | EditorCommand::Redo
-                        | EditorCommand::FinishEdit
-                        | EditorCommand::CancelEdit
-                )
-                || matches!(&command, EditorCommand::SetObjectProperties { object, patch }
-                    if matches!(object.kind, crate::ObjectKind::Motion | crate::ObjectKind::MotionGroup | crate::ObjectKind::MotionRegistration | crate::ObjectKind::Expression | crate::ObjectKind::ExpressionEntry | crate::ObjectKind::PhysicsGroup | crate::ObjectKind::Physics | crate::ObjectKind::Pose | crate::ObjectKind::PoseGroup | crate::ObjectKind::PoseEntry | crate::ObjectKind::PoseLink)
-                        || (object.kind == crate::ObjectKind::Document && patch.is_motion_effect_mapping())),
+                || policy.available_in_animation,
             "Modeling commands are unavailable in Animation"
         );
-        if matches!(
-            &command,
-            EditorCommand::CreateParameter(_)
-                | EditorCommand::ReplacePhysics { .. }
-                | EditorCommand::SetBoneSetup { .. }
-                | EditorCommand::SetSetupSkins { .. }
-                | EditorCommand::EditRig { .. }
-                | EditorCommand::GenerateMeshGrid { .. }
-                | EditorCommand::ApplyMeshGeneration(_)
-                | EditorCommand::CreateParameterChecked { .. }
-                | EditorCommand::UpdateParameter { .. }
-                | EditorCommand::DeleteParameter { .. }
-                | EditorCommand::CreateParameterGroup { .. }
-                | EditorCommand::UpdateParameterGroup { .. }
-                | EditorCommand::DeleteParameterGroup { .. }
-                | EditorCommand::SetObjectsLocked { .. }
-                | EditorCommand::SetObjectVisible { .. }
-                | EditorCommand::SetObjectsVisible { .. }
-                | EditorCommand::SetObjectProperties { .. }
-                | EditorCommand::SelectCanvasObjects(_)
-        ) {
+        if policy.requires_active_document {
             ensure!(
                 self.active == Some(id) && !self.exiting(),
                 "Document has changed"
             );
         }
-        let result = if matches!(command, EditorCommand::Undo | EditorCommand::Redo)
+        let result = if policy.effect == crate::editor::CommandEffect::History
             && self.bone_chain.as_ref().is_some_and(|chain| {
                 chain.document == id
                     && self

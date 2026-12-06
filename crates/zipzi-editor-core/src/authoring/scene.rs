@@ -6,25 +6,25 @@ use zipzi_contract::document::SceneEdit;
 use zipzi_contract::document::SceneField;
 use zipzi_contract::document::SceneFieldValue;
 
-#[derive(Debug, Clone)]
-pub struct SceneAuthoringCapabilities {
-    pub domain: SceneCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type SceneAuthoringCapabilities = super::SessionCapabilities<SceneCapabilities>;
 
 impl Document {
     pub fn scene_authoring_capabilities(
         &self,
         object: &ObjectRef,
     ) -> Result<SceneAuthoringCapabilities> {
-        let kind = match object.kind {
-            ObjectKind::Mesh => zipzi_contract::authoring::ObjectKind::Mesh,
-            ObjectKind::Deformer => zipzi_contract::authoring::ObjectKind::Transform,
-            ObjectKind::Offscreen => zipzi_contract::authoring::ObjectKind::Offscreen,
-            ObjectKind::Glue => zipzi_contract::authoring::ObjectKind::Glue,
-            ObjectKind::DrawOrderGroup => zipzi_contract::authoring::ObjectKind::DrawOrderGroup,
-            _ => anyhow::bail!("Expected a scene object or drawing group"),
-        };
+        anyhow::ensure!(
+            matches!(
+                object.kind,
+                ObjectKind::Mesh
+                    | ObjectKind::Deformer
+                    | ObjectKind::Offscreen
+                    | ObjectKind::Glue
+                    | ObjectKind::DrawOrderGroup
+            ),
+            "Expected a scene object or drawing group"
+        );
+        let kind = object.kind.sdk_kind().unwrap();
         Ok(SceneAuthoringCapabilities {
             domain: self.model().scene_capabilities(kind, &object.id)?,
             session_reason: self
@@ -37,31 +37,12 @@ impl Document {
         id: &str,
         field: SceneField,
     ) -> Result<crate::FieldCapture<zipzi_contract::document::SceneFieldValue>> {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let value = captured.snapshot.document().scene_field(id, field)?;
-        Ok(crate::FieldCapture {
-            source,
-            id: id.into(),
-            owner: None,
-            value,
-        })
+        self.capture_field(|document| Ok((id.into(), None, document.scene_field(id, field)?)))
     }
     pub fn drawing_group_address(&self, owner: &str) -> Result<crate::FieldCapture<[i32; 2]>> {
-        let captured = self.session.sourced_snapshot();
-        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
-            unreachable!()
-        };
-        let document = captured.snapshot.document();
-        let owner = if owner == document.id() { "" } else { owner };
-        let value = document.drawing_group_range(owner)?;
-        Ok(crate::FieldCapture {
-            source,
-            id: owner.into(),
-            owner: None,
-            value,
+        self.capture_field(|document| {
+            let owner = if owner == document.id() { "" } else { owner };
+            Ok((owner.into(), None, document.drawing_group_range(owner)?))
         })
     }
     pub fn plan_scene_field_patch(
@@ -131,11 +112,8 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<zipzi_core::state::SceneOutcome>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
+        let receipt = self.publish_preview(plan)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
             self.context.reconcile(&self.object_index());
         }
         Ok(self.authoring_result(receipt).with_preview(plan))

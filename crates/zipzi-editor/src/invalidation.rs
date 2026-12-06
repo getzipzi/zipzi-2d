@@ -8,6 +8,10 @@ enum Change {
     Document,
     Selection,
     Structure,
+    ObjectNames,
+    TreeState,
+    Appearance,
+    MotionChannels,
     PropertyValues,
     PosePreview,
     Workspace,
@@ -142,13 +146,41 @@ impl EditorInvalidation {
         {
             return true;
         }
+        if self.includes(ObjectNames) && !panel.is_viewport() {
+            return true;
+        }
+        if self.includes(TreeState)
+            && matches!(
+                panel,
+                PartsTree | Deformers | BoneTree | Constraints | DrawOrder | Properties
+            )
+        {
+            return true;
+        }
+        if self.includes(MotionChannels)
+            && matches!(
+                panel,
+                AnimationMotions
+                    | AnimationTimeline
+                    | AnimationExpressions
+                    | AnimationPhysics
+                    | AnimationPose
+                    | Properties
+                    | Parameters
+                    | DrawOrder
+            )
+        {
+            return true;
+        }
         match panel {
             PartsTree | Deformers | BoneTree | Skins | Constraints | Relations | BlendShapes
             | Glue | Pose | Resources | AnimationMotions | AnimationExpressions
             | AnimationPhysics => self.includes(PropertyValues),
             Properties | DrawOrder | Parameters | Keyforms | AnimationTimeline | AnimationPose
             | ModelingViewport | AnimationViewport => {
-                self.includes(PropertyValues) || self.includes(PosePreview)
+                self.includes(PropertyValues)
+                    || self.includes(PosePreview)
+                    || self.includes(Appearance)
             }
         }
     }
@@ -204,6 +236,9 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let document = self.editor.document();
+        let effect = document
+            .map(|doc| doc.take_document_effect())
+            .unwrap_or_default();
         let next = Revisions {
             document: self.editor.active_id(),
             editing: self.editor.editing_context_token(),
@@ -237,6 +272,22 @@ impl EditorView {
             scoped: None,
         };
         state.displayed = displayed;
+        use zipzi_editor_core::DocumentChange as ModelChange;
+        for (model, panel) in [
+            (ModelChange::Structure, Change::Structure),
+            (ModelChange::Names, Change::ObjectNames),
+            (ModelChange::Locks, Change::TreeState),
+            (ModelChange::Visibility, Change::TreeState),
+            (ModelChange::DisplayColor, Change::PropertyValues),
+            (ModelChange::Appearance, Change::Appearance),
+            (ModelChange::Pose, Change::PosePreview),
+            (ModelChange::MotionChannels, Change::MotionChannels),
+            (ModelChange::Full, Change::Document),
+        ] {
+            if effect.contains(model) {
+                event.insert(panel);
+            }
+        }
         if let Some(previous) = &state.revisions {
             for (changed, change) in [
                 (previous.document != next.document, Change::Document),
@@ -245,11 +296,12 @@ impl EditorView {
                     Change::Workspace,
                 ),
                 (
-                    previous.model != next.model || previous.tree != next.tree,
+                    effect.is_empty()
+                        && (previous.model != next.model || previous.tree != next.tree),
                     Change::Structure,
                 ),
                 (
-                    previous.properties != next.properties,
+                    effect.is_empty() && previous.properties != next.properties,
                     Change::PropertyValues,
                 ),
                 (previous.inspection != next.inspection, Change::Selection),

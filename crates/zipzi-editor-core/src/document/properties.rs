@@ -785,77 +785,16 @@ impl Document {
             }
             PreparedProperties::Draft(edit) => edit,
         };
-        let preserves_structure = patch.preserves_structure()
-            && (object.kind != ObjectKind::Parameter || {
-                let old = self
-                    .session
-                    .document()
-                    .parameter(&object.id)
-                    .unwrap()
-                    .clone();
-                let next = edit
-                    .candidate_document()
-                    .parameter(&object.id)
-                    .unwrap()
-                    .clone();
-                old.name == next.name && old.runtime_id == next.runtime_id
-            });
-        let input = self.published_at(edit.base_version());
         let before = self.session.document();
         let receipt = edit.commit_to(&mut self.session)?;
-        if matches!(
-            object.kind,
-            ObjectKind::Mesh
-                | ObjectKind::Bone
-                | ObjectKind::Slot
-                | ObjectKind::RigConstraint
-                | ObjectKind::Expression
-                | ObjectKind::ExpressionEntry
-                | ObjectKind::Motion
-                | ObjectKind::MotionGroup
-                | ObjectKind::MotionRegistration
-                | ObjectKind::PhysicsGroup
-                | ObjectKind::Physics
-                | ObjectKind::Pose
-                | ObjectKind::PoseGroup
-                | ObjectKind::PoseEntry
-                | ObjectKind::PoseLink
-        ) || receipt
-            .writes
-            .root_changed(zipzi_core::state::RootDomain::Model3Settings)
-            || receipt
-                .writes
-                .root_changed(zipzi_core::state::RootDomain::EditorState)
-        {
-            if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-                self.pristine_blank = None;
-                if object.kind == ObjectKind::Mesh {
-                    self.animation_input_revision = receipt.version.revision;
-                }
+        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
+            if object.kind == ObjectKind::Mesh {
+                self.animation_input_revision = receipt.version.revision;
             }
             self.consume_authoring_receipt(&receipt, Some(&before));
-            return Ok(());
-        }
-        self.session.acknowledge_receipts();
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-            self.invalidate_projection(!preserves_structure);
-            if preserves_structure
-                && let Some(input) = input
-                && let Some(after) = self.published_at(receipt.version)
-            {
-                self.refresh_property_index(
-                    input.snapshot.content_id(),
-                    &after,
-                    object,
-                    patch.affects_draw_groups(),
-                );
-            }
             if object.kind == ObjectKind::Parameter {
                 self.reconcile_parameter_preview()?;
             }
-            let index = self.object_index();
-            self.context.reconcile(&index);
         }
         Ok(())
     }

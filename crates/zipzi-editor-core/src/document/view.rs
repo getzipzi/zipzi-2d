@@ -83,6 +83,18 @@ impl DocumentProjections {
         self.object_index_builds.fetch_add(1, Ordering::Relaxed);
         Arc::new(ObjectIndex::build_from_previous(model, previous))
     }
+
+    pub(super) fn published_model_before(&self, version: Version) -> Option<DocumentState> {
+        let cached = self.objects.lock().unwrap();
+        let cached = cached.as_ref()?;
+        let QuerySource::Published(previous) = cached.source else {
+            return None;
+        };
+        (previous.session == version.session
+            && previous.generation == version.generation
+            && previous.revision.checked_add(1) == Some(version.revision))
+        .then(|| cached.model.clone())
+    }
 }
 
 impl Document {
@@ -269,12 +281,12 @@ impl DocumentView {
             return false;
         }
         let keep_trees = receipts.iter().all(|r| {
-            Document::writes_only_editor_state(&r.writes)
+            r.writes.only_editor_state_changed()
                 || authoring::keeps_hierarchy_trees(&r.writes, &cached.model, self.model())
         });
         let previous = keep_trees.then(|| cached.index.clone());
         for receipt in receipts {
-            if Document::writes_only_editor_state(&receipt.writes) {
+            if receipt.writes.only_editor_state_changed() {
                 continue;
             }
             if !ObjectIndex::update_shared(&mut cached.index, |index| {

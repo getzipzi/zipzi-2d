@@ -137,6 +137,27 @@ pub struct FieldCapture<T> {
     pub value: T,
 }
 
+impl super::Document {
+    pub(super) fn capture_field<T>(
+        &self,
+        read: impl FnOnce(
+            &zipzi_core::state::DocumentState,
+        ) -> anyhow::Result<(String, Option<String>, T)>,
+    ) -> anyhow::Result<FieldCapture<T>> {
+        let captured = self.session.sourced_snapshot();
+        let zipzi_sdk::QuerySource::Published(source) = captured.source else {
+            unreachable!("field captures use a published source")
+        };
+        let (id, owner, value) = read(captured.snapshot.document())?;
+        Ok(FieldCapture {
+            source,
+            id,
+            owner,
+            value,
+        })
+    }
+}
+
 impl crate::OperationResult {
     /// Nested identities belong to shared roots in WriteSet. Derive native
     /// selection suggestions from just those touched roots and records; they

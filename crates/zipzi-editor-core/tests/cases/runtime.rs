@@ -934,8 +934,8 @@ fn r2_quit_waits_for_foreign_provisional_loads() -> anyhow::Result<()> {
 fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() -> anyhow::Result<()>
 {
     use zipzi_editor_core::{
-        AnimationPreviewMode, MotionSelection, TimelineChannelId, TimelineCommand, TimelineKeyRef,
-        WorkspaceKind,
+        AnimationPreviewMode, DocumentChange, MotionSelection, TimelineChannelId, TimelineCommand,
+        TimelineKeyRef, WorkspaceKind,
     };
     let (document, _assets) = crate::support::animation_document()?;
     let mut editor = crate::support::editor_from_document(document);
@@ -944,6 +944,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     let agent = host.write().register_client()?;
     host.write().attach(agent, session)?;
     let mesh = editor.document().unwrap().layers()[0].id.clone();
+    let original_name = editor.document().unwrap().layers()[0].name.clone();
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
@@ -975,6 +976,49 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     assert!(editor.sync_runtime()?);
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     assert_eq!(editor.document().unwrap().layers()[0].name, "Agent draft");
+    let effect = editor.document().unwrap().take_document_effect();
+    assert!(effect.contains(DocumentChange::Names));
+    assert!(effect.contains(DocumentChange::MotionChannels));
+    assert_eq!(
+        effect
+            .objects_changed(DocumentChange::Names)
+            .collect::<Vec<_>>(),
+        [mesh.as_str()]
+    );
+    assert_eq!(
+        effect
+            .objects_changed(DocumentChange::MotionChannels)
+            .collect::<Vec<_>>(),
+        [motion.clip_id.as_str()]
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(editor.document().unwrap().layers()[0].name, original_name);
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&motion.clip_id)
+            .unwrap()
+            .tracks[0]
+            .segments[0]
+            .end()
+            .value,
+        track.segments[0].end().value
+    );
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(editor.document().unwrap().layers()[0].name, "Agent draft");
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&motion.clip_id)
+            .unwrap()
+            .tracks[0]
+            .segments[0]
+            .end()
+            .value,
+        0.8
+    );
 
     let expected = version(&host, session);
     let obsolete = host.write().begin_draft(agent, expected)?;

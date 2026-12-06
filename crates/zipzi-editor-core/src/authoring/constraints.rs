@@ -359,8 +359,7 @@ impl crate::Editor {
                 doc.preview_revision() == pose_revision,
                 "The preview pose changed"
             );
-            let receipt = plan.publish(&mut doc.session)?;
-            doc.consume_authoring_receipt(&receipt, Some(plan.baseline().document()));
+            let receipt = doc.publish_preview(plan)?;
             doc.context.reconcile(&doc.object_index());
             let mut result = doc.authoring_result(receipt);
             if doc.object_index().get(&plan.outcome).is_some() {

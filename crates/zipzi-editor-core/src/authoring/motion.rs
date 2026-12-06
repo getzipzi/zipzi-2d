@@ -16,11 +16,8 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        Ok(self
-            .motion_operation_result(receipt, plan.baseline().document())
-            .with_preview(plan))
+        let receipt = self.publish_preview(plan)?;
+        Ok(self.authoring_result(receipt).with_preview(plan))
     }
     pub fn plan_attachment_authoring(
         &self,
@@ -38,22 +35,8 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.publish(&mut self.session)?;
-        Ok(self
-            .motion_operation_result(receipt, plan.baseline().document())
-            .with_preview(plan))
-    }
-    fn motion_operation_result(
-        &mut self,
-        receipt: zipzi_sdk::Publication,
-        before: &zipzi_core::state::DocumentState,
-    ) -> OperationResult {
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
-        self.consume_authoring_receipt(&receipt, Some(before));
-        self.authoring_result(receipt)
+        let receipt = self.publish_preview(plan)?;
+        Ok(self.authoring_result(receipt).with_preview(plan))
     }
 }
 

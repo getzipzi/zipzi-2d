@@ -58,12 +58,6 @@ impl AnimationDeletionPlan {
             || !self.blocked_by.is_empty()
     }
 }
-fn unique_name(base: &str, existing: Vec<&str>) -> String {
-    std::iter::once(base.to_owned())
-        .chain((2..).map(|i| format!("{base} {i}")))
-        .find(|s| !existing.contains(&s.as_str()))
-        .unwrap()
-}
 impl Document {
     fn motion_insertion(
         &self,
@@ -200,14 +194,13 @@ impl Document {
                         before,
                     });
                 }
-                let name = unique_name(
-                    &name,
+                let name = unique_name(&name, |candidate| {
                     model
                         .motion_order()
                         .iter()
                         .filter_map(|id| model.motion(id).map(|c| c.name.as_str()))
-                        .collect(),
-                );
+                        .any(|name| name == candidate)
+                });
                 (
                     MotionEdit::DuplicateClip {
                         source: clip,
@@ -231,14 +224,13 @@ impl Document {
                     .ok_or_else(|| anyhow::anyhow!("Missing motion group"))?;
                 ids.insert(at + 1, id.clone());
                 placement.push(MotionEdit::ReorderGroups { ids });
-                let name = unique_name(
-                    &name,
+                let name = unique_name(&name, |candidate| {
                     model
                         .motion_groups()
                         .iter()
                         .map(|g| g.name.as_str())
-                        .collect(),
-                );
+                        .any(|name| name == candidate)
+                });
                 (
                     MotionEdit::DuplicateGroup {
                         source: source.id.clone(),
@@ -260,16 +252,11 @@ impl Document {
         Ok(MotionCopyPlan { native, selection })
     }
     pub fn execute_motion_copy(&mut self, plan: &MotionCopyPlan) -> Result<OperationResult> {
-        self.ensure_authoring_idle()?;
-        let receipt = plan.native.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
         // This plan only adds identities and orders the library; existing Clip
         // content and registration overrides are unchanged. Native receipts may
         // mark sibling anchors modified, and copied tracks as evaluation inputs.
         let previous_input = self.animation_input_revision;
-        self.consume_authoring_receipt(&receipt, None);
+        let receipt = self.publish_preview(&plan.native)?;
         self.animation_input_revision = previous_input;
         Ok(self.authoring_result(receipt).with_preview(&plan.native))
     }
@@ -360,11 +347,7 @@ impl Document {
             plan.blocked_by.is_empty(),
             AuthoringPlanningError::new("OBJECT_REFERENCED")
         );
-        let receipt = plan.preview.publish(&mut self.session)?;
-        if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.pristine_blank = None;
-        }
-        self.consume_authoring_receipt(&receipt, None);
+        let receipt = self.publish_preview(&plan.preview)?;
         Ok(self.authoring_result(receipt).with_preview(&plan.preview))
     }
 }

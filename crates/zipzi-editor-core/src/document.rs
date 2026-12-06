@@ -224,6 +224,7 @@ pub struct Document {
     projection_revision: u64,
     animation_input_revision: u64,
     preview_revision: u64,
+    pending_effect: std::sync::Mutex<DocumentEffect>,
     projections: Arc<view::DocumentProjections>,
     authoring_capability_cache: std::sync::Mutex<authoring::AuthoringCapabilityCache>,
     pub(crate) animation_catalog: std::sync::Mutex<Option<(u64, Arc<crate::AnimationCatalog>)>>,
@@ -251,17 +252,17 @@ pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
-    CollectionTarget, EditPreview, ExpressionAuthoringCapabilities, ExpressionEntryEditToken,
-    FieldCapture, IkControlPosition, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
-    OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
-    OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
-    PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
-    PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
+    CollectionTarget, DocumentChange, DocumentEffect, EditPreview, ExpressionAuthoringCapabilities,
+    ExpressionEntryEditToken, FieldCapture, IkControlPosition, MotionCopyKind, MotionCopyPlan,
+    ObjectAuthoringCapabilities, OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture,
+    OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
+    PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,
+    PaletteProjection, PaletteReparentCapture, PaletteReparentPlan, ParameterKeyformAction,
     PhysicsAuthoringCapabilities, PhysicsChannelAction, PoseAuthoringCapabilities,
     ReferenceAuthoringCapabilities, ResourceAuthoringCapabilities, SceneAuthoringCapabilities,
     SceneContentAuthoringCapabilities, SceneObjectCreationPlan, SceneObjectType,
     SkeletalConstraintPlan, TextureInfo, TreeDeletionCancellation, TreeDeletionCompletion,
-    TreeDeletionPlan, TreeDeletionTask,
+    TreeDeletionPlan, TreeDeletionTask, unique_name,
 };
 mod weight_binding;
 pub(crate) use weight_binding::WeightBindingEdit;
@@ -291,6 +292,7 @@ impl Document {
                 self.refresh_textures()?;
                 self.reconcile_parameter_preview()?;
                 self.after_history(true);
+                self.record_document_effect(DocumentEffect::full());
                 self.session.refresh_metadata()?;
                 self.session.take_management_changed();
                 return Ok(true);
@@ -313,6 +315,18 @@ impl Document {
         let management_changed = self.session.take_management_changed();
         Ok(changed || management_changed)
     }
+    pub fn take_document_effect(&self) -> DocumentEffect {
+        std::mem::take(&mut *self.pending_effect.lock().unwrap())
+    }
+
+    pub fn document_effect_is_only(&self, change: DocumentChange) -> bool {
+        self.pending_effect.lock().unwrap().only(change)
+    }
+
+    fn record_document_effect(&mut self, effect: DocumentEffect) {
+        self.pending_effect.get_mut().unwrap().merge(effect);
+    }
+
     pub(crate) fn set_import_name(&mut self, name: Option<String>) {
         self.import_name = name;
     }
@@ -541,6 +555,7 @@ impl Document {
             context: crate::PanelContext::default(),
             projection_revision: 1,
             preview_revision: 0,
+            pending_effect: Default::default(),
             projections: Arc::new(view::DocumentProjections::new(captured, projection)),
             authoring_capability_cache: Default::default(),
             animation_catalog: std::sync::Mutex::new(None),

@@ -34,8 +34,11 @@ mod animation_management;
 pub use animation_management::{
     AnimationDeletionPlan, AnimationRemoval, MotionCopyKind, MotionCopyPlan,
 };
+#[path = "authoring/effects.rs"]
+mod effects;
 #[path = "authoring/publication.rs"]
 mod publication;
+pub use effects::{DocumentChange, DocumentEffect};
 pub(super) use publication::{keeps_hierarchy_trees, refresh_index};
 
 /// Identifies one editor-owned gesture. Cancel/finish permanently retires it.
@@ -50,11 +53,15 @@ pub struct OperationResult {
 }
 
 #[derive(Debug, Clone)]
-pub struct ExpressionAuthoringCapabilities {
-    pub domain: zipzi_contract::authoring::ExpressionCapabilities,
+pub struct SessionCapabilities<T> {
+    pub domain: T,
     /// Editor-only conditions remain separate from SDK domain reasons.
     pub session_reason: Option<AuthoringSessionReason>,
 }
+
+pub type ExpressionAuthoringCapabilities =
+    SessionCapabilities<zipzi_contract::authoring::ExpressionCapabilities>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthoringSessionReason {
     CandidateActive,
@@ -74,11 +81,8 @@ mod motion;
 #[path = "authoring/physics.rs"]
 mod physics;
 pub use business::{BusinessAction, BusinessDestination, BusinessPlan};
-#[derive(Debug, Clone)]
-pub struct PhysicsAuthoringCapabilities {
-    pub domain: zipzi_contract::authoring::PhysicsCapabilities,
-    pub session_reason: Option<AuthoringSessionReason>,
-}
+pub type PhysicsAuthoringCapabilities =
+    SessionCapabilities<zipzi_contract::authoring::PhysicsCapabilities>;
 
 #[path = "authoring/pose.rs"]
 mod pose;
@@ -109,6 +113,14 @@ pub use references::ReferenceAuthoringCapabilities;
 mod resources;
 
 pub use resources::{ResourceAuthoringCapabilities, TextureInfo};
+
+/// Choose the first available label using the collection's existing naming policy.
+pub fn unique_name(base: &str, mut is_used: impl FnMut(&str) -> bool) -> String {
+    std::iter::once(base.to_owned())
+        .chain((2..).map(|suffix| format!("{base} {suffix}")))
+        .find(|name| !is_used(name))
+        .expect("a finite collection always has an available suffix")
+}
 
 impl Document {
     pub(super) fn ensure_authoring_idle(&self) -> anyhow::Result<()> {
