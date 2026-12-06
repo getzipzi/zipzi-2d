@@ -63,7 +63,7 @@ impl DetailRow {
 
 pub(super) struct DetailSource {
     pub dependencies: Vec<Option<String>>,
-    pub build: fn(&Editor, Option<&PropertyTarget>) -> Vec<DetailRow>,
+    pub build: fn(&Editor, Option<&InspectorTarget>) -> Vec<DetailRow>,
 }
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct DetailKey {
@@ -80,7 +80,7 @@ pub(crate) struct Details {
     pub builds: u64,
 }
 impl Details {
-    pub fn key(editor: &Editor, target: Option<&PropertyTarget>) -> Option<DetailKey> {
+    pub fn key(editor: &Editor, target: Option<&InspectorTarget>) -> Option<DetailKey> {
         Some(DetailKey {
             document: editor.active_id()?,
             revision: editor.document()?.properties_revision(),
@@ -90,7 +90,7 @@ impl Details {
         })
     }
 
-    pub fn rows(&mut self, editor: &Editor, target: Option<&PropertyTarget>) -> Arc<[DetailRow]> {
+    pub fn rows(&mut self, editor: &Editor, target: Option<&InspectorTarget>) -> Arc<[DetailRow]> {
         let Some(source) = super::details_source(editor, target) else {
             return Arc::from([]);
         };

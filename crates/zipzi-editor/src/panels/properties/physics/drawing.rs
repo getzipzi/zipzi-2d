@@ -59,7 +59,7 @@ impl Fit {
             )
     }
 }
-impl PropertiesPanel {
+impl PhysicsInspectorView {
     pub(super) fn physics_chain(
         &mut self,
         rig: &PhysicsSetting,

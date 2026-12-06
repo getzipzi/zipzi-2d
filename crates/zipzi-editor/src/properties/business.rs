@@ -1,7 +1,7 @@
 //! Pose references retain configured, unresolved and unconfigured identities.
 use super::*;
 use zipzi_editor_core::property::business as fields;
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
     fields,
     choices,
     editable_in: |c| c == EditingContext::Animation,
@@ -10,7 +10,7 @@ pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
             && !field.starts_with("entries[")
             && !field.starts_with("links[")
     },
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 fn fields(kind: ObjectKind) -> FormDefinition {
     use FieldEditor::*;

@@ -4,10 +4,10 @@ use zipzi_editor_core::{EditingContext, ObjectKind};
 
 pub(super) fn rows(
     doc: &zipzi_editor_core::Document,
-    target: &PropertyTarget,
+    target: &InspectorTarget,
     loading: bool,
 ) -> Vec<Row> {
-    if target.object.kind != ObjectKind::Texture || target.timeline.is_some() {
+    if target.object.kind != ObjectKind::Texture || target.timeline().is_some() {
         return vec![];
     }
     let Ok(info) = doc.texture_info(&target.object.id) else {

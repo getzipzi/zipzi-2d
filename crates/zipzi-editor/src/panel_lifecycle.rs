@@ -184,7 +184,7 @@ impl EditorView {
             let inspector_visible = window.is_visible()
                 && dock.displayed(zipzi_editor_core::PanelKind::Properties, cx)
                 && crate::properties::target(&self.editor)
-                    .is_some_and(|target| target.timeline.is_some());
+                    .is_some_and(|target| target.timeline().is_some());
             self.editor
                 .set_timeline_visible(dock.properties.read(cx).timeline_id, inspector_visible);
         }

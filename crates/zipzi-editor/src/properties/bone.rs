@@ -5,11 +5,12 @@ use zipzi_editor_core::property::bone::*;
 pub(crate) const TRANSFORM_SECTION: &str = "skeletal.bone_transform";
 pub(crate) const DISPLAY_SECTION: &str = "skeletal.bone_display";
 
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
+    resolve_fields: Some(|target, _| definition(&target.scope)),
     fields: |_| fields(),
     choices: parent_choices,
     type_name: scene::scene_type_name,
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 
 fn parent_choices(

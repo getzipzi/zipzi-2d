@@ -2,7 +2,9 @@
 mod controls;
 mod drawing;
 mod table;
-use super::PropertiesPanel;
+use super::{PropertiesPanel, property_group_button};
+use crate::EditorView;
+use crate::properties::InspectorTarget;
 use crate::properties::physics::NumberField;
 use crate::t;
 use crate::ui::compact;
@@ -25,9 +27,8 @@ use zipzi_core::{
 use zipzi_editor_core::{DocumentId, EditingContextToken};
 
 #[derive(Default)]
-pub(super) struct PhysicsState {
+struct PhysicsState {
     context: Option<EditingContextToken>,
-    pub(super) visible: bool,
     group: String,
     input: usize,
     output: usize,
@@ -42,29 +43,62 @@ pub(super) struct PhysicsState {
     drawing: drawing::DrawingState,
     scroll: ScrollHandle,
 }
-impl PhysicsState {
-    pub(super) fn new() -> Self {
-        Self::default()
-    }
+pub(super) struct PhysicsInspectorView {
+    parent: WeakEntity<PropertiesPanel>,
+    owner: WeakEntity<EditorView>,
+    physics: PhysicsState,
+    focus: FocusHandle,
 }
 
-impl PropertiesPanel {
-    fn physics_allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
-        self.visible
-            && self.physics.visible
-            && self.physics.epoch == epoch
-            && !window.has_active_dialog(cx)
-            && self.owner.upgrade().is_some_and(|owner| {
-                let owner = owner.read(cx);
-                !owner.modal
-                    && !owner.editor.is_busy()
-                    && !owner.editor.exiting()
-                    && self.resolved_target(&owner.editor) == self.target
-                    && self
-                        .physics
-                        .context
-                        .is_some_and(|context| owner.editor.editing_context_token_valid(context))
+impl PhysicsInspectorView {
+    pub(super) fn new(
+        owner: WeakEntity<EditorView>,
+        parent: WeakEntity<PropertiesPanel>,
+        focus: FocusHandle,
+    ) -> Self {
+        Self {
+            owner,
+            parent,
+            physics: PhysicsState::default(),
+            focus,
+        }
+    }
+
+    fn target(&self, cx: &App) -> Option<InspectorTarget> {
+        let parent = self.parent.upgrade()?;
+        let panel = parent.read(cx);
+        panel
+            .target
+            .as_ref()
+            .filter(|target| {
+                matches!(
+                    target.subject,
+                    crate::properties::InspectorSubject::PhysicsGroup
+                )
             })
+            .cloned()
+    }
+
+    fn physics_allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
+        self.physics.epoch == epoch
+            && !window.has_active_dialog(cx)
+            && self
+                .parent
+                .upgrade()
+                .zip(self.owner.upgrade())
+                .is_some_and(|(parent, owner)| {
+                    let panel = parent.read(cx);
+                    let owner = owner.read(cx);
+                    panel.visible
+                        && !owner.modal
+                        && !owner.editor.is_busy()
+                        && !owner.editor.exiting()
+                        && self.target(cx).is_some()
+                        && panel.resolved_target(&owner.editor) == panel.target
+                        && self.physics.context.is_some_and(|context| {
+                            owner.editor.editing_context_token_valid(context)
+                        })
+                })
     }
     fn physics_asset(&self, cx: &App) -> Option<PhysicsAsset> {
         self.owner
@@ -76,17 +110,16 @@ impl PropertiesPanel {
             .map(|asset| asset.as_ref().clone())
     }
     fn physics_cancel(&mut self, cx: &mut Context<Self>) {
-        self.cancel_preview(cx);
+        let _ = self.parent.update(cx, |panel, cx| panel.cancel_preview(cx));
     }
-    fn physics_clear_controls(&mut self, cx: &mut Context<Self>) {
-        self.physics_cancel(cx);
+    fn physics_clear_controls(&mut self) {
         self.physics.epoch += 1;
         self.physics.numbers.clear();
         self.physics.selects.clear();
         self.physics.error = None;
     }
     fn physics_group(&mut self, group: String, cx: &mut Context<Self>) {
-        self.physics_clear_controls(cx);
+        self.physics_clear_controls();
         self.physics.group = group.clone();
         self.physics.input = 0;
         self.physics.output = 0;
@@ -192,7 +225,14 @@ impl PropertiesPanel {
         )
         .disabled(disabled)
     }
+    fn is_collapsed(&self, key: &str, cx: &App) -> bool {
+        self.parent
+            .upgrade()
+            .is_some_and(|panel| panel.read(cx).collapsed.contains(key))
+    }
+
     fn physics_section(&self, key: &'static str, label: String, cx: &Context<Self>) -> AnyElement {
+        let parent = self.parent.clone();
         div()
             .id(SharedString::from(format!("physics-fold-{key}")))
             .test_support()
@@ -200,8 +240,17 @@ impl PropertiesPanel {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                self.property_group(key.into(), label, self.collapsed.contains(key), cx)
-                    .h(compact::rem(compact::HEADER_CONTROL)),
+                property_group_button(key, label, self.is_collapsed(key, cx), cx)
+                    .h(compact::rem(compact::HEADER_CONTROL))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let _ = parent.update(cx, |panel, cx| {
+                            if !panel.collapsed.remove(key) {
+                                panel.collapsed.insert(key.into());
+                            }
+                            cx.notify();
+                        });
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }
@@ -211,18 +260,16 @@ impl PropertiesPanel {
             .text_color(cx.theme().muted_foreground)
             .child(text.into())
     }
-    pub(super) fn render_physics(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.physics.visible = true;
+}
+
+impl Render for PhysicsInspectorView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(owner) = self.owner.upgrade() else {
             return Empty.into_any_element();
         };
         let context = owner.read(cx).editor.editing_context_token();
         if self.physics.context != context {
-            self.physics_clear_controls(cx);
+            self.physics_clear_controls();
             self.physics.context = context;
             self.physics.group.clear();
             self.physics.drawing = Default::default();
@@ -235,7 +282,11 @@ impl PropertiesPanel {
             .key_context("ZipziDocument")
             .on_action(cx.listener(
                 |this, _: &gpui_kit::component::dialog::Cancel, window, cx| {
-                    if this.preview.is_some() {
+                    if this
+                        .parent
+                        .upgrade()
+                        .is_some_and(|panel| panel.read(cx).preview.is_some())
+                    {
                         this.physics_cancel(cx);
                         window.focus(&this.focus, cx);
                         cx.stop_propagation();
@@ -260,7 +311,7 @@ impl PropertiesPanel {
         let Some(asset) = document.physics_definition() else {
             return compact::scroll_frame(body, &self.physics.scroll).into_any_element();
         };
-        let selected = self.target.as_ref().map(|target| target.object.clone());
+        let selected = self.target(cx).map(|target| target.object);
         let group = selected.and_then(|object| {
             asset
                 .data
@@ -281,8 +332,11 @@ impl PropertiesPanel {
         if self.physics.group != group {
             self.physics_group(group, cx);
         }
-        let name = self.render_inline_field(crate::properties::physics::NAME.key, window, cx);
-        body = body.child(name);
+        if let Ok(name) = self.parent.update(cx, |panel, cx| {
+            panel.render_inline_field(crate::properties::physics::NAME.key, window, cx)
+        }) {
+            body = body.child(name);
+        }
         let animation = owner.read(cx).editor.animation().unwrap();
         let manual =
             animation.physics_preview.manual && !owner.read(cx).editor.cursor_physics_active();
@@ -445,7 +499,7 @@ impl PropertiesPanel {
             t!("workspace.physics_inputs").into_owned(),
             cx,
         ));
-        if !self.collapsed.contains("physics-inputs") {
+        if !self.is_collapsed("physics-inputs", cx) {
             body = body.child(self.physics_channel_actions(false, manual, disabled, cx));
             body = body.child(self.physics_table(
                 false,
@@ -464,7 +518,7 @@ impl PropertiesPanel {
                 t!("physics.normalization").into_owned(),
                 cx,
             ));
-            if !self.collapsed.contains("physics-normalization") {
+            if !self.is_collapsed("physics-normalization", cx) {
                 body = body.child(
                     div()
                         .flex()
@@ -501,7 +555,7 @@ impl PropertiesPanel {
         }
         body =
             body.child(self.physics_section("physics-chain", t!("physics.chain").into_owned(), cx));
-        if !self.collapsed.contains("physics-chain") {
+        if !self.is_collapsed("physics-chain", cx) {
             let mut settings = div()
                 .flex()
                 .flex_col()
@@ -575,7 +629,7 @@ impl PropertiesPanel {
             t!("workspace.physics_outputs").into_owned(),
             cx,
         ));
-        if !self.collapsed.contains("physics-outputs") {
+        if !self.is_collapsed("physics-outputs", cx) {
             body = body.child(self.physics_channel_actions(true, manual, disabled, cx));
             body = body.child(self.physics_table(
                 true,
@@ -626,7 +680,7 @@ impl PropertiesPanel {
             t!("physics.global").into_owned(),
             cx,
         ));
-        if !self.collapsed.contains("physics-global") {
+        if !self.is_collapsed("physics-global", cx) {
             body = body
                 .child(self.physics_number(
                     NumberField::Fps,

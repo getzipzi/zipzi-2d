@@ -2,11 +2,11 @@
 use super::*;
 use zipzi_editor_core::property::{parameter as domain, parameter_group};
 
-pub(super) const PARAMETER: PropertyProvider = PropertyProvider {
+pub(super) const PARAMETER: InspectorAdapter = InspectorAdapter {
     fields: parameter_fields,
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
-pub(super) const GROUP: PropertyProvider = PropertyProvider {
+pub(super) const GROUP: InspectorAdapter = InspectorAdapter {
     fields: |_| {
         FormDefinition::new(&[
             (parameter_group::NAME, "properties.name", FieldEditor::Text),
@@ -17,7 +17,7 @@ pub(super) const GROUP: PropertyProvider = PropertyProvider {
             ),
         ])
     },
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 
 fn parameter_fields(_: ObjectKind) -> FormDefinition {

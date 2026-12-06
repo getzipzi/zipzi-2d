@@ -722,11 +722,8 @@ fn properties_external_conflict_restores_latest_value_without_overwriting_it(
     .unwrap();
     harness.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_some());
-        let target = crate::properties::PropertyTarget {
-            selection: Vec::new(),
-            edit_head: None,
-            timeline: None,
-            motion: None,
+        let target = crate::properties::InspectorTarget {
+            subject: crate::properties::InspectorSubject::Object { registration: None },
             scope: Default::default(),
             document: view.editor.active_id().unwrap(),
             context: zipzi_editor_core::EditingContext::Modeling,

@@ -31,22 +31,53 @@ pub(crate) use details::{DetailKey, DetailRow, Details};
 pub(crate) use scene::{constraint_details, constraint_kind_label, part_name};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PropertyTarget {
+pub(crate) enum InspectorSubject {
+    Object {
+        registration: Option<zipzi_editor_core::MotionSelection>,
+    },
+    MotionObject {
+        motion: Option<zipzi_editor_core::MotionSelection>,
+        source: MotionObjectSource,
+        selection: Vec<ObjectRef>,
+    },
+    Timeline(timeline::TimelineTarget),
+    PhysicsGroup,
+    CursorMapping,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MotionObjectSource {
+    EditTime(u32),
+    PresentedFrame,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct InspectorTarget {
     pub document: DocumentId,
     pub context: EditingContext,
     pub object: ObjectRef,
     pub scope: zipzi_editor_core::PropertyScope,
-    pub selection: Vec<ObjectRef>,
-    pub edit_head: Option<u32>,
-    pub timeline: Option<timeline::TimelineTarget>,
-    pub motion: Option<zipzi_editor_core::MotionSelection>,
+    pub subject: InspectorSubject,
 }
 
-impl PropertyTarget {
+impl InspectorTarget {
     pub(crate) fn is_parameter_mapping(&self) -> bool {
-        self.context == EditingContext::Animation
-            && self.object.kind == ObjectKind::Document
-            && self.timeline.is_none()
+        matches!(self.subject, InspectorSubject::CursorMapping)
+    }
+
+    pub(crate) fn timeline(&self) -> Option<&timeline::TimelineTarget> {
+        match &self.subject {
+            InspectorSubject::Timeline(target) => Some(target),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn motion(&self) -> Option<&zipzi_editor_core::MotionSelection> {
+        match &self.subject {
+            InspectorSubject::Object { registration } => registration.as_ref(),
+            InspectorSubject::MotionObject { motion, .. } => motion.as_ref(),
+            _ => None,
+        }
     }
 
     /// Resource revisions validate edits; they do not identify the widgets.
@@ -60,8 +91,7 @@ impl PropertyTarget {
         ) && self.document == other.document
             && self.context == other.context
             && self.object == other.object
-            && self.timeline == other.timeline
-            && self.motion == other.motion
+            && self.subject == other.subject
     }
 }
 
@@ -195,7 +225,7 @@ pub(crate) struct FormDefinition {
 pub(crate) struct NavigationSpec {
     pub label: &'static str,
     pub choices: Vec<Choice>,
-    pub select: fn(&mut Editor, &PropertyTarget, &str) -> anyhow::Result<()>,
+    pub select: fn(&mut Editor, &InspectorTarget, &str) -> anyhow::Result<()>,
 }
 impl FormDefinition {
     pub(crate) fn same_controls(&self, other: &Self) -> bool {
@@ -231,21 +261,45 @@ impl FormDefinition {
     }
 }
 
-pub(crate) struct PropertyProvider {
+pub(crate) struct InspectorAdapter {
     fields: fn(ObjectKind) -> FormDefinition,
+    resolve_fields: Option<fn(&InspectorTarget, &Editor) -> FormDefinition>,
+    resolve_values: Option<fn(&InspectorTarget, &Editor) -> anyhow::Result<PropertyValues>>,
     pub choices: fn(&Document, &ObjectRef, PropertyKey) -> Option<Vec<Choice>>,
     pub type_name: fn(&Document, &ObjectRef) -> SharedString,
     pub editable_in: fn(EditingContext) -> bool,
     pub show_readonly: fn(&str) -> bool,
 }
-impl PropertyProvider {
+impl InspectorAdapter {
     const DEFAULT: Self = Self {
         fields: |_| FormDefinition::default(),
+        resolve_fields: None,
+        resolve_values: None,
         choices: |_, _, _| None,
         type_name,
         editable_in: |context| context == EditingContext::Modeling,
         show_readonly: |_| true,
     };
+
+    fn definition(&self, target: &InspectorTarget, editor: &Editor) -> FormDefinition {
+        self.resolve_fields.map_or_else(
+            || (self.fields)(target.object.kind),
+            |fields| fields(target, editor),
+        )
+    }
+
+    fn values(&self, target: &InspectorTarget, editor: &Editor) -> anyhow::Result<PropertyValues> {
+        if let Some(values) = self.resolve_values {
+            values(target, editor)
+        } else {
+            let document = editor
+                .document()
+                .ok_or_else(|| anyhow::anyhow!("Document closed"))?;
+            editor
+                .canvas_pose_properties(&target.object)
+                .unwrap_or_else(|| document.property_values(&target.object))
+        }
+    }
 }
 
 fn type_name(_: &Document, object: &ObjectRef) -> SharedString {
@@ -253,8 +307,11 @@ fn type_name(_: &Document, object: &ObjectRef) -> SharedString {
     t!(&key).into()
 }
 
-pub(crate) fn provider(kind: ObjectKind) -> &'static PropertyProvider {
+pub(crate) fn provider(kind: ObjectKind) -> &'static InspectorAdapter {
     match kind {
+        ObjectKind::Mesh => &mesh::ADAPTER,
+        ObjectKind::Part => &scene::PART_ADAPTER,
+        ObjectKind::RigConstraint => &constraint::ADAPTER,
         ObjectKind::Parameter => &parameter::PARAMETER,
         ObjectKind::ParameterGroup => &parameter::GROUP,
         ObjectKind::Motion
@@ -291,7 +348,7 @@ fn add_display_color(form: &mut FormDefinition, kind: ObjectKind) {
     }
 }
 
-pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {
+pub(crate) fn target(editor: &Editor) -> Option<InspectorTarget> {
     let inspection = editor.active_inspection()?;
     let timeline = timeline::target(editor, &inspection);
     let mut object = inspection.object().or_else(|| {
@@ -366,43 +423,61 @@ pub(crate) fn target(editor: &Editor) -> Option<PropertyTarget> {
                 | ObjectKind::Parameter
                 | ObjectKind::Slot
         );
-    Some(PropertyTarget {
-        selection: if motion_object && editor.workspace_selection().contains(&object) {
+    let scope = if motion_object {
+        zipzi_editor_core::PropertyScope::Object
+    } else if timeline.is_none()
+        && matches!(
+            object.kind,
+            ObjectKind::Motion | ObjectKind::Expression | ObjectKind::PhysicsGroup
+        )
+    {
+        zipzi_editor_core::PropertyScope::Resource {
+            revision: editor.document()?.model_generation(),
+        }
+    } else {
+        editor.document()?.property_scope(&object)
+    };
+    let subject = if let Some(timeline) = timeline {
+        InspectorSubject::Timeline(timeline)
+    } else if motion_object {
+        let animation = editor.animation()?;
+        let source = if editor.motion_head_editable() {
+            MotionObjectSource::EditTime(animation.edit_time.to_bits())
+        } else {
+            MotionObjectSource::PresentedFrame
+        };
+        let selection = if editor.workspace_selection().contains(&object) {
             editor.workspace_selection().to_vec()
         } else {
             Vec::new()
-        },
-        edit_head: (motion_object && editor.motion_head_editable())
-            .then(|| editor.animation().unwrap().edit_time.to_bits()),
-        motion: if motion_object {
-            editor.animation()?.motion.clone()
-        } else {
-            motion
-        },
+        };
+        InspectorSubject::MotionObject {
+            motion: animation.motion.clone(),
+            source,
+            selection,
+        }
+    } else if object.kind == ObjectKind::PhysicsGroup {
+        InspectorSubject::PhysicsGroup
+    } else if object.kind == ObjectKind::Document && inspection.context == EditingContext::Animation
+    {
+        InspectorSubject::CursorMapping
+    } else {
+        InspectorSubject::Object {
+            registration: motion,
+        }
+    };
+    Some(InspectorTarget {
         document: inspection.document,
         context: inspection.context,
-        scope: if motion_object {
-            zipzi_editor_core::PropertyScope::Object
-        } else if timeline.is_none()
-            && matches!(
-                object.kind,
-                ObjectKind::Motion | ObjectKind::Expression | ObjectKind::PhysicsGroup
-            )
-        {
-            zipzi_editor_core::PropertyScope::Resource {
-                revision: editor.document()?.model_generation(),
-            }
-        } else {
-            editor.document()?.property_scope(&object)
-        },
+        scope,
         object,
-        timeline,
+        subject,
     })
 }
 
 fn details_source(
     editor: &Editor,
-    target: Option<&PropertyTarget>,
+    target: Option<&InspectorTarget>,
 ) -> Option<details::DetailSource> {
     match editor.editing_context()? {
         EditingContext::Animation => animation::details_source(editor, target),

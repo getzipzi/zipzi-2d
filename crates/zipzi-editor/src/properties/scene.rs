@@ -2,11 +2,17 @@
 use super::*;
 use zipzi_core::{document::PosePartRef, skeleton::ConstraintKind};
 
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
     fields,
     type_name: scene_type_name,
     choices: scene_choices,
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
+};
+
+pub(super) const PART_ADAPTER: InspectorAdapter = InspectorAdapter {
+    fields: |_| part_fields(),
+    resolve_fields: Some(part_definition),
+    ..PROVIDER
 };
 
 fn scene_choices(doc: &Document, object: &ObjectRef, key: PropertyKey) -> Option<Vec<Choice>> {
@@ -32,12 +38,6 @@ fn scene_choices(doc: &Document, object: &ObjectRef, key: PropertyKey) -> Option
 }
 
 fn fields(kind: ObjectKind) -> FormDefinition {
-    if kind == ObjectKind::Mesh {
-        return super::mesh::fields(None);
-    }
-    if kind == ObjectKind::Part {
-        return part_fields();
-    }
     use FieldEditor::*;
     use zipzi_editor_core::property::{SKELETAL_CONSTRAINT_NAME, glue, offscreen, texture};
     if kind == ObjectKind::Glue {
@@ -127,7 +127,7 @@ pub(crate) fn constraint_details(doc: &Document, id: &str) -> Vec<DetailRow> {
 
 pub(super) fn glue_details(
     editor: &Editor,
-    target: Option<&PropertyTarget>,
+    target: Option<&InspectorTarget>,
 ) -> Vec<super::details::DetailRow> {
     use super::details::DetailRow;
     use zipzi_editor_core::RelationKind;
@@ -207,7 +207,7 @@ fn part_fields() -> FormDefinition {
     }
 }
 
-pub(super) fn part_definition(target: &PropertyTarget, editor: &Editor) -> FormDefinition {
+pub(super) fn part_definition(target: &InspectorTarget, editor: &Editor) -> FormDefinition {
     use zipzi_editor_core::property::part;
     let mut definition = part_fields();
     if editor

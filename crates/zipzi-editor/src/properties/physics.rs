@@ -2,10 +2,11 @@
 use super::*;
 use zipzi_core::document::PhysicsAsset;
 
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
+    resolve_fields: Some(|target, editor| definition(editor, &target.object)),
     choices,
     editable_in: |context| context == EditingContext::Animation,
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 pub(crate) use zipzi_editor_core::property::physics::NAME;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

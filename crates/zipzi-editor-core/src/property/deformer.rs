@@ -45,6 +45,10 @@ pub const PARENT: PropertySpec = PropertySpec::new(
     PropertyType::Text,
 )
 .allow_empty();
+const GRID_PREVIEW: super::PropertyKey = super::PropertyKey::new(ObjectKind::Deformer, "columns");
+const BEZIER_PREVIEW: super::PropertyKey =
+    super::PropertyKey::new(ObjectKind::Deformer, "bezier_columns");
+
 pub const COLUMNS: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,
     "columns",
@@ -53,6 +57,7 @@ pub const COLUMNS: PropertySpec = PropertySpec::new(
 )
 .range(1., 64., 1.)
 .grouped("warp_grid")
+.preview_group(GRID_PREVIEW)
 .preview(FromBaseline, PropertyEffect::Structure, Panels(&[Keyforms]));
 pub const ROWS: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,
@@ -62,6 +67,7 @@ pub const ROWS: PropertySpec = PropertySpec::new(
 )
 .range(1., 64., 1.)
 .grouped("warp_grid")
+.preview_group(GRID_PREVIEW)
 .preview(FromBaseline, PropertyEffect::Structure, Panels(&[Keyforms]));
 pub const QUAD: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,
@@ -70,6 +76,7 @@ pub const QUAD: PropertySpec = PropertySpec::new(
     PropertyType::Bool,
 )
 .grouped("warp_grid")
+.preview_group(GRID_PREVIEW)
 .preview(FromBaseline, PropertyEffect::Structure, Panels(&[Keyforms]));
 pub const BEZIER_COLUMNS: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,
@@ -79,6 +86,7 @@ pub const BEZIER_COLUMNS: PropertySpec = PropertySpec::new(
 )
 .range(1., 32., 1.)
 .grouped("warp_bezier_grid")
+.preview_group(BEZIER_PREVIEW)
 .preview(FromBaseline, PropertyEffect::Structure, Panels(&[Keyforms]));
 pub const BEZIER_ROWS: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,
@@ -88,6 +96,7 @@ pub const BEZIER_ROWS: PropertySpec = PropertySpec::new(
 )
 .range(1., 32., 1.)
 .grouped("warp_bezier_grid")
+.preview_group(BEZIER_PREVIEW)
 .preview(FromBaseline, PropertyEffect::Structure, Panels(&[Keyforms]));
 pub const AUTO_REFORM: PropertySpec = PropertySpec::new(
     ObjectKind::Deformer,

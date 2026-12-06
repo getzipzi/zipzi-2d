@@ -3,7 +3,7 @@ use super::*;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct ObservedState {
-    target: Option<PropertyTarget>,
+    target: Option<InspectorTarget>,
     context: Option<zipzi_editor_core::EditingContextToken>,
     revision: Option<u64>,
     details: Option<properties::DetailKey>,
@@ -34,7 +34,7 @@ impl PropertiesPanel {
                     target.as_ref().is_some_and(|target| {
                         target.motion_object()
                             || matches!(
-                                target.timeline,
+                                target.timeline(),
                                 Some(properties::timeline::TimelineTarget::MeshDeform {
                                     key: None,
                                     ..

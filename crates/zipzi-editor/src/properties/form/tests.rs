@@ -137,11 +137,8 @@ fn optional_numbers_preserve_resource_default_and_explicit_zero() {
 #[test]
 fn save_settles_valid_and_invalid_input_with_the_same_history_policy_as_blur() {
     let mut editor = Editor::new().unwrap();
-    let target = PropertyTarget {
-        selection: Vec::new(),
-        edit_head: None,
-        timeline: None,
-        motion: None,
+    let target = InspectorTarget {
+        subject: crate::properties::InspectorSubject::Object { registration: None },
         scope: Default::default(),
         document: editor.active_id().unwrap(),
         context: EditingContext::Modeling,

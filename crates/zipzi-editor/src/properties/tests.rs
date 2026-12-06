@@ -46,9 +46,9 @@ fn definitions_cover_domain_fields_once_without_submission_overrides() {
                     assert_eq!(definition.field(key).unwrap().reset_color, Some(color));
                 }
             }
-            // Concrete Deformer forms are selected by PropertyTarget; the
+            // Concrete Deformer forms are selected by InspectorTarget; the
             // kind-only fallback uses Warp fields. Interpolation is internal;
-            // concrete Rotation fields are selected by PropertyTarget.
+            // concrete Rotation fields are selected by InspectorTarget.
             if kind == Deformer {
                 expected.retain(|key| {
                     !schema::deformer::FIELDS.iter().any(|s| {

@@ -30,7 +30,8 @@ impl PropertiesPanel {
         };
         let context = owner.read(cx).editor.editing_context_token();
         let mut reused_controls = false;
-        if self.target != next || self.context != context {
+        let target_changed = self.target != next || self.context != context;
+        if target_changed {
             let same_resource = self.preview.is_none()
                 && self.context == context
                 && !self.selects.values().any(|c| c.state.read(cx).is_open())
@@ -103,7 +104,11 @@ impl PropertiesPanel {
             }
             return;
         }
-        let definition = target.definition(&owner.read(cx).editor);
+        let definition = if target_changed {
+            self.definition.clone()
+        } else {
+            target.definition(&owner.read(cx).editor)
+        };
         if !self.definition.same_controls(&definition) {
             // Optional components can change the form without changing its
             // target. Retire subscriptions before a hidden input can receive
@@ -140,7 +145,9 @@ impl PropertiesPanel {
         }
         self.definition = definition;
         let state = owner.read(cx);
-        let values = target.values(&state.editor).ok();
+        let values = target
+            .values_with_definition(&state.editor, &self.definition)
+            .ok();
         if let Some(mut values) = values {
             // A Timeline gesture reads its own candidate. Keep the edited
             // field's committed value until release so it can accept more input.
@@ -168,7 +175,7 @@ impl PropertiesPanel {
                 state
                     .authoring
                     .property_forms
-                    .sync(&target, target.definition(&state.editor), values)
+                    .sync(&target, self.definition.clone(), values)
                     .clone()
             });
             self.snapshot = snapshot;
@@ -232,7 +239,7 @@ impl PropertiesPanel {
         if !self.definition.same_controls(&definition) {
             return false;
         }
-        let Ok(values) = target.values(editor) else {
+        let Ok(values) = target.values_with_definition(editor, &definition) else {
             return false;
         };
         // Only take the in-place path when every changed value already has a
@@ -266,7 +273,7 @@ impl PropertiesPanel {
 
     fn settle_previous_form(
         &self,
-        previous: &PropertyTarget,
+        previous: &InspectorTarget,
         owner: &Entity<EditorView>,
         window: &mut Window,
         cx: &mut Context<Self>,

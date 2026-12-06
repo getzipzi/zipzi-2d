@@ -2,12 +2,13 @@
 use super::*;
 use zipzi_editor_core::property::deformer::*;
 
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
+    resolve_fields: Some(definition),
     fields: |_| fields(false),
     choices: parent_choices,
     type_name: scene::scene_type_name,
     show_readonly: |path| !matches!(path, "warp.quad" | "quad"),
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 
 fn fields(rotation: bool) -> FormDefinition {
@@ -231,7 +232,7 @@ pub(super) fn parent_choices(
     Some(choices)
 }
 
-pub(super) fn definition(target: &PropertyTarget, editor: &Editor) -> FormDefinition {
+pub(super) fn definition(target: &InspectorTarget, editor: &Editor) -> FormDefinition {
     let Some(doc) = editor.document() else {
         return FormDefinition::default();
     };

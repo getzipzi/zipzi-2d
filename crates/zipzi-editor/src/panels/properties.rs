@@ -19,7 +19,7 @@ use crate::properties;
 use crate::ui::property_details as details;
 use rows::{Row, RowProjectionKey};
 
-use crate::properties::{PropertyTarget, form::PropertyForm};
+use crate::properties::{InspectorTarget, form::PropertyForm};
 use crate::{EditorView, t, ui::compact};
 use controls::FieldControl;
 use gpui_kit::component::{
@@ -33,11 +33,11 @@ use std::sync::Arc;
 use zipzi_editor_core::{DocumentId, ObjectRef, PropertyKey};
 
 pub struct PropertiesPanel {
-    physics: physics::PhysicsState,
-    cursor_mapping: Option<cursor_mapping::CursorMappingPicker>,
+    physics: Option<Entity<physics::PhysicsInspectorView>>,
+    cursor_mapping: Option<Entity<cursor_mapping::CursorMappingView>>,
     pub(crate) timeline_id: zipzi_editor_core::TimelineId,
-    target: Option<PropertyTarget>,
-    locked_target: Option<(zipzi_editor_core::InspectionContextToken, PropertyTarget)>,
+    target: Option<InspectorTarget>,
+    locked_target: Option<(zipzi_editor_core::InspectionContextToken, InspectorTarget)>,
     form: PropertyForm,
     definition: properties::FormDefinition,
     details: properties::Details,
@@ -55,7 +55,7 @@ pub struct PropertiesPanel {
     disabled: bool,
     visible: bool,
     scroll: ListState,
-    scroll_key: Option<PropertyTarget>,
+    scroll_key: Option<InspectorTarget>,
     rows: Arc<[Row]>,
     rows_key: Option<RowProjectionKey>,
     fold_revision: u64,
@@ -76,7 +76,7 @@ pub struct PropertiesPanel {
 
 #[derive(PartialEq, Eq)]
 struct PropertySnapshot {
-    target: PropertyTarget,
+    target: InspectorTarget,
     model_generation: u64,
     sample_time: Option<(u32, u64)>,
     modeling_pose: Option<u64>,
@@ -127,7 +127,7 @@ impl PropertiesPanel {
             })
             .detach();
             Self {
-                physics: physics::PhysicsState::new(),
+                physics: None,
                 cursor_mapping: None,
                 timeline_id: zipzi_editor_core::TimelineId::new(),
                 target: None,
@@ -244,10 +244,42 @@ impl PropertiesPanel {
 
     pub(crate) fn prepare_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_form(window, cx);
+        let physics = self.visible
+            && self.target.as_ref().is_some_and(|target| {
+                matches!(target.subject, properties::InspectorSubject::PhysicsGroup)
+            });
+        let mapping = self.visible
+            && self
+                .target
+                .as_ref()
+                .is_some_and(InspectorTarget::is_parameter_mapping);
+        let parent = cx.weak_entity();
+        if physics {
+            let child = self.physics.get_or_insert_with(|| {
+                cx.new(|_| {
+                    physics::PhysicsInspectorView::new(
+                        self.owner.clone(),
+                        parent.clone(),
+                        self.focus.clone(),
+                    )
+                })
+            });
+            App::notify(cx, child.entity_id());
+        } else {
+            self.physics = None;
+        }
+        if mapping {
+            let child = self.cursor_mapping.get_or_insert_with(|| {
+                cx.new(|_| cursor_mapping::CursorMappingView::new(self.owner.clone(), parent))
+            });
+            App::notify(cx, child.entity_id());
+        } else {
+            self.cursor_mapping = None;
+        }
         self.remember_observed(cx);
     }
 
-    fn resolved_target(&self, editor: &zipzi_editor_core::Editor) -> Option<PropertyTarget> {
+    fn resolved_target(&self, editor: &zipzi_editor_core::Editor) -> Option<InspectorTarget> {
         if let Some((context, target)) = &self.locked_target {
             if editor.inspection_context_token() == Some(*context)
                 && editor
@@ -255,7 +287,7 @@ impl PropertiesPanel {
                     .is_some_and(|doc| doc.object_index().get(&target.object).is_some())
             {
                 let mut target = target.clone();
-                target.scope = if target.timeline.is_none()
+                target.scope = if target.timeline().is_none()
                     && matches!(
                         target.object.kind,
                         zipzi_editor_core::ObjectKind::Motion
@@ -424,41 +456,15 @@ impl PropertiesPanel {
         collapsed: bool,
         cx: &Context<Self>,
     ) -> Button {
-        Button::new(SharedString::from(format!("property-group-{key}")))
-            .ghost()
-            .xsmall()
-            .h(compact::rem(compact::ROW))
-            .w_full()
-            .justify_start()
-            .accessibility_label(label.clone())
-            .child(
-                div()
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .gap(compact::rem(6.))
-                    .child(
-                        gpui_kit::component::Icon::new(if collapsed {
-                            gpui_kit::assets::IconName::ChevronRight
-                        } else {
-                            gpui_kit::assets::IconName::ChevronDown
-                        })
-                        .xsmall(),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(cx.theme().foreground)
-                            .child(label),
-                    ),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
+        property_group_button(&key, label, collapsed, cx).on_click(cx.listener(
+            move |this, _, _, cx| {
                 if !this.collapsed.remove(&key) {
                     this.collapsed.insert(key.clone());
                 }
                 this.fold_revision += 1;
                 cx.notify();
-            }))
+            },
+        ))
     }
 
     fn render_row(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -784,14 +790,44 @@ fn render_readonly_value(value: &str, cx: &App) -> AnyElement {
     compact::property_value(value.to_owned()).into_any_element()
 }
 
+fn property_group_button(key: &str, label: String, collapsed: bool, cx: &App) -> Button {
+    Button::new(SharedString::from(format!("property-group-{key}")))
+        .ghost()
+        .xsmall()
+        .h(compact::rem(compact::ROW))
+        .w_full()
+        .justify_start()
+        .accessibility_label(label.clone())
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap(compact::rem(6.))
+                .child(
+                    gpui_kit::component::Icon::new(if collapsed {
+                        gpui_kit::assets::IconName::ChevronRight
+                    } else {
+                        gpui_kit::assets::IconName::ChevronDown
+                    })
+                    .xsmall(),
+                )
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(cx.theme().foreground)
+                        .child(label),
+                ),
+        )
+}
+
 impl Render for PropertiesPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.properties_render");
         #[cfg(test)]
         {
             self.renders += 1;
         }
-        self.physics.visible = false;
         let root = div()
             .id("properties-panel")
             .test_support()
@@ -861,7 +897,7 @@ impl Render for PropertiesPanel {
             return root.into_any_element();
         };
         let root = if let Some(projection) = state.editor.timeline_projection()
-            && let Some(t) = self.target.as_ref().and_then(|t| t.timeline.as_ref())
+            && let Some(t) = self.target.as_ref().and_then(InspectorTarget::timeline)
             && let Some(id) = crate::properties::timeline::selected_constraint(t, &projection)
         {
             let owner = owner.downgrade();
@@ -903,38 +939,26 @@ impl Render for PropertiesPanel {
         } else {
             root
         };
-        if !self
-            .target
-            .as_ref()
-            .is_some_and(PropertyTarget::is_parameter_mapping)
-        {
-            self.cursor_mapping = None;
-        }
-        if self.target.is_none() {
+        let Some(target) = self.target.as_ref() else {
             self.rows = Arc::from([]);
             self.rows_key = None;
             self.scroll_key = None;
             self.scroll.reset(0);
             return root.into_any_element();
-        }
-        if self
-            .target
-            .as_ref()
-            .is_some_and(|target| target.object.kind == zipzi_editor_core::ObjectKind::PhysicsGroup)
-        {
+        };
+        if matches!(target.subject, properties::InspectorSubject::PhysicsGroup) {
             let summary = self.summary(cx);
-            let physics = self.render_physics(window, cx);
-            return root.child(summary).child(physics).into_any_element();
+            return root
+                .child(summary)
+                .children(self.physics.clone())
+                .into_any_element();
         }
-        if self
-            .target
-            .as_ref()
-            .is_some_and(PropertyTarget::is_parameter_mapping)
-        {
-            let parameters = doc.parameters();
+        if target.is_parameter_mapping() {
             let summary = self.summary(cx);
-            let mapping = self.render_parameter_mapping(parameters, window, cx);
-            return root.child(summary).child(mapping).into_any_element();
+            return root
+                .child(summary)
+                .children(self.cursor_mapping.clone())
+                .into_any_element();
         }
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();

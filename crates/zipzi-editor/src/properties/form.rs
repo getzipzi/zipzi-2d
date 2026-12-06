@@ -6,7 +6,7 @@ use zipzi_editor_core::{
     PropertyValues, property_specs,
 };
 
-use super::PropertyTarget;
+use super::InspectorTarget;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FieldDraft {
@@ -209,12 +209,12 @@ impl PropertyForm {
 
 #[derive(Default)]
 pub(crate) struct PropertyForms {
-    pub entries: HashMap<PropertyTarget, PropertyForm>,
+    pub entries: HashMap<InspectorTarget, PropertyForm>,
 }
 impl PropertyForms {
     pub fn sync(
         &mut self,
-        target: &PropertyTarget,
+        target: &InspectorTarget,
         definition: crate::properties::FormDefinition,
         values: PropertyValues,
     ) -> &PropertyForm {
@@ -245,7 +245,7 @@ impl PropertyForms {
     pub fn commit(
         &mut self,
         editor: &mut Editor,
-        target: &PropertyTarget,
+        target: &InspectorTarget,
         id: PropertyKey,
     ) -> anyhow::Result<()> {
         let form = self

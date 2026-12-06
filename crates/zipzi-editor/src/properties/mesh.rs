@@ -2,6 +2,38 @@
 use super::*;
 use zipzi_editor_core::property::mesh::*;
 
+pub(super) const ADAPTER: InspectorAdapter = InspectorAdapter {
+    fields: |_| fields(None),
+    resolve_fields: Some(|target, editor| {
+        let slot = editor.document().and_then(|doc| {
+            let owner = doc.draw_order_owner(&target.object);
+            (owner.kind == ObjectKind::Slot).then(|| {
+                let locked = doc.object_state(&owner).locked();
+                (owner, locked)
+            })
+        });
+        fields(slot)
+    }),
+    resolve_values: Some(|target, editor| {
+        let document = editor
+            .document()
+            .ok_or_else(|| anyhow::anyhow!("Document closed"))?;
+        let mut values = editor
+            .canvas_pose_properties(&target.object)
+            .unwrap_or_else(|| document.property_values(&target.object))?;
+        let owner = document.draw_order_owner(&target.object);
+        if owner.kind == ObjectKind::Slot {
+            let key = zipzi_editor_core::property::SLOT_DRAW_ORDER.key;
+            values.insert(
+                key.for_entity(&owner.id),
+                document.property_values(&owner)?[&key].clone(),
+            );
+        }
+        Ok(values)
+    }),
+    ..super::scene::PROVIDER
+};
+
 pub(super) fn fields(slot: Option<(ObjectRef, bool)>) -> FormDefinition {
     use FieldEditor::*;
     let field = |binding, label, editor| FieldSpec::new(binding, label, editor);

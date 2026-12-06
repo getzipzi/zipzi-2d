@@ -63,7 +63,7 @@ fn columns(output: bool, manual: bool) -> Vec<Column> {
     });
     columns
 }
-impl PropertiesPanel {
+impl PhysicsInspectorView {
     pub(super) fn physics_table(
         &mut self,
         output: bool,

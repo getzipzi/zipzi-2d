@@ -64,7 +64,7 @@ pub(super) struct RowProjectionKey {
     texture_revision: Option<u64>,
     texture_loading: bool,
     binding_revision: Option<u64>,
-    target: PropertyTarget,
+    target: InspectorTarget,
     revision: u64,
     details: Option<properties::DetailKey>,
     motion_details: Option<zipzi_editor_core::TimelineCandidateIdentity>,
@@ -221,7 +221,7 @@ impl PropertiesPanel {
                 .upgrade()
                 .is_some_and(|o| o.read(cx).texture_loading(&target.object.id)),
         ));
-        if target.timeline.is_none()
+        if target.timeline().is_none()
             && matches!(
                 target.object.kind,
                 zipzi_editor_core::ObjectKind::Expression
@@ -230,7 +230,7 @@ impl PropertiesPanel {
         {
             rows.push(Row::AnimationActions(target.object.clone()));
         }
-        if target.timeline.is_none()
+        if target.timeline().is_none()
             && matches!(
                 target.object.kind,
                 zipzi_editor_core::ObjectKind::Pose
@@ -308,7 +308,7 @@ impl PropertiesPanel {
             }
         }
         if inspected.kind == zipzi_editor_core::ObjectKind::RigConstraint
-            && target.timeline.is_none()
+            && target.timeline().is_none()
         {
             rows.extend(
                 properties::constraint_details(doc, &inspected.id)

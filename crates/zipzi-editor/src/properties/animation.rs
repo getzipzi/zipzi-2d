@@ -5,12 +5,14 @@ use std::collections::HashMap;
 use zipzi_core::document::{ExpressionBlend, ExpressionTarget};
 use zipzi_editor_core::AnimationCatalog;
 
-pub(super) const PROVIDER: PropertyProvider = PropertyProvider {
+pub(super) const PROVIDER: InspectorAdapter = InspectorAdapter {
+    resolve_fields: Some(definition),
+    resolve_values: Some(values),
     fields,
     editable_in: |_| true,
     choices,
     show_readonly: |field| !field.starts_with("events[") && !field.starts_with("entries["),
-    ..PropertyProvider::DEFAULT
+    ..InspectorAdapter::DEFAULT
 };
 fn fields(kind: ObjectKind) -> FormDefinition {
     use FieldEditor::*;
@@ -78,7 +80,7 @@ fn fields(kind: ObjectKind) -> FormDefinition {
 }
 pub(super) fn details_source(
     editor: &Editor,
-    target: Option<&PropertyTarget>,
+    target: Option<&InspectorTarget>,
 ) -> Option<DetailSource> {
     editor.animation()?;
     let target = target?;
@@ -89,15 +91,9 @@ pub(super) fn details_source(
     Some(DetailSource {
         dependencies: vec![
             Some(inspected.id.clone()),
-            target.motion.as_ref().map(|motion| motion.clip_id.clone()),
-            target
-                .motion
-                .as_ref()
-                .and_then(|motion| motion.entry.clone()),
-            target
-                .motion
-                .as_ref()
-                .and_then(|motion| motion.entry.clone()),
+            target.motion().map(|motion| motion.clip_id.clone()),
+            target.motion().and_then(|motion| motion.entry.clone()),
+            target.motion().and_then(|motion| motion.entry.clone()),
         ],
         build: |editor, target| {
             let document = editor.document().unwrap();
@@ -109,7 +105,7 @@ pub(super) fn details_source(
 fn rows(
     document: &Document,
     catalog: &AnimationCatalog,
-    target: Option<&PropertyTarget>,
+    target: Option<&InspectorTarget>,
 ) -> Vec<DetailRow> {
     let inspected = target.map(|target| &target.object);
     let mut rows = Vec::new();
@@ -117,7 +113,7 @@ fn rows(
     let resource = catalog
         .motions
         .iter()
-        .find(|r| target.and_then(|target| target.motion.as_ref()) == Some(&r.selection));
+        .find(|r| target.and_then(|target| target.motion()) == Some(&r.selection));
     if motion_selected {
         if let Some(resource) = resource {
             rows.push(DetailRow::property(
@@ -268,10 +264,10 @@ pub(crate) fn expression_info(resource: &zipzi_editor_core::ExpressionResource) 
     )
 }
 
-pub(super) fn definition(target: &PropertyTarget, editor: &Editor) -> FormDefinition {
+pub(super) fn definition(target: &InspectorTarget, editor: &Editor) -> FormDefinition {
     let mut definition = fields(target.object.kind);
     if target.object.kind == ObjectKind::Motion {
-        if let Some(entry) = target.motion.as_ref().and_then(|m| m.entry.as_deref()) {
+        if let Some(entry) = target.motion().and_then(|m| m.entry.as_deref()) {
             for mut field in fields(ObjectKind::MotionRegistration).fields {
                 field.binding.key = field.binding.key.for_entity(entry);
                 field.section = Some("authoring.current_registration");
@@ -294,13 +290,12 @@ pub(super) fn definition(target: &PropertyTarget, editor: &Editor) -> FormDefini
     }
     definition
 }
-pub(super) fn values(target: &PropertyTarget, editor: &Editor) -> anyhow::Result<PropertyValues> {
+pub(super) fn values(target: &InspectorTarget, editor: &Editor) -> anyhow::Result<PropertyValues> {
     let document = editor.document().unwrap();
     let mut values = document.property_values(&target.object)?;
     let children: Vec<_> = if target.object.kind == ObjectKind::Motion {
         target
-            .motion
-            .as_ref()
+            .motion()
             .and_then(|m| m.entry.as_ref())
             .map(|id| ObjectRef::new(ObjectKind::MotionRegistration, id))
             .into_iter()
@@ -368,7 +363,7 @@ fn choices(document: &Document, _: &ObjectRef, key: PropertyKey) -> Option<Vec<C
 /// Effective inheritance is visible beside the override, even with Details folded.
 pub(crate) fn registration_status(
     document: &Document,
-    target: &PropertyTarget,
+    target: &InspectorTarget,
     key: PropertyKey,
 ) -> Option<DetailRow> {
     use zipzi_editor_core::property::animation_entry as schema;

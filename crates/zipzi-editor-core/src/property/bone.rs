@@ -24,9 +24,11 @@ pub const LENGTH: PropertySpec =
         PropertyEffect::Properties,
         PreviewRefresh::Bone,
     );
+const TRANSLATION_PREVIEW: super::PropertyKey = super::PropertyKey::new(ObjectKind::Bone, "x");
 pub const X: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Float)
         .keyframed()
+        .preview_group(TRANSLATION_PREVIEW)
         .preview(
             BoneKeyformPose,
             PropertyEffect::Properties,
@@ -35,6 +37,7 @@ pub const X: PropertySpec =
 pub const Y: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Float)
         .keyframed()
+        .preview_group(TRANSLATION_PREVIEW)
         .preview(
             BoneKeyformPose,
             PropertyEffect::Properties,

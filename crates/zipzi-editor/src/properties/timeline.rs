@@ -824,7 +824,7 @@ impl TimelineTarget {
     }
 }
 
-fn select_event(editor: &mut Editor, target: &PropertyTarget, id: &str) -> anyhow::Result<()> {
+fn select_event(editor: &mut Editor, target: &InspectorTarget, id: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         super::target(editor).as_ref() == Some(target)
             && editor.timeline_projection().is_some_and(|p| {
@@ -869,8 +869,8 @@ pub(crate) fn selected_constraint(
     }
 }
 
-pub(crate) fn details(target: &PropertyTarget, editor: &Editor) -> Vec<DetailRow> {
-    let Some(selection) = &target.timeline else {
+pub(crate) fn details(target: &InspectorTarget, editor: &Editor) -> Vec<DetailRow> {
+    let Some(selection) = target.timeline() else {
         return vec![];
     };
     let mut rows = Vec::new();

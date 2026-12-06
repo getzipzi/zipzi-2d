@@ -21,14 +21,29 @@ impl PropertiesPanel {
         self.locked_target = None;
         cx.notify();
     }
+}
 
-    pub(super) fn render_parameter_mapping(
-        &mut self,
-        parameters: Vec<zipzi_editor_core::ParameterValue>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let effects = MOTION_EFFECT_FIELDS.map(|key| self.render_field(key, window, cx));
+pub(super) struct CursorMappingView {
+    owner: WeakEntity<EditorView>,
+    parent: WeakEntity<PropertiesPanel>,
+    picker: Option<CursorMappingPicker>,
+}
+
+impl Render for CursorMappingView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(parent) = self.parent.upgrade() else {
+            return Empty.into_any_element();
+        };
+        let Some(owner) = self.owner.upgrade() else {
+            return Empty.into_any_element();
+        };
+        let Some(document) = owner.read(cx).editor.document() else {
+            return Empty.into_any_element();
+        };
+        let parameters = document.parameters();
+        let effects = parent.update(cx, |panel, cx| {
+            MOTION_EFFECT_FIELDS.map(|key| panel.render_field(key, window, cx))
+        });
         let actions = self.cursor_mapping_actions(window, cx);
         let labels = [
             t!("physics.parameter"),
@@ -71,7 +86,7 @@ impl PropertiesPanel {
         let mut rows = div().flex().flex_col().w_full();
         for parameter in parameters {
             let fields = field_keys(&parameter.id);
-            if self.form.fields.contains_key(&fields[0]) {
+            if parent.read(cx).form.fields.contains_key(&fields[0]) {
                 rows = rows.child(self.cursor_mapping_row(parameter, fields, window, cx));
             }
         }
@@ -134,6 +149,27 @@ impl PropertiesPanel {
             .child(mappings)
             .into_any_element()
     }
+}
+
+impl CursorMappingView {
+    pub(super) fn new(owner: WeakEntity<EditorView>, parent: WeakEntity<PropertiesPanel>) -> Self {
+        Self {
+            owner,
+            parent,
+            picker: None,
+        }
+    }
+
+    fn allowed(&self, document: DocumentId, window: &mut Window, cx: &mut App) -> bool {
+        self.parent
+            .update(cx, |parent, cx| {
+                parent.allowed(parent.epoch, window, cx)
+                    && parent.target.as_ref().is_some_and(|target| {
+                        target.document == document && target.is_parameter_mapping()
+                    })
+            })
+            .unwrap_or(false)
+    }
 
     fn cursor_mapping_actions(
         &mut self,
@@ -157,9 +193,9 @@ impl PropertiesPanel {
                     .is_none_or(|binding| binding.axis == CursorPreviewAxis::Disabled)
             })
             .collect();
-        let disabled = !self.allowed(self.epoch, window, cx);
+        let disabled = !self.allowed(document, window, cx);
         if self
-            .cursor_mapping
+            .picker
             .as_ref()
             .is_none_or(|picker| picker.document != document)
         {
@@ -173,7 +209,7 @@ impl PropertiesPanel {
                         return;
                     };
                     if this
-                        .cursor_mapping
+                        .picker
                         .as_ref()
                         .is_none_or(|picker| picker.add != *source)
                     {
@@ -192,14 +228,14 @@ impl PropertiesPanel {
                     });
                     source.update(cx, |state, cx| state.set_selected_index(None, window, cx));
                 });
-            self.cursor_mapping = Some(CursorMappingPicker {
+            self.picker = Some(CursorMappingPicker {
                 document,
                 add,
                 choices: choices.clone(),
                 _subscription: subscription,
             });
         }
-        let picker = self.cursor_mapping.as_mut().unwrap();
+        let picker = self.picker.as_mut().unwrap();
         if picker.choices != choices {
             picker.add.update(cx, |state, cx| {
                 state.set_items(SearchableVec::new(choices.clone()), window, cx);
@@ -266,7 +302,17 @@ impl PropertiesPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let document = self.target.as_ref().unwrap().document;
+        let Some(parent) = self.parent.upgrade() else {
+            return Empty.into_any_element();
+        };
+        let Some(document) = parent
+            .read(cx)
+            .target
+            .as_ref()
+            .map(|target| target.document)
+        else {
+            return Empty.into_any_element();
+        };
         let label: SharedString = parameter.name.into();
         let parameter = parameter.id;
         let row = table::row(format!("cursor-mapping-row-{parameter}"), cx)
@@ -295,14 +341,16 @@ impl PropertiesPanel {
             .icon(IconName::X)
             .tooltip(t!("physics.cursor_remove"))
             .accessibility_label(t!("physics.cursor_remove"))
-            .disabled(self.disabled)
+            .disabled(parent.read(cx).disabled)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.change_cursor_mapping(document, window, cx, |mut bindings| {
                     bindings.remove(&parameter);
                     Some(bindings)
                 });
             }));
-        let reversed = self.render_field_control(reversed, window, cx);
+        let [axis, influence, reversed] = parent.update(cx, |panel, cx| {
+            [axis, influence, reversed].map(|key| panel.render_field_control(key, window, cx))
+        });
         let cells = [
             div()
                 .flex()
@@ -311,8 +359,8 @@ impl PropertiesPanel {
                 .child(name)
                 .when_some(locate, |row, b| row.child(b))
                 .into_any_element(),
-            self.render_field_control(axis, window, cx),
-            self.render_field_control(influence, window, cx),
+            axis,
+            influence,
             reversed,
             div()
                 .flex()
@@ -336,12 +384,7 @@ impl PropertiesPanel {
         cx: &mut Context<Self>,
         change: impl FnOnce(CursorPreviewBindings) -> Option<CursorPreviewBindings>,
     ) {
-        if !self.allowed(self.epoch, window, cx)
-            || !self
-                .target
-                .as_ref()
-                .is_some_and(|target| target.document == document && target.is_parameter_mapping())
-        {
+        if !self.allowed(document, window, cx) {
             return;
         }
         let _ = self.owner.update(cx, |view, cx| {

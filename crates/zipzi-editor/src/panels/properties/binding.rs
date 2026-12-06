@@ -2,8 +2,8 @@ use super::*;
 use crate::authoring::{ActionAvailability, AuthoringContext, binding::Control};
 use zipzi_editor_core::{EditingContext, ObjectKind as K, ObjectRef};
 
-pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &PropertyTarget) -> Vec<Row> {
-    if target.context != EditingContext::Modeling || target.timeline.is_some() {
+pub(super) fn rows(doc: &zipzi_editor_core::Document, target: &InspectorTarget) -> Vec<Row> {
+    if target.context != EditingContext::Modeling || target.timeline().is_some() {
         return vec![];
     }
     let source = &target.object;

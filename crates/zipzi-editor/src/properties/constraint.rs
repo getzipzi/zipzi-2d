@@ -2,6 +2,20 @@ use super::*;
 use zipzi_core::skeleton::RigConstraint;
 use zipzi_editor_core::property::constraint as schema;
 
+pub(super) const ADAPTER: InspectorAdapter = InspectorAdapter {
+    resolve_fields: Some(|target, editor| {
+        editor
+            .document()
+            .and_then(|doc| {
+                doc.skeletal_document()
+                    .skeletal_constraint(&target.object.id)
+                    .map(definition)
+            })
+            .unwrap_or_default()
+    }),
+    ..super::scene::PROVIDER
+};
+
 pub(super) fn definition(record: &RigConstraint) -> FormDefinition {
     let mut fields: Vec<_> = schema::visible(record)
         .into_iter()

@@ -25,7 +25,20 @@ pub(super) struct SelectControl {
     _event: Subscription,
 }
 
-impl PropertiesPanel {
+impl PhysicsInspectorView {
+    pub(super) fn render_field_control(
+        &self,
+        field: zipzi_editor_core::PropertyKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.parent
+            .update(cx, |panel, cx| {
+                panel.render_field_control(field, window, cx)
+            })
+            .unwrap_or_else(|_| Empty.into_any_element())
+    }
+
     pub(super) fn physics_number(
         &mut self,
         field: NumberField,
@@ -301,7 +314,7 @@ impl PropertiesPanel {
                 .find(|node| node.id == value)
                 .cloned()
         });
-        let (Some(source), Some(target)) = (source, self.target.clone()) else {
+        let (Some(source), Some(target)) = (source, self.target(cx)) else {
             return;
         };
         let Some(node_id) = self.physics_asset(cx).and_then(|a| {

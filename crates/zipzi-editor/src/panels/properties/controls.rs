@@ -3,7 +3,7 @@ mod sync;
 mod widgets;
 use super::*;
 use crate::properties::{
-    self, Choice, FieldEditor, PropertyTarget,
+    self, Choice, FieldEditor, InspectorTarget,
     form::{self as property_form, PropertyForm},
 };
 use crate::ui::slide_number_input::SlideNumberInput;
@@ -296,7 +296,7 @@ impl PropertiesPanel {
         cx.notify();
     }
 
-    pub(crate) fn current_target(&self) -> Option<&PropertyTarget> {
+    pub(crate) fn current_target(&self) -> Option<&InspectorTarget> {
         self.target.as_ref()
     }
 
@@ -389,13 +389,13 @@ impl PropertiesPanel {
         &mut self,
         visible: bool,
         cx: &mut Context<Self>,
-    ) -> Option<(PropertyTarget, PropertyKey, properties::PreviewToken)> {
+    ) -> Option<(InspectorTarget, PropertyKey, properties::PreviewToken)> {
         if self.visible == visible {
             return None;
         }
         self.visible = visible;
         if !visible {
-            self.physics.visible = false;
+            self.physics = None;
             self.cursor_mapping = None;
         }
         if visible {
@@ -513,7 +513,7 @@ impl PropertiesPanel {
         &self,
         window: &Window,
         cx: &App,
-    ) -> Option<(PropertyTarget, PropertyKey, String)> {
+    ) -> Option<(InspectorTarget, PropertyKey, String)> {
         if !self.visible {
             return None;
         }

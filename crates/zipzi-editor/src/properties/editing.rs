@@ -8,7 +8,7 @@ use zipzi_editor_core::{PropertyEditToken, PropertyPatch, TimelineCandidateIdent
 pub(crate) enum PreviewToken {
     Object(PropertyEditToken),
     Timeline {
-        target: PropertyTarget,
+        target: InspectorTarget,
         context: zipzi_editor_core::EditingContextToken,
         token: TimelineCandidateIdentity,
         field: PropertyKey,
@@ -53,21 +53,11 @@ impl PreviewToken {
         }
     }
 }
-impl PropertyTarget {
+impl InspectorTarget {
     pub(crate) fn motion_object(&self) -> bool {
-        self.context == EditingContext::Animation
-            && self.timeline.is_none()
-            && matches!(
-                self.object.kind,
-                ObjectKind::Bone
-                    | ObjectKind::Mesh
-                    | ObjectKind::Deformer
-                    | ObjectKind::Part
-                    | ObjectKind::Slot
-                    | ObjectKind::RigConstraint
-                    | ObjectKind::Parameter
-            )
+        matches!(self.subject, InspectorSubject::MotionObject { .. })
     }
+
     pub(crate) fn focused_motion_field(&self, editor: &Editor) -> Option<PropertyKey> {
         let channel = editor.animation()?.inspected_field.as_ref()?;
         if channel.object().as_ref() != Some(&self.object) {
@@ -85,7 +75,7 @@ impl PropertyTarget {
     ) -> Option<zipzi_editor_core::TimelineChannelId> {
         if let Some(timeline::TimelineTarget::MeshDeform {
             mesh, key: None, ..
-        }) = &self.timeline
+        }) = self.timeline()
         {
             return [timeline::MESH_X.key, timeline::MESH_Y.key]
                 .contains(&key)
@@ -100,10 +90,19 @@ impl PropertyTarget {
         editor: &Editor,
         changes: &PropertyValues,
     ) -> anyhow::Result<zipzi_editor_core::TimelineCommand> {
+        let InspectorSubject::MotionObject {
+            motion,
+            source: MotionObjectSource::EditTime(time),
+            ..
+        } = &self.subject
+        else {
+            anyhow::bail!("The motion or edit time changed");
+        };
         anyhow::ensure!(
-            self.motion_object()
-                && self.edit_head == editor.animation().map(|a| a.edit_time.to_bits())
-                && self.motion.as_ref() == editor.animation().and_then(|a| a.motion.as_ref()),
+            editor.motion_head_editable()
+                && editor.animation().is_some_and(|animation| {
+                    animation.edit_time.to_bits() == *time && animation.motion == *motion
+                }),
             "The motion or edit time changed"
         );
         let (&key, value) = changes
@@ -122,13 +121,19 @@ impl PropertyTarget {
     }
     pub(crate) fn sample_time(&self, editor: &Editor) -> Option<(u32, u64)> {
         let animation = editor.animation()?;
-        if self.motion_object() && !editor.motion_head_editable() {
+        if matches!(
+            self.subject,
+            InspectorSubject::MotionObject {
+                source: MotionObjectSource::PresentedFrame,
+                ..
+            }
+        ) {
             let (request, frame) = editor.presented_motion_sample()?;
             return Some((frame.time.to_bits(), request));
         }
         (self.motion_object()
             || matches!(
-                self.timeline,
+                self.timeline(),
                 Some(
                     timeline::TimelineTarget::Channel { .. }
                         | timeline::TimelineTarget::MeshDeform { key: None, .. }
@@ -137,14 +142,14 @@ impl PropertyTarget {
         .then_some((animation.edit_time.to_bits(), 0))
     }
     pub(crate) fn has_object_details(&self) -> bool {
-        self.timeline.is_none() && !self.is_parameter_mapping()
+        self.timeline().is_none() && !self.is_parameter_mapping()
     }
     pub(crate) fn title(&self, editor: &Editor) -> Option<(String, SharedString, bool)> {
         let document = editor.document()?;
         let locked = document
             .ensure_editable(std::slice::from_ref(&self.object))
             .is_err();
-        if let Some(selection) = &self.timeline {
+        if let Some(selection) = self.timeline() {
             return Some((
                 selection.title(editor).to_string(),
                 t!("timeline.title").into(),
@@ -154,8 +159,10 @@ impl PropertyTarget {
         Some((
             if self.is_parameter_mapping() {
                 t!("physics.parameter_mapping").into_owned()
-            } else if self.motion_object() && self.selection.len() > 1 {
-                t!("timeline.selected_objects", count = self.selection.len()).into_owned()
+            } else if let InspectorSubject::MotionObject { selection, .. } = &self.subject
+                && selection.len() > 1
+            {
+                t!("timeline.selected_objects", count = selection.len()).into_owned()
             } else {
                 document.object_index().name(&self.object).to_owned()
             },
@@ -166,12 +173,12 @@ impl PropertyTarget {
 
     pub(crate) fn definition(&self, editor: &Editor) -> FormDefinition {
         let mut form = self.object_definition(editor);
-        if self.timeline.is_none() && !form.fields.is_empty() {
+        if self.timeline().is_none() && !form.fields.is_empty() {
             add_display_color(&mut form, self.object.kind);
         }
         if self.object.kind == ObjectKind::Mesh
             && matches!(
-                self.timeline,
+                self.timeline(),
                 Some(timeline::TimelineTarget::MeshDeform { key: None, .. })
             )
         {
@@ -220,66 +227,31 @@ impl PropertyTarget {
     }
 
     fn object_definition(&self, editor: &Editor) -> FormDefinition {
-        if self.is_parameter_mapping() {
-            return editor
+        match &self.subject {
+            InspectorSubject::CursorMapping => editor
                 .document()
                 .map(cursor_mapping::definition)
-                .unwrap_or_default();
+                .unwrap_or_default(),
+            InspectorSubject::Timeline(target) => target.definition(editor),
+            _ => provider(self.object.kind).definition(self, editor),
         }
-        if self.object.kind == ObjectKind::Mesh && self.timeline.is_none() {
-            let slot = editor.document().and_then(|doc| {
-                let owner = doc.draw_order_owner(&self.object);
-                (owner.kind == ObjectKind::Slot).then(|| {
-                    let locked = doc.object_state(&owner).locked();
-                    (owner, locked)
-                })
-            });
-            return mesh::fields(slot);
-        }
-        if self.object.kind == ObjectKind::RigConstraint && self.timeline.is_none() {
-            return editor
-                .document()
-                .and_then(|doc| {
-                    doc.skeletal_document()
-                        .skeletal_constraint(&self.object.id)
-                        .map(constraint::definition)
-                })
-                .unwrap_or_default();
-        }
-        if self.object.kind == ObjectKind::Part && self.timeline.is_none() {
-            return scene::part_definition(self, editor);
-        }
-        if self.object.kind == ObjectKind::Deformer {
-            return deformer::definition(self, editor);
-        }
-        if self.object.kind == ObjectKind::Bone {
-            return bone::definition(&self.scope);
-        }
-        if self.object.kind == ObjectKind::PhysicsGroup {
-            return physics::definition(editor, &self.object);
-        }
-        if matches!(
-            self.object.kind,
-            ObjectKind::Motion
-                | ObjectKind::MotionGroup
-                | ObjectKind::MotionRegistration
-                | ObjectKind::Expression
-                | ObjectKind::ExpressionEntry
-        ) && self.timeline.is_none()
-        {
-            return animation::definition(self, editor);
-        }
-        self.timeline.as_ref().map_or_else(
-            || definition(self.object.kind),
-            |target| target.definition(editor),
-        )
     }
+
     pub(crate) fn values(&self, editor: &Editor) -> anyhow::Result<PropertyValues> {
+        let definition = self.definition(editor);
+        self.values_with_definition(editor, &definition)
+    }
+
+    pub(crate) fn values_with_definition(
+        &self,
+        editor: &Editor,
+        definition: &FormDefinition,
+    ) -> anyhow::Result<PropertyValues> {
         anyhow::ensure!(
             editor.active_id() == Some(self.document),
             "Document changed"
         );
-        match &self.timeline {
+        match self.timeline() {
             Some(target) => {
                 let mut values = target.values(editor)?;
                 if self.object.kind == ObjectKind::Mesh {
@@ -296,42 +268,10 @@ impl PropertyTarget {
                 values.extend(cursor_mapping::values(doc));
                 Ok(values)
             }
-            None if matches!(
-                self.object.kind,
-                ObjectKind::Motion | ObjectKind::Expression
-            ) =>
-            {
-                animation::values(self, editor)
-            }
             None => {
-                let doc = editor
-                    .document()
-                    .ok_or_else(|| anyhow::anyhow!("Document closed"))?;
-                let mut values = editor
-                    .canvas_pose_properties(&self.object)
-                    .unwrap_or_else(|| doc.property_values(&self.object))?;
-                if self.object.kind == ObjectKind::Mesh {
-                    let owner = doc.draw_order_owner(&self.object);
-                    if owner.kind == ObjectKind::Slot {
-                        let key = zipzi_editor_core::property::SLOT_DRAW_ORDER.key;
-                        values.insert(
-                            key.for_entity(&owner.id),
-                            doc.property_values(&owner)?[&key].clone(),
-                        );
-                    }
-                }
+                let mut values = provider(self.object.kind).values(self, editor)?;
                 if self.motion_object() {
-                    for field in self
-                        .object_definition(editor)
-                        .fields()
-                        .map(|f| f.binding)
-                        .chain(std::iter::once(
-                            zipzi_editor_core::property::part::MOTION_OPACITY,
-                        ))
-                        .chain(std::iter::once(
-                            zipzi_editor_core::property::parameter::MOTION_VALUE,
-                        ))
-                    {
+                    for field in definition.fields().map(|field| field.binding) {
                         if let Some(id) = editor.motion_field_channel(&self.object, field.key)
                             && let Some(value) = editor.motion_field_value(&id)
                         {
@@ -357,7 +297,7 @@ impl PropertyTarget {
         }
         if self.is_parameter_mapping() && !patch.is_motion_effect_mapping() {
             cursor_mapping::commit(editor, self.document, patch)
-        } else if let Some(target) = &self.timeline {
+        } else if let Some(target) = self.timeline() {
             anyhow::ensure!(
                 super::target(editor).as_ref() == Some(self),
                 "Selection changed"
@@ -397,7 +337,7 @@ impl PropertyTarget {
             return editor.active_id() == Some(self.document)
                 && editor.editing_context() == Some(self.context);
         }
-        if let Some(timeline::TimelineTarget::MeshDeform { mesh, key, .. }) = &self.timeline {
+        if let Some(timeline::TimelineTarget::MeshDeform { mesh, key, .. }) = self.timeline() {
             return (key.is_some() || editor.motion_head_editable())
                 && editor.animation().is_some_and(|a| !a.playing)
                 && editor.timeline_projection().is_some_and(|projection| {
@@ -422,14 +362,14 @@ impl PropertyTarget {
                         == zipzi_contract::authoring::CapabilityState::Available
                 })
             })
-            && (self.timeline.is_none()
+            && (self.timeline().is_none()
                 || editor.animation().is_some_and(|a| !a.playing)
                     && editor.timeline_projection().is_some_and(|p| p.editable))
     }
 }
 pub(crate) fn begin_edit(
     editor: &mut Editor,
-    target: &PropertyTarget,
+    target: &InspectorTarget,
     spec: PropertySpec,
     patch: &PropertyPatch,
 ) -> anyhow::Result<PreviewToken> {
@@ -442,7 +382,7 @@ pub(crate) fn begin_edit(
     );
     match (
         spec.preview,
-        target.timeline.is_some() || target.motion_object(),
+        target.timeline().is_some() || target.motion_object(),
     ) {
         (Some(PropertyPreview::Timeline), true) => {
             anyhow::ensure!(
@@ -488,7 +428,7 @@ pub(crate) fn update_edit(
                 patch.changes.len() == 1 && patch.changes.contains_key(field),
                 "Timeline property edit target changed"
             );
-            let command = if let Some(selection) = &target.timeline {
+            let command = if let Some(selection) = target.timeline() {
                 selection.command(editor, &patch.changes)?
             } else {
                 target.motion_command(editor, &patch.changes)?

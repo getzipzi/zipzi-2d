@@ -33,8 +33,7 @@ fn mesh_inspector_selects_a_vertex_and_writes_from_an_empty_motion() {
     let initial = target(&editor).unwrap();
     assert!(initial.editable(&editor));
     let choices = initial
-        .timeline
-        .as_ref()
+        .timeline()
         .unwrap()
         .choices(editor.document().unwrap(), timeline::MESH_VERTEX.key)
         .unwrap();
@@ -246,21 +245,21 @@ fn explicit_resource_inspection_preserves_timeline_selection_and_time_navigation
     let document = editor.active_id().unwrap();
     let key = select_key(&mut editor);
     assert!(matches!(
-        target(&editor).unwrap().timeline,
+        target(&editor).unwrap().timeline(),
         Some(timeline::TimelineTarget::Keys(_))
     ));
     let motion = ObjectRef::new(ObjectKind::Motion, &key.clip_id);
     editor
         .inspect_animation_resource(document, motion.clone())
         .unwrap();
-    assert!(target(&editor).unwrap().timeline.is_none());
+    assert!(target(&editor).unwrap().timeline().is_none());
     assert!(editor.timeline_view().unwrap().keys.contains(&key));
     editor.seek_timeline(document, 0.5).unwrap();
-    assert!(target(&editor).unwrap().timeline.is_none());
+    assert!(target(&editor).unwrap().timeline().is_none());
     assert_eq!(target(&editor).unwrap().object, motion);
     editor.inspect_timeline_selection(document).unwrap();
     assert!(matches!(
-        target(&editor).unwrap().timeline,
+        target(&editor).unwrap().timeline(),
         Some(timeline::TimelineTarget::Keys(_))
     ));
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));

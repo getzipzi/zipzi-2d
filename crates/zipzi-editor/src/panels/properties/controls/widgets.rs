@@ -287,8 +287,7 @@ impl PropertiesPanel {
                             .as_ref()
                             .and_then(|target| {
                                 if let Some(choices) = target
-                                    .timeline
-                                    .as_ref()
+                                    .timeline()
                                     .and_then(|timeline| timeline.choices(document, id))
                                 {
                                     return Some(choices);

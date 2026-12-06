@@ -180,6 +180,7 @@ pub struct PropertySpec {
     pub max: f64,
     pub step: f64,
     pub preview: Option<PropertyPreview>,
+    preview_group: Option<PropertyKey>,
     scalar_write: bool,
     pub readonly: bool,
     pub keyframed: bool,
@@ -204,6 +205,7 @@ impl PropertySpec {
             max: f32::MAX as f64,
             step: 0.1,
             preview: None,
+            preview_group: None,
             scalar_write: false,
             readonly: false,
             keyframed: false,
@@ -230,6 +232,10 @@ impl PropertySpec {
     }
     pub const fn grouped(mut self, group: &'static str) -> Self {
         self.group = Some(group);
+        self
+    }
+    pub(crate) const fn preview_group(mut self, owner: PropertyKey) -> Self {
+        self.preview_group = Some(owner);
         self
     }
     pub(crate) const fn preview(
@@ -688,29 +694,16 @@ impl PropertyPatch {
     /// Coupled grid dimensions and bone translation share candidate ownership.
     pub(crate) fn preview_key(&self) -> Option<PropertyKey> {
         let first = *self.changes.keys().next()?;
-        if self.changes.keys().all(|key| {
-            [
-                deformer::COLUMNS.key,
-                deformer::ROWS.key,
-                deformer::QUAD.key,
-            ]
-            .contains(key)
-        }) {
-            Some(deformer::COLUMNS.key)
-        } else if self
-            .changes
-            .keys()
-            .all(|key| [deformer::BEZIER_COLUMNS.key, deformer::BEZIER_ROWS.key].contains(key))
-        {
-            Some(deformer::BEZIER_COLUMNS.key)
-        } else if self
-            .changes
-            .keys()
-            .all(|key| [bone::X.key, bone::Y.key].contains(key))
-        {
-            Some(bone::X.key)
-        } else {
-            (self.changes.len() == 1).then_some(first)
+        let group = property_spec(first)?.preview_group;
+        match group {
+            Some(group)
+                if self.changes.keys().all(|key| {
+                    property_spec(*key).and_then(|spec| spec.preview_group) == Some(group)
+                }) =>
+            {
+                Some(group)
+            }
+            _ => (self.changes.len() == 1).then_some(first),
         }
     }
     pub(crate) fn preview_write(&self) -> Option<PropertyWrite> {

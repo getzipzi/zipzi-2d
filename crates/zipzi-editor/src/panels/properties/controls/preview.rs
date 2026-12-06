@@ -289,7 +289,7 @@ impl PropertiesPanel {
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<(PropertyTarget, PropertyKey, properties::PreviewToken, bool)> {
+    ) -> Option<(InspectorTarget, PropertyKey, properties::PreviewToken, bool)> {
         let (id, token) = self.preview.take()?;
         let text = self.field_spec(id).live_text
             || self
