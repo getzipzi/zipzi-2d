@@ -432,6 +432,69 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
 }
 
 #[test]
+fn editing_a_spine_clip_keeps_the_raw_playhead_at_an_imported_tail_key() -> anyhow::Result<()> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (document, _) = Document::import_spine(&path)?;
+    let selection = document.motion_resources()[0].selection.clone();
+    let clip = document.motion_definition(&selection.clip_id).unwrap();
+    assert!(clip.tracks.is_empty());
+    let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0].id;
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(document, selection)?;
+    editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::Timing {
+            duration: 0.75,
+            fps: clip.fps,
+            looping: false,
+            fade_in: None,
+            fade_out: None,
+        },
+    )?;
+    let projection = editor.timeline_projection().unwrap();
+    let tail = &projection.tracks[track].keys[1];
+    let edited = &projection.tracks[track].keys[0];
+    assert_eq!(tail.time, 1.);
+    assert_eq!(projection.duration, 0.75);
+    editor.seek_timeline(document, tail.time as f32)?;
+    assert_eq!(editor.animation().unwrap().edit_time, 1.);
+    editor.execute_timeline(
+        document,
+        TimelineCommand::SetKey {
+            key: edited.reference.clone(),
+            time: edited.time,
+            value: edited.value + 2.,
+        },
+    )?;
+    assert_eq!(editor.animation().unwrap().edit_time, 1.);
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&edited.reference)
+            .unwrap()
+            .value,
+        edited.value + 2.
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(editor.animation().unwrap().edit_time, 1.);
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .key(&edited.reference)
+            .unwrap()
+            .value,
+        edited.value
+    );
+    Ok(())
+}
+
+#[test]
 fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -> anyhow::Result<()>
 {
     use zipzi_animation::skeletal::SkeletalClip;
