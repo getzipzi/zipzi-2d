@@ -8,6 +8,12 @@ use zipzi_core::skeleton::Skin;
 use zipzi_core::state::DocumentState;
 use zipzi_editor_core::CommandId;
 
+#[derive(Default)]
+pub(super) struct SkeletalListPanel {
+    pub(super) expanded_skins: std::collections::HashSet<String>,
+    pub(super) document: Option<DocumentId>,
+}
+
 impl DocumentPanel {
     pub(super) fn constraints_toolbar(
         &self,
@@ -175,16 +181,16 @@ impl DocumentPanel {
                 );
             }
         } else {
-            if self.skin_document != Some(document) {
-                self.expanded_skins.clear();
-                self.skin_document = Some(document);
+            if self.content.skeletal().document != Some(document) {
+                self.content.skeletal_mut().expanded_skins.clear();
+                self.content.skeletal_mut().document = Some(document);
             }
             for id in model.skin_order() {
                 let Some(skin) = model.skin(id) else { continue };
                 let object = ObjectRef::new(ObjectKind::Skin, id);
                 self.track_object_row(document, &object);
                 let selected = inspected == Some(&object);
-                let expanded = self.expanded_skins.contains(id);
+                let expanded = self.content.skeletal().expanded_skins.contains(id);
                 rows.push(self.skin_folder(
                     skin,
                     document,
@@ -262,7 +268,7 @@ impl DocumentPanel {
     ) -> AnyElement {
         let id = &skin.id;
         let has_entries = !skin.entries.is_empty();
-        let expanded = has_entries && self.expanded_skins.contains(id);
+        let expanded = has_entries && self.content.skeletal().expanded_skins.contains(id);
         let object = ObjectRef::new(ObjectKind::Skin, id);
         let fold_id = id.clone();
         group_header::row_style(
@@ -289,8 +295,12 @@ impl DocumentPanel {
                 .disabled(disabled || !has_entries)
                 .accessibility_label(skin.name.clone())
                 .on_click(cx.listener(move |panel, _, _, cx| {
-                    if !panel.expanded_skins.remove(&fold_id) {
-                        panel.expanded_skins.insert(fold_id.clone());
+                    if !panel.content.skeletal_mut().expanded_skins.remove(&fold_id) {
+                        panel
+                            .content
+                            .skeletal_mut()
+                            .expanded_skins
+                            .insert(fold_id.clone());
                     }
                     cx.notify();
                 })),
@@ -316,7 +326,13 @@ impl DocumentPanel {
                         .child(skin.name.clone()),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    if has_entries && this.expanded_skins.insert(object.id.clone()) {
+                    if has_entries
+                        && this
+                            .content
+                            .skeletal_mut()
+                            .expanded_skins
+                            .insert(object.id.clone())
+                    {
                         cx.notify();
                     }
                     this.run(

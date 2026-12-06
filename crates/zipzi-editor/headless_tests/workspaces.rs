@@ -885,6 +885,25 @@ fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut Tes
             window.find(sprite.clone()).bounds().top() < window.find(empty.clone()).bounds().top();
         assert!(window.try_find(format!("{sprite}-value")).is_none());
 
+        #[cfg(feature = "bench-instrumentation")]
+        {
+            let panel = harness.view.read(cx).dock.as_ref().unwrap().document_panels
+                [&PanelKind::DrawOrder]
+                .entity_id();
+            let capture = zipzi_core::benchmark::Capture::start();
+            for _ in 0..2 {
+                gpui_kit::App::notify(cx, panel);
+                window.render_frame(cx);
+            }
+            let stages = capture.finish();
+            assert_eq!(
+                stages.get("core.prepare_evaluation").map_or(0, |s| s.calls),
+                0
+            );
+            assert_eq!(stages["ui.draw_order_rows"].calls, 2);
+            eprintln!("Draw Order warm redraws {stages:?}");
+        }
+
         harness.view.update(cx, |view, _| {
             view.editor.seek_animation(document, 0.75).unwrap()
         });

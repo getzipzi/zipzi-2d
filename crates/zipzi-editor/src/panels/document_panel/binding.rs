@@ -5,6 +5,7 @@ use gpui_kit::component::{
     Disableable,
     button::{Button, ButtonVariants},
 };
+use std::sync::Arc;
 impl DocumentPanel {
     pub(super) fn binding_manage(
         &self,

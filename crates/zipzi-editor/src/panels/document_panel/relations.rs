@@ -8,6 +8,11 @@ use gpui_kit::component::{
 };
 use zipzi_editor_core::Document;
 
+#[derive(Default)]
+pub(super) struct RelationsPanel {
+    pub(super) indirect: bool,
+}
+
 impl DocumentPanel {
     pub(super) fn relations(
         &mut self,
@@ -103,7 +108,7 @@ impl DocumentPanel {
                         .items_center()
                         .gap(compact::rem(compact::PADDING))
                         .child(
-                            Icon::new(if self.indirect {
+                            Icon::new(if self.content.relations().indirect {
                                 IconName::ChevronDown
                             } else {
                                 IconName::ChevronRight
@@ -113,11 +118,12 @@ impl DocumentPanel {
                         .child(div().min_w_0().truncate().child(influences)),
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.indirect = !this.indirect;
+                    let state = this.content.relations();
+                    state.indirect = !state.indirect;
                     cx.notify();
                 })),
         );
-        if self.indirect {
+        if self.content.relations().indirect {
             for path in paths {
                 for (i, target) in path.path.iter().enumerate() {
                     rows = rows.child(self.relation_row(
