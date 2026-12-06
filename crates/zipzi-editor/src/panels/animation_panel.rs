@@ -14,16 +14,86 @@ use gpui_kit::{prelude::*, *};
 
 use zipzi_editor_core::PanelKind;
 
+#[derive(Default)]
+struct AnimationMotionsPanel {
+    list: resources::ResourceList,
+}
+
+#[derive(Default)]
+struct AnimationExpressionsPanel {
+    list: resources::ResourceList,
+}
+
+#[derive(Default)]
+struct PosePanel {
+    collapsed: std::collections::HashSet<String>,
+    focus: Option<zipzi_editor_core::ObjectRef>,
+    scroll: UniformListScrollHandle,
+}
+
+enum AnimationPanelContent {
+    Motions(AnimationMotionsPanel),
+    Expressions(AnimationExpressionsPanel),
+    Physics(ScrollHandle),
+    Pose(PosePanel),
+}
+
+impl AnimationPanelContent {
+    fn for_kind(kind: PanelKind) -> Self {
+        match kind {
+            PanelKind::AnimationMotions => Self::Motions(Default::default()),
+            PanelKind::AnimationExpressions => Self::Expressions(Default::default()),
+            PanelKind::AnimationPhysics => Self::Physics(ScrollHandle::new()),
+            PanelKind::AnimationPose => Self::Pose(Default::default()),
+            _ => unreachable!("Animation panel kind required"),
+        }
+    }
+
+    fn resources(&self) -> &resources::ResourceList {
+        match self {
+            Self::Motions(panel) => &panel.list,
+            Self::Expressions(panel) => &panel.list,
+            _ => unreachable!("Animation resources panel required"),
+        }
+    }
+
+    fn resources_mut(&mut self) -> &mut resources::ResourceList {
+        match self {
+            Self::Motions(panel) => &mut panel.list,
+            Self::Expressions(panel) => &mut panel.list,
+            _ => unreachable!("Animation resources panel required"),
+        }
+    }
+
+    fn physics_scroll(&self) -> &ScrollHandle {
+        let Self::Physics(scroll) = self else {
+            unreachable!("Physics panel required")
+        };
+        scroll
+    }
+
+    fn pose(&self) -> &PosePanel {
+        let Self::Pose(panel) = self else {
+            unreachable!("Pose panel required")
+        };
+        panel
+    }
+
+    fn pose_mut(&mut self) -> &mut PosePanel {
+        let Self::Pose(panel) = self else {
+            unreachable!("Pose panel required")
+        };
+        panel
+    }
+}
+
 pub struct AnimationPanel {
     owner: WeakEntity<EditorView>,
     kind: PanelKind,
     focus: FocusHandle,
     _observe: Subscription,
-    resources: resources::ResourceList,
+    content: AnimationPanelContent,
     sorting: Entity<crate::panels::sorting::SortState>,
-    business_collapsed: std::collections::HashSet<String>,
-    business_focus: Option<zipzi_editor_core::ObjectRef>,
-    business_scroll: UniformListScrollHandle,
     location: Option<(zipzi_editor_core::DocumentId, zipzi_editor_core::ObjectRef)>,
 }
 impl AnimationPanel {
@@ -48,10 +118,7 @@ impl AnimationPanel {
                 crate::panels::sorting::SortState::new(owner.clone(), focus.clone(), window, cx);
             Self {
                 sorting,
-                business_collapsed: Default::default(),
-                business_focus: None,
-                business_scroll: UniformListScrollHandle::new(),
-                resources: resources::ResourceList::default(),
+                content: AnimationPanelContent::for_kind(kind),
                 location: None,
                 _observe: crate::invalidation::EditorInvalidation::observe(&owner, kind, cx),
                 owner,
@@ -111,19 +178,13 @@ impl Render for AnimationPanel {
 
 impl AnimationPanel {
     fn render_content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.kind == PanelKind::AnimationPose {
-            return self.render_pose_list(window, cx);
+        match &self.content {
+            AnimationPanelContent::Pose(_) => self.render_pose_list(window, cx),
+            AnimationPanelContent::Physics(_) => self.render_physics_list(window, cx),
+            AnimationPanelContent::Motions(_) | AnimationPanelContent::Expressions(_) => {
+                self.render_resources(window, cx)
+            }
         }
-        if self.kind == PanelKind::AnimationPhysics {
-            return self.render_physics_list(window, cx);
-        }
-        if matches!(
-            self.kind,
-            PanelKind::AnimationMotions | PanelKind::AnimationExpressions
-        ) {
-            return self.render_resources(window, cx);
-        }
-        unreachable!("invalid animation panel kind")
     }
 }
 

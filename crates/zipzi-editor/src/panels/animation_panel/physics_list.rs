@@ -138,7 +138,7 @@ impl AnimationPanel {
             .size_full()
             .min_w_0()
             .overflow_y_scroll()
-            .track_scroll(&self.resources.view.scroll)
+            .track_scroll(self.content.physics_scroll())
             .track_focus(&self.focus)
             .key_context("ZipziDocument ZipziPalette")
             .text_size(compact::rem(compact::BODY));
@@ -174,7 +174,7 @@ impl AnimationPanel {
                 .into_any_element();
         };
         let index = selected(&state.editor, &asset);
-        root = sorting::scroll_div(root, &self.sorting, &self.resources.view.scroll);
+        root = sorting::scroll_div(root, &self.sorting, self.content.physics_scroll());
         let choices: Vec<_> = asset
             .data
             .settings
@@ -193,7 +193,7 @@ impl AnimationPanel {
                     || rig.outputs.iter().any(|i| i.id == r.id)
                     || rig.vertices.iter().any(|i| i.id == r.id)
             }) {
-                self.resources.view.scroll.scroll_to_top_of_item(i);
+                self.content.physics_scroll().scroll_to_top_of_item(i);
             }
             let object = reference(&rig.id);
             let enabled = rig.enabled;
@@ -250,51 +250,49 @@ impl AnimationPanel {
                         owner.complete_edit(result, cx);
                     });
                 });
-            let row = self
-                .resource_row(
-                    ("physics-group-row", i),
-                    index == Some(i),
-                    i,
-                    disabled,
-                    window,
-                    cx,
-                )
-                .test_support()
-                .pr_2()
-                .aria_label(group_name(&asset, &rig.id).to_owned())
-                .aria_selected(index == Some(i))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .child(group_name(&asset, &rig.id).to_owned()),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(compact::rem(compact::CAPTION))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} → {}", rig.inputs.len(), rig.outputs.len())),
-                )
-                .child(
-                    div()
-                        .id("physics-group-toggle")
-                        .h_full()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(toggle),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        if !disabled {
-                            this.choose_physics(document, object.clone(), window, cx);
-                        }
-                    }),
-                );
+            let row = crate::panels::group_header::item_style(
+                div().id(("physics-group-row", i)),
+                index == Some(i),
+                false,
+                disabled,
+                cx,
+            )
+            .test_support()
+            .pr_2()
+            .aria_label(group_name(&asset, &rig.id).to_owned())
+            .aria_selected(index == Some(i))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(group_name(&asset, &rig.id).to_owned()),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(compact::rem(compact::CAPTION))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!("{} → {}", rig.inputs.len(), rig.outputs.len())),
+            )
+            .child(
+                div()
+                    .id("physics-group-toggle")
+                    .h_full()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(toggle),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    if !disabled {
+                        this.choose_physics(document, object.clone(), window, cx);
+                    }
+                }),
+            );
             let item = SortItem::PhysicsGroup(reference(&rig.id));
             let row = sorting::drop_target(row, &self.sorting, item.clone(), None, cx);
             root = root.child(
@@ -325,7 +323,7 @@ impl AnimationPanel {
                     cx.stop_propagation();
                 },
             )),
-            &self.resources.view.scroll,
+            self.content.physics_scroll(),
         )
         .into_any_element()
     }

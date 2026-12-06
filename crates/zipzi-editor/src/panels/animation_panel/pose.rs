@@ -24,7 +24,7 @@ struct Row {
 }
 impl AnimationPanel {
     pub(crate) fn business_movement_object(&self) -> Option<R> {
-        self.business_focus.clone()
+        self.content.pose().focus.clone()
     }
     pub(super) fn pose_toolbar(
         &mut self,
@@ -159,17 +159,17 @@ impl AnimationPanel {
                         e.id == object.id || e.links.iter().flatten().any(|l| l.id == object.id)
                     })
                 {
-                    self.business_collapsed.remove(&group.id);
+                    self.content.pose_mut().collapsed.remove(&group.id);
                     for entry in &group.entries {
                         if entry.id == object.id
                             || entry.links.iter().flatten().any(|l| l.id == object.id)
                         {
-                            self.business_collapsed.remove(&entry.id);
+                            self.content.pose_mut().collapsed.remove(&entry.id);
                         }
                     }
                 }
             }
-            self.business_focus = Some(object);
+            self.content.pose_mut().focus = Some(object);
         }
         for (i, group) in pose.groups.iter().enumerate() {
             let group_ref = R::new(K::PoseGroup, &group.id);
@@ -185,7 +185,7 @@ impl AnimationPanel {
                 children: true,
                 value: None,
             });
-            if self.business_collapsed.contains(&group.id) {
+            if self.content.pose().collapsed.contains(&group.id) {
                 continue;
             }
             for entry in &group.entries {
@@ -198,7 +198,7 @@ impl AnimationPanel {
                     children: entry.links.as_ref().is_some_and(|ls| !ls.is_empty()),
                     value: Some((entry.id.clone(), value(&entry.part))),
                 });
-                if self.business_collapsed.contains(&entry.id) {
+                if self.content.pose().collapsed.contains(&entry.id) {
                     continue;
                 }
                 for link in entry.links.iter().flatten() {
@@ -218,17 +218,22 @@ impl AnimationPanel {
             }
         }
         let focused = self
-            .business_focus
+            .content
+            .pose()
+            .focus
             .as_ref()
             .or(selected.as_ref())
             .and_then(|o| rows.iter().position(|r| &r.object == o));
         if let Some(i) = focused.filter(|_| reveal) {
-            self.business_scroll.scroll_to_item(i, ScrollStrategy::Top);
+            self.content
+                .pose()
+                .scroll
+                .scroll_to_item(i, ScrollStrategy::Top);
         }
         let choices = rows.clone();
         let owner = self.owner.clone();
         let focus = self.focus.clone();
-        let collapsed = self.business_collapsed.clone();
+        let collapsed = self.content.pose().collapsed.clone();
         div()
             .id("AnimationPose")
             .test_support()
@@ -303,8 +308,13 @@ impl AnimationPanel {
                                             })
                                             .disabled(disabled)
                                             .on_click(cx.listener(move |panel, _, _, cx| {
-                                                if !panel.business_collapsed.remove(&fold) {
-                                                    panel.business_collapsed.insert(fold.clone());
+                                                if !panel.content.pose_mut().collapsed.remove(&fold)
+                                                {
+                                                    panel
+                                                        .content
+                                                        .pose_mut()
+                                                        .collapsed
+                                                        .insert(fold.clone());
                                                 }
                                                 cx.notify();
                                             })),
@@ -333,7 +343,8 @@ impl AnimationPanel {
                                         MouseButton::Left,
                                         cx.listener(move |panel, _, window, cx| {
                                             if !disabled {
-                                                panel.business_focus = Some(object.clone());
+                                                panel.content.pose_mut().focus =
+                                                    Some(object.clone());
                                                 if let Some(context) = context {
                                                     let _ = row_owner.update(cx, |v, cx| {
                                                         if AuthoringContext::capture(&v.editor)
@@ -367,17 +378,19 @@ impl AnimationPanel {
                             .collect()
                     }),
                 )
-                .track_scroll(&self.business_scroll)
+                .track_scroll(&self.content.pose().scroll)
                 .flex_1()
                 .min_h_0()
-                .map(|list| compact::scroll_frame(list, &self.business_scroll)),
+                .map(|list| compact::scroll_frame(list, &self.content.pose().scroll)),
             )
             .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
                 if disabled || !panel.focus.is_focused(window) || choices.is_empty() {
                     return;
                 }
                 let at = panel
-                    .business_focus
+                    .content
+                    .pose()
+                    .focus
                     .as_ref()
                     .and_then(|o| choices.iter().position(|r| &r.object == o))
                     .or(focused)
@@ -388,8 +401,12 @@ impl AnimationPanel {
                     "enter" => at,
                     "left" => {
                         let r = &choices[at];
-                        if r.children && !panel.business_collapsed.contains(&r.object.id) {
-                            panel.business_collapsed.insert(r.object.id.clone());
+                        if r.children && !panel.content.pose().collapsed.contains(&r.object.id) {
+                            panel
+                                .content
+                                .pose_mut()
+                                .collapsed
+                                .insert(r.object.id.clone());
                             at
                         } else {
                             r.parent
@@ -399,16 +416,22 @@ impl AnimationPanel {
                         }
                     }
                     "right" => {
-                        panel.business_collapsed.remove(&choices[at].object.id);
+                        panel
+                            .content
+                            .pose_mut()
+                            .collapsed
+                            .remove(&choices[at].object.id);
                         at
                     }
                     _ => return,
                 };
                 panel
-                    .business_scroll
+                    .content
+                    .pose()
+                    .scroll
                     .scroll_to_item(next, ScrollStrategy::Nearest);
                 let object = choices[next].object.clone();
-                panel.business_focus = Some(object.clone());
+                panel.content.pose_mut().focus = Some(object.clone());
                 let owner = panel.owner.clone();
                 if let Some(context) = context {
                     let _ = owner.update(cx, |v, cx| {

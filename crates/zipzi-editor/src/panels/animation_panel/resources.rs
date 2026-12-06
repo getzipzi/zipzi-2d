@@ -19,12 +19,24 @@ use std::collections::{HashMap, HashSet};
 use zipzi_editor_core::{CommandId, DocumentId, MotionSelection};
 use zipzi_editor_core::{ObjectKind, ObjectRef};
 
+mod expressions;
+mod motions;
+
+type RenderRow =
+    Box<dyn Fn(&AnimationPanel, &mut Window, &mut Context<AnimationPanel>) -> AnyElement>;
+
+struct ResourceRows {
+    rows: Vec<RenderRow>,
+    choices: Vec<(usize, Choice)>,
+    selected_cursor: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct ViewState {
     collapsed: HashSet<Option<String>>,
     cursor: Option<usize>,
     focused: Option<ObjectRef>,
-    pub(super) scroll: ScrollHandle,
+    pub(super) scroll: UniformListScrollHandle,
     objects: Vec<ObjectRef>,
 }
 
@@ -108,7 +120,7 @@ impl AnimationPanel {
                 owner.run_command(CommandId::PlayPause, window, cx);
             }
         });
-        self.resources.view.focused = Some(focused);
+        self.content.resources_mut().view.focused = Some(focused);
         cx.notify();
     }
 
@@ -132,7 +144,7 @@ impl AnimationPanel {
             return Empty.into_any_element();
         };
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let motion_panel = matches!(self.kind, PanelKind::AnimationMotions);
+        let motion_panel = matches!(self.content, AnimationPanelContent::Motions(_));
         let prefix = if motion_panel {
             "animation-motion"
         } else {
@@ -246,15 +258,16 @@ impl AnimationPanel {
             return div().into_any_element();
         };
         let document = owner.read(cx).editor.active_id();
-        if self.resources.document != document {
-            let old = std::mem::take(&mut self.resources.view);
-            if let Some(id) = self.resources.document {
-                self.resources.documents.insert(id, old);
+        let resources = self.content.resources_mut();
+        if resources.document != document {
+            let old = std::mem::take(&mut resources.view);
+            if let Some(id) = resources.document {
+                resources.documents.insert(id, old);
             }
-            self.resources.view = document
-                .and_then(|id| self.resources.documents.remove(&id))
+            resources.view = document
+                .and_then(|id| resources.documents.remove(&id))
                 .unwrap_or_default();
-            self.resources.document = document;
+            resources.document = document;
         }
         let dialog = window.has_active_dialog(cx);
         let enabled = {
@@ -266,7 +279,8 @@ impl AnimationPanel {
         });
         let state = owner.read(cx);
         let open_documents = state.editor.documents();
-        self.resources
+        self.content
+            .resources_mut()
             .documents
             .retain(|id, _| open_documents.iter().any(|doc| doc.id == *id));
         let Some(id) = document else {
@@ -308,11 +322,6 @@ impl AnimationPanel {
             });
         let catalog = document.animation_catalog();
         let animation = state.editor.animation().unwrap();
-        let active_duration = animation.motion.as_ref().and_then(|motion| {
-            document
-                .motion_duration(&motion.clip_id)
-                .map(|duration| (motion.clip_id.as_str(), duration))
-        });
         let location = location.map(|object| {
             if object.kind == ObjectKind::Motion {
                 let selected = animation.motion.as_ref().filter(|m| m.clip_id == object.id);
@@ -334,463 +343,67 @@ impl AnimationPanel {
         });
         let expressions_visible = animation.preview_effects().expressions;
         let disabled = state.modal || state.editor.is_busy() || dialog;
-        let motion_panel = matches!(self.kind, PanelKind::AnimationMotions);
+        let motion_panel = matches!(self.content, AnimationPanelContent::Motions(_));
         let prefix = if motion_panel {
             "animation-motion"
         } else {
             "animation-expression"
         };
         let theme = cx.theme().clone();
-        let mut list = div()
-            .id(SharedString::from(format!("{prefix}-list")))
-            .test_support()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.resources.view.scroll);
-        list = sorting::scroll_div(list, &self.sorting, &self.resources.view.scroll);
-        let mut choices = Vec::new();
-        let mut selected_cursor = None;
-        let mut row_index = 0;
-        if motion_panel {
-            // Resolve and expand before emitting any rows: locating a later
-            // registration must not omit its preceding siblings for one frame.
-            // Clip-only locations choose one registration, preserving its cursor.
-            let located_motion = location.as_ref().and_then(|object| {
-                catalog.motions.iter().position(|resource| {
-                    object.id == resource.selection.clip_id
-                        || resource.selection.entry.as_ref() == Some(&object.id)
-                })
-            });
-            if let Some(index) = located_motion {
-                self.resources
-                    .view
-                    .collapsed
-                    .remove(&catalog.motions[index].group_id);
+        let ResourceRows {
+            rows,
+            choices,
+            selected_cursor,
+        } = match &mut self.content {
+            AnimationPanelContent::Motions(panel) => {
+                panel.list_rows(id, document, state, &catalog, location, disabled)
             }
-            let groups: Vec<_> = document
-                .motion_groups()
-                .iter()
-                .map(|g| {
-                    (
-                        Some(g.id.clone()),
-                        if g.name.trim().is_empty() {
-                            t!("workspace.unnamed_group").into_owned()
-                        } else {
-                            g.name.clone()
-                        },
-                    )
-                })
-                .chain(std::iter::once((
-                    None,
-                    t!("workspace.ungrouped").into_owned(),
-                )))
-                .collect();
-            let mut grouped = HashMap::<Option<String>, Vec<_>>::new();
-            for (index, resource) in catalog.motions.iter().enumerate() {
-                grouped
-                    .entry(resource.group_id.clone())
-                    .or_default()
-                    .push((index, resource));
+            AnimationPanelContent::Expressions(panel) => {
+                panel.list_rows(id, state, &catalog, location, disabled)
             }
-            for (group_index, (group, group_name)) in groups.into_iter().enumerate() {
-                let members = grouped.remove(&group).unwrap_or_default();
-                if group.is_none() && members.is_empty() && document.motion_groups().is_empty() {
-                    continue;
-                }
-                let located = location.as_ref().is_some_and(|object| {
-                    group
-                        .as_ref()
-                        .is_some_and(|g| object.kind == ObjectKind::MotionGroup && object.id == *g)
-                        || members.iter().any(|(_, r)| {
-                            object.id == r.selection.clip_id
-                                || r.selection.entry.as_ref() == Some(&object.id)
-                        })
-                });
-                if located {
-                    self.resources.view.collapsed.remove(&group);
-                }
-                let expanded = group.is_none() || !self.resources.view.collapsed.contains(&group);
-                if group.is_some() {
-                    let key = group.clone();
-                    let object = group
-                        .as_ref()
-                        .map(|id| ObjectRef::new(ObjectKind::MotionGroup, id));
-                    let cursor = choices.len();
-                    if let Some(object) = &object {
-                        if state
-                            .editor
-                            .active_inspection()
-                            .and_then(|i| i.object())
-                            .as_ref()
-                            == Some(object)
-                        {
-                            selected_cursor = Some(cursor);
-                        }
-                        if location.as_ref() == Some(object) {
-                            self.resources.view.focused = Some(object.clone());
-                            self.resources.view.scroll.scroll_to_top_of_item(row_index);
-                        }
-                        choices.push((row_index, Choice::Inspect(object.clone())));
-                    }
-                    let item = object
-                        .clone()
-                        .map(SortItem::Resource)
-                        .unwrap_or(SortItem::ResourceRoot { motion: true });
-                    let panel = cx.weak_entity();
-                    let expand: sorting::ExpandTarget = std::rc::Rc::new(move |item, _, cx| {
-                        if let SortItem::Resource(object) = item {
-                            let _ = panel.update(cx, |p, cx| {
-                                if p.resources.view.collapsed.remove(&Some(object.id.clone())) {
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    });
-                    let mut header = div()
-                        .id(("animation-motion-group-header", group_index))
-                        .test_support()
-                        .role(gpui::Role::Group)
-                        .aria_label(group_name.clone())
-                        .aria_expanded(expanded)
-                        .aria_selected(object.as_ref().is_some_and(|object| {
-                            state
-                                .editor
-                                .active_inspection()
-                                .and_then(|i| i.object())
-                                .as_ref()
-                                == Some(object)
-                        }))
-                        .map(|e| group_header::row_style(e, 0, cx))
-                        .map(|e| {
-                            sorting::drop_target(e, &self.sorting, item.clone(), Some(expand), cx)
-                        })
-                        .map(|e| {
-                            sorting::drag_source(
-                                e,
-                                &self.sorting,
-                                id,
-                                item,
-                                group_name.clone(),
-                                !disabled && object.is_some(),
-                            )
-                        })
-                        .child(
-                            Button::new(("animation-motion-group", group_index))
-                                .rounded(ButtonRounded::None)
-                                .icon(if expanded {
-                                    IconName::ChevronDown
-                                } else {
-                                    IconName::ChevronRight
-                                })
-                                .ghost()
-                                .xsmall()
-                                .h_full()
-                                .disabled(disabled)
-                                .accessibility_label(group_name.clone())
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    if !panel.resources.view.collapsed.remove(&key) {
-                                        panel.resources.view.collapsed.insert(key.clone());
-                                    }
-                                    cx.notify();
-                                })),
-                        );
-                    let label = group_name.clone();
-                    let object_for_click = object.clone();
-                    header = header.child(
-                        Button::new(("animation-motion-group-name", group_index))
-                            .rounded(ButtonRounded::None)
-                            .icon(IconName::Folder)
-                            .ghost()
-                            .xsmall()
-                            .h_full()
-                            .flex_1()
-                            .min_w_0()
-                            .justify_start()
-                            .disabled(disabled || object.is_none())
-                            .accessibility_label(label.clone())
-                            .child(
-                                div()
-                                    .id(("animation-motion-group-label", group_index))
-                                    .test_support()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_ellipsis()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(label),
-                            )
-                            .on_click(cx.listener(move |panel, _, window, cx| {
-                                if let Some(object) = &object_for_click {
-                                    panel.resources.view.cursor = Some(cursor);
-                                    panel.choose(
-                                        id,
-                                        Choice::Inspect(object.clone()),
-                                        false,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            })),
-                    );
-                    if let Some(object) = object {
-                        list =
-                            list.child(authoring::row_menu(header, self.owner.clone(), id, object));
-                    } else {
-                        list = list.child(header);
-                    }
-                    row_index += 1;
-                }
-                if !expanded {
-                    continue;
-                }
-                for (index, resource) in members {
-                    let located = location.as_ref().is_some_and(|object| {
-                        object.id == resource.selection.clip_id
-                            || resource.selection.entry.as_ref() == Some(&object.id)
-                    });
-                    let selected = animation.motion.as_ref() == Some(&resource.selection);
-                    if selected {
-                        selected_cursor = Some(choices.len());
-                    }
-                    let cursor = choices.len();
-                    if located {
-                        self.resources.view.cursor = Some(cursor);
-                        self.resources.view.focused =
-                            Some(Choice::Motion(resource.selection.clone()).object());
-                        self.resources.view.scroll.scroll_to_top_of_item(row_index);
-                    }
-                    choices.push((row_index, Choice::Motion(resource.selection.clone())));
-                    row_index += 1;
-                    let selection = resource.selection.clone();
-                    let playable = resource.playable();
-                    let mut hint =
-                        format!("{} · {}", resource.name, motion_info(resource).join(" · "));
-                    if playable {
-                        hint.push_str(&format!(" · {}", t!("workspace.double_click_to_play")));
-                    }
-                    let mut row = self
-                        .resource_row(
-                            ("animation-motion", index),
-                            selected,
-                            cursor,
-                            disabled,
-                            window,
-                            cx,
-                        )
-                        .pl(group_header::left_padding(usize::from(group.is_some())))
-                        .test_support()
-                        .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(resource.name.clone()),
-                        );
-                    let duration = active_duration
-                        .filter(|(clip, _)| *clip == resource.selection.clip_id)
-                        .map_or(resource.duration, |(_, duration)| duration);
-                    row = row.child(
-                        div()
-                            .flex_shrink_0()
-                            .font_features(FontFeatures(std::sync::Arc::new(vec![(
-                                "tnum".into(),
-                                1,
-                            )])))
-                            .text_color(theme.muted_foreground)
-                            .child(if resource.playable() {
-                                format!("{duration:.2} s")
-                            } else {
-                                "—".into()
-                            }),
-                    );
-                    if !resource.playable() || resource.sound.is_some() {
-                        let warning = if !resource.playable() {
-                            t!("workspace.invalid_duration")
-                        } else {
-                            t!("workspace.sound_unsupported")
-                        };
-                        row = row.child(
-                            div()
-                                .id(("animation-motion-warning", index))
-                                .tooltip(move |window, cx| {
-                                    Tooltip::new(warning.clone().into_owned()).build(window, cx)
-                                })
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .text_color(theme.yellow),
-                                ),
-                        );
-                    }
-                    let object = ObjectRef::new(
-                        ObjectKind::MotionRegistration,
-                        resource.selection.entry.as_ref().unwrap(),
-                    );
-                    let row = sorting::drop_target(
-                        row,
-                        &self.sorting,
-                        SortItem::Resource(object.clone()),
-                        None,
-                        cx,
-                    );
-                    let row = sorting::drag_source(
-                        row,
-                        &self.sorting,
-                        id,
-                        SortItem::Resource(object.clone()),
-                        resource.name.clone(),
-                        !disabled,
-                    );
-                    list = list.child(authoring::row_menu(
-                        row.on_click(cx.listener(
-                            move |panel, event: &gpui::ClickEvent, window, cx| {
-                                panel.resources.view.cursor = Some(cursor);
-                                panel.choose(
-                                    id,
-                                    Choice::Motion(selection.clone()),
-                                    playable && event.click_count() == 2,
-                                    window,
-                                    cx,
-                                );
-                            },
-                        )),
-                        self.owner.clone(),
-                        id,
-                        object,
-                    ));
-                }
-            }
-        } else {
-            for (index, resource) in catalog.expressions.iter().enumerate() {
-                let selected = animation.preview_expression() == Some(resource.id.as_str());
-                let active = state
-                    .displayed_animation()
-                    .is_some_and(|frame| frame.active_expressions.contains(&resource.id));
-                let valid = resource.unresolved_targets.is_empty();
-                let cursor = choices.len();
-                if location
-                    .as_ref()
-                    .is_some_and(|object| object.id == resource.id)
-                {
-                    self.resources.view.cursor = Some(cursor);
-                    self.resources.view.focused =
-                        Some(ObjectRef::new(ObjectKind::Expression, &resource.id));
-                    self.resources.view.scroll.scroll_to_top_of_item(row_index);
-                }
-
-                if selected {
-                    selected_cursor = Some(cursor);
-                }
-                choices.push((row_index, Choice::Expression(resource.id.clone())));
-                row_index += 1;
-                let expression = resource.id.clone();
-                let hint = if valid {
-                    format!("{} · {}", resource.name, expression_info(resource))
-                } else {
-                    format!(
-                        "{}: {}",
-                        t!("workspace.unresolved_targets"),
-                        resource.unresolved_targets.join(", ")
-                    )
-                };
-                let row = self
-                    .resource_row(
-                        ("animation-expression", index),
-                        selected,
-                        cursor,
-                        disabled,
-                        window,
-                        cx,
-                    )
-                    .test_support()
-                    .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(resource.name.clone()),
-                    )
-                    .when(!valid, |row| {
-                        row.child(
-                            div()
-                                .id(("animation-expression-warning", index))
-                                .test_support()
-                                .flex_shrink_0()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .text_color(theme.yellow),
-                                ),
-                        )
-                    })
-                    .when(active, |row| {
-                        row.child(
-                            div()
-                                .id(("animation-expression-active", index))
-                                .test_support()
-                                .flex_shrink_0()
-                                .aria_label(t!("workspace.expression_active").into_owned())
-                                .tooltip(|window, cx| {
-                                    Tooltip::new(t!("workspace.expression_active").into_owned())
-                                        .build(window, cx)
-                                })
-                                .child(Icon::new(IconName::Eye).xsmall().text_color(theme.primary)),
-                        )
-                    })
-                    .on_click(cx.listener(move |panel, _, window, cx| {
-                        panel.resources.view.cursor = Some(cursor);
-                        panel.choose(
-                            id,
-                            Choice::Expression(expression.clone()),
-                            false,
-                            window,
-                            cx,
-                        );
-                    }));
-                let object = ObjectRef::new(ObjectKind::Expression, &resource.id);
-                let row = sorting::drop_target(
-                    row,
-                    &self.sorting,
-                    SortItem::Resource(object.clone()),
-                    None,
-                    cx,
-                );
-                let row = sorting::drag_source(
-                    row,
-                    &self.sorting,
-                    id,
-                    SortItem::Resource(object.clone()),
-                    resource.name.clone(),
-                    !disabled,
-                );
-                list = list.child(authoring::row_menu(row, self.owner.clone(), id, object));
-            }
+            _ => unreachable!("Animation resources panel required"),
+        };
+        let view = &mut self.content.resources_mut().view;
+        view.objects = choices.iter().map(|(_, choice)| choice.object()).collect();
+        if let Some(focused) = &view.focused {
+            view.cursor = view.objects.iter().position(|object| object == focused);
         }
-        self.resources.view.objects = choices.iter().map(|(_, choice)| choice.object()).collect();
-        if let Some(focused) = &self.resources.view.focused {
-            self.resources.view.cursor = self
-                .resources
-                .view
-                .objects
-                .iter()
-                .position(|object| object == focused);
-        }
-        if (motion_panel && catalog.motions.is_empty())
-            || (!motion_panel && catalog.expressions.is_empty())
-        {
+        let list_id = SharedString::from(format!("{prefix}-list"));
+        let count = rows.len();
+        let list = if count == 0 {
             let label = if motion_panel {
                 t!("workspace.no_motions")
             } else {
                 t!("workspace.no_expressions")
             };
-            list = list.child(div().p_2().text_color(theme.muted_foreground).child(label));
-        }
+            div()
+                .id(list_id)
+                .test_support()
+                .p_2()
+                .text_color(theme.muted_foreground)
+                .child(label)
+                .into_any_element()
+        } else {
+            let list = uniform_list(
+                list_id,
+                count,
+                cx.processor(move |panel, range: std::ops::Range<usize>, window, cx| {
+                    range
+                        .map(|i| rows[i](panel, window, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.content.resources().view.scroll)
+            .size_full();
+            sorting::scroll_area(
+                list,
+                &self.sorting,
+                &self.content.resources().view.scroll,
+                count,
+            )
+            .test_support()
+            .into_any_element()
+        };
         div()
             .id(self.kind.name())
             .map(|e| sorting::panel_actions(e, &self.sorting))
@@ -814,7 +427,7 @@ impl AnimationPanel {
             })
             .child(crate::ui::compact::scroll_frame(
                 list,
-                &self.resources.view.scroll,
+                &self.content.resources().view.scroll,
             ))
             .when(motion_panel, |panel| {
                 panel.child(sorting::root_drop_target(
@@ -829,7 +442,8 @@ impl AnimationPanel {
                     return;
                 }
                 let current = panel
-                    .resources
+                    .content
+                    .resources()
                     .view
                     .cursor
                     .or(selected_cursor)
@@ -842,9 +456,9 @@ impl AnimationPanel {
                             if let Choice::Inspect(object) = &choices[i].1 {
                                 let key = Some(object.id.clone());
                                 if event.keystroke.key == "left" {
-                                    panel.resources.view.collapsed.insert(key);
+                                    panel.content.resources_mut().view.collapsed.insert(key);
                                 } else {
-                                    panel.resources.view.collapsed.remove(&key);
+                                    panel.content.resources_mut().view.collapsed.remove(&key);
                                 }
                                 cx.notify();
                                 cx.stop_propagation();
@@ -862,9 +476,14 @@ impl AnimationPanel {
                     _ => None,
                 };
                 if let Some(next) = next {
-                    panel.resources.view.cursor = Some(next);
-                    panel.resources.view.focused = Some(choices[next].1.object());
-                    panel.resources.view.scroll.scroll_to_item(choices[next].0);
+                    panel.content.resources_mut().view.cursor = Some(next);
+                    panel.content.resources_mut().view.focused = Some(choices[next].1.object());
+                    panel
+                        .content
+                        .resources()
+                        .view
+                        .scroll
+                        .scroll_to_item(choices[next].0, ScrollStrategy::Top);
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -873,10 +492,11 @@ impl AnimationPanel {
     }
 
     pub(crate) fn movement_object(&self) -> Option<ObjectRef> {
-        self.resources
+        self.content
+            .resources()
             .view
             .cursor
-            .and_then(|i| self.resources.view.objects.get(i))
+            .and_then(|i| self.content.resources().view.objects.get(i))
             .cloned()
     }
 
@@ -892,7 +512,7 @@ impl AnimationPanel {
         group_header::item_style(
             div().id(id),
             selected,
-            self.focus.is_focused(window) && self.resources.view.cursor == Some(cursor),
+            self.focus.is_focused(window) && self.content.resources().view.cursor == Some(cursor),
             disabled,
             cx,
         )
