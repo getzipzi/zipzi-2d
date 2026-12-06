@@ -159,7 +159,7 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 
 层级树、文档面板、动画资源、Properties、Parameters 和 Timeline 已订阅类型化失效。隐藏 Tab 的过滤在进入实体更新前完成，重新显示时补齐最新数据。Timeline 隐藏时单独处理手势清理。树状态和动画帧由同一总线通知受影响面板，隐藏 Tab 和空闲画布锁定回归覆盖在 731 项通过的 Headless UI 测试中。
 
-Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件，Properties 标题栏读取状态时使用只读访问。迁移后 731 项 Headless UI 测试通过。列表行控件与 Timeline 图层数据的更新分别随第 6、8、11 项继续调整。
+Properties 表单提交、Timeline 生命周期、层级树搜索控件与排序手势同步已移到绘制前事件。Properties 标题栏只读状态，层级树连线列数在布局回调后更新。列表行控件与 Timeline 图层数据的更新分别随第 6、8、11 项调整。
 
 [lib.rs](../../crates/zipzi-editor/src/lib.rs#L58) 的 `EditorView` 承载 51 个字段涵盖 10 类职责；[ui.rs](../../crates/zipzi-editor/src/ui.rs#L58) 的 `Render::render()` 在渲染期内同步执行 `sync_runtime()`、`sync_workspace_layout()`、`dev_session.sync()`（写盘）、属性表单提交/取消以及 4 处重入 `self.redraw(cx)`。[menus.rs](../../crates/zipzi-editor/src/menus.rs#L187) 在每次 `EditorView::render()` 中分配能力表、把全部 129 条 `COMMANDS` 求值两遍并克隆 recent files，只为做一次 `menu_state` 相等比对。
 
@@ -243,7 +243,7 @@ Core 的 Mesh、Bone、Constraint、Part 和 Deformer 属性已切换为类型�
 
 ### 9. 收口 `zipzi-editor` 业务泄漏并拆分多合一面板
 
-路径草稿与蒙皮点变换、约束选择验证、皮肤映射候选、删除对象类型映射和导入格式识别已下沉。Modeling 输入按约束、阻断、手势和刷新四步路由，Animation 视口只建立自身交互状态。各文档面板持有独立的模式状态，Draw Order、Motions 和 Expressions 按可见范围创建列表元素。Draw Order 在同一快照上连续重绘两次，新增 `PreparedEvaluation` 为 0 次，行投影查询总计约 14 微秒，6 次可见范围构造总计约 81 微秒。删除审阅按需创建决策控件，网格生成使用类型化字段与逐字段错误。[Draw Order 窗口测试](../../crates/zipzi-editor/headless_tests/workspaces.rs)
+路径草稿与蒙皮点变换、约束选择验证、皮肤映射候选、删除对象类型映射和导入格式识别已下沉。两骨 IK 的默认弯曲方向由 Core 直接从当前参数姿势求出。Modeling 输入按约束、阻断、手势和刷新四步路由。直接打开 Animation 窗口时两个视口均不创建画笔栏，首次进入 Modeling 时再初始化。各文档面板持有独立的模式状态，Draw Order、Motions 和 Expressions 按可见范围创建列表元素。Draw Order 在同一快照上连续重绘两次，新增 `PreparedEvaluation` 为 0 次，行投影查询总计约 14 微秒，6 次可见范围构造总计约 81 微秒。删除审阅按需创建决策控件，网格生成使用类型化字段与逐字段错误。[工作区与 Draw Order 窗口测试](../../crates/zipzi-editor/headless_tests/workspaces.rs)
 
 `zipzi-editor` 当前直接依赖 `zipzi-core`、`zipzi-sdk`、`zipzi-contract` 并在 GPUI 层承载了大量本属 Core 的数学与校验逻辑，同时多个面板演变成巨型多路复用器：
 - **业务泄漏**：[path.rs](../../crates/zipzi-editor/src/authoring/constraints/path.rs#L14)（持有 `FrameEvaluator`、Catmull-Rom 切线与逆骨骼矩阵蒙皮增量）、[constraints.rs](../../crates/zipzi-editor/src/authoring/constraints.rs#L264)（IK 双骨链顺序与祖先环校验）、[slot_skin.rs](../../crates/zipzi-editor/src/panels/properties/slot_skin.rs#L77)、[object_deletion.rs](../../crates/zipzi-editor/src/authoring/object_deletion.rs#L643)（手工 45 分支 `DeletionKind -> ObjectKind`）、[project.rs](../../crates/zipzi-editor/src/project.rs#L64)（JSON 导入格式嗅探）、Core 侧 [authoring/constraints.rs](../../crates/zipzi-editor-core/src/authoring/constraints.rs#L201)（IK 默认 `BendPositive` 计算宜下沉至 `zipzi-core`/`zipzi-sdk`）。
@@ -267,7 +267,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 10. 物理预览共享输入历史、表情冷热缓存对齐与拆解 `AnimationSession`（33 字段）
 
-物理试演按不可变分块共享输入，1,024 次请求均引用同一批输入记录，写端每次最多复制当前块的句柄。测试覆盖跳过中间请求、倒回和再次追赶，对照冷求值；同代次表情增删换及非法配方也已覆盖。动画会话现有独立的选区、手动物理模式和帧管线，只保留轻量编辑器状态，并扫描骨骼尾键。
+物理试演按不可变分块共享输入，1,024 次请求均引用同一批输入记录，写端每次最多复制当前块的句柄。测试覆盖跳过中间请求、倒回和再次追赶，并与冷求值对照。同代次表情增删换及非法配方也已覆盖。动画会话现有独立的选区、手动物理模式和帧管线，只保留轻量编辑器状态。Spine 动作测试验证编辑或撤销时，原始预览的播放头留在超出播放时长的导入尾键。[Spine 尾键回归](../../crates/zipzi-editor-core/tests/cases/timeline/retiming.rs)
 
 **问题 A — 物理预览请求 O(N²) 历史复制**：Properties 手动物理控件与光标物理每次变化都追加到 `PhysicsPreviewSettings.inputs`（每条含拥有所有权的 `String`）。每个 `animation_request()` 克隆整份历史，worker 再比较前缀并二次克隆缓存。[控件入口](../../crates/zipzi-editor/src/panels/properties/physics/controls.rs#L174) · [输入追加](../../crates/zipzi-editor-core/src/physics.rs#L174) · [请求构造](../../crates/zipzi-editor-core/src/animation/playback.rs#L717) · [求值器复用](../../crates/zipzi-editor-core/src/animation/evaluation.rs#L328)
 
@@ -364,7 +364,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ## 聚焦测试与验收入口
 
-最终 macOS 回归通过 891 项 Editor Core 测试和 883 项 Editor 测试，其中 732 项为 Headless UI。下表命令从仓库根目录运行。原生帧耗时与内存分配使用同一工程和构建配置做前后对照。
+最终 macOS 回归通过 892 项 Editor Core 测试和 886 项 Editor 测试，其中 733 项为 Headless UI。下表命令从仓库根目录运行。原生帧耗时与内存分配使用同一工程和构建配置做前后对照。
 
 | 编号与改动 | 聚焦命令 |
 | --- | --- |
