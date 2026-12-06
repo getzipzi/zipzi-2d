@@ -1,7 +1,6 @@
 //! Deterministic authoring geometry and dependency-preserving remeshing.
 use crate::ConversionControl;
 use crate::Status;
-use std::collections::HashSet;
 pub use zipzi_contract::spatial::ObjectTarget;
 use zipzi_core::{Mesh, Part, Vec2};
 
@@ -200,61 +199,22 @@ pub fn resolve_mesh_ids(
     parts: &[Part],
     targets: &[ObjectTarget],
 ) -> Result<Vec<String>, Status> {
-    resolve_mesh_ids_from(
-        meshes.iter(),
-        parts.iter(),
-        targets,
-        &ConversionControl::default(),
-    )
+    resolve_mesh_ids_controlled(meshes, parts, targets, &ConversionControl::default())
 }
 
-fn resolve_mesh_ids_from<'a>(
-    meshes: impl Iterator<Item = &'a Mesh> + Clone,
-    parts: impl Iterator<Item = &'a Part> + Clone,
+/// Resolve authoring mesh IDs while honoring the caller's cancellation state.
+pub fn resolve_mesh_ids_controlled(
+    meshes: &[Mesh],
+    parts: &[Part],
     targets: &[ObjectTarget],
     control: &ConversionControl,
 ) -> Result<Vec<String>, Status> {
-    let mesh_by_id: HashSet<_> = meshes.clone().map(|mesh| mesh.id.as_str()).collect();
-    let part_by_id: HashSet<_> = parts.clone().map(|part| part.id.as_str()).collect();
-    let mut selected: HashSet<&str> = HashSet::new();
-    let mut descendants: HashSet<&str> = HashSet::new();
-    for target in targets {
-        control.check()?;
-        match target {
-            ObjectTarget::Mesh(id) => {
-                if !mesh_by_id.contains(id.as_str()) {
-                    return Err(Status::error("MISSING_MESH", id));
-                }
-                selected.insert(id.as_str());
-            }
-            ObjectTarget::Part(id) => {
-                if !part_by_id.contains(id.as_str()) {
-                    return Err(Status::error("MISSING_PART", id));
-                }
-                descendants.insert(id.as_str());
-            }
+    use crate::mesh_selection::MeshSelectionError;
+    crate::mesh_selection::resolve(meshes.iter(), parts.iter(), targets, control).map_err(|error| {
+        match error {
+            MeshSelectionError::MissingMesh(id) => Status::error("MISSING_MESH", id),
+            MeshSelectionError::MissingPart(id) => Status::error("MISSING_PART", id),
+            MeshSelectionError::Cancelled(status) => status,
         }
-    }
-    loop {
-        control.check()?;
-        let before = descendants.len();
-        for part in parts.clone() {
-            if descendants.contains(part.parent_id.as_str()) {
-                descendants.insert(part.id.as_str());
-            }
-        }
-        if descendants.len() == before {
-            break;
-        }
-    }
-    for mesh in meshes.clone() {
-        if descendants.contains(mesh.part_id.as_str()) {
-            selected.insert(mesh.id.as_str());
-        }
-    }
-    Ok(meshes
-        .clone()
-        .filter(|mesh| selected.contains(mesh.id.as_str()))
-        .map(|mesh| mesh.id.clone())
-        .collect())
+    })
 }

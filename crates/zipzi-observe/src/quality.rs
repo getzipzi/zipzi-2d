@@ -1,11 +1,14 @@
 //! Source-alpha coverage is measured in UV space, independently of rendered visibility.
 use crate::{ObservationError, RenderRequest, ResolvedObservation};
-use zipzi_sdk::{MeshQuality, TextureCoverage};
+use std::collections::HashSet;
+use zipzi_sdk::{ConversionControl, MeshQuality, TextureCoverage};
 
 impl ResolvedObservation {
     pub(crate) fn quality(
         &self,
         request: &RenderRequest,
+        selected: Option<&HashSet<String>>,
+        control: &ConversionControl,
     ) -> Result<Vec<MeshQuality>, ObservationError> {
         if !request.needs_quality() {
             return Ok(vec![]);
@@ -22,24 +25,14 @@ impl ResolvedObservation {
                 asset_id: None,
             })?;
         let mut reports =
-            zipzi_sdk::mesh_quality(&self.input.frame, reference, &Default::default()).map_err(
-                |e| ObservationError {
-                    code: e.code.into(),
-                    message: e.message.into(),
-                    asset_id: None,
-                },
-            )?;
+            zipzi_sdk::mesh_quality_selected(&self.input.frame, reference, control, |mesh| {
+                selected.is_none_or(|ids| ids.contains(mesh))
+            })
+            .map_err(ObservationError::from_sdk_status)?;
         let mut work = 8_000_000usize;
-        let selected = crate::topology::selection(
-            &self.input.authoring.meshes,
-            &self.input.authoring.parts,
-            request.topology.as_ref(),
-        )?;
-        if let Some(selected) = &selected {
-            reports.retain(|r| selected.contains(&r.mesh_id));
-        }
         if request.quality {
             for report in &mut reports {
+                control.check().map_err(ObservationError::from_sdk_status)?;
                 let d = self
                     .input
                     .frame
@@ -65,8 +58,9 @@ impl ResolvedObservation {
                             asset_id: Some(texture.asset.id.clone()),
                         }
                             })?;
-                    report.texture_coverage =
-                        Some(coverage_samples(&d.uvs, &d.indices, samples, &mut work)?);
+                    report.texture_coverage = Some(coverage_samples(
+                        &d.uvs, &d.indices, samples, &mut work, control,
+                    )?);
                 }
             }
         }
@@ -88,6 +82,7 @@ fn coverage(
         indices,
         &crate::alpha::SourceAlphaSamples::extract(width, height, rgba, &Default::default())?,
         work,
+        &Default::default(),
     )
 }
 
@@ -96,6 +91,7 @@ fn coverage_samples(
     indices: &[u32],
     samples: &crate::alpha::SourceAlphaSamples,
     work: &mut usize,
+    control: &ConversionControl,
 ) -> Result<TextureCoverage, ObservationError> {
     let crate::alpha::SourceAlphaSamples {
         source_size,
@@ -110,7 +106,10 @@ fn coverage_samples(
         (source_size.width, source_size.height, *step, *cols, *rows);
     let mut covered = vec![false; cols * rows];
     let mut outside = 0;
-    for tri in indices.chunks_exact(3) {
+    for (triangle, tri) in indices.chunks_exact(3).enumerate() {
+        if triangle % 256 == 0 {
+            control.check().map_err(ObservationError::from_sdk_status)?;
+        }
         let p = std::array::from_fn::<_, 3, _>(|slot| {
             let i = tri[slot];
             let uv = uvs[i as usize];

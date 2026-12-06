@@ -11,21 +11,25 @@ const YELLOW: [u8; 4] = [255, 230, 40, 255];
 const GREEN: [u8; 4] = [40, 255, 100, 255];
 const MAGENTA: [u8; 4] = [255, 40, 200, 255];
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SELECTION_RESOLUTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn selection(
     meshes: &[Mesh],
     parts: &[Part],
     overlay: Option<&TopologyOverlay>,
+    control: &zipzi_sdk::ConversionControl,
 ) -> Result<Option<HashSet<String>>, ObservationError> {
     let Some(targets) = overlay.and_then(|o| o.targets.as_ref()) else {
         return Ok(None);
     };
-    zipzi_sdk::resolve_mesh_ids(meshes, parts, targets)
+    #[cfg(test)]
+    SELECTION_RESOLUTIONS.with(|count| count.set(count.get() + 1));
+    zipzi_sdk::resolve_mesh_ids_controlled(meshes, parts, targets, control)
         .map(|ids| Some(ids.into_iter().collect()))
-        .map_err(|e| ObservationError {
-            code: e.code,
-            message: e.message,
-            asset_id: None,
-        })
+        .map_err(ObservationError::from_sdk_status)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -401,11 +405,10 @@ pub(crate) fn draw(
     view: ViewMapping,
     frame: &DrawableFrame,
     meshes: &[Mesh],
-    parts: &[Part],
+    selected: Option<&HashSet<String>>,
     quality: &[MeshQuality],
     overlay: &TopologyOverlay,
 ) -> Result<(), ObservationError> {
-    let selected = selection(meshes, parts, Some(overlay))?;
     let mut canvas = Canvas {
         rgba,
         width: request.width as i32,
@@ -419,7 +422,7 @@ pub(crate) fn draw(
         .drawables
         .iter()
         .filter_map(|d| {
-            if selected.as_ref().is_some_and(|ids| !ids.contains(&d.id))
+            if selected.is_some_and(|ids| !ids.contains(&d.id))
                 || (!overlay.include_hidden && !(d.enabled && d.visible && d.opacity > 0.))
             {
                 return None;
@@ -717,7 +720,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            selection(&meshes, &parts, Some(&overlay)).unwrap().unwrap(),
+            selection(&meshes, &parts, Some(&overlay), &Default::default())
+                .unwrap()
+                .unwrap(),
             HashSet::from(["a".into(), "b".into()])
         );
         assert_eq!(
@@ -727,12 +732,16 @@ mod tests {
                 Some(&TopologyOverlay {
                     targets: Some(vec![]),
                     ..Default::default()
-                })
+                }),
+                &Default::default(),
             )
             .unwrap(),
             Some(HashSet::new())
         );
-        assert_eq!(selection(&meshes, &parts, None).unwrap(), None);
+        assert_eq!(
+            selection(&meshes, &parts, None, &Default::default()).unwrap(),
+            None
+        );
         assert_eq!(
             selection(
                 &meshes,
@@ -740,7 +749,8 @@ mod tests {
                 Some(&TopologyOverlay {
                     targets: Some(vec![Target("missing".into())]),
                     ..Default::default()
-                })
+                }),
+                &Default::default(),
             )
             .unwrap_err()
             .code,
@@ -753,7 +763,8 @@ mod tests {
                 Some(&TopologyOverlay {
                     targets: Some(vec![Group("missing".into())]),
                     ..Default::default()
-                })
+                }),
+                &Default::default(),
             )
             .unwrap_err()
             .code,
@@ -809,7 +820,7 @@ mod tests {
             mapping,
             &frame,
             &meshes,
-            &[],
+            None,
             &quality,
             &TopologyOverlay {
                 anomalies_only: true,
@@ -829,7 +840,7 @@ mod tests {
             mapping,
             &frame,
             &meshes,
-            &[],
+            None,
             &quality,
             &TopologyOverlay {
                 wireframe: false,

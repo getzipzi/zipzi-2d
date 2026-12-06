@@ -95,7 +95,17 @@ pub fn mesh_quality(
     reference: &DrawableFrame,
     control: &ConversionControl,
 ) -> Result<Vec<MeshQuality>, Status> {
-    control.check().map_err(|s| s)?;
+    mesh_quality_selected(frame, reference, control, |_| true)
+}
+
+/// Validate the reference for the entire frame and compute metrics for selected meshes.
+pub fn mesh_quality_selected(
+    frame: &DrawableFrame,
+    reference: &DrawableFrame,
+    control: &ConversionControl,
+    selected: impl Fn(&str) -> bool,
+) -> Result<Vec<MeshQuality>, Status> {
+    control.check()?;
     let fail = || {
         Status::error(
             "QUALITY_TOPOLOGY_MISMATCH",
@@ -107,93 +117,95 @@ pub fn mesh_quality(
         .iter()
         .map(|d| (d.id.as_str(), d))
         .collect();
-    frame
-        .drawables
-        .iter()
-        .map(|d| {
-            let r = references.get(d.id.as_str()).ok_or_else(fail)?;
-            // A Slot suppresses render indices on the inactive attachment. Both poses
-            // still carry the same authored vertex slots and hidden-inclusive positions.
-            let omitted = |mesh: &zipzi_core::Drawable| {
-                !mesh.enabled && !mesh.visible && mesh.indices.is_empty()
-            };
-            if (d.indices != r.indices && !omitted(d) && !omitted(r))
-                || d.positions.len() != r.positions.len()
-                || d.indices.len() % 3 != 0
-            {
-                return Err(fail());
+    let mut reports = Vec::new();
+    for d in &frame.drawables {
+        control.check()?;
+        let r = references.get(d.id.as_str()).ok_or_else(fail)?;
+        // A Slot suppresses render indices on the inactive attachment. Both poses
+        // still carry the same authored vertex slots and hidden-inclusive positions.
+        let omitted =
+            |mesh: &zipzi_core::Drawable| !mesh.enabled && !mesh.visible && mesh.indices.is_empty();
+        if (d.indices != r.indices && !omitted(d) && !omitted(r))
+            || d.positions.len() != r.positions.len()
+            || d.indices.len() % 3 != 0
+        {
+            return Err(fail());
+        }
+        let mut triangles = selected(&d.id).then(|| Vec::with_capacity(d.indices.len() / 3));
+        for (triangle_index, indices) in d.indices.chunks_exact(3).enumerate() {
+            if triangle_index % 1024 == 0 {
+                control.check()?;
             }
-            let mut triangles = Vec::with_capacity(d.indices.len() / 3);
-            for (triangle_index, indices) in d.indices.chunks_exact(3).enumerate() {
-                if triangle_index % 1024 == 0 {
-                    control.check().map_err(|s| s)?;
-                }
-                let points = |positions: &[Vec2]| -> Result<[Vec2; 3], Status> {
-                    let mut p = [Vec2::default(); 3];
-                    for (i, &index) in indices.iter().enumerate() {
-                        p[i] = *positions.get(index as usize).ok_or_else(fail)?;
-                        if !p[i].x.is_finite() || !p[i].y.is_finite() {
-                            return Err(fail());
-                        }
+            let points = |positions: &[Vec2]| -> Result<[Vec2; 3], Status> {
+                let mut p = [Vec2::default(); 3];
+                for (i, &index) in indices.iter().enumerate() {
+                    p[i] = *positions.get(index as usize).ok_or_else(fail)?;
+                    if !p[i].x.is_finite() || !p[i].y.is_finite() {
+                        return Err(fail());
                     }
-                    Ok(p)
-                };
-                let (p, base) = (points(&d.positions)?, points(&r.positions)?);
-                let (signed, baseline) = (cross(p), cross(base));
-                let (edges, base_edges) = (lengths(p), lengths(base));
-                let longest = edges.into_iter().fold(0., f64::max);
-                let min_angle_degrees = (0..3)
-                    .map(|i| {
-                        let a = p[i];
-                        let b = p[(i + 1) % 3];
-                        let c = p[(i + 2) % 3];
-                        let u = (b.x as f64 - a.x as f64, b.y as f64 - a.y as f64);
-                        let v = (c.x as f64 - a.x as f64, c.y as f64 - a.y as f64);
-                        (u.0 * v.1 - u.1 * v.0)
-                            .abs()
-                            .atan2(u.0 * v.0 + u.1 * v.1)
-                            .to_degrees()
-                    })
-                    .fold(180., f64::min);
-                triangles.push(TriangleQuality {
-                    triangle_index,
-                    area: signed.abs() * 0.5,
-                    min_angle_degrees,
-                    aspect_ratio: (signed != 0.).then(|| longest * longest / signed.abs()),
-                    relative_area: (baseline != 0.).then(|| signed / baseline),
-                    edge_stretch: edges
-                        .iter()
-                        .zip(base_edges)
-                        .all(|(a, b)| *a > 0. && b > 0.)
-                        .then(|| {
-                            edges
-                                .iter()
-                                .zip(base_edges)
-                                .map(|(a, b)| (a / b).max(b / a))
-                                .fold(1., f64::max)
-                        }),
-                });
-            }
-            Ok(MeshQuality {
-                mesh_id: d.id.clone(),
-                visible: d.enabled && d.visible && d.opacity > 0.,
-                vertex_count: d.positions.len(),
-                min_angle_degrees: triangles
+                }
+                Ok(p)
+            };
+            let (p, base) = (points(&d.positions)?, points(&r.positions)?);
+            let Some(triangles) = triangles.as_mut() else {
+                continue;
+            };
+            let (signed, baseline) = (cross(p), cross(base));
+            let (edges, base_edges) = (lengths(p), lengths(base));
+            let longest = edges.into_iter().fold(0., f64::max);
+            let min_angle_degrees = (0..3)
+                .map(|i| {
+                    let a = p[i];
+                    let b = p[(i + 1) % 3];
+                    let c = p[(i + 2) % 3];
+                    let u = (b.x as f64 - a.x as f64, b.y as f64 - a.y as f64);
+                    let v = (c.x as f64 - a.x as f64, c.y as f64 - a.y as f64);
+                    (u.0 * v.1 - u.1 * v.0)
+                        .abs()
+                        .atan2(u.0 * v.0 + u.1 * v.1)
+                        .to_degrees()
+                })
+                .fold(180., f64::min);
+            triangles.push(TriangleQuality {
+                triangle_index,
+                area: signed.abs() * 0.5,
+                min_angle_degrees,
+                aspect_ratio: (signed != 0.).then(|| longest * longest / signed.abs()),
+                relative_area: (baseline != 0.).then(|| signed / baseline),
+                edge_stretch: edges
                     .iter()
-                    .map(|t| t.min_angle_degrees)
-                    .reduce(f64::min),
-                max_aspect_ratio: maximum(triangles.iter().filter_map(|t| t.aspect_ratio)),
-                max_edge_stretch: maximum(triangles.iter().filter_map(|t| t.edge_stretch)),
-                degenerate_triangles: triangles.iter().filter(|t| t.area == 0.).count(),
-                flipped_triangles: triangles
-                    .iter()
-                    .filter(|t| t.relative_area.is_some_and(|a| a < 0.))
-                    .count(),
-                texture_coverage: None,
-                triangles,
-            })
-        })
-        .collect()
+                    .zip(base_edges)
+                    .all(|(a, b)| *a > 0. && b > 0.)
+                    .then(|| {
+                        edges
+                            .iter()
+                            .zip(base_edges)
+                            .map(|(a, b)| (a / b).max(b / a))
+                            .fold(1., f64::max)
+                    }),
+            });
+        }
+        let Some(triangles) = triangles else { continue };
+        reports.push(MeshQuality {
+            mesh_id: d.id.clone(),
+            visible: d.enabled && d.visible && d.opacity > 0.,
+            vertex_count: d.positions.len(),
+            min_angle_degrees: triangles
+                .iter()
+                .map(|t| t.min_angle_degrees)
+                .reduce(f64::min),
+            max_aspect_ratio: maximum(triangles.iter().filter_map(|t| t.aspect_ratio)),
+            max_edge_stretch: maximum(triangles.iter().filter_map(|t| t.edge_stretch)),
+            degenerate_triangles: triangles.iter().filter(|t| t.area == 0.).count(),
+            flipped_triangles: triangles
+                .iter()
+                .filter(|t| t.relative_area.is_some_and(|a| a < 0.))
+                .count(),
+            texture_coverage: None,
+            triangles,
+        });
+    }
+    Ok(reports)
 }
 
 #[cfg(test)]

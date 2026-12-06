@@ -361,6 +361,16 @@ pub struct ObservationError {
     pub asset_id: Option<String>,
 }
 
+impl ObservationError {
+    fn from_sdk_status(status: zipzi_sdk::Status) -> Self {
+        Self {
+            code: status.code,
+            message: status.message,
+            asset_id: None,
+        }
+    }
+}
+
 impl std::fmt::Display for ObservationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}: {}", self.code, self.message)

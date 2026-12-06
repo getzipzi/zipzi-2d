@@ -143,8 +143,13 @@ fn fit_budget_preserves_source_digest_and_alpha_coverage_but_changes_render_dige
     let fit = resolve(&snapshot, &plan(&snapshot, Some(4)), true);
     assert_eq!(original.scene_digest(), fit.scene_digest());
     assert_eq!(
-        serde_json::to_value(original.quality(&view()).unwrap()).unwrap(),
-        serde_json::to_value(fit.quality(&view()).unwrap()).unwrap()
+        serde_json::to_value(
+            original
+                .quality(&view(), None, &Default::default())
+                .unwrap()
+        )
+        .unwrap(),
+        serde_json::to_value(fit.quality(&view(), None, &Default::default()).unwrap()).unwrap()
     );
     assert_ne!(
         original.render_digest(view()).unwrap(),
@@ -212,7 +217,104 @@ fn geometry_quality_does_not_require_or_retain_source_alpha_samples() {
         }),
         ..view()
     };
-    assert!(!capture.quality(&request).unwrap().is_empty());
+    assert!(!capture
+        .quality(&request, None, &Default::default())
+        .unwrap()
+        .is_empty());
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn render_resolves_topology_targets_once_for_pixels_and_quality() {
+    use crate::{topology::SELECTION_RESOLUTIONS, Observer, ObserverConfig};
+    use zipzi_sdk::{ObjectTarget, TopologyOverlay};
+
+    let (mut session, _) = fixture();
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.create_mesh(zipzi_sdk::rectangle_mesh(
+                &id(4),
+                "right mesh",
+                &id(2),
+                Vec2::new(75., 40.),
+                Vec2::new(90., 60.),
+            )?)
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("second mesh").unwrap())
+        .unwrap();
+    let snapshot = session.read_snapshot();
+    let capture = resolve(&snapshot, &plan(&snapshot, None), true);
+    let mut observer = Observer::new(ObserverConfig {
+        width: 100,
+        height: 100,
+    })
+    .unwrap();
+    let request = |targets| RenderRequest {
+        width: 100,
+        height: 100,
+        roi: ModelRoi {
+            x0: 0.,
+            y0: 0.,
+            x1: 100.,
+            y1: 100.,
+        },
+        topology: Some(TopologyOverlay {
+            targets,
+            topology_only: true,
+            ..Default::default()
+        }),
+        ..view()
+    };
+    let render = |observer: &mut Observer, targets, expected_resolutions| {
+        SELECTION_RESOLUTIONS.with(|count| count.set(0));
+        let output = observer.render(&capture, request(targets)).unwrap();
+        assert_eq!(
+            SELECTION_RESOLUTIONS.with(|count| count.get()),
+            expected_resolutions
+        );
+        output
+    };
+    let some = render(&mut observer, Some(vec![ObjectTarget::Mesh(id(3))]), 1);
+    let all = render(&mut observer, None, 0);
+    let empty = render(&mut observer, Some(vec![]), 1);
+    assert_eq!(some.quality.len(), 1);
+    assert_eq!(some.quality[0].mesh_id, id(3));
+    assert_eq!(some.quality[0].triangles.len(), 2);
+    assert!(some.quality[0].texture_coverage.is_some());
+    assert_eq!(all.quality.len(), 2);
+    assert!(empty.quality.is_empty());
+    assert!(empty.rgba.iter().all(|&byte| byte == 0));
+    for (index, (selected, all)) in some
+        .rgba
+        .chunks_exact(4)
+        .zip(all.rgba.chunks_exact(4))
+        .enumerate()
+    {
+        if index % 100 >= 70 {
+            assert_eq!(selected, [0; 4]);
+        } else {
+            assert_eq!(selected, all);
+        }
+    }
+    assert!(all
+        .rgba
+        .chunks_exact(4)
+        .enumerate()
+        .any(|(index, rgba)| index % 100 >= 70 && rgba[3] > 0));
+
+    let control = ConversionControl::default();
+    control.cancel();
+    let error = observer
+        .render_controlled(
+            &capture,
+            request(Some(vec![ObjectTarget::Mesh(id(3))])),
+            &control,
+        )
+        .unwrap_err();
+    assert_eq!(error.code, "AUTHORING_CANCELLED");
 }
 
 #[test]

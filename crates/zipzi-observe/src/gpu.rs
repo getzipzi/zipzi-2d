@@ -404,10 +404,11 @@ impl Observer {
         let input = &captured.input;
         let resolved = &captured.textures;
         let view = request.mapping()?;
-        crate::topology::selection(
+        let selected = crate::topology::selection(
             &input.authoring.meshes,
             &input.authoring.parts,
             request.topology.as_ref(),
+            control,
         )?;
         let (width, height) = (request.width, request.height);
         let limit = self.max_texture_dimension();
@@ -561,7 +562,7 @@ impl Observer {
                 crate::topology::draw_weights(&mut rgba, &request, view, input, selection)
             })
             .transpose()?;
-        let quality = captured.quality(&request)?;
+        let quality = captured.quality(&request, selected.as_ref(), control)?;
         if let Some(overlay) = request.topology.as_ref().filter(|_| !bones_only) {
             crate::topology::draw(
                 &mut rgba,
@@ -569,7 +570,7 @@ impl Observer {
                 view,
                 &input.frame,
                 &input.authoring.meshes,
-                &input.authoring.parts,
+                selected.as_ref(),
                 &quality,
                 overlay,
             )?;

@@ -411,6 +411,8 @@ Metal 已调用公共遮罩布局和预算回退算法，沿用 4096 的上限�
 
 ### SDK 统一 Mesh/Part 选区，Observe 每次请求只解析一次拓扑目标
 
+SDK 的几何与空间查询共用 Mesh/Part 解析，保留各自的错误和文档顺序。Observe 的真实 GPU 回归确认同一显式选区只解析一次，并用于质量报告和叠加像素，省略与显式空选区也分别通过。调用方取消状态已传入选区、质量和覆盖计算。SDK 135 项与 Observe 40 项单元测试通过。
+
 SDK 的几何查询和空间查询各维护一份 `resolve_mesh_ids_from`。两份都校验目标、沿 Part 父子关系展开、去重，再按文档中的 Mesh 顺序返回，只在错误类型和取消处理上有差异。Observe 带显式拓扑目标、质量报告且绘制拓扑时，同一组选区在渲染入口、质量报告、绘制中各解析一次。质量报告还先为整帧构造逐三角形指标，再丢弃未选网格。这条路径给 SDK 传入的是新的默认取消状态。[几何解析](../../crates/zipzi-sdk/src/geometry.rs#L211) · [空间解析](../../crates/zipzi-sdk/src/spatial.rs#L227) · [渲染入口](../../crates/zipzi-observe/src/gpu.rs#L407) · [质量报告](../../crates/zipzi-observe/src/quality.rs#L25) · [拓扑绘制](../../crates/zipzi-observe/src/topology.rs#L408)
 
 先合并 SDK 内部解析，保留公开入口各自的错误码、消息和 Mesh 顺序。Observe 在渲染入口验证并传递同一份选区，以及调用方的取消状态。质量计算保留现有参考拓扑的数据一致性检查，对选中项生成指标。SDK 全帧质量查询继续覆盖全部网格。诊断隔离有独立的 `diagnostics.isolate` 参数，应按它自己的目标解析。[全帧质量计算](../../crates/zipzi-sdk/src/mesh_quality.rs#L93) · [隔离选区](../../crates/zipzi-observe/src/diagnostics.rs#L59)

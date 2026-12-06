@@ -230,49 +230,12 @@ fn resolve_mesh_ids_from<'a>(
     targets: &[ObjectTarget],
     control: &ConversionControl,
 ) -> Result<Vec<String>, SpatialError> {
-    let mesh_by_id: HashSet<_> = meshes.clone().map(|mesh| mesh.id.as_str()).collect();
-    let part_by_id: HashSet<_> = parts.clone().map(|part| part.id.as_str()).collect();
-    let mut selected: HashSet<&str> = HashSet::new();
-    let mut descendants: HashSet<&str> = HashSet::new();
-    for target in targets {
-        cancelled(control)?;
-        match target {
-            ObjectTarget::Mesh(id) => {
-                if !mesh_by_id.contains(id.as_str()) {
-                    return Err(SpatialError::MissingMesh(id.clone()));
-                }
-                selected.insert(id.as_str());
-            }
-            ObjectTarget::Part(id) => {
-                if !part_by_id.contains(id.as_str()) {
-                    return Err(SpatialError::MissingPart(id.clone()));
-                }
-                descendants.insert(id.as_str());
-            }
-        }
-    }
-    loop {
-        cancelled(control)?;
-        let before = descendants.len();
-        for part in parts.clone() {
-            if descendants.contains(part.parent_id.as_str()) {
-                descendants.insert(part.id.as_str());
-            }
-        }
-        if descendants.len() == before {
-            break;
-        }
-    }
-    for mesh in meshes.clone() {
-        if descendants.contains(mesh.part_id.as_str()) {
-            selected.insert(mesh.id.as_str());
-        }
-    }
-    Ok(meshes
-        .clone()
-        .filter(|mesh| selected.contains(mesh.id.as_str()))
-        .map(|mesh| mesh.id.clone())
-        .collect())
+    use crate::mesh_selection::MeshSelectionError;
+    crate::mesh_selection::resolve(meshes, parts, targets, control).map_err(|error| match error {
+        MeshSelectionError::MissingMesh(id) => SpatialError::MissingMesh(id),
+        MeshSelectionError::MissingPart(id) => SpatialError::MissingPart(id),
+        MeshSelectionError::Cancelled(_) => SpatialError::Cancelled,
+    })
 }
 
 fn cancelled(control: &ConversionControl) -> Result<(), SpatialError> {

@@ -61,7 +61,12 @@ pub(super) fn render(
         .isolate
         .as_ref()
         .map(|targets| {
-            zipzi_sdk::resolve_mesh_ids(&input.authoring.meshes, &input.authoring.parts, targets)
+            zipzi_sdk::resolve_mesh_ids_controlled(
+                &input.authoring.meshes,
+                &input.authoring.parts,
+                targets,
+                control,
+            )
         })
         .transpose()
         .map_err(|e| error(&e.code, e.message))?;

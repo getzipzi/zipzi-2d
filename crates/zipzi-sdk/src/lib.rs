@@ -12,6 +12,7 @@ pub mod adaptive_mesh;
 mod alpha_mesh;
 pub use alpha_mesh::*;
 mod mesh_quality;
+mod mesh_selection;
 pub mod observed_bones;
 pub mod skin_weights;
 pub use mesh_quality::*;
