@@ -1,6 +1,6 @@
 # Editor 重构计划
 
-第一批第 1–4 项已完成验收。其余项目继续分批实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
+第 1–14 项及附录的改动已分批实施，覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor` 与 [渲染和 SDK 公共实现](#渲染与-sdk-重复实现)。第 13 项的 Windows 原生 GPU 验收需要在 Windows 上执行。
 
 **规模基线（`20b324fd`）。** `git ls-files 'crates/**/*.rs'` 共 1,573 个文件、542,271 个物理行，含注释和空行。按测试、验收目录和测试文件命名可识别 232,132 行。其余 `src/` 文件共 299,781 行，包含内联测试及基准代码，其中三个 Editor crate 合计 143,763 行（48%）。其余 10,358 行在示例、独立基准及 crate 根目录。后续用需要同步修改的实现数量和正常入口的行为衡量重构收益。
 
@@ -199,7 +199,7 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 ### 7. 用 `DocumentEffect`、`CommandPolicy` 与 `publish_preview` 统一命令/发布/失效编排
 
-命令准入与编辑意图已集中到穷举策略。属性、手势以及常规作者工具共用回执消费，Runtime 混合批次、Undo/Redo、显示色与锁定均有回归覆盖。Core、边界与集成门共 887 项通过，其中混合批次同时验证了网格标签、动作键值及对应的失效域。
+命令准入与编辑意图已集中到穷举策略。属性、手势以及常规作者工具共用回执消费，Runtime 混合批次、Undo/Redo、显示色与锁定均有回归覆盖。Core 验证混合批次的网格标签、动作键值及对应失效域。Headless 窗口测试验证层级树与时间线同步更新，以及一次 Undo 或 Redo 同时切换两处值。[混合发布窗口测试](../../crates/zipzi-editor/headless_tests/runtime_host.rs)
 
 [session.rs](../../crates/zipzi-editor-core/src/session.rs#L222)（581 行 `execute_with_parameter_revision`）与 [workspace.rs](../../crates/zipzi-editor-core/src/workspace.rs#L346) 在执行命令前靠 11–12 组分散的 `matches!(&command, ...)` 和布尔标志猜测副作用，约 14 个纯工具开关在 `match` 中途早退绕过收尾逻辑。`authoring/` 下 ~15 个复制粘贴的 `execute_*` 适配器已出现行为漂移：[bone_parent.rs](../../crates/zipzi-editor-core/src/authoring/bone_parent.rs#L103) 与 [constraints.rs](../../crates/zipzi-editor-core/src/authoring/constraints.rs#L356) 漏清 `pristine_blank = None`；[binding.rs](../../crates/zipzi-editor-core/src/authoring/binding.rs#L75) 漏调 `ensure_authoring_idle()`；7 处 `execute_*` 传 `before = None` 放弃增量刷新。
 
@@ -219,7 +219,7 @@ Properties 表单提交与 Timeline 生命周期同步已移到绘制前事件�
 
 Core 的 Mesh、Bone、Constraint、Part 和 Deformer 属性已切换为类型化读写，按对象注册描述表、作用域、读取与编辑计划。Mesh 属性路径不再序列化几何，普通关键形与求值器共用参数归一化。Core、边界与集成门共 887 项通过。
 
-Properties 已通过 `InspectorSubject` 区分普通对象、动作对象、时间线、物理组和光标映射。对象适配器提供动态表单与读值，面板复用已解析的表单。Physics 和 Cursor Mapping 按需挂载各自的子视图。731 项 Headless UI 通过，覆盖建模骨骼关键形、动画属性编辑、物理手动拖动及键盘恢复播放。
+属性描述声明动画通道，共用的只读作用域记录实际写入目标。Properties 通过 `InspectorSubject` 区分普通对象、动作对象、时间线、物理组和光标映射。对象适配器提供动态表单、读值和附加行类型，面板复用已解析的表单。Physics 和 Cursor Mapping 按需挂载各自的子视图。Headless UI 覆盖建模骨骼关键形、动画属性编辑、物理手动拖动及键盘恢复播放。
 
 **Core 侧**：增改一个属性需跨 14+ 处平行 `ObjectKind` 分支（[property.rs](../../crates/zipzi-editor-core/src/property.rs#L488)、[document/properties.rs](../../crates/zipzi-editor-core/src/document/properties.rs#L322)）。[property/mesh.rs](../../crates/zipzi-editor-core/src/property/mesh.rs#L189)（`editor.mesh_full_json`）将含全部顶点/UV/三角形/蒙皮的 `Mesh` 全量序列化为 JSON、改一个字段后再反序列化回 `Mesh`；`bone.rs`、`constraint.rs` 同样依赖 JSON Pointer。同时暴露两处隐蔽缺陷：[read.rs](../../crates/zipzi-editor-core/src/document/properties/read.rs#L202) 对 `Mesh` 的重复参数先 clamp 再 wrap 且缺非有限数保护，与 [read.rs](../../crates/zipzi-editor-core/src/document/properties/read.rs#L15) 语义漂移；[document/properties.rs](../../crates/zipzi-editor-core/src/document/properties.rs#L288) 查找 spec 用 `==` 而非 `spec.accepts(*id)`，对 `.indexed()` 字段有运行时 panic 风险。
 
@@ -243,7 +243,7 @@ Properties 已通过 `InspectorSubject` 区分普通对象、动作对象、时�
 
 ### 9. 收口 `zipzi-editor` 业务泄漏并拆分多合一面板
 
-路径草稿与蒙皮点变换、约束选择验证、皮肤映射候选、删除对象类型映射和导入格式识别已下沉。Animation 视口只建立自身交互状态，删除审阅按需创建决策控件，网格生成使用类型化字段与逐字段错误。731 项 Headless UI 通过。
+路径草稿与蒙皮点变换、约束选择验证、皮肤映射候选、删除对象类型映射和导入格式识别已下沉。Modeling 输入按约束、阻断、手势和刷新四步路由，Animation 视口只建立自身交互状态。各文档面板持有独立的模式状态，Draw Order、Motions 和 Expressions 按可见范围创建列表元素。Draw Order 在同一快照上连续重绘两次，新增 `PreparedEvaluation` 为 0 次，行投影查询总计约 14 微秒，6 次可见范围构造总计约 81 微秒。删除审阅按需创建决策控件，网格生成使用类型化字段与逐字段错误。[Draw Order 窗口测试](../../crates/zipzi-editor/headless_tests/workspaces.rs)
 
 `zipzi-editor` 当前直接依赖 `zipzi-core`、`zipzi-sdk`、`zipzi-contract` 并在 GPUI 层承载了大量本属 Core 的数学与校验逻辑，同时多个面板演变成巨型多路复用器：
 - **业务泄漏**：[path.rs](../../crates/zipzi-editor/src/authoring/constraints/path.rs#L14)（持有 `FrameEvaluator`、Catmull-Rom 切线与逆骨骼矩阵蒙皮增量）、[constraints.rs](../../crates/zipzi-editor/src/authoring/constraints.rs#L264)（IK 双骨链顺序与祖先环校验）、[slot_skin.rs](../../crates/zipzi-editor/src/panels/properties/slot_skin.rs#L77)、[object_deletion.rs](../../crates/zipzi-editor/src/authoring/object_deletion.rs#L643)（手工 45 分支 `DeletionKind -> ObjectKind`）、[project.rs](../../crates/zipzi-editor/src/project.rs#L64)（JSON 导入格式嗅探）、Core 侧 [authoring/constraints.rs](../../crates/zipzi-editor-core/src/authoring/constraints.rs#L201)（IK 默认 `BendPositive` 计算宜下沉至 `zipzi-core`/`zipzi-sdk`）。
@@ -290,7 +290,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 11. 集中管理 `Timeline` 手势状态机与增量 `TimelineProjection` 热路径
 
-指针、数值、表情与列宽调整共用活动交互，标尺定位携带自己的捕获信息。手柄、垂直移动和同时间改值可复用行与未变轨道，正常发布可保留已验证的候选投影。视图按选区版本和标尺文字缓存绘制，展开对象行仍保留可点击的摘要键。731 项 Headless UI 全过，另验证了两次手柄拖动及发布后的投影复用。
+指针、数值、表情与列宽调整共用活动交互，标尺定位携带自己的捕获信息。手柄、垂直移动和同时间改值可复用行与未变轨道，正常发布可保留已验证的候选投影。视图按选区版本和标尺文字缓存绘制，展开对象行仍保留可点击的摘要键。回归覆盖两次手柄拖动、表情手势的 Escape 与窗口失焦，以及保存期间释放后继续编辑、拖回原值不增 Undo、外部发布后拒绝旧候选。[时间线候选验收](../../crates/zipzi-editor-core/tests/cases/timeline/candidates_gestures.rs) · [表情拖动验收](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)
 
 **UI 侧**：[timeline/mod.rs](../../crates/zipzi-editor/src/panels/timeline/mod.rs#L50)（43 字段）把活动交互分散在 `gesture`、`number_edit`、`expression_edit`、`item_column` 和旁挂 `seek` 中。失焦回调（[mod.rs](../../crates/zipzi-editor/src/panels/timeline/mod.rs#L219)）仅处理 `Seek`/`Duration`；Escape 与松手判断（[input.rs](../../crates/zipzi-editor/src/panels/timeline/input.rs#L553)、[L750](../../crates/zipzi-editor/src/panels/timeline/input.rs#L750)）遗漏 `expression_edit`。[drawing.rs](../../crates/zipzi-editor/src/panels/timeline/drawing.rs#L980)（1,194 行）每次绘制复制 `TimelineViewState` 中选中的通道、键和事件以构建 `SceneKey` 并重排标尺文字；[curve_settings.rs](../../crates/zipzi-editor/src/panels/timeline/curve_settings.rs#L122)（1,010 行）硬编码预设索引偏移并混装两套 popover。[片段时长编辑](../../crates/zipzi-editor/src/panels/timeline/duration.rs) · [播放头定位](../../crates/zipzi-editor/src/panels/timeline/seek.rs)
 
@@ -325,7 +325,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 13. 统一 `zipzi-editor-render` 与预览管线、退场旧 Overlay 并修取消竞态与 Fallback Bug
 
-取走的预览请求仍受取消与文档保留状态约束，平台共用取件、回压、交付与清理循环。三后端共用纹理预备和 LRU，Metal 与 wgpu 关闭文档时保留管线。原生 Overlay 只编译通用图元，GPUI 按图元覆盖组绘制半透明三角形。macOS 固定像素用例在 1×、1.5×、2× DPI 通过，wgpu 读回用例确认切换视口后旧图像像素保持不变。
+取走的预览请求仍受取消与文档保留状态约束，平台共用取件、回压、交付与清理循环。三后端共用纹理预备和 LRU，Metal 与 wgpu 关闭文档时保留管线。原生 Overlay 只编译通用图元，GPUI 按图元覆盖组绘制半透明三角形。macOS 的 21 项 Metal Overlay 和 24 项 Editor 原生渲染测试通过，固定像素覆盖 1×、1.5×、2× DPI。2 项 wgpu 读回用例验证切换视口后旧图像像素保持不变。Windows ARM64 下渲染库及测试目标的 Rust 类型检查通过，D3D11 Overlay 与 D3D12 共享纹理的原生运行仍待验收。
 
 本项涵盖渲染与预览链路的 4 类结构问题：
 1. **隐藏视口取消与回压重试竞态**：`RequestSender::cancel(viewport)` 只删队列内项；Windows worker 取走请求遇到无可用槽位重新入队时，队列未记录刚取消的视口导致废弃工作继续重排。[隐藏视口](../../crates/zipzi-editor/src/panel_lifecycle.rs#L121) · [取消与重试规则](../../crates/zipzi-editor/src/preview.rs#L83) · [Windows 回压处理](../../crates/zipzi-editor/src/preview/windows.rs#L275)（*已在独立队列实验中复现：发送 → 取走 → 按视口取消 → 回压重入队后仍会取出原请求*）。
@@ -347,7 +347,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 14. 拆解 `Tools`、`ControlEdit`、`ManualMeshSession` 与 `OverlaySnapshot`（含 Warp/Rotation 共享）
 
-视口按统一控制显示规则绘制和拾取，Animation 重复绘制复用悬停结果。叠加几何由 `Arc` 持有，绘制缓存只额外检查改变骨骼控件颜色或透明度的反馈。手工网格会话拥有操作工具、来源视图、捕获和视口，跨网格拖动与框选复用候选路径。控件预览和可编辑性读取共用类型化编辑目标。
+视口按统一控制显示规则绘制和拾取，Animation 重复绘制复用悬停结果。叠加几何由 `Arc` 持有，绘制缓存只额外检查改变骨骼控件颜色或透明度的反馈。手工网格会话拥有操作工具、来源视图、捕获和视口，单网格和多网格共用拖动、框选与删除路径。控件预览和可编辑性读取共用类型化编辑目标。骨长与 Warp 框架缩放拥有各自的手势类型，画笔、骨骼权重与 Warp 工具分别持有自己的状态。
 
 - **`OverlaySnapshot` 与 `overlay_for_mode`**：[tools/overlay.rs](../../crates/zipzi-editor-core/src/tools/overlay.rs#L106) 的 `OverlaySnapshot` 含 61 字段混载 GPU 几何、光标状态、DOM 文案和死字段 `rotation_lines`，导致 [CanvasOverlayCache](../../crates/zipzi-editor-render/src/canvas_overlay.rs#L269) 任何文案/提示变更都触发全量深克隆与重编 DrawList；[overlay_for_mode](../../crates/zipzi-editor-core/src/tools/overlay.rs#L436) 长达 826 行，在 `BrushSelect`（[L1165](../../crates/zipzi-editor-core/src/tools/overlay.rs#L1165)）与 `BoneWeights` 中先构造控制柄再事后 `.clear()`；Modeling 与 Animation（[viewport/objects.rs](../../crates/zipzi-editor-core/src/viewport/objects.rs#L159)）在 Warp/Rotation 轮廓装配上分裂且 Animation 渲染期重跑完整拾取。
 - **`ManualMeshSession` `DerefMut` 乒乓**：[manual_mesh/session.rs](../../crates/zipzi-editor-core/src/tools/manual_mesh/session.rs#L37) 通过 `DerefMut` 伪装成单网格模式，并在 [L350](../../crates/zipzi-editor-core/src/tools/manual_mesh/session.rs#L350) 与子模式间来回偷取/塞回 `gesture`，单/多网格逻辑重复。
@@ -364,7 +364,7 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ## 聚焦测试与验收入口
 
-既有基线已覆盖 15 项 Runtime、重开与候选取消用例，20 项表情、物理、拾取与遮罩用例，以及 4 项回压、停靠页与重叠菜单用例。表中命令从仓库根目录运行，是各项实施的起点。正文列出的混合发布 UI、提交失败和固定像素等新增断言需要在对应改动中补齐。原生帧耗时与内存分配使用同一工程和构建配置做前后对照。
+最终 macOS 回归通过 891 项 Editor Core 测试和 883 项 Editor 测试，其中 732 项为 Headless UI。下表命令从仓库根目录运行。原生帧耗时与内存分配使用同一工程和构建配置做前后对照。
 
 | 编号与改动 | 聚焦命令 |
 | --- | --- |
@@ -374,11 +374,11 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 | 4. `CommandId` 穷举与 `benchmark` 隔离 | `./tools/test-editor.sh fast commands::` · `./tools/test-editor.sh ui scene_creation_commands::` · `env -u ZIPZI_DEV_SESSION_DIR cargo check --locked -p zipzi-editor` · `uv run --locked python tools/test_tools.py -p test_parameter_overlay_benchmark.py`。原生报告见表后命令。 |
 | 5. 面板刷新与时间线悬停 | `./tools/test-editor.sh ui headless_tests::ui_performance` · `./tools/test-editor.sh ui ui_performance::tree_` · `./tools/test-editor.sh ui headless_tests::timeline::loop_range::` |
 | 6. `ParametersPanel` 真虚拟化 | `./tools/test-editor.sh ui parameter_slider_remains_editable_after_scrolling_cached_rows` · `./tools/test-editor.sh ui animation_parameter_slider_presents_each_candidate` |
-| 7. `DocumentEffect` 与 `publish_preview` | `./tools/test-editor.sh fast runtime::r6_direct_batches_share_human_refinement_history_and_reject_old_candidates` · `./tools/test-editor.sh fast locks::` · `./tools/test-editor.sh fast visibility::` · `./tools/test-editor.sh ui animation_hierarchy_visibility_and_locks_update_the_viewport` |
+| 7. `DocumentEffect` 与 `publish_preview` | `./tools/test-editor.sh fast runtime::r6_direct_batches_share_human_refinement_history_and_reject_old_candidates` · `./tools/test-editor.sh fast locks::` · `./tools/test-editor.sh fast visibility::` · `./tools/test-editor.sh ui external_mesh_name_and_motion_key_publish_and_share_undo` · `./tools/test-editor.sh ui animation_hierarchy_visibility_and_locks_update_the_viewport` |
 | 8. `PropertyAdapter` 与 Properties 路由 | `./tools/test-editor.sh fast properties::` · `./tools/test-editor.sh ui ui_performance::bone_keyform` · `./tools/test-editor.sh ui object_properties_drag_writes_motion_keys_with_effects_enabled` |
 | 9. 收口 UI 业务与拆多合一面板 | `./tools/test-editor.sh ui animation_draw_order_follows_presented_frames_and_only_navigates` · `./tools/test-editor.sh ui ui_performance::constraint_workflow` · `./tools/test-editor.sh ui animation_panels::` · `./tools/test-editor.sh ui mesh_generation::` |
 | 10. 物理历史、表情缓存与 `AnimationSession` | `./tools/test-editor.sh fast manual_input` · `./tools/test-editor.sh fast animation::expressions::` · `./tools/test-editor.sh fast completed_pose_cache_does_not_hide_expression_recipe_changes` |
-| 11. `Timeline` 手势与增量投影 | `./tools/test-editor.sh fast timeline::` · `./tools/test-editor.sh ui ui_performance::motion_duration` · `./tools/test-editor.sh ui seek_` · `./tools/test-editor.sh ui deferred_deactivation_preserves_a_new_scrub` |
+| 11. `Timeline` 手势与增量投影 | `./tools/test-editor.sh fast timeline::` · `./tools/test-editor.sh ui ui_performance::motion_duration` · `./tools/test-editor.sh ui seek_` · `./tools/test-editor.sh ui deferred_deactivation_preserves_a_new_scrub` · `./tools/test-editor.sh ui timeline_expression_drag_previews_and_commits_only_at_zero` |
 | 12. 画布拾取与热路径分配 | `./tools/test-editor.sh fast canvas_objects::hit_policy::` · `./tools/test-editor.sh ui overlap_menu_selects_a_candidate` |
 | 13. Render 统一、旧管线退场与取消队列 | `./tools/test-editor.sh ui backpressur` · `./tools/test-editor.sh ui switching_dock_tabs_unbinds_hidden_viewports` · `env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-render --lib canvas_overlay`。原生像素和资源生命周期见表后各平台命令。 |
 | 14. `Tools`/`ControlEdit`/`OverlaySnapshot` | `./tools/test-editor.sh fast overlay_keeps_control_identity` · `./tools/test-editor.sh fast multi_mesh_edit::` · `env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor-render --lib canvas_overlay::tests::ordering_keeps_bones` |
