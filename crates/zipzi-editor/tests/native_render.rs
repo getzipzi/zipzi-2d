@@ -1,7 +1,7 @@
 #![cfg(target_os = "macos")]
 
-#[path = "../src/mesh_edges.rs"]
-mod mesh_edges;
+#[path = "../src/canvas_overlay/strokes.rs"]
+mod strokes;
 
 #[path = "native_render/mesh_edges.rs"]
 mod mesh_edges_tests;

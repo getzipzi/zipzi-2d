@@ -305,12 +305,12 @@ pub(crate) fn paint_any() -> bool {
 }
 
 #[cfg(all(feature = "bench-instrumentation", target_os = "macos"))]
-pub(crate) fn observer() -> Option<fn(zipzi_editor_render::OverlayPass, &metal::CommandBufferRef)> {
+pub(crate) fn observer() -> Option<fn(&metal::CommandBufferRef)> {
     OPTIONS.get().filter(|o| o.detail).map(|_| observe_gpu as _)
 }
 
 #[cfg(all(feature = "bench-instrumentation", target_os = "macos"))]
-fn observe_gpu(pass: zipzi_editor_render::OverlayPass, command: &metal::CommandBufferRef) {
+fn observe_gpu(command: &metal::CommandBufferRef) {
     // A single diagnostics worker waits for retained commands; the UI never waits.
     static GPU: OnceLock<mpsc::Sender<(u64, metal::CommandBuffer)>> = OnceLock::new();
     let sender = GPU.get_or_init(|| {
@@ -338,17 +338,6 @@ fn observe_gpu(pass: zipzi_editor_render::OverlayPass, command: &metal::CommandB
         sender
     });
     let id = frame_trace::next_id();
-    frame_trace::emit(
-        id,
-        "overlay_commit",
-        &[(
-            "pass",
-            match pass {
-                zipzi_editor_render::OverlayPass::All => 0,
-                zipzi_editor_render::OverlayPass::Edges => 1,
-                zipzi_editor_render::OverlayPass::Vertices => 2,
-            },
-        )],
-    );
+    frame_trace::emit(id, "overlay_commit", &[("pass", 0)]);
     let _ = sender.send((id, command.to_owned()));
 }

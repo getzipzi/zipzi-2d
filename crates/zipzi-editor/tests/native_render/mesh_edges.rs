@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 use zipzi_editor_core::ViewportPoint;
 
-use crate::mesh_edges;
+use crate::strokes;
 
 fn p(x: f32, y: f32) -> ViewportPoint {
     ViewportPoint { x, y }
@@ -51,7 +51,7 @@ fn edges_scene(batched: bool, scale: f32, zoom: f32, alpha: u8) -> Scene {
         scene.insert_primitive(path.scale(scale));
     };
     if batched {
-        mesh_edges::paint_edges(&edges, origin, &mut paint);
+        strokes::paint_edges(&edges, origin, &mut paint);
     } else {
         for (a, b) in &edges {
             let mut path = PathBuilder::stroke(px(1.));
@@ -163,7 +163,7 @@ fn native_translucent_crossing_keeps_source_over_blending() -> anyhow::Result<()
                 corner_radii: Default::default(),
                 border_widths: Default::default(),
             });
-            mesh_edges::paint_edges(
+            strokes::paint_edges(
                 &[(p(8., 32.5), p(56., 32.5)), (p(32.5, 8.), p(32.5, 56.))],
                 point(px(0.), px(0.)),
                 |mut path| {
@@ -202,7 +202,7 @@ fn large_mesh_retains_every_edge_past_u16_tessellation_capacity() {
         .map(|i| (p(i as f32, 0.), p(i as f32, 10.)))
         .collect();
     let mut paths = Vec::new();
-    mesh_edges::paint_edges(&edges, point(px(3.), px(7.)), |path| paths.push(path));
+    strokes::paint_edges(&edges, point(px(3.), px(7.)), |path| paths.push(path));
     assert_eq!(paths.len(), 5, "large mesh must use bounded batches");
     // Straight butt-capped strokes have two triangles. Check each edge's actual
     // tessellated rectangle, including all chunk boundaries and the final edge.
@@ -223,6 +223,6 @@ fn large_mesh_retains_every_edge_past_u16_tessellation_capacity() {
         assert_eq!(ys.iter().copied().fold(f32::NEG_INFINITY, f32::max), 17.);
     }
     let mut empty_paths = 0;
-    mesh_edges::paint_edges(&[], point(px(0.), px(0.)), |_| empty_paths += 1);
+    strokes::paint_edges(&[], point(px(0.), px(0.)), |_| empty_paths += 1);
     assert_eq!(empty_paths, 0);
 }

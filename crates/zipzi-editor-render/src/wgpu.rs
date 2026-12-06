@@ -1,11 +1,8 @@
 //! Editor scene adapter using the cross-platform wgpu renderer.
+use crate::scene_cache::{SceneCache, same_scene, viewport_config};
 use anyhow::{Result, anyhow, ensure};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use zipzi_core::Vec2;
+use std::collections::HashSet;
 use zipzi_editor_core::{SceneSnapshot, ViewState, ViewportMetrics, ViewportTransform};
-use zipzi_render::texture::straight_rgba_mipmaps;
-use zipzi_render::{Affine2, ViewportConfig};
 use zipzi_render_wgpu::{
     WgpuContext, WgpuOutputMode, WgpuRenderer, WgpuTexture, WgpuTextureCatalog,
 };
@@ -18,24 +15,11 @@ pub struct WgpuSubmittedFrame {
     pub submission: wgpu::SubmissionIndex,
 }
 
-struct UploadedTexture {
-    _texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    width: u32,
-    height: u32,
-    revision: u64,
-    used: u64,
-    bytes: u64,
-}
-
 pub struct WgpuSceneRenderer {
     context: WgpuContext,
     renderer: WgpuRenderer,
-    textures: HashMap<String, UploadedTexture>,
-    next_revision: u64,
+    cache: SceneCache<wgpu::TextureView>,
     draws: u64,
-    uploads: u64,
-    cache_budget: u64,
     synced_scene: Option<SceneSnapshot>,
     last_stats: zipzi_render_wgpu::WgpuRenderStats,
     image_readback: Option<crate::WgpuImageReadback>,
@@ -56,11 +40,8 @@ impl WgpuSceneRenderer {
         Ok(Self {
             context,
             renderer,
-            textures: HashMap::new(),
-            next_revision: 1,
+            cache: SceneCache::default(),
             draws: 0,
-            uploads: 0,
-            cache_budget: 128 * 1024 * 1024,
             synced_scene: None,
             last_stats: Default::default(),
             image_readback: None,
@@ -85,19 +66,13 @@ impl WgpuSceneRenderer {
     }
 
     pub fn stats(&self) -> (u64, u64, u64) {
-        (
-            self.draws,
-            self.uploads,
-            self.textures.values().map(|t| t.bytes).sum(),
-        )
+        self.cache.stats(self.draws)
     }
     /// Called on the render worker after the preceding GPU submission is retired.
     pub fn retain_cached_textures(&mut self, live: &HashSet<String>) -> Result<()> {
-        let renderer =
-            WgpuRenderer::new(self.context.device(), self.renderer.target()).map_err(status)?;
-        self.renderer = renderer;
+        self.renderer.clear_model();
         self.synced_scene = None;
-        self.textures.retain(|key, _| live.contains(key));
+        self.cache.retain(live);
         Ok(())
     }
     pub fn last_frame_stats(&self) -> zipzi_render_wgpu::WgpuRenderStats {
@@ -131,66 +106,35 @@ impl WgpuSceneRenderer {
     ) -> Result<WgpuSubmittedFrame> {
         ensure!(transform.metrics.visible(), "Hidden canvas");
         self.draws += 1;
-        let key = crate::scene_texture_key;
-        for source in scene.textures.iter() {
-            let key = key(source);
-            if let Some(cached) = self.textures.get_mut(&key) {
-                cached.used = self.draws;
-                continue;
-            }
-            let mipmaps = straight_rgba_mipmaps(source.width, source.height, &source.rgba);
-            let bytes =
-                source.rgba.len() as u64 + mipmaps.iter().map(|m| m.2.len() as u64).sum::<u64>();
-            let texture = self
-                .context
-                .upload_rgba8(source.width, source.height, &source.rgba, &mipmaps)
-                .map_err(status)?;
-            self.textures.insert(
-                key,
-                UploadedTexture {
-                    view: texture.create_view(&Default::default()),
-                    _texture: texture,
-                    width: source.width,
-                    height: source.height,
-                    revision: self.next_revision,
-                    used: self.draws,
-                    bytes,
-                },
-            );
-            self.next_revision += 1;
-            self.uploads += 1;
-        }
-        let mut cached_bytes = self.textures.values().map(|t| t.bytes).sum::<u64>();
-        if cached_bytes > self.cache_budget {
-            // Sort idle entries once instead of scanning the whole cache for
-            // every eviction when switching between texture-heavy documents.
-            let mut idle: Vec<_> = self
-                .textures
-                .iter()
-                .filter(|(_, t)| t.used != self.draws)
-                .map(|(key, texture)| (key.clone(), texture.used))
-                .collect();
-            idle.sort_unstable_by_key(|(_, used)| *used);
-            for (key, _) in idle {
-                if cached_bytes <= self.cache_budget {
-                    break;
-                }
-                if let Some(texture) = self.textures.remove(&key) {
-                    cached_bytes -= texture.bytes;
-                }
-            }
-        }
+        let keys = self.cache.prepare(
+            scene,
+            self.context.device().limits().max_texture_dimension_2d,
+            false,
+            |source, prepared| {
+                let texture = self
+                    .context
+                    .upload_rgba8(
+                        source.width,
+                        source.height,
+                        prepared.rgba(source),
+                        &prepared.mipmaps,
+                    )
+                    .map_err(status)?;
+                Ok(texture.create_view(&Default::default()))
+            },
+        )?;
         // Asset ids are local aliases for this scene; cache identity is immutable content.
         let mut textures = WgpuTextureCatalog::new(
             scene
                 .textures
                 .iter()
-                .map(|source| {
-                    let texture = &self.textures[&key(source)];
+                .zip(&keys)
+                .map(|(source, key)| {
+                    let texture = self.cache.texture(key);
                     (
                         source.asset_id.clone(),
                         WgpuTexture {
-                            view: &texture.view,
+                            view: &texture.value,
                             width: texture.width,
                             height: texture.height,
                         },
@@ -198,8 +142,8 @@ impl WgpuSceneRenderer {
                 })
                 .collect(),
         );
-        for source in scene.textures.iter() {
-            let texture = &self.textures[&key(source)];
+        for (source, key) in scene.textures.iter().zip(&keys) {
+            let texture = self.cache.texture(key);
             textures.set_revision(source.asset_id.clone(), texture.revision);
             textures.set_repeat(source.asset_id.clone(), true);
         }
@@ -208,33 +152,21 @@ impl WgpuSceneRenderer {
         self.renderer
             .resize(self.context.device(), config)
             .map_err(status)?;
-        if !self.synced_scene.as_ref().is_some_and(|last| {
-            Arc::ptr_eq(&last.viewport_frame, &scene.viewport_frame)
-                && Arc::ptr_eq(&last.textures, &scene.textures)
-                && last.model_opacity == scene.model_opacity
-        }) {
+        if !self
+            .synced_scene
+            .as_ref()
+            .is_some_and(|last| same_scene(last, scene))
+        {
             self.renderer
                 .sync_model_shared(self.context.device(), scene.render_frame()?, &textures)
                 .map_err(status)?;
             self.synced_scene = Some(scene.clone());
         }
         boundary("model_synced");
-        let scale = transform.scale * transform.metrics.scale_factor;
         self.renderer
             .update_view(
                 self.context.device(),
-                ViewportConfig {
-                    transform: Affine2 {
-                        a: Vec2::new(scale, 0.),
-                        b: Vec2::new(0., -scale),
-                        origin: Vec2::new(
-                            transform.offset.x * transform.metrics.scale_factor,
-                            transform.offset.y * transform.metrics.scale_factor,
-                        ),
-                    },
-                    target_extent: Vec2::new(config.width as f32, config.height as f32),
-                    mask_scale: scale as f64,
-                },
+                viewport_config([config.width, config.height], transform),
             )
             .map_err(status)?;
         let view = output.create_view(&Default::default());

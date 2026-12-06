@@ -148,18 +148,25 @@ impl Default for CanvasOptions {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum PrimitiveKind {
-    Line,
-    Marker,
-    Triangle,
-    WeightedTriangle,
-    GradientTriangle,
-    VertexColorTriangle,
-    BoneShaft,
-    Capsule,
-    BoneJoint,
-    IconOutline,
-    BoneCircle,
+    Line = 0,
+    Marker = 1,
+    Triangle = 2,
+    WeightedTriangle = 3,
+    GradientTriangle = 4,
+    BoneShaft = 5,
+    Capsule = 6,
+    BoneJoint = 7,
+    IconOutline = 8,
+    BoneCircle = 9,
+    VertexColorTriangle = 10,
+}
+
+impl PrimitiveKind {
+    pub const fn to_tag(self) -> f32 {
+        self as u8 as f32
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,7 +184,7 @@ pub struct CanvasPrimitive {
     /// Line or bone endpoints; marker center/half size; triangle first two points.
     pub geometry: [f32; 4],
     /// Kind, then line width; marker corner radius/border width;
-    /// triangle's third point; shaft half-width, aperture half-width and shoulder distance;
+    /// triangle's third point and fallback coverage group; shaft half-width, aperture half-width and shoulder distance;
     /// or the circular icon's direction and inner radius.
     pub parameters: [f32; 4],
     pub color: Color,
@@ -261,6 +268,7 @@ impl CanvasPrimitive {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CanvasDrawList {
     pub primitives: Vec<CanvasPrimitive>,
+    uses_skeletal_shader: bool,
 }
 
 /// Per-viewport cache. Unchanged repaints reuse both the instance allocation and
@@ -302,10 +310,7 @@ impl CanvasOverlayCache {
 impl CanvasDrawList {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn uses_skeletal_shader(&self) -> bool {
-        // Tags 5 and up are the skeletal primitives in both native shaders.
-        self.primitives
-            .iter()
-            .any(|primitive| primitive.parameters[0] >= 5.)
+        self.uses_skeletal_shader
     }
 
     pub fn new(
@@ -331,6 +336,7 @@ impl CanvasDrawList {
         let mut b = Builder {
             list: Self {
                 primitives: Vec::with_capacity(capacity),
+                uses_skeletal_shader: false,
             },
             extent,
             editing_bone_weights: overlay.editing_bone_weights,
@@ -468,6 +474,14 @@ impl Builder {
             self.overflow = true;
             return;
         }
+        self.list.uses_skeletal_shader |= matches!(
+            p.kind(),
+            PrimitiveKind::BoneShaft
+                | PrimitiveKind::Capsule
+                | PrimitiveKind::BoneJoint
+                | PrimitiveKind::IconOutline
+                | PrimitiveKind::BoneCircle
+        );
         self.list.primitives.push(p);
     }
     fn line(&mut self, a: Point, b: Point, width: f32, color: Color) {
@@ -489,7 +503,7 @@ impl Builder {
         };
         self.push(CanvasPrimitive {
             geometry: [a[0], a[1], b[0], b[1]],
-            parameters: [0., width, 0., 0.],
+            parameters: [PrimitiveKind::Line.to_tag(), width, 0., 0.],
             color,
             border: [0.; 4],
         });
@@ -509,7 +523,7 @@ impl Builder {
                 // In-bounds comparisons also reject non-finite endpoints.
                 self.push_visible(CanvasPrimitive {
                     geometry: [a.x, a.y, b.x, b.y],
-                    parameters: [0., width, 0., 0.],
+                    parameters: [PrimitiveKind::Line.to_tag(), width, 0., 0.],
                     color,
                     border: [0.; 4],
                 });
@@ -596,7 +610,7 @@ impl Builder {
                     style::bone_profile(shape.length, width, bone.constrained);
                 self.push(CanvasPrimitive {
                     geometry: [o[0], o[1], bone.tip.x, bone.tip.y],
-                    parameters: [5., width, opening, shoulder],
+                    parameters: [PrimitiveKind::BoneShaft.to_tag(), width, opening, shoulder],
                     color: fill,
                     border: [shape.tip_trim, shape.seat_radius, nose, 0.],
                 });
@@ -632,7 +646,7 @@ impl Builder {
     fn capsule(&mut self, a: Point, b: Point, radius: f32, color: Color) {
         self.push(CanvasPrimitive {
             geometry: [a[0], a[1], b[0], b[1]],
-            parameters: [6., radius, 0., 0.],
+            parameters: [PrimitiveKind::Capsule.to_tag(), radius, 0., 0.],
             color,
             border: [0.; 4],
         });
@@ -661,7 +675,12 @@ impl Builder {
                 // The ring and its notch share one analytic primitive at any zoom.
                 self.push(CanvasPrimitive {
                     geometry: [o[0], o[1], shape.seat_radius, shape.seat_radius],
-                    parameters: [9., dir_x, dir_y, 5.7 * scale],
+                    parameters: [
+                        PrimitiveKind::BoneCircle.to_tag(),
+                        dir_x,
+                        dir_y,
+                        5.7 * scale,
+                    ],
                     color: fill,
                     border: face,
                 });
@@ -670,15 +689,22 @@ impl Builder {
             let Some(mesh) = glyph.mesh(scale) else {
                 return;
             };
+            let face_group = self.triangle_group();
             for &[a, b, c] in &mesh.face {
-                self.triangle(point(a), point(b), point(c), face);
+                self.triangle_in_group(point(a), point(b), point(c), face, face_group);
             }
             let outline = [0., 0., 0., fill[3] * BONE_OUTLINE_OPACITY];
+            let outline_group = self.triangle_group();
             for &[a, b, c] in &mesh.outline {
                 let [a, b, c] = [a, b, c].map(point);
                 self.push(CanvasPrimitive {
                     geometry: [a[0], a[1], b[0], b[1]],
-                    parameters: [8., c[0], c[1], 0.],
+                    parameters: [
+                        PrimitiveKind::IconOutline.to_tag(),
+                        c[0],
+                        c[1],
+                        outline_group,
+                    ],
                     color: outline,
                     border: [0.; 4],
                 });
@@ -687,13 +713,15 @@ impl Builder {
                 "square" => {
                     let [a, b, c, d] =
                         [[-5.2, -5.2], [5.2, -5.2], [5.2, 5.2], [-5.2, 5.2]].map(point);
-                    self.triangle(a, b, c, face);
-                    self.triangle(d, a, c, face);
+                    let group = self.triangle_group();
+                    self.triangle_in_group(a, b, c, face, group);
+                    self.triangle_in_group(d, a, c, face, group);
                 }
                 _ => {}
             }
+            let fill_group = self.triangle_group();
             for &[a, b, c] in &mesh.fill {
-                self.triangle(point(a), point(b), point(c), fill);
+                self.triangle_in_group(point(a), point(b), point(c), fill, fill_group);
             }
             return;
         }
@@ -725,7 +753,12 @@ impl Builder {
         };
         self.push(CanvasPrimitive {
             geometry: [o[0], o[1], radius, radius],
-            parameters: [7., radius, radius * PIVOT_RIM_FRACTION, 0.],
+            parameters: [
+                PrimitiveKind::BoneJoint.to_tag(),
+                radius,
+                radius * PIVOT_RIM_FRACTION,
+                0.,
+            ],
             color: center,
             border: fill,
         });
@@ -745,7 +778,7 @@ impl Builder {
         }
         self.push(CanvasPrimitive {
             geometry: [center[0], center[1], half[0], half[1]],
-            parameters: [1., radius, width, 0.],
+            parameters: [PrimitiveKind::Marker.to_tag(), radius, width, 0.],
             color,
             border,
         });
@@ -836,20 +869,31 @@ impl Builder {
                 [p.x, p.y]
             }),
         )?;
+        let group = self.triangle_group();
         for t in geometry.indices.chunks_exact(3) {
             let [a, b, c] = [
                 geometry.vertices[t[0] as usize],
                 geometry.vertices[t[1] as usize],
                 geometry.vertices[t[2] as usize],
             ];
-            self.triangle(a, b, c, color);
+            self.triangle_in_group(a, b, c, color, group);
         }
         Ok(())
     }
+
+    fn triangle_group(&self) -> f32 {
+        // The primitive cap keeps every group exactly representable as f32.
+        (self.list.primitives.len() + 1) as f32
+    }
+
     fn triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
+        self.triangle_in_group(a, b, c, color, self.triangle_group());
+    }
+
+    fn triangle_in_group(&mut self, a: Point, b: Point, c: Point, color: Color, group: f32) {
         self.push(CanvasPrimitive {
             geometry: [a[0], a[1], b[0], b[1]],
-            parameters: [2., c[0], c[1], 0.],
+            parameters: [PrimitiveKind::Triangle.to_tag(), c[0], c[1], group],
             color,
             border: [0.; 4],
         });

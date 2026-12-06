@@ -1,0 +1,74 @@
+use gpui_kit::{Bounds, Path, PathVertex, Pixels, Point, point, px};
+use zipzi_editor_core::ViewportPoint;
+
+// PathBuilder tessellates with u16 indices. Independent straight strokes use four
+// vertices each; keep ample headroom and bound the size of each temporary buffer.
+const EDGES_PER_PATH: usize = 4096;
+
+/// Paint equally styled mesh edges as disjoint subpaths, before vertex handles.
+#[cfg(test)]
+pub(crate) fn paint_edges(
+    edges: &[(ViewportPoint, ViewportPoint)],
+    origin: Point<Pixels>,
+    paint: impl FnMut(Path<Pixels>),
+) {
+    paint_edges_with_width(edges, origin, 1., paint);
+}
+
+pub(crate) fn paint_edges_with_width(
+    edges: &[(ViewportPoint, ViewportPoint)],
+    origin: Point<Pixels>,
+    width: f32,
+    mut paint: impl FnMut(Path<Pixels>),
+) {
+    if !width.is_finite() || width <= 0. {
+        return;
+    }
+    // These are independent straight, butt-capped strokes: two solid triangles
+    // describe the same geometry as the general Lyon stroke tessellator. Keep
+    // the existing chunk boundaries (including overlap/alpha behavior).
+    for edges in edges.chunks(EDGES_PER_PATH) {
+        let mut path = None;
+        let mut minimum = point(f32::INFINITY, f32::INFINITY);
+        let mut maximum = point(f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for (a, b) in edges {
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let length = dx.hypot(dy);
+            if ![a.x, a.y, b.x, b.y, length].into_iter().all(f32::is_finite) || length == 0. {
+                continue;
+            }
+            let normal = point(
+                px(-dy / length * width * 0.5),
+                px(dx / length * width * 0.5),
+            );
+            let a = origin + point(px(a.x), px(a.y));
+            let b = origin + point(px(b.x), px(b.y));
+            let path = path.get_or_insert_with(|| {
+                let mut path = Path::new(a + normal);
+                path.vertices.reserve(edges.len() * 6);
+                path
+            });
+            // Bound the four stroke corners once instead of performing six
+            // dependent Bounds::union operations through push_triangle.
+            let corners = [a + normal, b + normal, a - normal, b - normal];
+            for corner in corners {
+                minimum.x = minimum.x.min(corner.x.as_f32());
+                minimum.y = minimum.y.min(corner.y.as_f32());
+                maximum.x = maximum.x.max(corner.x.as_f32());
+                maximum.y = maximum.y.max(corner.y.as_f32());
+            }
+            // Preserve the exact triangles, winding, and per-chunk alpha behavior.
+            path.vertices.extend([0, 1, 2, 2, 1, 3].map(|i| PathVertex {
+                xy_position: corners[i],
+                st_position: point(0., 1.),
+                content_mask: Default::default(),
+            }));
+        }
+        if let Some(mut path) = path {
+            path.bounds = Bounds::from_corners(minimum.map(px), maximum.map(px));
+            path.bounds = path.bounds.dilate(px(width.max(1.)));
+            paint(path);
+        }
+    }
+}

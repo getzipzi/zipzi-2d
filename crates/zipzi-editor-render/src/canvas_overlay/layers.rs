@@ -8,7 +8,7 @@ impl Builder {
             let [aa, ab, ac] = triangle.map(|(_, rgba)| (rgba as u8) as f32 / 255.);
             self.push(CanvasPrimitive {
                 geometry: [a.x, a.y, b.x, b.y],
-                parameters: [10., c.x, c.y, 0.],
+                parameters: [PrimitiveKind::VertexColorTriangle.to_tag(), c.x, c.y, 0.],
                 color: [aa, ab, ac, 0.],
                 border: [ra, rb, rc, 0.],
             });
@@ -18,7 +18,12 @@ impl Builder {
                 for (points, influences) in &mesh.triangles {
                     self.push(CanvasPrimitive {
                         geometry: [points[0].x, points[0].y, points[1].x, points[1].y],
-                        parameters: [4., points[2].x, points[2].y, 0.],
+                        parameters: [
+                            PrimitiveKind::GradientTriangle.to_tag(),
+                            points[2].x,
+                            points[2].y,
+                            0.,
+                        ],
                         color: rgb_color(GLUE_WEIGHT_A, overlay.glue_weight_opacity),
                         border: [
                             influences[0],
@@ -34,7 +39,12 @@ impl Builder {
             for (points, influences) in &weights.triangles {
                 self.push(CanvasPrimitive {
                     geometry: [points[0].x, points[0].y, points[1].x, points[1].y],
-                    parameters: [3., points[2].x, points[2].y, 0.],
+                    parameters: [
+                        PrimitiveKind::WeightedTriangle.to_tag(),
+                        points[2].x,
+                        points[2].y,
+                        0.,
+                    ],
                     color: weights.color,
                     border: [influences[0], influences[1], influences[2], 0.],
                 });
@@ -219,7 +229,7 @@ impl Builder {
                     .all(|v| v.is_finite())
                     .then_some(CanvasPrimitive {
                         geometry: [0., 0., r, r],
-                        parameters: [1., r, 1., 0.],
+                        parameters: [PrimitiveKind::Marker.to_tag(), r, 1., 0.],
                         color,
                         border,
                     })

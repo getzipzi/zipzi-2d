@@ -84,7 +84,11 @@ pub fn main() -> Result<()> {
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let expected = objc2::rc::autoreleasepool(|_| -> Result<_> {
             let submitted = m.submit_transformed(&queue, mt, &preview.scene, transform)?;
-            submitted.command.wait_until_completed();
+            submitted
+                .command
+                .as_ref()
+                .expect("native Metal submission")
+                .wait_until_completed();
             read_rgba8(&submitted.image).map_err(|s| anyhow::anyhow!("{}", s.message))
         })?;
         let diff: Vec<u8> = actual

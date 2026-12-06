@@ -1,6 +1,33 @@
 //! Native canvas overlay rendering, unified GPUI fallback and measured capture.
 use super::*;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn overlay_viewport(
+    bounds: Bounds<Pixels>,
+    scale: f32,
+) -> Option<(zipzi_editor_render::OverlayViewport, Bounds<Pixels>)> {
+    if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+        return None;
+    }
+    let origin = [bounds.origin.x.as_f32(), bounds.origin.y.as_f32()];
+    let texture_origin = origin.map(|v| (v * scale).floor());
+    let extent = [
+        ((bounds.right().as_f32() * scale).ceil() - texture_origin[0]) as u32,
+        ((bounds.bottom().as_f32() * scale).ceil() - texture_origin[1]) as u32,
+    ];
+    let viewport = zipzi_editor_render::OverlayViewport {
+        extent,
+        scale,
+        origin,
+    };
+    // The surface occupies whole physical pixels even when the logical clip is fractional.
+    let surface = Bounds::new(
+        point(px(texture_origin[0] / scale), px(texture_origin[1] / scale)),
+        size(px(extent[0] as f32 / scale), px(extent[1] as f32 / scale)),
+    );
+    Some((viewport, surface))
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 pub(super) struct CanvasOverlay {
@@ -23,33 +50,14 @@ impl CanvasOverlay {
         let gpu = window
             .metal_context()
             .ok_or_else(|| anyhow::anyhow!("Metal context unavailable"))?;
-        let scale = window.scale_factor();
-        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+        let Some((viewport, surface)) = overlay_viewport(bounds, window.scale_factor()) else {
             return Ok(());
-        }
-        let origin = [bounds.origin.x.as_f32(), bounds.origin.y.as_f32()];
-        let texture_origin = origin.map(|v| (v * scale).floor());
-        let extent = [
-            ((bounds.right().as_f32() * scale).ceil() - texture_origin[0]) as u32,
-            ((bounds.bottom().as_f32() * scale).ceil() - texture_origin[1]) as u32,
-        ];
-        let viewport = zipzi_editor_render::OverlayViewport {
-            extent,
-            scale,
-            origin,
         };
         let renderer = self.renderer(&gpu.device)?;
         let image = renderer.draw_prepared(&gpu.queue, viewport, list)?;
         trace_canvas(renderer.canvas_stats());
         if let Some(image) = image {
-            // Preserve physical pixel size when logical bounds are fractional.
-            window.paint_surface(
-                Bounds::new(
-                    point(px(texture_origin[0] / scale), px(texture_origin[1] / scale)),
-                    size(px(extent[0] as f32 / scale), px(extent[1] as f32 / scale)),
-                ),
-                SurfaceSource::MetalTexture(image),
-            );
+            window.paint_surface(surface, SurfaceSource::MetalTexture(image));
         }
         Ok(())
     }
@@ -131,20 +139,8 @@ impl CanvasOverlay {
                 }
             }
         }
-        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+        let Some((viewport, surface)) = overlay_viewport(bounds, window.scale_factor()) else {
             return Ok(());
-        }
-        let scale = window.scale_factor();
-        let origin = [bounds.origin.x.as_f32(), bounds.origin.y.as_f32()];
-        let texture_origin = origin.map(|v| (v * scale).floor());
-        let extent = [
-            ((bounds.right().as_f32() * scale).ceil() - texture_origin[0]) as u32,
-            ((bounds.bottom().as_f32() * scale).ceil() - texture_origin[1]) as u32,
-        ];
-        let viewport = zipzi_editor_render::OverlayViewport {
-            extent,
-            scale,
-            origin,
         };
         let renderer = self.renderer.as_mut().unwrap();
         let image = renderer.draw_prepared(viewport, list)?;
@@ -155,13 +151,7 @@ impl CanvasOverlay {
                 "overlay_shader_surface",
                 &[("pass", 0)],
             );
-            window.paint_surface(
-                Bounds::new(
-                    point(px(texture_origin[0] / scale), px(texture_origin[1] / scale)),
-                    size(px(extent[0] as f32 / scale), px(extent[1] as f32 / scale)),
-                ),
-                SurfaceSource::DirectX(image),
-            );
+            window.paint_surface(surface, SurfaceSource::DirectX(image));
         }
         Ok(())
     }
@@ -324,6 +314,7 @@ pub(super) fn move_handles(
     {
         return Vec::new();
     }
+    let palette = palette.canvas();
     overlay
         .handles
         .iter()
@@ -344,7 +335,11 @@ pub(super) fn move_handles(
                 .left(px(h.position.x - 8.))
                 .top(px(h.position.y - 8.))
                 .size(px(16.))
-                .child(Icon::new(IconName::Move).size(px(16.)).text_color(color))
+                .child(
+                    Icon::new(IconName::Move)
+                        .size(px(16.))
+                        .text_color(crate::canvas_overlay::color(color)),
+                )
                 .into_any_element()
         })
         .collect()

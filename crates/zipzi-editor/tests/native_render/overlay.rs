@@ -1,13 +1,16 @@
 //! Production overlay regression tests; no window or benchmark sampling.
 #![cfg(target_os = "macos")]
-use crate::mesh_edges;
 use gpui_apple::metal_renderer::MetalRenderer;
 use gpui_kit::{
     Bounds, ContentMask, DevicePixels, PaintSurface, Pixels, Quad, Scene, SurfaceSource, point, px,
     rgba, size,
 };
+use std::sync::Arc;
 use zipzi_editor_core::{OverlaySnapshot, OverlayVertex, ViewportPoint};
-use zipzi_editor_render::{MetalOverlayRenderer, OverlayStyle, OverlayViewport};
+use zipzi_editor_render::{
+    MetalOverlayRenderer, OverlayViewport,
+    canvas_overlay::{CanvasDrawList, CanvasOptions, CanvasPalette},
+};
 
 fn pt(x: f32, y: f32) -> ViewportPoint {
     ViewportPoint { x, y }
@@ -48,26 +51,7 @@ fn geometry() -> OverlaySnapshot {
         ..Default::default()
     }
 }
-fn color(value: u32) -> [f32; 4] {
-    let c = rgba(value);
-    [c.r, c.g, c.b, c.a]
-}
-fn style() -> OverlayStyle {
-    OverlayStyle {
-        edge: color(0xa0b0c073),
-        vertex: color(0xf0f0f0b0),
-        selected: color(0xff4060c0),
-        restricted: color(0xb0b0b0ff),
-    }
-}
-fn snap(v: f32) -> f32 {
-    (v.abs() - 0.5).ceil().copysign(v)
-}
-fn make_scene(
-    overlay: &OverlaySnapshot,
-    viewport: OverlayViewport,
-    texture: Option<metal::Texture>,
-) -> Scene {
+fn make_scene(viewport: OverlayViewport, texture: metal::Texture) -> Scene {
     let mut scene = Scene::default();
     let bounds = Bounds::new(point(px(0.), px(0.)), size(px(192.), px(192.)));
     let mask = ContentMask {
@@ -90,160 +74,94 @@ fn make_scene(
             bounds: bounds.scale(1.),
         },
     ));
-    if let Some(texture) = texture {
-        scene.insert_primitive(PaintSurface {
-            order: 0,
-            bounds: Bounds::new(
-                point(
-                    px((viewport.origin[0] * viewport.scale).floor()),
-                    px((viewport.origin[1] * viewport.scale).floor()),
-                ),
-                size(px(viewport.extent[0] as f32), px(viewport.extent[1] as f32)),
-            )
-            .scale(1.),
-            content_mask: mask.scale(1.),
-            source: SurfaceSource::MetalTexture(texture),
-            opacity: 1.,
-        });
-    } else {
-        mesh_edges::paint_edges(
-            &overlay.lines,
-            point(px(viewport.origin[0]), px(viewport.origin[1])),
-            |mut path| {
-                path.color = rgba(0xa0b0c073).into();
-                path.content_mask = ContentMask {
-                    bounds: Bounds::new(
-                        mask.bounds.origin / viewport.scale,
-                        mask.bounds.size / viewport.scale,
-                    ),
-                };
-                scene.insert_primitive(path.scale(viewport.scale));
-            },
-        );
-        for v in [false, true].into_iter().flat_map(|emphasized| {
-            overlay
-                .vertices
-                .iter()
-                .filter(move |v| (v.selected || v.hovered) == emphasized)
-        }) {
-            let r = 3.;
-            let x = v.position.x + viewport.origin[0];
-            let y = v.position.y + viewport.origin[1];
-            let b = Bounds::from_corners(
-                point(
-                    px(snap((x - r) * viewport.scale)),
-                    px(snap((y - r) * viewport.scale)),
-                ),
-                point(
-                    px(snap((x + r) * viewport.scale)),
-                    px(snap((y + r) * viewport.scale)),
-                ),
-            );
-            let mut marker = quad(
-                b.scale(1.),
-                if v.selected { 0xff4060c0 } else { 0xf0f0f0b0 },
-                mask.scale(1.),
-            );
-            marker.corner_radii = gpui_kit::Corners::all(px(r * viewport.scale)).scale(1.);
-            if !v.selected || v.hovered {
-                marker.border_widths = gpui_kit::Edges::all(px(viewport.scale)).scale(1.);
-                marker.border_color = rgba(if v.hovered { 0x62c878ff } else { 0x000000ff }).into();
-            }
-            scene.insert_primitive(marker);
-        }
-    }
+    scene.insert_primitive(PaintSurface {
+        order: 0,
+        bounds: Bounds::new(
+            point(
+                px((viewport.origin[0] * viewport.scale).floor()),
+                px((viewport.origin[1] * viewport.scale).floor()),
+            ),
+            size(px(viewport.extent[0] as f32), px(viewport.extent[1] as f32)),
+        )
+        .scale(1.),
+        content_mask: mask.scale(1.),
+        source: SurfaceSource::MetalTexture(texture),
+        opacity: 1.,
+    });
     scene.finish();
     scene
 }
 #[test]
-fn overlay_matches_paths_markers_and_retains_old_frames() -> anyhow::Result<()> {
-    objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
+fn prepared_overlay_retains_old_frames_after_resize_theme_and_queue_changes() -> anyhow::Result<()>
+{
+    objc2::rc::autoreleasepool(|_| {
         let mut gpui = MetalRenderer::new_headless(Default::default());
         let gpu = gpui.shared_metal_context();
         let mut renderer = MetalOverlayRenderer::new(gpu.device.clone())?;
         let overlay = geometry();
+        let target = size(DevicePixels(192), DevicePixels(192));
         for scale in [1., 1.5, 2.] {
             let viewport = OverlayViewport {
                 extent: [160, 160],
                 scale,
                 origin: [7.25, 5.5],
             };
+            let list =
+                |canvas: &OverlaySnapshot, viewport: OverlayViewport, palette: CanvasPalette| {
+                    CanvasDrawList::new(
+                        canvas,
+                        viewport.extent.map(|n| n as f32 / scale),
+                        palette,
+                        CanvasOptions::default(),
+                    )
+                    .map(Arc::new)
+                };
+            let palette = CanvasPalette::new(true);
+            let prepared = list(&overlay, viewport, palette)?;
             let image = renderer
-                .draw(&gpu.queue, viewport, &overlay, style())?
+                .draw_prepared(&gpu.queue, viewport, prepared.clone())?
                 .unwrap();
             let cached = renderer
-                .draw(&gpu.queue, viewport, &overlay, style())?
+                .draw_prepared(&gpu.queue, viewport, prepared.clone())?
                 .unwrap();
             assert!(std::ptr::eq(image.as_ref(), cached.as_ref()));
-            let old = make_scene(&overlay, viewport, Some(image.clone()));
-            let expected = gpui.render_scene_to_image(
-                &make_scene(&overlay, viewport, None),
-                size(DevicePixels(192), DevicePixels(192)),
-            )?;
-            let actual =
-                gpui.render_scene_to_image(&old, size(DevicePixels(192), DevicePixels(192)))?;
-            let mut total = 0u64;
-            let mut changed = 0;
-            for (a, b) in actual.pixels().zip(expected.pixels()) {
-                let delta =
-                    a.0.iter()
-                        .zip(b.0)
-                        .map(|(a, b)| a.abs_diff(b))
-                        .max()
-                        .unwrap();
-                changed += usize::from(delta > 4);
-                total +=
-                    a.0.iter()
-                        .zip(b.0)
-                        .map(|(a, b)| u64::from(a.abs_diff(b)))
-                        .sum::<u64>();
-            }
-            assert!(
-                total as f64 / (192. * 192. * 4.) < 0.5,
-                "pixel mean error: {total}"
-            );
-            assert!(changed < 192 * 192 / 100, "changed pixels: {changed}");
-            // Publish edits, a theme change and a resize before sampling the old frame.
+            let retained = make_scene(viewport, image.clone());
+            let before = gpui.render_scene_to_image(&retained, target)?;
+
             let mut edited = overlay.clone();
             edited.vertices[0].position = pt(50., 50.);
             edited.vertices[0].selected = false;
-            let mut theme = style();
-            theme.vertex = [0., 1., 0., 1.];
+            let theme = CanvasPalette {
+                hollow: [0., 1., 0., 1.],
+                ..palette
+            };
             let resized = OverlayViewport {
                 extent: [200, 180],
                 ..viewport
             };
-            let next = renderer.draw(&gpu.queue, resized, &edited, theme)?.unwrap();
+            let next = renderer
+                .draw_prepared(&gpu.queue, resized, list(&edited, resized, theme)?)?
+                .unwrap();
             assert!(!std::ptr::eq(image.as_ref(), next.as_ref()));
             assert_eq!((next.width(), next.height()), (200, 180));
-            let changed = gpui.render_scene_to_image(
-                &make_scene(&edited, resized, Some(next)),
-                size(DevicePixels(192), DevicePixels(192)),
-            )?;
-            let x = ((50. + viewport.origin[0]) * scale).floor() as u32;
-            let y = ((50. + viewport.origin[1]) * scale).floor() as u32;
-            assert_eq!(
-                changed.get_pixel(x, y).0,
-                [0, 255, 0, 255],
-                "position, selection and theme update"
-            );
+            let changed = gpui.render_scene_to_image(&make_scene(resized, next), target)?;
+            let [x, y] = viewport
+                .origin
+                .map(|origin| ((50. + origin) * scale).floor() as u32);
+            assert_eq!(changed.get_pixel(x, y).0, [0, 255, 0, 255]);
+
             let other_queue = gpu.device.new_command_queue();
-            let on_other_queue = renderer
-                .draw(&other_queue, viewport, &overlay, style())?
+            let alternate = renderer
+                .draw_prepared(&other_queue, viewport, prepared.clone())?
                 .unwrap();
-            let back_on_consumer = renderer
-                .draw(&gpu.queue, viewport, &overlay, style())?
+            let original_queue = renderer
+                .draw_prepared(&gpu.queue, viewport, prepared)?
                 .unwrap();
-            assert!(
-                !std::ptr::eq(on_other_queue.as_ref(), back_on_consumer.as_ref()),
-                "a new consumer queue needs its own ordered producer"
-            );
-            let retained =
-                gpui.render_scene_to_image(&old, size(DevicePixels(192), DevicePixels(192)))?;
-            assert_eq!(actual, retained, "published frames must remain immutable");
+            assert!(!std::ptr::eq(alternate.as_ref(), original_queue.as_ref()));
+            assert_eq!(gpui.render_scene_to_image(&retained, target)?, before);
             assert!(
                 renderer
-                    .draw(&gpu.queue, viewport, &OverlaySnapshot::default(), style())?
+                    .draw_prepared(&gpu.queue, viewport, Arc::default())?
                     .is_none()
             );
         }
@@ -253,7 +171,6 @@ fn overlay_matches_paths_markers_and_retains_old_frames() -> anyhow::Result<()> 
 
 #[path = "../../src/canvas_overlay.rs"]
 mod canvas_overlay;
-use canvas_overlay::reference;
 
 struct ScenePainter {
     scene: Scene,
@@ -299,7 +216,7 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
         let mut gpui = MetalRenderer::new_headless(Default::default());
         for dark in [false, true] {
-            let palette = canvas_overlay::Palette::new(dark);
+            let palette = CanvasPalette::new(dark);
             let mut painter = ScenePainter {
                 scene: Scene::default(),
                 scale: 2.,
@@ -410,29 +327,19 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                 .collect(),
                 ..Default::default()
             };
-            reference::paint_lines(&overlay, painter.mask.bounds, palette, false, &mut painter);
-            reference::paint_markers(
+            let list = Arc::new(CanvasDrawList::new(
                 &overlay,
-                point(px(0.), px(0.)),
+                [220., 100.],
                 palette,
-                true,
-                true,
-                &mut painter,
-            );
+                CanvasOptions::default(),
+            )?);
+            canvas_overlay::paint_prepared(&list, point(px(0.), px(0.)), &mut painter);
             painter.scene.finish();
             let image = gpui.render_scene_to_image(
                 &painter.scene,
                 size(DevicePixels(440), DevicePixels(200)),
             )?;
-            let rgb = |c: gpui_kit::Hsla| {
-                let c: gpui_kit::Rgba = c.into();
-                [
-                    (c.r * 255.).round() as u8,
-                    (c.g * 255.).round() as u8,
-                    (c.b * 255.).round() as u8,
-                    255,
-                ]
-            };
+            let rgb = |c: [f32; 4]| [c[0], c[1], c[2], 1.].map(|c| (c * 255.).round() as u8);
             assert_eq!(
                 image.get_pixel(40, 100).0,
                 rgb(palette.hollow),
@@ -564,17 +471,9 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
                 scale: 2.,
                 origin: [0., 0.],
             };
-            let texture = renderer
-                .draw_pass(
-                    &gpu.queue,
-                    viewport,
-                    &overlay,
-                    palette.native(),
-                    zipzi_editor_render::OverlayPass::Vertices,
-                )?
-                .unwrap();
+            let texture = renderer.draw_prepared(&gpu.queue, viewport, list)?.unwrap();
             let metal_image = gpui.render_scene_to_image(
-                &make_scene(&overlay, viewport, Some(texture)),
+                &make_scene(viewport, texture),
                 size(DevicePixels(192), DevicePixels(192)),
             )?;
             assert_eq!(
@@ -605,65 +504,8 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
 }
 
 #[test]
-fn mesh_passes_cache_independently_and_exclude_control_points() -> anyhow::Result<()> {
-    use zipzi_editor_render::OverlayPass as P;
-    objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let gpui = MetalRenderer::new_headless(Default::default());
-        let gpu = gpui.shared_metal_context();
-        let mut renderer = MetalOverlayRenderer::new(gpu.device.clone())?;
-        let viewport = OverlayViewport {
-            extent: [160, 160],
-            scale: 2.,
-            origin: [0., 0.],
-        };
-        let mut overlay = geometry();
-        let edges = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Edges)?
-            .unwrap();
-        let vertices = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Vertices)?
-            .unwrap();
-        overlay.vertices[0].hovered = false;
-        let same_edges = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Edges)?
-            .unwrap();
-        assert!(std::ptr::eq(edges.as_ref(), same_edges.as_ref()));
-        let new_vertices = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Vertices)?
-            .unwrap();
-        assert!(!std::ptr::eq(vertices.as_ref(), new_vertices.as_ref()));
-        overlay.vertices[0].editable = false;
-        let restricted = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Vertices)?
-            .unwrap();
-        assert!(
-            !std::ptr::eq(new_vertices.as_ref(), restricted.as_ref()),
-            "editability invalidates the vertex texture"
-        );
-        let unchanged_edges = renderer
-            .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Edges)?
-            .unwrap();
-        assert!(std::ptr::eq(edges.as_ref(), unchanged_edges.as_ref()));
-        for v in &mut overlay.vertices {
-            v.kind = zipzi_editor_core::OverlayVertexKind::Warp;
-        }
-        assert!(
-            renderer
-                .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Vertices)?
-                .is_none()
-        );
-        assert!(
-            renderer
-                .draw_pass(&gpu.queue, viewport, &overlay, style(), P::Edges)?
-                .is_some()
-        );
-        Ok(())
-    })
-}
-
-#[test]
-fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> anyhow::Result<()> {
-    use std::sync::Arc;
+fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi()
+-> anyhow::Result<()> {
     use zipzi_editor_core::{
         ControlKind, GluePointState, OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayHandle,
         OverlayRotationBone,
@@ -747,9 +589,15 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
             selected: true,
             hovered: false,
         }];
+        overlay.lasso = vec![
+            pt(141., 103.),
+            pt(215., 103.),
+            pt(220., 134.),
+            pt(144., 134.),
+        ];
         for dark in [false, true] {
             for scale in [1., 1.5, 2.] {
-                let palette = canvas_overlay::Palette::new(dark);
+                let palette = CanvasPalette::new(dark);
                 let origin = point(px(2.25), px(1.375));
                 let bounds = Bounds::new(origin, size(px(236.), px(174.)));
                 let extent = [
@@ -766,7 +614,7 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
                 let list = Arc::new(CanvasDrawList::new(
                     &overlay,
                     [236., 174.],
-                    palette.canvas(),
+                    palette,
                     CanvasOptions::default(),
                 )?);
                 let image = renderer
@@ -787,17 +635,6 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
                 let mut shared = painter();
                 canvas_overlay::paint_prepared(&list, origin, &mut shared);
                 shared.scene.finish();
-                let mut legacy = painter();
-                mesh_edges::paint_edges(&overlay.lines, origin, |path| {
-                    canvas_overlay::Painter::paint_path(
-                        &mut legacy,
-                        path,
-                        palette.mesh.opacity(0.45),
-                    )
-                });
-                reference::paint_lines(&overlay, bounds, palette, false, &mut legacy);
-                reference::paint_markers(&overlay, origin, palette, true, true, &mut legacy);
-                legacy.scene.finish();
                 let mut native = painter();
                 native.scene.insert_primitive(PaintSurface {
                     order: 0,
@@ -820,36 +657,47 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
                     DevicePixels((240. * scale) as i32),
                     DevicePixels((180. * scale) as i32),
                 );
-                let reference = gpui.render_scene_to_image(&shared.scene, target)?;
-                for (name, scene) in [("native", &native.scene), ("legacy", &legacy.scene)] {
-                    let actual = gpui.render_scene_to_image(scene, target)?;
-                    let sum: u64 = actual
-                        .pixels()
-                        .zip(reference.pixels())
-                        .flat_map(|(a, b)| {
-                            a.0.into_iter()
-                                .zip(b.0)
-                                .map(|(a, b)| u64::from(a.abs_diff(b)))
-                        })
-                        .sum();
-                    let mean = sum as f64 / (actual.width() * actual.height() * 4) as f64;
-                    println!(
-                        "full canvas {name} dark={dark} dpi={scale} mean_channel_error={mean:.4}"
-                    );
-                    assert!(mean < 1.5, "{name} image differs: {mean}");
-                    if name == "native" && scale == 2. {
-                        // A whole-image average hides a translucent border regression
-                        // on a six-pixel control. Sample the idle Warp's border itself.
-                        let x = ((20. + origin.x.as_f32() - 3.) * scale + 1.) as u32;
-                        let y = ((88. + origin.y.as_f32()) * scale) as u32;
-                        let a = actual.get_pixel(x, y).0;
-                        let b = reference.get_pixel(x, y).0;
+                let fallback = gpui.render_scene_to_image(&shared.scene, target)?;
+                let native = gpui.render_scene_to_image(&native.scene, target)?;
+                let control = if scale == 1. {
+                    [229, 246, 233, 255]
+                } else {
+                    [153, 219, 167, 255]
+                };
+                let lasso = if dark {
+                    [42, 49, 60, 255]
+                } else {
+                    [33, 40, 51, 255]
+                };
+                for (path, image) in [("fallback", &fallback), ("Metal", &native)] {
+                    for (sample, x, y, expected) in [
+                        ("lasso", 200., 116., lasso),
+                        ("rotation bone", 100., 45., [48, 55, 64, 255]),
+                        ("control edge", 17. + 1. / scale, 88., control),
+                    ] {
+                        let x = ((x + origin.x.as_f32()) * scale) as u32;
+                        let y = ((y + origin.y.as_f32()) * scale) as u32;
+                        let actual = image.get_pixel(x, y).0;
                         assert!(
-                            a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2),
-                            "idle Warp border differs: native={a:?}, GPUI={b:?}"
+                            actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 2),
+                            "{sample} {path} dark={dark} dpi={scale} at {x},{y}: {actual:?} != {expected:?}"
                         );
                     }
                 }
+                let sum: u64 = native
+                    .pixels()
+                    .zip(fallback.pixels())
+                    .flat_map(|(a, b)| {
+                        a.0.into_iter()
+                            .zip(b.0)
+                            .map(|(a, b)| u64::from(a.abs_diff(b)))
+                    })
+                    .sum();
+                let mean = sum as f64 / (native.width() * native.height() * 4) as f64;
+                assert!(
+                    mean < 0.5,
+                    "dark={dark} dpi={scale}, mean channel difference {mean}"
+                );
             }
         }
         Ok(())
@@ -873,7 +721,7 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
             scale: 2.,
             origin: [0.; 2],
         };
-        let palette = canvas_overlay::Palette::new(true);
+        let palette = CanvasPalette::new(true);
         let mut rows = Vec::new();
         for count in [256, 2048] {
             let mut overlay = OverlaySnapshot::default();
@@ -907,17 +755,11 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                         }),
                 );
             }
-            let (mut prepare, mut fallback, mut native, mut legacy) =
-                (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let (mut prepare, mut fallback, mut native) = (Vec::new(), Vec::new(), Vec::new());
             for frame in 0..44 {
                 overlay.vertices[0].position.x = 6. + frame as f32 * 0.01;
                 let start = Instant::now();
-                let list = cache.prepare(
-                    &overlay,
-                    [512.; 2],
-                    palette.canvas(),
-                    CanvasOptions::default(),
-                )?;
+                let list = cache.prepare(&overlay, [512.; 2], palette, CanvasOptions::default())?;
                 let a = start.elapsed().as_secs_f64() * 1e6;
                 let painter = || ScenePainter {
                     scene: Scene::default(),
@@ -926,20 +768,6 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                         bounds: Bounds::new(point(px(0.), px(0.)), size(px(512.), px(512.))),
                     },
                 };
-                let start = Instant::now();
-                let mut old = painter();
-                reference::paint_lines(&overlay, old.mask.bounds, palette, false, &mut old);
-                reference::paint_markers(
-                    &overlay,
-                    point(px(0.), px(0.)),
-                    palette,
-                    true,
-                    true,
-                    &mut old,
-                );
-                old.scene.finish();
-                let d = start.elapsed().as_secs_f64() * 1e6;
-                std::hint::black_box(&old.scene);
                 let start = Instant::now();
                 let mut shared = painter();
                 canvas_overlay::paint_prepared(&list, point(px(0.), px(0.)), &mut shared);
@@ -959,7 +787,6 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                     prepare.push(a);
                     fallback.push(b);
                     native.push(c);
-                    legacy.push(d);
                 }
             }
             let quantiles = |mut v: Vec<f64>| {
@@ -967,7 +794,7 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                 serde_json::json!({"p50_us":v[v.len()/2],"p95_us":v[v.len()*95/100]})
             };
             let row = serde_json::json!({"deformers":count,"debug":cfg!(debug_assertions),"shared_prepare":quantiles(prepare),
-                "legacy_gpui_emit":quantiles(legacy),"shared_gpui_emit":quantiles(fallback),"native_encode_submit":quantiles(native)});
+                "shared_gpui_emit":quantiles(fallback),"native_encode_submit":quantiles(native)});
             println!("{row}");
             rows.push(row);
         }

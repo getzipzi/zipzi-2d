@@ -8,8 +8,8 @@ use windows::Win32::{
 };
 use zipzi_editor_core::{OverlaySnapshot, OverlayVertex, OverlayVertexKind, ViewportPoint};
 use zipzi_editor_render::{
-    OverlayPass, OverlayStyle, OverlayViewport, WindowsOverlayRenderer,
-    canvas_overlay::CanvasDrawList,
+    OverlayViewport, WindowsOverlayRenderer,
+    canvas_overlay::{CanvasDrawList, CanvasOptions, CanvasPalette},
 };
 fn device() -> Result<ID3D11Device> {
     let mut d = None;
@@ -46,13 +46,18 @@ fn scene(image: Arc<gpui::DirectXSurface>) -> Scene {
     });
     s
 }
-fn style() -> OverlayStyle {
-    OverlayStyle {
-        edge: [1., 0., 0., 0.5],
-        vertex: [1., 1., 1., 1.],
-        selected: [1., 0., 0., 1.],
-        restricted: [0.6, 0.6, 0.6, 1.],
-    }
+fn prepared(
+    viewport: OverlayViewport,
+    overlay: &OverlaySnapshot,
+    options: CanvasOptions,
+) -> Result<Arc<CanvasDrawList>> {
+    CanvasDrawList::new(
+        overlay,
+        viewport.extent.map(|n| n as f32 / viewport.scale.max(1.)),
+        CanvasPalette::new(true),
+        options,
+    )
+    .map(Arc::new)
 }
 
 #[test]
@@ -274,7 +279,7 @@ fn full_canvas_lines_bones_and_even_odd_feedback_use_shared_painter_order() -> R
     Ok(())
 }
 #[test]
-fn mesh_markers_match_metal_coverage_flags_and_fractional_dpi() -> Result<()> {
+fn mesh_markers_match_fixed_colors_and_bounds_at_fractional_dpi() -> Result<()> {
     let device = device()?;
     let mut renderer = WindowsOverlayRenderer::new(device.clone())?;
     let mut gpui = gpui_windows::SurfaceTestRenderer::new(device)?;
@@ -302,66 +307,42 @@ fn mesh_markers_match_metal_coverage_flags_and_fractional_dpi() -> Result<()> {
             scale,
             origin: [-0.25, 0.375],
         };
-        let image = renderer
-            .draw_pass(viewport, &overlay, style(), OverlayPass::Vertices)?
-            .unwrap();
+        let prepared = prepared(
+            viewport,
+            &overlay,
+            CanvasOptions {
+                lines: false,
+                markers: true,
+            },
+        )?;
+        let image = renderer.draw_prepared(viewport, prepared.clone())?.unwrap();
         assert!(Arc::ptr_eq(
             &image,
-            &renderer
-                .draw_pass(viewport, &overlay, style(), OverlayPass::Vertices)?
-                .unwrap()
+            &renderer.draw_prepared(viewport, prepared)?.unwrap()
         ));
         let pixels = gpui.render(&scene(image), extent, [1.; 4])?;
-        // Independent CPU evaluation of the Metal marker fragment contract.
         for v in &overlay.vertices {
-            let center = [
-                (v.position.x + viewport.origin[0]) * scale - (viewport.origin[0] * scale).floor(),
-                (v.position.y + viewport.origin[1]) * scale - (viewport.origin[1] * scale).floor(),
-            ];
-            let radius = 3. * scale;
-            for dy in -7..=7 {
-                for dx in -7..=7 {
-                    let x = center[0].floor() as i32 + dx;
-                    let y = center[1].floor() as i32 + dy;
-                    if x < 0 || y < 0 || x >= extent[0] as i32 || y >= extent[1] as i32 {
-                        continue;
-                    }
-                    let d = (x as f32 + 0.5 - center[0]).hypot(y as f32 + 0.5 - center[1]);
-                    let coverage = (radius - d + 0.5).clamp(0., 1.);
-                    let base = if !v.editable {
-                        [0.6, 0.6, 0.6]
-                    } else if v.selected {
-                        [1., 0., 0.]
-                    } else {
-                        [1.; 3]
-                    };
-                    let inner = (radius - scale - d + 0.5).clamp(0., 1.);
-                    let mut color = base.map(|c| c * coverage);
-                    let alpha = coverage;
-                    if !v.selected || !v.editable || v.hovered {
-                        let border = if v.hovered {
-                            [98. / 255., 200. / 255., 120. / 255.]
-                        } else if !v.editable {
-                            [80. / 255.; 3]
-                        } else {
-                            [0.; 3]
-                        };
-                        color = std::array::from_fn(|i| {
-                            base[i] * inner + border[i] * (coverage - inner)
-                        });
-                    }
-                    let actual = pixels.get_pixel(x as u32, y as u32).0;
-                    for i in 0..3 {
-                        let expected = ((color[i] + 1. - alpha) * 255.).round() as i32;
-                        assert!(
-                            (actual[i] as i32 - expected).abs() <= 3,
-                            "scale={scale} flags={} pixel={x},{y} channel={i} actual={actual:?} expected={expected}",
-                            v.id
-                        );
-                    }
-                    assert_eq!(actual[3], 255);
-                }
-            }
+            let [x, y] = [v.position.x, v.position.y]
+                .into_iter()
+                .zip(viewport.origin)
+                .map(|(value, origin)| ((value + origin) * scale - (origin * scale).floor()) as u32)
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap();
+            let expected = if !v.editable {
+                [176, 176, 176, 255]
+            } else if v.selected {
+                [255, 0, 0, 255]
+            } else {
+                [255; 4]
+            };
+            assert_eq!(
+                pixels.get_pixel(x, y).0,
+                expected,
+                "marker {} at {scale} DPI",
+                v.id
+            );
+            assert_eq!(pixels.get_pixel(x + (5. * scale) as u32, y).0, [255; 4]);
         }
     }
     Ok(())
@@ -392,10 +373,30 @@ fn edge_marker_layers_remain_immutable_and_compose_with_gpui() -> Result<()> {
         ..Default::default()
     };
     let edge = r
-        .draw_pass(viewport, &overlay, style(), OverlayPass::Edges)?
+        .draw_prepared(
+            viewport,
+            prepared(
+                viewport,
+                &overlay,
+                CanvasOptions {
+                    lines: true,
+                    markers: false,
+                },
+            )?,
+        )?
         .unwrap();
     let marker = r
-        .draw_pass(viewport, &overlay, style(), OverlayPass::Vertices)?
+        .draw_prepared(
+            viewport,
+            prepared(
+                viewport,
+                &overlay,
+                CanvasOptions {
+                    lines: false,
+                    markers: true,
+                },
+            )?,
+        )?
         .unwrap();
     let mut composed = scene(edge.clone());
     composed.insert_primitive(gpui::Quad {
@@ -427,7 +428,10 @@ fn edge_marker_layers_remain_immutable_and_compose_with_gpui() -> Result<()> {
     let mut moved = overlay.clone();
     moved.vertices[0].position.x = 30.;
     moved.lines[0].0.y = 8.;
-    r.draw_pass(viewport, &moved, style(), OverlayPass::All)?;
+    r.draw_prepared(
+        viewport,
+        prepared(viewport, &moved, CanvasOptions::default())?,
+    )?;
     assert_eq!(
         gpui.render(&composed, [40, 40], [1.; 4])?.as_raw(),
         before.as_raw()
@@ -441,7 +445,7 @@ fn edge_marker_layers_remain_immutable_and_compose_with_gpui() -> Result<()> {
 }
 
 #[test]
-fn empty_non_mesh_and_nonfinite_inputs_do_not_publish_mesh_surfaces() -> Result<()> {
+fn invalid_geometry_and_viewports_do_not_publish_surfaces() -> Result<()> {
     let mut renderer = WindowsOverlayRenderer::new(device()?)?;
     let viewport = OverlayViewport {
         extent: [40, 40],
@@ -455,7 +459,10 @@ fn empty_non_mesh_and_nonfinite_inputs_do_not_publish_mesh_surfaces() -> Result<
         )],
         vertices: vec![OverlayVertex {
             id: 0,
-            position: ViewportPoint { x: 12., y: 12. },
+            position: ViewportPoint {
+                x: f32::NAN,
+                y: 12.,
+            },
             selected: true,
             hovered: true,
             editable: true,
@@ -463,21 +470,16 @@ fn empty_non_mesh_and_nonfinite_inputs_do_not_publish_mesh_surfaces() -> Result<
         }],
         ..Default::default()
     };
+    let list = prepared(viewport, &overlay, CanvasOptions::default())?;
+    assert!(renderer.draw_prepared(viewport, list.clone())?.is_none());
     assert!(
         renderer
-            .draw_pass(viewport, &overlay, style(), OverlayPass::All)?
-            .is_none()
-    );
-    assert!(
-        renderer
-            .draw_pass(
+            .draw_prepared(
                 OverlayViewport {
                     scale: 0.,
                     ..viewport
                 },
-                &overlay,
-                style(),
-                OverlayPass::All
+                list
             )
             .is_err()
     );

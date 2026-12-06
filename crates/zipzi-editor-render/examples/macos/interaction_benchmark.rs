@@ -94,10 +94,19 @@ pub fn main() -> anyhow::Result<()> {
                     let submitted =
                         renderer.submit_transformed(&queue, config, &edited, transform)?;
                     let submit = start.elapsed().as_secs_f64() * 1000.;
-                    submitted.command.wait_until_completed();
+                    submitted
+                        .command
+                        .as_ref()
+                        .expect("native Metal submission")
+                        .wait_until_completed();
                     let complete = start.elapsed().as_secs_f64() * 1000.;
                     anyhow::ensure!(
-                        submitted.command.status() == metal::MTLCommandBufferStatus::Completed,
+                        submitted
+                            .command
+                            .as_ref()
+                            .expect("native Metal submission")
+                            .status()
+                            == metal::MTLCommandBufferStatus::Completed,
                         "GPU command failed"
                     );
                     // Metal exposes these completed-command timestamps on macOS
@@ -105,7 +114,11 @@ pub fn main() -> anyhow::Result<()> {
                     // metal-rs owns this Objective-C object for the entire
                     // borrow; objc2 supplies the missing timestamp selectors.
                     let command = unsafe {
-                        &*(submitted.command.as_ref() as *const metal::CommandBufferRef
+                        &*(submitted
+                            .command
+                            .as_deref()
+                            .expect("native Metal submission")
+                            as *const metal::CommandBufferRef
                             as *const objc2::runtime::AnyObject)
                     };
                     let gpu_start: f64 = unsafe { objc2::msg_send![command, GPUStartTime] };

@@ -8,7 +8,9 @@ use zipzi_editor_core::TreeNodeKind;
 mod palette;
 pub(crate) use palette::ToolbarPalette;
 mod object_colors;
-pub(crate) use object_colors::{ObjectColorKind, rgb8, to_rgb8, tree_object_color};
+pub(crate) use object_colors::{
+    ObjectColorKind, overlay_object_colors, rgb8, to_rgb8, tree_object_color,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]

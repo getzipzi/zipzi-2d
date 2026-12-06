@@ -103,10 +103,19 @@ pub fn main() -> Result<()> {
                 renderer.submit_transformed_traced(&queue, config, &scene, transform, |stage| {
                     stages.insert(stage, start.elapsed().as_secs_f64() * 1000.);
                 })?;
-            frame.command.wait_until_completed();
+            frame
+                .command
+                .as_ref()
+                .expect("native Metal submission")
+                .wait_until_completed();
             let complete_ms = start.elapsed().as_secs_f64() * 1000.;
             ensure!(
-                frame.command.status() == metal::MTLCommandBufferStatus::Completed,
+                frame
+                    .command
+                    .as_ref()
+                    .expect("native Metal submission")
+                    .status()
+                    == metal::MTLCommandBufferStatus::Completed,
                 "GPU failed"
             );
             let pixels = read_rgba8(&frame.image)

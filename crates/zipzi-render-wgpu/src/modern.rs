@@ -93,6 +93,20 @@ impl WgpuRenderer {
     pub fn target(&self) -> WgpuTargetConfig {
         self.target
     }
+
+    pub fn clear_model(&mut self) {
+        self.scene = ScenePlan::default();
+        self.frame = Arc::default();
+        self.viewport = None;
+        self.geometry.clear();
+        self.pending_uploads = 0;
+        self.pending_vertex_bytes = 0;
+        self.pending_index_bytes = 0;
+        self.mask_cache.clear();
+        self.atlas_pages.clear();
+        self.bindings.clear();
+        self.uniforms.clear();
+    }
     pub fn resize(
         &mut self,
         device: &wgpu::Device,

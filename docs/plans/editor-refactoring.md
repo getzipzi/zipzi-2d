@@ -325,6 +325,8 @@ DrawOrder 面板每次绘制都会生成行并读取 `prepared_evaluation()`。�
 
 ### 13. 统一 `zipzi-editor-render` 与预览管线、退场旧 Overlay 并修取消竞态与 Fallback Bug
 
+取走的预览请求仍受取消与文档保留状态约束，平台共用取件、回压、交付与清理循环。三后端共用纹理预备和 LRU，Metal 与 wgpu 关闭文档时保留管线。原生 Overlay 只编译通用图元，GPUI 按图元覆盖组绘制半透明三角形。macOS 固定像素用例在 1×、1.5×、2× DPI 通过，wgpu 读回用例确认切换视口后旧图像像素保持不变。
+
 本项涵盖渲染与预览链路的 4 类结构问题：
 1. **隐藏视口取消与回压重试竞态**：`RequestSender::cancel(viewport)` 只删队列内项；Windows worker 取走请求遇到无可用槽位重新入队时，队列未记录刚取消的视口导致废弃工作继续重排。[隐藏视口](../../crates/zipzi-editor/src/panel_lifecycle.rs#L121) · [取消与重试规则](../../crates/zipzi-editor/src/preview.rs#L83) · [Windows 回压处理](../../crates/zipzi-editor/src/preview/windows.rs#L275)（*已在独立队列实验中复现：发送 → 取走 → 按视口取消 → 回压重入队后仍会取出原请求*）。
 2. **三后端场景/纹理缓存与 Worker 漂移 + GPU 瞬态资源抖动**：[metal.rs](../../crates/zipzi-editor-render/src/metal.rs#L22)、[wgpu.rs](../../crates/zipzi-editor-render/src/wgpu.rs#L135)、[d3d11_preview.rs](../../crates/zipzi-editor-render/src/d3d11_preview.rs#L107) 各实现一套纹理缓存与 `ViewportConfig`（仅 Metal 并行预备 mipmap，D3D11 超 128 MiB 清空全部非活跃纹理；[metal.rs](../../crates/zipzi-editor-render/src/metal.rs#L192) 与 [wgpu.rs](../../crates/zipzi-editor-render/src/wgpu.rs#L95) 关文档销毁重建整套渲染管线而 [d3d11_preview.rs](../../crates/zipzi-editor-render/src/d3d11_preview.rs#L62) 仅调 `clear_model()`）；[wgpu_windows.rs](../../crates/zipzi-editor-render/src/wgpu_windows.rs#L293) 每帧新建 `ID3D12CommandAllocator` + `CommandList`；[wgpu_macos.rs](../../crates/zipzi-editor-render/src/wgpu_macos.rs#L118) 额外提交空 Metal CommandBuffer 污染 GPU 计时；[preview/metal.rs](../../crates/zipzi-editor/src/preview/metal.rs#L12) 与 [preview/windows.rs](../../crates/zipzi-editor/src/preview/windows.rs#L224) 复制整套 Worker 循环，[viewports/painting.rs](../../crates/zipzi-editor/src/viewports/painting.rs#L4) 两平台封装逻辑漂移，且留有死接口 `preview::init`/`preview::autorelease`。

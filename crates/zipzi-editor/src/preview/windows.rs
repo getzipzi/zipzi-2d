@@ -1,9 +1,7 @@
 //! Immutable GPU previews consumed by GPUI's D3D11 renderer.
 use super::*;
 use ::windows::Win32::Graphics::Direct3D11::ID3D11CommandList;
-use gpui_kit::{
-    App, Bounds, ContentMask, IntoElement, Pixels, Styled, SurfaceSource, Window, canvas,
-};
+use gpui_kit::{Bounds, ContentMask, IntoElement, Pixels, Styled, SurfaceSource, Window, canvas};
 use zipzi_editor_render::{D3d11Preview, RecordedD3d11Preview, fit_windows_preview};
 #[cfg(feature = "wgpu-backend")]
 use zipzi_editor_render::{WgpuSceneRenderer, WgpuTargetConfig, WindowsPresenter, windows_context};
@@ -16,11 +14,6 @@ pub fn context(window: &Window) -> Option<Context> {
 pub fn device_changed(window: &Window, device: Option<&Device>) -> bool {
     context(window).as_ref() != device
 }
-pub fn autorelease<T>(f: impl FnOnce() -> T) -> T {
-    f()
-}
-pub fn init(_: &mut App) {}
-
 pub struct ImageData {
     surface: Option<Arc<gpui_kit::DirectXSurface>>,
     commands: Option<Mutex<Option<ID3D11CommandList>>>,
@@ -98,6 +91,9 @@ impl Renderer {
         eprintln!("Editor preview: native D3D11 (GPUI device, deferred recording, UI submission)");
         Ok(Self::D3d11(preview))
     }
+}
+impl PreviewBackend for Renderer {
+    type Completion = ();
 
     fn stats(&self) -> (u64, u64, u64) {
         match self {
@@ -128,7 +124,7 @@ impl Renderer {
         self.poll();
     }
 
-    fn render(&mut self, request: &Request) -> anyhow::Result<Option<Image>> {
+    fn render(&mut self, request: &Request) -> anyhow::Result<Option<(Image, ())>> {
         let (extent, transform) = fit_windows_preview(
             [request.target.width, request.target.height],
             request.transform,
@@ -172,7 +168,7 @@ impl Renderer {
                 ("height", u64::from(extent[1])),
             ],
         );
-        Ok(Some(image))
+        Ok(Some((image, ())))
     }
 }
 
@@ -220,119 +216,9 @@ pub fn element(image: Image) -> impl IntoElement {
 
 pub fn start(window: &Window) -> anyhow::Result<Connection> {
     let device = context(window).ok_or_else(|| anyhow::anyhow!("D3D11 device unavailable"))?;
-    let worker_device = device.clone();
-    let shared = Arc::new((Mutex::new(Inbox::default()), Condvar::new()));
-    let requests = RequestSender {
-        shared: shared.clone(),
-    };
-    let (frames, receiver) = mailbox();
-    std::thread::Builder::new()
-        .name("zipzi-windows-preview".into())
-        .spawn(move || {
-            let mut renderer = match Renderer::new(worker_device) {
-                Ok(renderer) => renderer,
-                Err(error) => {
-                    eprintln!("Editor preview initialization failed: {error:#}");
-                    let _ = frames.send(
-                        None,
-                        Frame {
-                            binding: None,
-                            trace_id: 0,
-                            revision: 0,
-                            canvas: None,
-                            animation: None,
-                            stats: (0, 0, 0),
-                            image: Err(error.to_string()),
-                        },
-                    );
-                    return;
-                }
-            };
-            let mut cache_owners = PreviewCacheOwners::default();
-            loop {
-                let work = {
-                    let (lock, ready) = &*shared;
-                    let mut inbox = lock.lock().unwrap();
-                    while !inbox.has_work() && !inbox.closed {
-                        inbox = ready.wait(inbox).unwrap();
-                    }
-                    if inbox.closed {
-                        break;
-                    }
-                    inbox.pop_work().unwrap()
-                };
-                let queued = match work {
-                    PreviewWork::Retain(live) => {
-                        let keys = cache_owners.retain(&live);
-                        renderer.retain_cached_textures(&keys);
-                        continue;
-                    }
-                    PreviewWork::Render(request) => request,
-                };
-                let request = &queued.request;
-                let trace_id = request.trace_id;
-                cache_owners.note(request);
-                // Backpressure before encoding; pending requests continue coalescing.
-                let image = match renderer.render(request) {
-                    Ok(Some(image)) => Ok(image),
-                    Ok(None) => {
-                        let (lock, ready) = &*shared;
-                        let mut inbox = lock.lock().unwrap();
-                        if inbox.closed {
-                            break;
-                        }
-                        inbox.requeue_after_backpressure(queued);
-                        drop(
-                            ready
-                                .wait_timeout(inbox, std::time::Duration::from_millis(2))
-                                .unwrap(),
-                        );
-                        renderer.poll();
-                        continue;
-                    }
-                    Err(error) => {
-                        eprintln!("Editor preview render failed: {error:#}");
-                        Err(error.to_string())
-                    }
-                };
-                let request = queued.request;
-                frame_trace::emit(
-                    trace_id,
-                    if image.is_ok() {
-                        "published"
-                    } else {
-                        "render_error"
-                    },
-                    &[],
-                );
-                if frames
-                    .send_with_replaced(
-                        Some(request.binding.viewport),
-                        Frame {
-                            binding: Some(request.binding),
-                            trace_id,
-                            revision: request.revision,
-                            canvas: request.canvas,
-                            animation: request.animation,
-                            stats: renderer.stats(),
-                            image,
-                        },
-                        |old| {
-                            frame_trace::emit(
-                                old.trace_id,
-                                "delivery_coalesced",
-                                &[("replaced_by", trace_id)],
-                            )
-                        },
-                    )
-                    .is_err()
-                {
-                    break;
-                }
-                frame_trace::emit(trace_id, "delivery_sent", &[]);
-            }
-        })?;
-    Ok((requests, receiver, Some(device)))
+    start_worker("zipzi-windows-preview", device.clone(), move || {
+        Renderer::new(device)
+    })
 }
 
 #[cfg(test)]

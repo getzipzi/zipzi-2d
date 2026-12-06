@@ -1,13 +1,10 @@
 //! Model preview on GPUI's device. The worker records, and the UI submits.
+use crate::scene_cache::{SceneCache, same_scene, viewport_config};
 use anyhow::{Context, Result, ensure};
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 use windows::{Win32::Graphics::Direct3D11::*, core::Interface};
-use zipzi_core::{DrawableFrame, Vec2};
+use zipzi_core::DrawableFrame;
 use zipzi_editor_core::{SceneSnapshot, ViewportTransform};
-use zipzi_render::{Affine2, ViewportConfig, texture::straight_rgba_mipmaps};
 use zipzi_render_d3d11::{
     D3d11Renderer, D3d11Target, D3d11Texture, D3d11TextureCatalog, upload_rgba8,
 };
@@ -31,11 +28,10 @@ impl Slot {
 pub struct D3d11Preview {
     device: ID3D11Device,
     renderer: D3d11Renderer,
-    textures: HashMap<String, D3d11Texture>,
+    cache: SceneCache<D3d11Texture>,
     synced_scene: Option<(SceneSnapshot, Arc<DrawableFrame>)>,
     slots: Vec<Slot>,
     draws: u64,
-    uploads: u64,
 }
 
 impl D3d11Preview {
@@ -43,24 +39,19 @@ impl D3d11Preview {
         Ok(Self {
             renderer: D3d11Renderer::new(device.clone())?,
             device,
-            textures: HashMap::new(),
+            cache: SceneCache::default(),
             synced_scene: None,
             slots: Vec::new(),
             draws: 0,
-            uploads: 0,
         })
     }
 
     pub fn stats(&self) -> (u64, u64, u64) {
-        (
-            self.draws,
-            self.uploads,
-            self.textures.values().map(D3d11Texture::bytes).sum(),
-        )
+        self.cache.stats(self.draws)
     }
 
     pub fn retain_cached_textures(&mut self, live: &HashSet<String>) {
-        self.textures.retain(|key, _| live.contains(key));
+        self.cache.retain(live);
         self.slots.retain(|slot| !slot.reusable());
         self.renderer.clear_model();
         self.synced_scene = None;
@@ -78,62 +69,33 @@ impl D3d11Preview {
         };
         boundary("dequeued");
         boundary("worker_begin");
-        let keys: Vec<_> = scene
-            .textures
-            .iter()
-            .map(crate::scene_texture_key)
-            .collect();
-        for (source, key) in scene.textures.iter().zip(&keys) {
-            if !self.textures.contains_key(key) {
-                ensure!(
-                    (1..=16384).contains(&source.width)
-                        && (1..=16384).contains(&source.height)
-                        && source.rgba.len() as u64
-                            == u64::from(source.width) * u64::from(source.height) * 4,
-                    "Invalid D3D11 preview source texture"
-                );
-                let mipmaps = straight_rgba_mipmaps(source.width, source.height, &source.rgba);
-                let texture = upload_rgba8(
+        let keys = self
+            .cache
+            .prepare(scene, 16384, false, |source, prepared| {
+                upload_rgba8(
                     &self.device,
                     source.width,
                     source.height,
-                    &source.rgba,
-                    &mipmaps,
-                )?;
-                self.textures.insert(key.clone(), texture);
-                self.uploads += 1;
-            }
-        }
-        if self.stats().2 > 128 * 1024 * 1024 {
-            let active: HashSet<_> = keys.iter().collect();
-            self.textures.retain(|key, _| active.contains(key));
-        }
-        let catalog = D3d11TextureCatalog::new(
-            scene
-                .textures
-                .iter()
-                .zip(&keys)
-                .map(|(source, key)| (source.asset_id.as_str(), &self.textures[key])),
-        );
+                    prepared.rgba(source),
+                    &prepared.mipmaps,
+                )
+            })?;
+        let catalog =
+            D3d11TextureCatalog::new(
+                scene.textures.iter().zip(&keys).map(|(source, key)| {
+                    (source.asset_id.as_str(), &self.cache.texture(key).value)
+                }),
+            );
         boundary("textures_ready");
-        if self.synced_scene.as_ref().is_none_or(|(previous, _)| {
-            !Arc::ptr_eq(&previous.viewport_frame, &scene.viewport_frame)
-                || previous.model_opacity != scene.model_opacity
-        }) {
+        if self
+            .synced_scene
+            .as_ref()
+            .is_none_or(|(previous, _)| !same_scene(previous, scene))
+        {
             self.synced_scene = Some((scene.clone(), scene.render_frame()?));
         }
         let frame = self.synced_scene.as_ref().unwrap().1.clone();
-        let dpi = transform.metrics.scale_factor;
-        let scale = transform.scale * dpi;
-        let view = ViewportConfig {
-            transform: Affine2 {
-                a: Vec2::new(scale, 0.),
-                b: Vec2::new(0., -scale),
-                origin: Vec2::new(transform.offset.x * dpi, transform.offset.y * dpi),
-            },
-            target_extent: Vec2::new(extent[0] as f32, extent[1] as f32),
-            mask_scale: f64::from(scale),
-        };
+        let view = viewport_config(extent, transform);
         let slot = &self.slots[slot];
         let commands = self
             .renderer

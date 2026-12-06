@@ -63,6 +63,16 @@ impl MetalRenderer {
         self.target
     }
 
+    pub fn clear_model(&mut self) {
+        self.scene = ScenePlan::default();
+        self.frame = None;
+        self.viewport = None;
+        self.meshes.clear();
+        self.pending_uploads = 0;
+        self.mask_cache.clear();
+        self.mask_atlas_pages.clear();
+    }
+
     pub fn resize(&mut self, target: MetalTargetConfig) -> Result<(), Status> {
         validate_target(target)?;
         if self.target.format != target.format {

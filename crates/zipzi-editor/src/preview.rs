@@ -83,7 +83,6 @@ impl Inbox {
     }
     /// A newer pending request keeps its FIFO position. If the old request still
     /// has a valid ticket, retry it after the other viewports waiting for a slot.
-    #[cfg(any(test, target_os = "windows"))]
     fn requeue_after_backpressure(&mut self, queued: QueuedRequest) {
         let binding = queued.request.binding;
         if self.in_flight.take() != Some((binding, queued.ticket)) || self.closed {
@@ -94,6 +93,144 @@ impl Inbox {
             self.pending.insert(binding.viewport, queued);
         }
     }
+}
+
+trait PreviewBackend {
+    type Completion;
+
+    fn render(&mut self, request: &Request) -> anyhow::Result<Option<(Image, Self::Completion)>>;
+    fn stats(&self) -> (u64, u64, u64);
+    fn retain_cached_textures(&mut self, keys: &HashSet<String>);
+    fn poll(&self) {}
+    fn complete(&mut self, _completion: Self::Completion, _trace_id: u64) {}
+    fn published(&self, trace_id: u64, _image: &Image) {
+        frame_trace::emit(trace_id, "published", &[]);
+    }
+}
+
+fn start_worker<B: PreviewBackend>(
+    name: &str,
+    device: Device,
+    make_backend: impl FnOnce() -> anyhow::Result<B> + Send + 'static,
+) -> anyhow::Result<Connection> {
+    let shared = Arc::new((Mutex::new(Inbox::default()), Condvar::new()));
+    let requests = RequestSender {
+        shared: shared.clone(),
+    };
+    let (frames, receiver) = mailbox();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut backend = match make_backend() {
+                Ok(backend) => backend,
+                Err(error) => {
+                    eprintln!("Editor preview initialization failed: {error:#}");
+                    let _ = frames.send(
+                        None,
+                        Frame {
+                            binding: None,
+                            trace_id: 0,
+                            revision: 0,
+                            canvas: None,
+                            animation: None,
+                            stats: (0, 0, 0),
+                            image: Err(error.to_string()),
+                        },
+                    );
+                    return;
+                }
+            };
+            let (lock, ready) = &*shared;
+            let mut cache_owners = PreviewCacheOwners::default();
+            loop {
+                let work = {
+                    let mut inbox = lock.lock().unwrap();
+                    while !inbox.has_work() && !inbox.closed {
+                        inbox = ready.wait(inbox).unwrap();
+                    }
+                    if inbox.closed {
+                        break;
+                    }
+                    inbox.pop_work().unwrap()
+                };
+                let queued = match work {
+                    PreviewWork::Retain(live) => {
+                        backend.retain_cached_textures(&cache_owners.retain(&live));
+                        continue;
+                    }
+                    PreviewWork::Render(queued) => queued,
+                };
+                let (image, completion) = match backend.render(&queued.request) {
+                    Ok(Some((image, completion))) => (Ok(image), Some(completion)),
+                    Ok(None) => {
+                        let mut inbox = lock.lock().unwrap();
+                        if inbox.closed {
+                            break;
+                        }
+                        inbox.requeue_after_backpressure(queued);
+                        drop(
+                            ready
+                                .wait_timeout(inbox, std::time::Duration::from_millis(2))
+                                .unwrap(),
+                        );
+                        backend.poll();
+                        continue;
+                    }
+                    Err(error) => {
+                        eprintln!("Editor preview render failed: {error:#}");
+                        (Err(error.to_string()), None)
+                    }
+                };
+                let QueuedRequest { request, ticket } = queued;
+                cache_owners.note(&request);
+                let trace_id = request.trace_id;
+                let receiver_alive = {
+                    let mut inbox = lock.lock().unwrap();
+                    if inbox.in_flight.take() == Some((request.binding, ticket)) && !inbox.closed {
+                        match &image {
+                            Ok(image) => backend.published(trace_id, image),
+                            Err(_) => frame_trace::emit(trace_id, "render_error", &[]),
+                        }
+                        let sent = frames
+                            .send_with_replaced(
+                                Some(request.binding.viewport),
+                                Frame {
+                                    binding: Some(request.binding),
+                                    trace_id,
+                                    revision: request.revision,
+                                    canvas: request.canvas,
+                                    animation: request.animation,
+                                    stats: backend.stats(),
+                                    image,
+                                },
+                                |old| {
+                                    frame_trace::emit(
+                                        old.trace_id,
+                                        "delivery_coalesced",
+                                        &[("replaced_by", trace_id)],
+                                    )
+                                },
+                            )
+                            .is_ok();
+                        if sent {
+                            frame_trace::emit(trace_id, "delivery_sent", &[]);
+                        }
+                        sent
+                    } else {
+                        frame_trace::emit(trace_id, "cancelled", &[]);
+                        !inbox.closed
+                    }
+                };
+                // Same-queue backends can publish first, then bound their in-flight work here.
+                if let Some(completion) = completion {
+                    backend.complete(completion, trace_id);
+                }
+                if !receiver_alive {
+                    break;
+                }
+            }
+        })?;
+    Ok((requests, receiver, Some(device)))
 }
 #[derive(Default)]
 struct PreviewCacheOwners(HashMap<(DocumentId, ViewportId), HashSet<String>>);

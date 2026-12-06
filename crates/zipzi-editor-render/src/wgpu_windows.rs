@@ -59,23 +59,22 @@ impl Drop for SharedHandle {
     }
 }
 
-struct CopyJob {
-    _destination: ID3D12Resource,
-    _source: wgpu::Texture,
-    _allocator: ID3D12CommandAllocator,
-    _commands: ID3D12GraphicsCommandList,
-}
-
 struct Slot {
     image: Arc<gpui::DirectXSurface>,
     resource: ID3D12Resource,
     ready: ID3D12Fence,
     consumed: ID3D12Fence,
-    job: Option<CopyJob>,
+    allocator: ID3D12CommandAllocator,
+    commands: ID3D12GraphicsCommandList,
+    copy_source: Option<wgpu::Texture>,
 }
 impl Slot {
     fn reusable(&self) -> bool {
-        Arc::strong_count(&self.image) == 1 && self.image.is_idle()
+        let ready = unsafe { self.ready.GetCompletedValue() };
+        ready != u64::MAX
+            && ready >= self.image.ready_value
+            && Arc::strong_count(&self.image) == 1
+            && self.image.is_idle()
     }
     fn bytes(&self) -> u64 {
         u64::from(self.image.extent[0]) * u64::from(self.image.extent[1]) * 4
@@ -160,7 +159,7 @@ impl WindowsPresenter {
         for slot in &mut self.slots {
             let ready = unsafe { slot.ready.GetCompletedValue() };
             if ready != u64::MAX && ready >= slot.image.ready_value {
-                slot.job = None;
+                slot.copy_source = None;
             }
         }
         if let Some(index) = self
@@ -168,7 +167,6 @@ impl WindowsPresenter {
             .iter()
             .position(|s| s.image.extent == extent && s.reusable())
         {
-            self.slots[index].job = None;
             return Ok(Some(index));
         }
         // Retire unused old sizes, but never discard command allocators in flight.
@@ -229,6 +227,20 @@ impl WindowsPresenter {
         }
         let (ready, ready11) = self.shared_fence()?;
         let (consumed, consumed11) = self.shared_fence()?;
+        let allocator: ID3D12CommandAllocator = unsafe {
+            self.device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?
+        };
+        let commands: ID3D12GraphicsCommandList = unsafe {
+            let commands: ID3D12GraphicsCommandList = self.device.CreateCommandList(
+                0,
+                D3D12_COMMAND_LIST_TYPE_DIRECT,
+                &allocator,
+                None,
+            )?;
+            commands.Close()?;
+            commands
+        };
         Ok(Slot {
             image: Arc::new(gpui::DirectXSurface {
                 device: self.consumer.clone(),
@@ -242,7 +254,9 @@ impl WindowsPresenter {
             resource,
             ready,
             consumed,
-            job: None,
+            allocator,
+            commands,
+            copy_source: None,
         })
     }
 
@@ -289,15 +303,6 @@ impl WindowsPresenter {
                 && [source.width(), source.height()] == slot.image.extent,
             "Shared preview format/extent mismatch"
         );
-        let image = Arc::get_mut(&mut slot.image).context("Shared frame is retained")?;
-        let allocator: ID3D12CommandAllocator = unsafe {
-            self.device
-                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?
-        };
-        let commands: ID3D12GraphicsCommandList = unsafe {
-            self.device
-                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?
-        };
         let raw_source =
             unsafe { source.as_hal::<wgpu::hal::api::Dx12>() }.context("D3D12 source")?;
         let mut source_device: Option<ID3D12Device> = None;
@@ -308,6 +313,8 @@ impl WindowsPresenter {
             source_device.as_ref() == Some(&self.device),
             "Source texture belongs to another device"
         );
+        let image = Arc::get_mut(&mut slot.image).context("Shared frame is retained")?;
+        let commands = &slot.commands;
         // SAFETY: state transitions for the wgpu-owned source go through its tracker.
         let mut encoder = context.device().create_command_encoder(&Default::default());
         encoder.transition_resources(
@@ -319,8 +326,11 @@ impl WindowsPresenter {
             }),
         );
         unsafe {
+            // The slot's ready fence has completed the previous use of both objects.
+            slot.allocator.Reset()?;
+            commands.Reset(&slot.allocator, None)?;
             barrier(
-                &commands,
+                commands,
                 &slot.resource,
                 D3D12_RESOURCE_STATE_COMMON,
                 D3D12_RESOURCE_STATE_COPY_DEST,
@@ -339,7 +349,7 @@ impl WindowsPresenter {
             ManuallyDrop::drop(&mut dst.pResource);
             ManuallyDrop::drop(&mut src.pResource);
             barrier(
-                &commands,
+                commands,
                 &slot.resource,
                 D3D12_RESOURCE_STATE_COPY_DEST,
                 D3D12_RESOURCE_STATE_COMMON,
@@ -349,17 +359,12 @@ impl WindowsPresenter {
         drop(raw_source);
         let list: ID3D12CommandList = commands.cast()?;
         context.queue().submit([encoder.finish()]);
-        image.ready_value += 1;
-        // Retain all native command resources before executing, including error paths.
-        slot.job = Some(CopyJob {
-            _destination: slot.resource.clone(),
-            _source: source,
-            _allocator: allocator,
-            _commands: commands,
-        });
         unsafe {
             self.queue
                 .Wait(&slot.consumed, image.consumed_value.load(Ordering::Acquire))?;
+            image.ready_value += 1;
+            // The slot retains the Open/Reset resources and the source through completion.
+            slot.copy_source = Some(source);
             self.queue.ExecuteCommandLists(&[Some(list)]);
             self.queue.Signal(&slot.ready, image.ready_value)?;
         }
@@ -388,7 +393,7 @@ impl WindowsPresenter {
     pub fn release_cached_slots(&mut self) {
         let complete = |slot: &Slot| {
             let value = unsafe { slot.ready.GetCompletedValue() };
-            slot.job.is_none() || value == u64::MAX || value >= slot.image.ready_value
+            slot.copy_source.is_none() || value == u64::MAX || value >= slot.image.ready_value
         };
         if self.slots.iter().all(complete) {
             self.slots.clear();

@@ -1,143 +1,27 @@
 //! Native Metal preview adapter. No document editing or project IO lives here.
 pub use crate::overlay::MetalOverlayRenderer;
+use crate::scene_cache::{SceneCache, same_scene, viewport_config};
 use anyhow::{Result, anyhow, ensure};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use zipzi_core::Vec2;
+use std::collections::HashSet;
 use zipzi_editor_core::{SceneSnapshot, ViewState, ViewportMetrics, ViewportTransform};
-use zipzi_render::texture::{premultiply_rgba8, premultiply_rgba8_in_place, straight_rgba_mipmaps};
-use zipzi_render::{Affine2, ViewportConfig};
 use zipzi_render_metal::{
     MetalContext, MetalOutputMode, MetalRenderer, MetalTexture, MetalTextureCatalog, metal,
 };
 
 pub use zipzi_render_metal::MetalTargetConfig;
 
-type Mipmaps = Vec<(u32, u32, Vec<u8>)>;
-struct PreparedTexture {
-    rgba: Vec<u8>,
-    mipmaps: Mipmaps,
-}
-
-fn prepare_texture(source: &zipzi_editor_core::SceneTexture) -> PreparedTexture {
-    let mut mipmaps = straight_rgba_mipmaps(source.width, source.height, &source.rgba);
-    // Generate every straight level before premultiplying owned upload buffers.
-    // The next level must always filter straight colors with alpha weighting.
-    for (_, _, pixels) in &mut mipmaps {
-        premultiply_rgba8_in_place(pixels);
-    }
-    PreparedTexture {
-        rgba: premultiply_rgba8(&source.rgba),
-        mipmaps,
-    }
-}
-type PendingTexture<'a> = (String, &'a zipzi_editor_core::SceneTexture);
-const PREPARE_BATCH_BYTES: usize = 64 << 20;
-
-fn preparation_bytes(source: &zipzi_editor_core::SceneTexture) -> usize {
-    // Bound the premultiplied base plus every mip (which together fit in twice
-    // the base RGBA size, even for single-pixel axes), footprint tables and metadata.
-    source
-        .rgba
-        .len()
-        .saturating_mul(2)
-        .saturating_add(
-            (source.width as usize)
-                .saturating_add(source.height as usize)
-                .saturating_mul(32),
-        )
-        .saturating_add(1024)
-}
-
-fn batch_end(pending: &[PendingTexture<'_>], start: usize, limit: usize) -> usize {
-    let mut bytes = 0usize;
-    let mut end = start;
-    while let Some((_, source)) = pending.get(end) {
-        let next = preparation_bytes(source);
-        if end != start && next > limit.saturating_sub(bytes) {
-            break;
-        }
-        bytes = bytes.saturating_add(next);
-        end += 1;
-        if bytes >= limit {
-            break;
-        }
-    }
-    end
-}
-
-fn prepare_texture_batch(pending: &[PendingTexture<'_>]) -> Vec<(usize, PreparedTexture)> {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(4)
-        .min(pending.len());
-    if workers <= 1 || pending.iter().map(|(_, s)| s.rgba.len()).sum::<usize>() < 1 << 20 {
-        return pending
-            .iter()
-            .enumerate()
-            .map(|(i, (_, s))| (i, prepare_texture(s)))
-            .collect();
-    }
-    // Balance by pixels rather than asset count; model artwork has very
-    // different dimensions. Only owned CPU buffers cross these thread boundaries.
-    let mut jobs = vec![Vec::new(); workers];
-    let mut loads = vec![0usize; workers];
-    let mut order: Vec<_> = (0..pending.len()).collect();
-    order.sort_unstable_by_key(|&i| std::cmp::Reverse(pending[i].1.rgba.len()));
-    for i in order {
-        let worker = (0..workers).min_by_key(|&w| loads[w]).unwrap();
-        loads[worker] = loads[worker].saturating_add(pending[i].1.rgba.len());
-        jobs[worker].push(i);
-    }
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = jobs
-            .into_iter()
-            .map(|indices| {
-                scope.spawn(move || {
-                    indices
-                        .into_iter()
-                        .map(|i| {
-                            let source = pending[i].1;
-                            (i, prepare_texture(source))
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        let mut prepared = Vec::with_capacity(pending.len());
-        for handle in handles {
-            prepared.extend(handle.join().expect("texture preparation worker"));
-        }
-        // Keep upload revisions/cache behavior independent of worker scheduling.
-        prepared.sort_unstable_by_key(|(i, _)| *i);
-        prepared
-    })
-}
-
 /// The image is ordered on the consumer queue. Retain the command to bound
 /// producer work by GPU completion without ever waiting on the UI thread.
 pub struct SubmittedFrame {
     pub image: metal::Texture,
-    pub command: metal::CommandBuffer,
-}
-
-struct UploadedTexture {
-    texture: metal::Texture,
-    width: u32,
-    height: u32,
-    revision: u64,
-    used: u64,
-    bytes: u64,
+    pub command: Option<metal::CommandBuffer>,
 }
 
 pub struct MetalSceneRenderer {
     context: MetalContext,
     renderer: MetalRenderer,
-    textures: HashMap<String, UploadedTexture>,
-    next_revision: u64,
+    cache: SceneCache<metal::Texture>,
     draws: u64,
-    uploads: u64,
-    cache_budget: u64,
     synced_scene: Option<SceneSnapshot>,
     last_stats: zipzi_render_metal::MetalRenderStats,
 }
@@ -153,11 +37,8 @@ impl MetalSceneRenderer {
         Ok(Self {
             context,
             renderer,
-            textures: HashMap::new(),
-            next_revision: 1,
+            cache: SceneCache::default(),
             draws: 0,
-            uploads: 0,
-            cache_budget: 128 * 1024 * 1024,
             synced_scene: None,
             last_stats: Default::default(),
         })
@@ -182,18 +63,13 @@ impl MetalSceneRenderer {
     }
 
     pub fn stats(&self) -> (u64, u64, u64) {
-        (
-            self.draws,
-            self.uploads,
-            self.textures.values().map(|t| t.bytes).sum(),
-        )
+        self.cache.stats(self.draws)
     }
     /// Called on the render worker after the preceding GPU command completes.
     pub fn retain_cached_textures(&mut self, live: &HashSet<String>) -> Result<()> {
-        let renderer = MetalRenderer::new(&self.context, self.renderer.target()).map_err(status)?;
-        self.renderer = renderer;
+        self.renderer.clear_model();
         self.synced_scene = None;
-        self.textures.retain(|key, _| live.contains(key));
+        self.cache.retain(live);
         Ok(())
     }
     pub fn last_frame_stats(&self) -> zipzi_render_metal::MetalRenderStats {
@@ -232,96 +108,33 @@ impl MetalSceneRenderer {
     ) -> Result<SubmittedFrame> {
         ensure!(transform.metrics.visible(), "Hidden canvas");
         self.draws += 1;
-        let key = crate::scene_texture_key;
-        let mut missing = Vec::new();
-        let mut scheduled = HashSet::new();
-        for source in scene.textures.iter() {
-            let key = key(source);
-            if let Some(cached) = self.textures.get_mut(&key) {
-                cached.used = self.draws;
-                continue;
-            }
-            ensure!(
-                source.width > 0
-                    && source.height > 0
-                    && source.width <= self.context.max_texture_dimension()
-                    && source.height <= self.context.max_texture_dimension()
-                    && u64::from(source.width) * u64::from(source.height) * 4
-                        == source.rgba.len() as u64,
-                "Invalid texture dimensions or RGBA bytes"
-            );
-            if scheduled.insert(key.clone()) {
-                missing.push((key, source));
-            }
-        }
-        let mut start = 0;
-        while start < missing.len() {
-            let end = batch_end(&missing, start, PREPARE_BATCH_BYTES);
-            let batch = &missing[start..end];
-            for (i, prepared) in prepare_texture_batch(batch) {
-                let (key, source) = &batch[i];
-                let bytes = source.rgba.len() as u64
-                    + prepared
-                        .mipmaps
-                        .iter()
-                        .map(|m| m.2.len() as u64)
-                        .sum::<u64>();
-                let texture = self
-                    .context
+        let keys = self.cache.prepare(
+            scene,
+            self.context.max_texture_dimension(),
+            true,
+            |source, prepared| {
+                self.context
                     .upload_premultiplied_rgba8(
                         source.width,
                         source.height,
-                        &prepared.rgba,
+                        prepared.rgba(source),
                         &prepared.mipmaps,
                     )
-                    .map_err(status)?;
-                self.textures.insert(
-                    key.clone(),
-                    UploadedTexture {
-                        texture,
-                        width: source.width,
-                        height: source.height,
-                        revision: self.next_revision,
-                        used: self.draws,
-                        bytes,
-                    },
-                );
-                self.next_revision += 1;
-                self.uploads += 1;
-            }
-            start = end;
-        }
-        let mut cached_bytes = self.textures.values().map(|t| t.bytes).sum::<u64>();
-        if cached_bytes > self.cache_budget {
-            // Sort idle entries once instead of scanning the whole cache for
-            // every eviction when switching between texture-heavy documents.
-            let mut idle: Vec<_> = self
-                .textures
-                .iter()
-                .filter(|(_, t)| t.used != self.draws)
-                .map(|(key, texture)| (key.clone(), texture.used))
-                .collect();
-            idle.sort_unstable_by_key(|(_, used)| *used);
-            for (key, _) in idle {
-                if cached_bytes <= self.cache_budget {
-                    break;
-                }
-                if let Some(texture) = self.textures.remove(&key) {
-                    cached_bytes -= texture.bytes;
-                }
-            }
-        }
+                    .map_err(status)
+            },
+        )?;
         // Asset ids are local aliases for this scene; cache identity is immutable content.
         let mut textures = MetalTextureCatalog::new(
             scene
                 .textures
                 .iter()
-                .map(|source| {
-                    let texture = &self.textures[&key(source)];
+                .zip(&keys)
+                .map(|(source, key)| {
+                    let texture = self.cache.texture(key);
                     (
                         source.asset_id.clone(),
                         MetalTexture {
-                            view: &texture.texture,
+                            view: &texture.value,
                             width: texture.width,
                             height: texture.height,
                         },
@@ -329,39 +142,27 @@ impl MetalSceneRenderer {
                 })
                 .collect(),
         );
-        for source in scene.textures.iter() {
-            let texture = &self.textures[&key(source)];
+        for (source, key) in scene.textures.iter().zip(&keys) {
+            let texture = self.cache.texture(key);
             textures.set_revision(source.asset_id.clone(), texture.revision);
             textures.set_repeat(source.asset_id.clone(), true);
         }
         boundary("textures_ready");
         let output = self.context.output_texture(config).map_err(status)?;
         self.renderer.resize(config).map_err(status)?;
-        if !self.synced_scene.as_ref().is_some_and(|last| {
-            Arc::ptr_eq(&last.viewport_frame, &scene.viewport_frame)
-                && Arc::ptr_eq(&last.textures, &scene.textures)
-                && last.model_opacity == scene.model_opacity
-        }) {
+        if !self
+            .synced_scene
+            .as_ref()
+            .is_some_and(|last| same_scene(last, scene))
+        {
             self.renderer
                 .sync_model_shared(scene.render_frame()?, &textures)
                 .map_err(status)?;
             self.synced_scene = Some(scene.clone());
         }
         boundary("model_synced");
-        let scale = transform.scale * transform.metrics.scale_factor;
         self.renderer
-            .update_view(ViewportConfig {
-                transform: Affine2 {
-                    a: Vec2::new(scale, 0.),
-                    b: Vec2::new(0., -scale),
-                    origin: Vec2::new(
-                        transform.offset.x * transform.metrics.scale_factor,
-                        transform.offset.y * transform.metrics.scale_factor,
-                    ),
-                },
-                target_extent: Vec2::new(config.width as f32, config.height as f32),
-                mask_scale: scale as f64,
-            })
+            .update_view(viewport_config([config.width, config.height], transform))
             .map_err(status)?;
         // Use GPUI's queue, not MetalContext's convenience queue, to preserve ordering.
         let command = queue.new_command_buffer();
@@ -375,7 +176,7 @@ impl MetalSceneRenderer {
         boundary("preview_submitted");
         Ok(SubmittedFrame {
             image: output,
-            command: command.to_owned(),
+            command: Some(command.to_owned()),
         })
     }
 }
@@ -383,55 +184,9 @@ impl MetalSceneRenderer {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use zipzi_core::Vec2;
     use zipzi_editor_core::{Document, SceneTexture};
-
-    fn pixels(width: u32, height: u32, color: u8) -> SceneTexture {
-        SceneTexture {
-            asset_id: color.to_string(),
-            cache_key: color.to_string(),
-            width,
-            height,
-            rgba: vec![color; width as usize * height as usize * 4].into(),
-        }
-    }
-
-    #[test]
-    fn preparation_batches_bound_workspace_and_isolate_an_oversized_image() {
-        let images = [
-            pixels(128, 128, 1),
-            pixels(257, 257, 2),
-            pixels(32, 32, 3),
-            pixels(32, 32, 4),
-        ];
-        let pending: Vec<_> = images.iter().map(|s| (s.cache_key.clone(), s)).collect();
-        let limit = 256 << 10;
-        assert!(preparation_bytes(&images[0]) < limit);
-        assert!(preparation_bytes(&images[1]) > limit);
-        assert_eq!(batch_end(&pending, 0, limit), 1);
-        assert_eq!(batch_end(&pending, 1, limit), 2);
-        assert_eq!(batch_end(&pending, 2, limit), 4);
-    }
-
-    #[test]
-    fn parallel_preparation_keeps_each_images_upload_bytes_in_request_order() {
-        let images: Vec<_> = (0..8)
-            .map(|i| pixels(257 + i, 257 - i, i as u8 * 31))
-            .collect();
-        let pending: Vec<_> = images.iter().map(|s| (s.cache_key.clone(), s)).collect();
-        let prepared = prepare_texture_batch(&pending);
-        assert_eq!(prepared.len(), images.len());
-        for ((index, prepared), (expected_index, source)) in
-            prepared.into_iter().zip(images.iter().enumerate())
-        {
-            assert_eq!(index, expected_index);
-            assert_eq!(prepared.rgba, premultiply_rgba8(&source.rgba));
-            let mut expected = straight_rgba_mipmaps(source.width, source.height, &source.rgba);
-            for (_, _, rgba) in &mut expected {
-                *rgba = premultiply_rgba8(rgba);
-            }
-            assert_eq!(prepared.mipmaps, expected);
-        }
-    }
 
     #[test]
     fn boundless_offscreen_artwork_renders_after_pan_and_zoom() -> Result<()> {
@@ -511,9 +266,17 @@ mod tests {
                 )
                 .unwrap();
                 let submitted = renderer.submit_transformed(&queue, config, &scene, transform)?;
-                submitted.command.wait_until_completed();
+                submitted
+                    .command
+                    .as_ref()
+                    .expect("native Metal submission")
+                    .wait_until_completed();
                 assert_eq!(
-                    submitted.command.status(),
+                    submitted
+                        .command
+                        .as_ref()
+                        .expect("native Metal submission")
+                        .status(),
                     metal::MTLCommandBufferStatus::Completed
                 );
                 let pixels = zipzi_render_metal::read_rgba8(&submitted.image).map_err(status)?;
@@ -540,7 +303,7 @@ mod tests {
                 format: metal::MTLPixelFormat::RGBA8Unorm,
             };
             let mut renderer = MetalSceneRenderer::new(device, config)?;
-            renderer.cache_budget = 12; // Three 1x1 RGBA textures.
+            renderer.cache.budget = 12; // Three 1x1 RGBA textures.
             let mut scene = Document::new_blank()?.snapshot()?;
             let mut draw = |ids: &[&str]| -> Result<(u64, u64, u64)> {
                 scene.textures = ids
@@ -565,9 +328,17 @@ mod tests {
                 )
                 .unwrap();
                 let submitted = renderer.submit_transformed(&queue, config, &scene, transform)?;
-                submitted.command.wait_until_completed();
+                submitted
+                    .command
+                    .as_ref()
+                    .expect("native Metal submission")
+                    .wait_until_completed();
                 assert_eq!(
-                    submitted.command.status(),
+                    submitted
+                        .command
+                        .as_ref()
+                        .expect("native Metal submission")
+                        .status(),
                     metal::MTLCommandBufferStatus::Completed
                 );
                 Ok(renderer.stats())
@@ -644,9 +415,17 @@ mod tests {
                             ViewportTransform::new(metrics, ViewState { zoom, pan }).unwrap();
                         let submitted =
                             renderer.submit_transformed(&queue, config, &scene, transform)?;
-                        submitted.command.wait_until_completed();
+                        submitted
+                            .command
+                            .as_ref()
+                            .expect("native Metal submission")
+                            .wait_until_completed();
                         assert_eq!(
-                            submitted.command.status(),
+                            submitted
+                                .command
+                                .as_ref()
+                                .expect("native Metal submission")
+                                .status(),
                             metal::MTLCommandBufferStatus::Completed
                         );
                         let stats = renderer.last_frame_stats();

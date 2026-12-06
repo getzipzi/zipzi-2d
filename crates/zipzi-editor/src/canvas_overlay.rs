@@ -1,14 +1,14 @@
 //! Canvas-specific visual language, independent of the application accent.
-use crate::mesh_edges;
 use gpui_kit::{Bounds, Hsla, Pixels, Point, Window, fill, point, px, size};
 use zipzi_editor_core::ViewportPoint;
-use zipzi_editor_render::canvas_overlay::{CanvasPrimitive, PrimitiveKind as K};
+use zipzi_editor_render::canvas_overlay::{
+    CanvasPalette, CanvasPrimitive, ObjectOverlayColors, PrimitiveKind as K,
+};
 
 #[path = "canvas_overlay/bones.rs"]
 mod bones;
-#[cfg(test)]
-#[path = "canvas_overlay/reference.rs"]
-pub(crate) mod reference;
+#[path = "canvas_overlay/strokes.rs"]
+mod strokes;
 #[cfg(test)]
 #[path = "canvas_overlay/tests.rs"]
 mod tests;
@@ -67,73 +67,20 @@ impl Painter for Window {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Palette {
-    object_colors: zipzi_editor_render::canvas_overlay::ObjectOverlayColors,
-    pub mesh: Hsla,
-    pub image_bounds: Hsla,
-    pub deformer: Hsla,
-    pub deformer_frame: Hsla,
-    pub glue: Hsla,
-    pub mesh_selected: Hsla,
-    pub hollow: Hsla,
-    pub restricted: Hsla,
-    pub restricted_border: Hsla,
-    pub selection_region: Hsla,
-}
+pub(crate) struct Palette(CanvasPalette);
+
 impl Palette {
     pub fn new(dark: bool) -> Self {
-        let p = zipzi_editor_render::canvas_overlay::CanvasPalette::new(dark);
-        Self {
-            object_colors: Default::default(),
-            mesh: color(p.mesh),
-            image_bounds: color(p.image_bounds),
-            deformer: color(p.deformer),
-            deformer_frame: color(p.deformer_frame),
-            glue: color(p.glue),
-            mesh_selected: color(p.mesh_selected),
-            selection_region: color(p.selection_region),
-            hollow: color(p.hollow),
-            restricted: color(p.restricted),
-            restricted_border: color(p.restricted_border),
-        }
+        Self(CanvasPalette::new(dark))
     }
-    pub fn with_object_colors(mut self, cx: &gpui_kit::App) -> Self {
-        use crate::theme::ObjectColorKind as Kind;
-        let color = |kind: Kind| {
-            kind.preference(cx)
-                .map(|color| rgba_components(crate::theme::rgb8(color).into()))
-        };
-        self.object_colors = zipzi_editor_render::canvas_overlay::ObjectOverlayColors {
-            mesh: color(Kind::Mesh),
-            warp: color(Kind::Warp),
-            rotation: color(Kind::Rotation),
-            bone: color(Kind::Bone),
-        };
+
+    pub fn with_object_colors(mut self, colors: ObjectOverlayColors) -> Self {
+        self.0.object_colors = colors;
         self
     }
-    pub fn canvas(self) -> zipzi_editor_render::canvas_overlay::CanvasPalette {
-        zipzi_editor_render::canvas_overlay::CanvasPalette {
-            object_colors: self.object_colors,
-            mesh: rgba_components(self.mesh),
-            image_bounds: rgba_components(self.image_bounds),
-            deformer: rgba_components(self.deformer),
-            deformer_frame: rgba_components(self.deformer_frame),
-            glue: rgba_components(self.glue),
-            mesh_selected: rgba_components(self.mesh_selected),
-            hollow: rgba_components(self.hollow),
-            restricted: rgba_components(self.restricted),
-            restricted_border: rgba_components(self.restricted_border),
-            selection_region: rgba_components(self.selection_region),
-        }
-    }
-    #[cfg(test)]
-    pub fn native(self) -> zipzi_editor_render::OverlayStyle {
-        zipzi_editor_render::OverlayStyle {
-            edge: rgba_components(self.mesh.opacity(0.45)),
-            vertex: rgba_components(self.hollow),
-            selected: rgba_components(self.mesh_selected),
-            restricted: rgba_components(self.restricted),
-        }
+
+    pub fn canvas(self) -> CanvasPalette {
+        self.0
     }
 }
 
@@ -155,12 +102,7 @@ impl Default for FallbackOptions {
         Self { batch_lines: true }
     }
 }
-fn rgba_components(color: Hsla) -> [f32; 4] {
-    let color: gpui_kit::Rgba = color.into();
-    [color.r, color.g, color.b, color.a]
-}
-
-fn color(c: [f32; 4]) -> Hsla {
+pub(crate) fn color(c: [f32; 4]) -> Hsla {
     gpui_kit::Rgba {
         r: c[0],
         g: c[1],
@@ -181,10 +123,11 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
         a.kind() == b.kind()
             && match a.kind() {
                 K::Line => a.color == b.color && a.parameters[1] == b.parameters[1],
-                K::Triangle => {
-                    a.color == b.color && (a.color[3] == 1. || a.parameters[1] == b.parameters[1])
+                K::Triangle | K::IconOutline => {
+                    a.color == b.color
+                        && (a.color[3] == 1.
+                            || (a.parameters[3] != 0. && a.parameters[3] == b.parameters[3]))
                 }
-                K::IconOutline => a.color == b.color,
                 _ => true,
             }
     }) {
@@ -227,7 +170,7 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                 let mut paint = |path| window.paint_path(path, ink);
                 if !options.batch_lines {
                     for edge in &edges {
-                        mesh_edges::paint_edges_with_width(
+                        strokes::paint_edges_with_width(
                             std::slice::from_ref(edge),
                             origin,
                             width,
@@ -235,7 +178,7 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                         );
                     }
                 } else {
-                    mesh_edges::paint_edges_with_width(&edges, origin, width, paint);
+                    strokes::paint_edges_with_width(&edges, origin, width, paint);
                 }
             }
             K::BoneJoint | K::BoneCircle => bones::paint_joints(run, origin, window),

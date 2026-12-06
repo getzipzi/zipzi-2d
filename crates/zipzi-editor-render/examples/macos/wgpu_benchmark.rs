@@ -125,9 +125,17 @@ pub fn main() -> Result<()> {
                                 let frame =
                                     m.submit_transformed(&queue, mt, &current, transform)?;
                                 let cpu = start.elapsed().as_secs_f64() * 1000.;
-                                frame.command.wait_until_completed();
+                                frame
+                                    .command
+                                    .as_ref()
+                                    .expect("native Metal submission")
+                                    .wait_until_completed();
                                 ensure!(
-                                    frame.command.status()
+                                    frame
+                                        .command
+                                        .as_ref()
+                                        .expect("native Metal submission")
+                                        .status()
                                         == metal::MTLCommandBufferStatus::Completed,
                                     "Metal command failed"
                                 );

@@ -107,6 +107,24 @@ pub(crate) fn rgb8([r, g, b]: [u8; 3]) -> Rgba {
     rgb(u32::from_be_bytes([0, r, g, b]))
 }
 
+pub(crate) fn overlay_object_colors(
+    cx: &App,
+) -> zipzi_editor_render::canvas_overlay::ObjectOverlayColors {
+    use ObjectColorKind as Kind;
+    let color = |kind: Kind| {
+        kind.preference(cx).map(|value| {
+            let c = rgb8(value);
+            [c.r, c.g, c.b, c.a]
+        })
+    };
+    zipzi_editor_render::canvas_overlay::ObjectOverlayColors {
+        mesh: color(Kind::Mesh),
+        warp: color(Kind::Warp),
+        rotation: color(Kind::Rotation),
+        bone: color(Kind::Bone),
+    }
+}
+
 pub(crate) fn to_rgb8(color: Rgba) -> [u8; 3] {
     [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8)
 }

@@ -833,7 +833,11 @@ fn check_animation_opacity(
                 )
                 .unwrap(),
             )?;
-            submitted.command.wait_until_completed();
+            submitted
+                .command
+                .as_ref()
+                .expect("native Metal submission")
+                .wait_until_completed();
             let actual = read_preview(&gpu.device, &gpu.queue, &submitted.image);
             let max_difference = actual
                 .iter()
@@ -1056,9 +1060,17 @@ fn check_modeling_isolation_composite(nested: bool, overlap_opacity: f32) -> any
                 &preview.scene,
                 preview.canvas.unwrap().transform,
             )?;
-            output.command.wait_until_completed();
+            output
+                .command
+                .as_ref()
+                .expect("native Metal submission")
+                .wait_until_completed();
             assert_eq!(
-                output.command.status(),
+                output
+                    .command
+                    .as_ref()
+                    .expect("native Metal submission")
+                    .status(),
                 metal::MTLCommandBufferStatus::Completed
             );
             let pixels = read_preview(&gpu.device, &gpu.queue, &output.image);

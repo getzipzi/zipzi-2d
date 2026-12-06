@@ -101,7 +101,7 @@ impl WgpuMetalSceneRenderer {
     }
     pub fn submit_transformed_traced(
         &mut self,
-        queue: &metal::CommandQueueRef,
+        _queue: &metal::CommandQueueRef,
         config: MetalTargetConfig,
         scene: &SceneSnapshot,
         transform: ViewportTransform,
@@ -134,12 +134,10 @@ impl WgpuMetalSceneRenderer {
             image.device().registry_id() == self.device.registry_id(),
             "wgpu and GPUI selected different GPUs"
         );
-        let command = queue.new_command_buffer();
-        command.commit();
         boundary("wgpu_complete");
         Ok(SubmittedFrame {
             image,
-            command: command.to_owned(),
+            command: None,
         })
     }
 }

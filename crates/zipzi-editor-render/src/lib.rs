@@ -3,6 +3,8 @@ pub mod bone_icons;
 pub mod canvas_overlay;
 #[cfg(target_os = "macos")]
 mod metal;
+#[cfg(any(target_os = "macos", target_os = "windows", feature = "wgpu-backend"))]
+mod scene_cache;
 #[cfg(target_os = "macos")]
 pub use metal::*;
 #[cfg(target_os = "macos")]
@@ -35,30 +37,11 @@ mod windows_preview;
 #[cfg(target_os = "windows")]
 pub use windows_preview::fit_windows_preview;
 
-/// Shared screen-space radius for filled and hollow editing markers.
-pub use zipzi_editor_core::canvas_style::POINT_RADIUS as OVERLAY_MARKER_RADIUS;
-
 /// Stable identity used by both preview backends and their document cache owner.
 pub fn scene_texture_key(source: &zipzi_editor_core::SceneTexture) -> String {
     format!("{}:{}:{}", source.cache_key, source.width, source.height)
 }
 
-/// Separate textures let the canvas insert control lines beneath all markers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OverlayPass {
-    All,
-    Edges,
-    Vertices,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OverlayStyle {
-    /// Straight RGBA; shaders produce premultiplied output.
-    pub edge: [f32; 4],
-    pub vertex: [f32; 4],
-    pub selected: [f32; 4],
-    pub restricted: [f32; 4],
-}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OverlayViewport {
     pub extent: [u32; 2],

@@ -737,7 +737,11 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
                     let submitted = renderer
                         .submit_transformed(&queue, config, &preview.scene, canvas.transform)
                         .unwrap();
-                    submitted.command.wait_until_completed();
+                    submitted
+                        .command
+                        .as_ref()
+                        .expect("native Metal submission")
+                        .wait_until_completed();
                     assert!(view.editor.present_frame(canvas.clone()));
                     view.presentation
                         .viewport_frames

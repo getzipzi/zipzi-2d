@@ -1,20 +1,15 @@
-//! Immutable mesh overlays on GPUI's D3D11 device and immediate queue.
+//! Immutable canvas overlays on GPUI's D3D11 device and immediate queue.
 //! A deferred context isolates pipeline state; execution restores GPUI's state.
+use crate::OverlayViewport;
 use crate::canvas_overlay::{CanvasDrawList, CanvasRenderStats};
-use crate::{OverlayPass, OverlayStyle, OverlayViewport, overlay_data::Key};
 use anyhow::{Context, Result, ensure};
 use std::sync::Arc;
 use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*};
-use zipzi_editor_core::OverlaySnapshot;
 
 pub struct WindowsOverlayRenderer {
     device: ID3D11Device,
     immediate: ID3D11DeviceContext,
     deferred: ID3D11DeviceContext,
-    edges: ID3D11VertexShader,
-    markers: ID3D11VertexShader,
-    solid: ID3D11PixelShader,
-    marker_fill: ID3D11PixelShader,
     canvas: (ID3D11VertexShader, ID3D11PixelShader),
     skeletal_canvas: (ID3D11VertexShader, ID3D11PixelShader),
     canvas_stats: CanvasRenderStats,
@@ -26,10 +21,16 @@ pub struct WindowsOverlayRenderer {
     blend: ID3D11BlendState,
     raster: ID3D11RasterizerState,
     depth: ID3D11DepthStencilState,
-    cached: [Option<(Key, Arc<gpui::DirectXSurface>)>; 3],
+    msaa: Option<([u32; 2], ID3D11Texture2D, ID3D11RenderTargetView)>,
+    slots: Vec<SurfaceSlot>,
     // The immediate context is shared with GPUI; only the owning UI thread submits.
     _ui_thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
+struct SurfaceSlot {
+    texture: ID3D11Texture2D,
+    image: Arc<gpui::DirectXSurface>,
+}
+
 impl WindowsOverlayRenderer {
     pub fn new(device: ID3D11Device) -> Result<Self> {
         let immediate = unsafe { device.GetImmediateContext()? };
@@ -90,10 +91,6 @@ impl WindowsOverlayRenderer {
             )?;
         }
         Ok(Self {
-            edges: vertex("edge_vertex")?,
-            markers: vertex("marker_vertex")?,
-            solid: pixel("solid_fragment")?,
-            marker_fill: pixel("marker_fragment")?,
             canvas: (
                 vertex("mesh_canvas_vertex")?,
                 pixel("mesh_canvas_fragment")?,
@@ -107,7 +104,8 @@ impl WindowsOverlayRenderer {
             raster: raster.context("overlay rasterizer")?,
             depth: depth.context("overlay depth state")?,
             device,
-            cached: [None, None, None],
+            msaa: None,
+            slots: Vec::new(),
             _ui_thread: Default::default(),
         })
     }
@@ -140,8 +138,21 @@ impl WindowsOverlayRenderer {
                 return Ok(Some(image.clone()));
             }
         }
-        let (texture, _) = self.target(viewport.extent, 1)?;
-        let (msaa, rtv) = self.target(viewport.extent, 4)?;
+        let slot = self.acquire(viewport.extent)?;
+        if self
+            .msaa
+            .as_ref()
+            .is_none_or(|(extent, _, _)| *extent != viewport.extent)
+        {
+            let msaa = self.target(viewport.extent, 4)?;
+            let mut view = None;
+            unsafe {
+                self.device
+                    .CreateRenderTargetView(&msaa, None, Some(&mut view))?
+            };
+            self.msaa = Some((viewport.extent, msaa, view.context("overlay MSAA RTV")?));
+        }
+        let (_, msaa, rtv) = self.msaa.as_ref().unwrap();
         let constants = self.buffer(
             std::slice::from_ref(&uniforms),
             D3D11_BIND_CONSTANT_BUFFER,
@@ -179,8 +190,8 @@ impl WindowsOverlayRenderer {
             c.OMSetDepthStencilState(&self.depth, 0);
             c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c.VSSetConstantBuffers(0, Some(&[Some(constants)]));
-            c.ClearRenderTargetView(&rtv, &[0.; 4]);
-            c.OMSetRenderTargets(Some(&[Some(rtv)]), None);
+            c.ClearRenderTargetView(rtv, &[0.; 4]);
+            c.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
             let (vertex, pixel) = if list.uses_skeletal_shader() {
                 &self.skeletal_canvas
             } else {
@@ -188,100 +199,34 @@ impl WindowsOverlayRenderer {
             };
             c.VSSetShader(vertex, None);
             c.PSSetShader(pixel, None);
-            c.VSSetShaderResources(1, Some(&[view]));
+            c.VSSetShaderResources(0, Some(&[view]));
             c.DrawInstanced(6, list.primitives.len() as u32, 0, 0);
             c.OMSetRenderTargets(None, None);
-            c.VSSetShaderResources(1, Some(&[None]));
-            c.ResolveSubresource(&texture, 0, &msaa, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+            c.VSSetShaderResources(0, Some(&[None]));
+            c.ResolveSubresource(
+                &self.slots[slot].texture,
+                0,
+                msaa,
+                0,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+            );
         }
-        let image = self.publish(texture, viewport.extent)?;
+        let image = self.publish(slot)?;
         self.canvas_stats.upload_bytes = std::mem::size_of_val(list.primitives.as_slice());
         self.canvas_stats.draw_calls = 1;
         self.canvas_cached = Some((viewport, list, image.clone()));
         Ok(Some(image))
     }
-    pub fn draw_pass(
-        &mut self,
-        viewport: OverlayViewport,
-        overlay: &OverlaySnapshot,
-        style: OverlayStyle,
-        pass: OverlayPass,
-    ) -> Result<Option<Arc<gpui::DirectXSurface>>> {
-        #[cfg(feature = "bench-instrumentation")]
-        let _span = zipzi_core::benchmark::span("overlay.d3d11_total");
-        let key = Key::new(viewport, overlay, style, pass)?;
-        let slot = match pass {
-            OverlayPass::All => 0,
-            OverlayPass::Edges => 1,
-            OverlayPass::Vertices => 2,
-        };
-        if key.edges.is_empty() && key.markers.is_empty() {
-            self.cached[slot] = None;
-            return Ok(None);
+    fn acquire(&mut self, extent: [u32; 2]) -> Result<usize> {
+        self.slots.retain(|slot| slot.image.extent == extent);
+        if let Some(i) = self
+            .slots
+            .iter()
+            .position(|slot| Arc::strong_count(&slot.image) == 1 && slot.image.is_idle())
+        {
+            return Ok(i);
         }
-        if let Some((old, image)) = &self.cached[slot] {
-            if old == &key {
-                return Ok(Some(image.clone()));
-            }
-        }
-        // Never overwrite textures held by a retained GPUI scene, even after GPU completion.
-        let (texture, rtv) = self.target(viewport.extent, 1)?;
-        let msaa = if key.edges.is_empty() {
-            None
-        } else {
-            Some(self.target(viewport.extent, 4)?)
-        };
-        let uniforms = key.uniforms();
-        let constants = self.buffer(
-            std::slice::from_ref(&uniforms),
-            D3D11_BIND_CONSTANT_BUFFER,
-            0,
-        )?;
-        let c = &self.deferred;
-        unsafe {
-            c.ClearState();
-            c.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                Width: viewport.extent[0] as f32,
-                Height: viewport.extent[1] as f32,
-                MaxDepth: 1.,
-                ..Default::default()
-            }]));
-            c.RSSetState(&self.raster);
-            c.OMSetBlendState(&self.blend, None, u32::MAX);
-            c.OMSetDepthStencilState(&self.depth, 0);
-            c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            c.VSSetConstantBuffers(0, Some(&[Some(constants.clone())]));
-            c.PSSetConstantBuffers(0, Some(&[Some(constants)]));
-            if let Some((msaa_texture, msaa_view)) = &msaa {
-                c.ClearRenderTargetView(msaa_view, &[0.; 4]);
-                c.OMSetRenderTargets(Some(&[Some(msaa_view.clone())]), None);
-                self.encode(&key.edges, &self.edges, &self.solid)?;
-                c.OMSetRenderTargets(None, None);
-                c.ResolveSubresource(&texture, 0, msaa_texture, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
-            } else {
-                c.ClearRenderTargetView(&rtv, &[0.; 4]);
-            }
-            if !key.markers.is_empty() {
-                c.OMSetRenderTargets(Some(&[Some(rtv)]), None);
-                self.encode(&key.markers, &self.markers, &self.marker_fill)?;
-            }
-            c.OMSetRenderTargets(None, None);
-            c.VSSetShaderResources(0, Some(&[None]));
-        }
-        let image = self.publish(texture, viewport.extent)?;
-        self.cached[slot] = Some((key, image.clone()));
-        Ok(Some(image))
-    }
-    fn publish(
-        &self,
-        texture: ID3D11Texture2D,
-        extent: [u32; 2],
-    ) -> Result<Arc<gpui::DirectXSurface>> {
-        let mut commands = None;
-        unsafe {
-            self.deferred
-                .FinishCommandList(false, Some(&mut commands))?;
-        }
+        let texture = self.target(extent, 1)?;
         let mut view = None;
         let device5: ID3D11Device5 = self.device.cast()?;
         let mut ready = None;
@@ -292,31 +237,43 @@ impl WindowsOverlayRenderer {
             device5.CreateFence::<ID3D11Fence>(0, D3D11_FENCE_FLAG_NONE, &mut ready)?;
             device5.CreateFence::<ID3D11Fence>(0, D3D11_FENCE_FLAG_NONE, &mut consumed)?;
         }
-        let ready = ready.context("overlay ready fence")?;
         let image = Arc::new(gpui::DirectXSurface {
             device: self.device.clone(),
             view: view.context("overlay SRV")?,
             extent,
-            ready: ready.clone(),
-            ready_value: 1,
+            ready: ready.context("overlay ready fence")?,
+            ready_value: 0,
             consumed: consumed.context("overlay consumed fence")?,
             consumed_value: 0.into(),
         });
+        // A retained GPUI frame owns its SRV and fences independently of this pool.
+        if self.slots.len() >= 3 {
+            self.slots.remove(0);
+        }
+        self.slots.push(SurfaceSlot { texture, image });
+        Ok(self.slots.len() - 1)
+    }
+
+    fn publish(&mut self, slot: usize) -> Result<Arc<gpui::DirectXSurface>> {
+        let mut commands = None;
+        unsafe {
+            self.deferred
+                .FinishCommandList(false, Some(&mut commands))?
+        };
         let commands = commands.context("overlay command list")?;
         let context4: ID3D11DeviceContext4 = self.immediate.cast()?;
+        let slot = &mut self.slots[slot];
+        let image = Arc::get_mut(&mut slot.image).context("overlay surface still retained")?;
+        image.ready_value += 1;
         unsafe {
             self.immediate.ExecuteCommandList(&commands, true);
-            context4.Signal(&ready, 1)?;
+            context4.Signal(&image.ready, image.ready_value)?;
         }
-        Ok(image)
+        Ok(slot.image.clone())
     }
-    fn target(
-        &self,
-        extent: [u32; 2],
-        samples: u32,
-    ) -> Result<(ID3D11Texture2D, ID3D11RenderTargetView)> {
+
+    fn target(&self, extent: [u32; 2], samples: u32) -> Result<ID3D11Texture2D> {
         let mut texture = None;
-        let mut view = None;
         unsafe {
             self.device.CreateTexture2D(
                 &D3D11_TEXTURE2D_DESC {
@@ -331,7 +288,7 @@ impl WindowsOverlayRenderer {
                     },
                     Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: if samples == 1 {
-                        (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32
+                        D3D11_BIND_SHADER_RESOURCE.0 as u32
                     } else {
                         D3D11_BIND_RENDER_TARGET.0 as u32
                     },
@@ -340,12 +297,10 @@ impl WindowsOverlayRenderer {
                 None,
                 Some(&mut texture),
             )?;
-            let texture = texture.context("overlay render texture")?;
-            self.device
-                .CreateRenderTargetView(&texture, None, Some(&mut view))?;
-            Ok((texture, view.context("overlay RTV")?))
         }
+        texture.context("overlay render texture")
     }
+
     // Only fully initialized float instance arrays and repr(C) Uniforms (no padding)
     // enter this private helper. D3D11 copies immutable initial data before returning.
     fn buffer<T>(&self, data: &[T], bind: D3D11_BIND_FLAG, stride: u32) -> Result<ID3D11Buffer> {
@@ -378,44 +333,13 @@ impl WindowsOverlayRenderer {
         }
         buffer.context("overlay buffer")
     }
-    fn encode(
-        &self,
-        data: &[[f32; 4]],
-        vertex: &ID3D11VertexShader,
-        pixel: &ID3D11PixelShader,
-    ) -> Result<()> {
-        let buffer = self.buffer(data, D3D11_BIND_SHADER_RESOURCE, 16)?;
-        let mut view = None;
-        unsafe {
-            self.device.CreateShaderResourceView(
-                &buffer,
-                Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
-                    Format: DXGI_FORMAT_UNKNOWN,
-                    ViewDimension: D3D_SRV_DIMENSION_BUFFER,
-                    Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
-                        Buffer: D3D11_BUFFER_SRV {
-                            Anonymous1: D3D11_BUFFER_SRV_0 { FirstElement: 0 },
-                            Anonymous2: D3D11_BUFFER_SRV_1 {
-                                NumElements: data.len() as u32,
-                            },
-                        },
-                    },
-                }),
-                Some(&mut view),
-            )?;
-            self.deferred.VSSetShader(vertex, None);
-            self.deferred.PSSetShader(pixel, None);
-            self.deferred.VSSetShaderResources(0, Some(&[view]));
-            self.deferred.DrawInstanced(6, data.len() as u32, 0, 0);
-        }
-        Ok(())
-    }
 }
 use windows::core::Interface;
 fn compile(entry: &str, target: &str) -> Result<Vec<u8>> {
     zipzi_render_d3d11::compile_shader(
         concat!(
             include_str!("overlay.hlsl"),
+            include_str!("canvas_vertex.shader"),
             include_str!("bone_shaft.shader"),
             include_str!("bone_circle.shader"),
             include_str!("canvas_fragment.shader")

@@ -31,7 +31,6 @@ mod ipc;
 mod keybindings;
 mod launch;
 mod menus;
-mod mesh_edges;
 mod mesh_thumbnails;
 mod panel_lifecycle;
 mod panels;
@@ -495,8 +494,6 @@ pub fn run() {
     });
     application.run(move |cx| {
         gpui_kit::init(cx);
-        #[cfg(target_os = "windows")]
-        preview::init(cx);
         cx.on_app_quit(|cx| {
             #[cfg(windows)]
             tray::hide(cx);
