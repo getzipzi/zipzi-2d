@@ -1,7 +1,11 @@
 """Boundary and GPU completeness checks for whole-model overlay attribution."""
 import importlib.util
+import io
+from contextlib import redirect_stderr
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('overlay_benchmark', Path(__file__).resolve().parents[1]/'benchmarks/parameter-overlay-benchmark.py')
 report = importlib.util.module_from_spec(spec)
@@ -13,6 +17,19 @@ def event(id, stage, ms, **fields):
 
 
 class OverlayAttributionTest(unittest.TestCase):
+    def test_retired_rendering_options_fail_before_launch(self):
+        for flag in ('--unlayered-markers', '--tessellated-edges'):
+            with self.subTest(flag=flag), TemporaryDirectory() as directory:
+                output = Path(directory)/'report'
+                argv = [spec.origin, '--binary', 'zipzi-editor', '--output', str(output), flag]
+                with patch('sys.argv', argv), patch.object(report.subprocess, 'Popen') as launch:
+                    with redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as exit:
+                        report.main()
+                self.assertEqual(exit.exception.code, 2)
+                self.assertIn(f'unrecognized arguments: {flag}', errors.getvalue())
+                launch.assert_not_called()
+                self.assertFalse(output.exists())
+
     def test_only_measured_interval_contributes_to_each_stage(self):
         rows = [event(1, 'benchmark_tick', 0, warmup=1), event(2, 'benchmark_tick', 10, warmup=0),
                 event(3, 'parameter_phase_end', 30)]

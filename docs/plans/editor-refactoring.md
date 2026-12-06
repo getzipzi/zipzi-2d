@@ -1,6 +1,6 @@
 # Editor 重构计划
 
-第一批第 1–3 项已完成验收。其余项目继续分批实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
+第一批第 1–4 项已完成验收。其余项目继续分批实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
 
 **规模基线（`20b324fd`）。** `git ls-files 'crates/**/*.rs'` 共 1,573 个文件、542,271 个物理行，含注释和空行。按测试、验收目录和测试文件命名可识别 232,132 行。其余 `src/` 文件共 299,781 行，包含内联测试及基准代码，其中三个 Editor crate 合计 143,763 行（48%）。其余 10,358 行在示例、独立基准及 crate 根目录。后续用需要同步修改的实现数量和正常入口的行为衡量重构收益。
 
@@ -130,7 +130,9 @@ Core 的 17 项定向测试和窗口的 41 项工程 I/O、Runtime 生命周期�
 
 ### 4. 穷举化 `CommandId` 并把 `benchmark` 与历史 A/B 慢路径移出生产构建
 
-原生菜单和快捷键的 `CreateBoneTreeMesh` 已共用创建命令分类与能力判断。Spine 导入、导出的快捷键配置支持规范的序列化名称和旧名称。命令枚举从规格表生成，按位置直接查表。分发目标独立于快捷键冲突域，可用性和两端分发均穷举命令。基准隔离的原生报告待验收。
+原生菜单和快捷键的 `CreateBoneTreeMesh` 已共用创建命令分类与能力判断。Spine 导入、导出的快捷键配置支持规范的序列化名称和旧名称。命令枚举从规格表生成，按位置直接查表。分发目标独立于快捷键冲突域，可用性和两端分发均穷举命令。
+
+默认构建与启用 `test-support,bench-instrumentation` 的 Release 构建通过。七个历史 A/B 开关已退役，脚本对两个已移除的参数均在启动前报错。macOS 的 `selected` 原生报告记录了 360 个输入和 93 个发生形变的 Mesh，`run.json` 与 `results.json` 的场景一致。命令集成通过 15 项，定向 UI 通过 41 项。
 
 129 个变体的 `CommandId` 目前存在多处结构性盲区：[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L838) 的 `spec()` 每次调用 O(129) 线性扫描 `COMMANDS`；[commands.rs](../../crates/zipzi-editor-core/src/commands.rs#L326) 的 `command_enabled`、`dispatch` 以及 UI 侧 [commands.rs](../../crates/zipzi-editor/src/commands.rs#L302) 均以 `_ =>` 通配符兜底。这已导致真实 Bug：`CommandId::CreateBoneTreeMesh` 已定义在 [catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L120) 并挂入原生菜单 [menus.rs](../../crates/zipzi-editor/src/menus.rs#L461)，但在 `command_enabled`（绕过 `authoring_available()` 与 `exiting()`）和 UI host `dispatch`（静默 no-op）中均被漏写；`ImportSpine` 与 `ExportSpine` 漏写 `#[serde(rename = "file.*")]`（[catalog.rs](../../crates/zipzi-editor-core/src/commands/catalog.rs#L45)）。`Save`/`SaveAs`/`Close` 标为 `CommandScope::Window` 却在 3 处被特判覆盖为文档目标。
 

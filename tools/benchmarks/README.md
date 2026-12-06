@@ -477,35 +477,14 @@ Every run verifies the parameter deforms model positions and saves the parameter
 identity, selection, vertex/edge counts, raw trace and background-process samples.
 `--model` selects another local model; the first visible slider is used and audited.
 
-The default GPUI fallback builds independent straight edges directly and groups
-consecutive marker quads into paint layers. To compare the previous path in the
-same binary, pass `--unlayered-markers --tessellated-edges` to the runner (each can
-also be measured separately). Their automatic-driver equivalents are
-`ZIPZI_BENCH_UNLAYERED_MARKERS=1` and `ZIPZI_BENCH_TESSELLATED_EDGES=1`; the trace
-records both settings. Detailed canvas-overlay runs split `overlay.canvas_prepare`,
-`overlay.metal_canvas` / `overlay.d3d11_canvas`, and
-`overlay.gpui_canvas_fallback`. Historical traces split `overlay.gpui_mesh_edges`,
-`overlay.gpui_lines` and `overlay.gpui_markers`.
-`ZIPZI_BENCH_LEGACY_EDGE_BOUNDS=1` keeps the direct triangles but restores their
-old per-triangle bounding-box accumulation, isolating the batched-bounds change
-in the same binary. It requires the automatic parameter workload and is recorded
-as `parameter_overlay.legacy_edge_bounds`; leave tessellated edges disabled.
-`ZIPZI_BENCH_EAGER_VIEWPORT_LAYOUT=1` restores unconditional canvas prepaint
-layout writes. It requires the automatic parameter workload and is recorded as
-`parameter_overlay.eager_viewport_layout`. Change one switch at a time and keep
-detailed recording identical in each pair.
-`ZIPZI_BENCH_VIEWPORT_STYLE=animation` gives the Modeling viewport Animation's
-image/navigation presentation: no Modeling overlay construction, editing toolbar,
-tool handler or object menu. The shared navigation content factory is also used
-by the real Animation viewport. This diagnostic keeps Modeling frame bindings,
-the model worker, selection and parameter-slider input intact; it does not switch
-to the animation motion worker. The default is `modeling`. It requires the
-automatic parameter workload and is recorded as `parameter_overlay.viewport_style`.
-Compare against both normal Modeling and `ZIPZI_BENCH_OVERLAY_PAINT=none`, which
-still constructs the Modeling overlay. Keep viewport dimensions and selection
-identical, and verify newly presented frames and actual mesh deformation.
-See the [Windows viewport comparison](../../docs/archive/references/windows-viewport-style.md)
-for the 2026-10-30 controlled results and reproduction commands.
+The GPUI fallback builds independent straight edges directly and groups
+consecutive marker quads into paint layers. Detailed canvas-overlay runs report
+`overlay.canvas_prepare`, `overlay.metal_canvas` or `overlay.d3d11_canvas`, and
+`overlay.gpui_canvas_fallback`. Use the `no_paint` case to measure a Modeling
+viewport that still constructs the overlay and skips painting it. Keep viewport
+dimensions and selection identical when comparing results, and verify newly
+presented frames and actual mesh deformation.
+
 `ZIPZI_BENCH_PARAMETER_INPUT=track|number|pad` selects the real Modeling
 track, SlideNumberInput or linked two-axis pad (default `track`). `pad` links the
 first two adjacent parameters in the isolated imported document before warmup;
@@ -555,8 +534,7 @@ resource, emitted as `compose_surface.fields.preview`. Zero denotes a non-previe
 surface. Raw texture addresses are insufficient: an overlay may reuse a retired
 preview's address. The reporter rejects ambiguous legacy captures; keep their
 independent CPU timings, but repeat preview FPS/latency measurements with identity
-tags. Automatic parameter runs also support `ZIPZI_BENCH_EAGER_CANVAS=1` and
-`ZIPZI_BENCH_UNCACHED_CREATION_MENUS=1` for controlled refresh/menu ablations.
+tags.
 
 ## Properties native-window benchmark
 

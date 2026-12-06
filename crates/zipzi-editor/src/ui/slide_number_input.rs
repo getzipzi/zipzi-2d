@@ -355,7 +355,6 @@ impl SlideNumberInput {
     }
 
     /// Keep fractional drag movement, but emit and display only truncated integers.
-    #[allow(dead_code)]
     pub fn truncate_to_integer(mut self) -> Self {
         self.integer = true;
         self
@@ -473,20 +472,17 @@ impl SlideNumberInput {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn is_sliding(&self) -> bool {
         self.drag.as_ref().is_some_and(|drag| drag.sliding)
     }
 
     /// Isolate injected drags from unrelated native hover moves in benchmarks.
     /// Normal editor controls leave this unset.
-    #[allow(dead_code)]
     pub(crate) fn ignore_mouse_moves_when(&mut self, predicate: Option<fn() -> bool>) {
         self.ignore_mouse_move = predicate;
     }
 
     /// Stop an owning transaction without emitting a new numeric edit.
-    #[allow(dead_code)]
     pub(crate) fn reset_drag(&mut self, cx: &mut Context<Self>) {
         if self.drag.take().is_some() {
             cx.notify();

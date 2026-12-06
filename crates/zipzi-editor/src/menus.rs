@@ -208,7 +208,6 @@ impl EditorView {
         };
         if !self.editor.is_busy()
             && self.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
-            && !benchmark::parameter_overlay::uncached_creation_menus()
         {
             self.scene_creation_menus.refresh(&self.editor);
         }
@@ -228,9 +227,7 @@ impl EditorView {
                 !self.editor.is_busy() && self.editor.editing_context() == Some(expected)
             })
             .map(|id| {
-                let capability = if id.scene_creation_type().is_some()
-                    && !benchmark::parameter_overlay::uncached_creation_menus()
-                {
+                let capability = if id.scene_creation_type().is_some() {
                     self.scene_creation_menus.states[&id].clone()
                 } else {
                     std::sync::Arc::new(self.editor.authoring_command_capability(id))

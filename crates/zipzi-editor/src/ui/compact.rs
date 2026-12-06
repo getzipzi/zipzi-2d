@@ -9,56 +9,38 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-#[allow(dead_code)]
 pub const BODY: f32 = 12.;
-#[allow(dead_code)]
 pub const CAPTION: f32 = 11.;
-#[allow(dead_code)]
 pub const CONTROL: f32 = 22.;
-#[allow(dead_code)]
 pub const HEADER_CONTROL: f32 = 20.;
-#[allow(dead_code)]
 pub const NUMBER_CONTROL: f32 = 18.;
-#[allow(dead_code)]
 pub const ROW: f32 = 22.;
-#[allow(dead_code)]
 pub const DOCK_HEADER: f32 = 26.;
-#[allow(dead_code)]
 pub const STATUS_BAR: f32 = 22.;
-#[allow(dead_code)]
 pub const RADIUS: f32 = 3.;
-#[allow(dead_code)]
 pub const PANEL_RADIUS: f32 = 5.;
-#[allow(dead_code)]
 pub const PANEL_GAP: f32 = 4.;
-#[allow(dead_code)]
 pub const PADDING: f32 = 6.;
-#[allow(dead_code)]
 pub const GAP: f32 = 2.;
 
-#[allow(dead_code)]
 pub fn rem(value: f32) -> Rems {
     gpui_kit::rems(value / 16.)
 }
 
-#[allow(dead_code)]
 pub fn scale(cx: &App) -> f32 {
     cx.theme().font_size / px(16.)
 }
 
-#[allow(dead_code)]
 pub fn scaled(value: f32, cx: &App) -> Pixels {
     px(value * scale(cx))
 }
 
 /// Match horizontal header padding to the centered controls' vertical space.
-#[allow(dead_code)]
 pub fn header_padding(cx: &App) -> Pixels {
     (scaled(DOCK_HEADER - HEADER_CONTROL, cx) - px(2.)) / 2.
 }
 
 /// Align chrome content with a panel's outer inset, outline and header padding.
-#[allow(dead_code)]
 pub fn chrome_inset(cx: &App) -> Pixels {
     scaled(PANEL_GAP, cx) + px(1.) + header_padding(cx)
 }
@@ -142,13 +124,11 @@ pub fn scroll_frame(
 }
 
 /// Keep menu interaction in Kit, including submenus and custom multiline rows.
-#[allow(dead_code)]
 pub fn menu(menu: PopupMenu) -> PopupMenu {
     menu.small()
 }
 
 /// XSmall supplies 12px text to the trigger, options and search input.
-#[allow(dead_code)]
 pub fn select<D: SelectDelegate + 'static>(select: Select<D>) -> Select<D> {
     select.xsmall().h(rem(CONTROL))
 }
@@ -167,7 +147,6 @@ pub fn property_select<D: SelectDelegate + 'static>(control: Select<D>) -> Div {
 /// Stop a control's press after composed popovers/menus have handled it, so
 /// the dock header cannot arm a panel drag. Do not put this on popup triggers:
 /// their parent popover also needs the mouse-down event to open.
-#[allow(dead_code)]
 pub fn header_control(control: impl IntoElement) -> Div {
     div()
         .flex()
@@ -178,7 +157,6 @@ pub fn header_control(control: impl IntoElement) -> Div {
 }
 
 /// Joined controls keep their own action/toggle semantics and keyboard handlers.
-#[allow(dead_code)]
 pub fn group(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -223,7 +201,6 @@ pub fn input(input: Input) -> Input {
         .rounded(rem(RADIUS))
 }
 
-#[allow(dead_code)]
 pub fn header_input(input: Input) -> Input {
     self::input(input).map(|input| Styled::h(input, rem(HEADER_CONTROL)))
 }

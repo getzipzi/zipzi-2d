@@ -6,6 +6,10 @@ pub mod acceptance;
 mod actions;
 mod animation;
 mod authoring;
+#[cfg(feature = "benchmark")]
+mod benchmark;
+#[cfg(not(feature = "benchmark"))]
+#[path = "benchmark_disabled.rs"]
 mod benchmark;
 mod canvas_overlay;
 mod commands;
@@ -374,7 +378,7 @@ impl EditorView {
         let pending =
             benchmark::parameter_overlay::capture(6, || self.request_preview_for_input(input));
         self.sync_viewport_notice(cx);
-        if !pending || benchmark::parameter_overlay::eager_canvas() {
+        if !pending {
             self.notify_canvas(cx);
         }
         workspace::status_bar::StatusBar::sync(&self.status_bar, self, cx);

@@ -1,17 +1,9 @@
-use gpui_kit::{Bounds, Path, PathBuilder, PathVertex, Pixels, Point, point, px};
+use gpui_kit::{Bounds, Path, PathVertex, Pixels, Point, point, px};
 use zipzi_editor_core::ViewportPoint;
 
 // PathBuilder tessellates with u16 indices. Independent straight strokes use four
 // vertices each; keep ample headroom and bound the size of each temporary buffer.
 const EDGES_PER_PATH: usize = 4096;
-
-// Standalone render tests/examples also include this module. The application
-// configures its optional trace policy without coupling the renderer to it.
-static LEGACY_BOUNDS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-
-pub(crate) fn configure_legacy_bounds(enabled: bool) {
-    let _ = LEGACY_BOUNDS.set(enabled);
-}
 
 /// Paint equally styled mesh edges as disjoint subpaths, before vertex handles.
 pub fn paint_edges(
@@ -23,19 +15,6 @@ pub fn paint_edges(
 }
 
 pub fn paint_edges_with_width(
-    edges: &[(ViewportPoint, ViewportPoint)],
-    origin: Point<Pixels>,
-    width: f32,
-    paint: impl FnMut(Path<Pixels>),
-) {
-    if LEGACY_BOUNDS.get().copied().unwrap_or(false) {
-        paint_edges_impl::<false>(edges, origin, width, paint);
-    } else {
-        paint_edges_impl::<true>(edges, origin, width, paint);
-    }
-}
-
-fn paint_edges_impl<const DIRECT_BOUNDS: bool>(
     edges: &[(ViewportPoint, ViewportPoint)],
     origin: Point<Pixels>,
     width: f32,
@@ -69,12 +48,6 @@ fn paint_edges_impl<const DIRECT_BOUNDS: bool>(
                 path.vertices.reserve(edges.len() * 6);
                 path
             });
-            if !DIRECT_BOUNDS {
-                let st = (point(0., 1.), point(0., 1.), point(0., 1.));
-                path.push_triangle((a + normal, b + normal, a - normal), st);
-                path.push_triangle((a - normal, b + normal, b - normal), st);
-                continue;
-            }
             // Bound the four stroke corners once instead of performing six
             // dependent Bounds::union operations through push_triangle.
             let corners = [a + normal, b + normal, a - normal, b - normal];
@@ -92,16 +65,15 @@ fn paint_edges_impl<const DIRECT_BOUNDS: bool>(
             }));
         }
         if let Some(mut path) = path {
-            if DIRECT_BOUNDS {
-                path.bounds = Bounds::from_corners(minimum.map(px), maximum.map(px));
-            }
+            path.bounds = Bounds::from_corners(minimum.map(px), maximum.map(px));
             path.bounds = path.bounds.dilate(px(width.max(1.)));
             paint(path);
         }
     }
 }
 
-/// Retained as an opt-in benchmark/reference for the direct straight strokes.
+/// Reference tessellation for verifying the direct strokes.
+#[cfg(test)]
 pub fn paint_edges_with_width_tessellated(
     edges: &[(ViewportPoint, ViewportPoint)],
     origin: Point<Pixels>,
@@ -109,7 +81,7 @@ pub fn paint_edges_with_width_tessellated(
     mut paint: impl FnMut(Path<Pixels>),
 ) {
     let build = |edges: &[(ViewportPoint, ViewportPoint)]| {
-        let mut path = PathBuilder::stroke(px(width));
+        let mut path = gpui_kit::PathBuilder::stroke(px(width));
         for (a, b) in edges {
             path.move_to(origin + point(px(a.x), px(a.y)));
             path.line_to(origin + point(px(b.x), px(b.y)));
@@ -220,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn batched_bounds_keep_legacy_triangles_and_cover_every_chunk() {
+    fn batched_bounds_cover_every_vertex_across_chunks() {
         let edges: Vec<_> = (0..12345)
             .map(|i| {
                 let x = (i % 137) as f32 * 3.125 - 100.;
@@ -235,27 +207,14 @@ mod tests {
             })
             .collect();
         for width in [0.75, 1., 3.] {
-            let mut old = Vec::new();
-            let mut new = Vec::new();
             let origin = point(px(-13.25), px(117.75));
-            paint_edges_impl::<false>(&edges, origin, width, |p| old.push(p));
-            paint_edges_impl::<true>(&edges, origin, width, |p| new.push(p));
-            assert_eq!(old.len(), new.len());
-            for (old, new) in old.iter().zip(&new) {
-                assert_eq!(old.vertices.len(), new.vertices.len());
-                for (a, b) in old.vertices.iter().zip(&new.vertices) {
-                    assert_eq!(a.xy_position, b.xy_position);
-                    assert_eq!(a.st_position, b.st_position);
-                    assert_eq!(a.content_mask, b.content_mask);
-                    assert!(new.bounds.contains(&b.xy_position));
-                }
-                // Different accumulation avoids repeated f32 subtraction/addition.
-                for (a, b) in [
-                    (old.bounds.origin, new.bounds.origin),
-                    (old.bounds.bottom_right(), new.bounds.bottom_right()),
-                ] {
-                    assert!((a.x - b.x).as_f32().abs() < 0.001);
-                    assert!((a.y - b.y).as_f32().abs() < 0.001);
+            let mut paths = Vec::new();
+            paint_edges_with_width(&edges, origin, width, |path| paths.push(path));
+            assert_eq!(paths.len(), edges.len().div_ceil(EDGES_PER_PATH));
+            for (path, chunk) in paths.iter().zip(edges.chunks(EDGES_PER_PATH)) {
+                assert_eq!(path.vertices.len(), chunk.len() * 6);
+                for vertex in &path.vertices {
+                    assert!(path.bounds.contains(&vertex.xy_position));
                 }
             }
         }

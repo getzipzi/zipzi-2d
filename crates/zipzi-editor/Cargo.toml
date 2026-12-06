@@ -11,7 +11,8 @@ publish = false
 wgpu-backend = ["dep:wgpu", "zipzi-editor-render/wgpu-backend", "zipzi-runtime/wgpu-backend"]
 debug-tools = ["dep:gpui-fps"]
 test-support = ["gpui-kit/test-support", "dep:tempfile", "image/png"]
-bench-instrumentation = ["zipzi-editor-core/bench-instrumentation", "zipzi-editor-render/bench-instrumentation"]
+benchmark = []
+bench-instrumentation = ["benchmark", "zipzi-editor-core/bench-instrumentation", "zipzi-editor-render/bench-instrumentation"]
 
 [dependencies]
 zipzi-animation.workspace = true

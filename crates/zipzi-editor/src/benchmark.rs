@@ -35,10 +35,6 @@ static WRITER: OnceLock<Writer> = OnceLock::new();
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static LOST: AtomicU64 = AtomicU64::new(0);
 static IN_SINK: AtomicU64 = AtomicU64::new(0);
-// Explicit trace-mode path switches retain the historical GPUI baselines.
-static METAL_MESH_OVERLAY: AtomicBool = AtomicBool::new(true);
-static BATCH_MESH_EDGES: AtomicBool = AtomicBool::new(true);
-static HIDE_MESH_EDGES: AtomicBool = AtomicBool::new(false);
 static CONFIG: OnceLock<Config> = OnceLock::new();
 static LAST_PRESENTED: AtomicU64 = AtomicU64::new(0);
 thread_local! { static INJECTING_POINTER: Cell<bool> = const { Cell::new(false) }; }
@@ -116,18 +112,6 @@ pub fn init() -> anyhow::Result<()> {
             ensure!(valid.contains(&value.as_str()), "invalid {name}");
         }
     }
-    METAL_MESH_OVERLAY.store(
-        std::env::var_os("ZIPZI_TRACE_BATCH_MESH_EDGES").is_none(),
-        Ordering::Relaxed,
-    );
-    HIDE_MESH_EDGES.store(
-        std::env::var("ZIPZI_TRACE_HIDE_MESH_EDGES").is_ok_and(|v| v == "1"),
-        Ordering::Relaxed,
-    );
-    BATCH_MESH_EDGES.store(
-        !std::env::var("ZIPZI_TRACE_BATCH_MESH_EDGES").is_ok_and(|v| v == "0"),
-        Ordering::Relaxed,
-    );
     if automatic {
         let number = |name: &str, fallback: usize| -> anyhow::Result<usize> {
             Ok(std::env::var(name)
@@ -352,11 +336,11 @@ pub fn init() -> anyhow::Result<()> {
                     "display_sync": std::env::var("GPUI_TRACE_DISPLAY_SYNC").ok(),
                     "offscreen": std::env::var("GPUI_TRACE_OFFSCREEN").ok(),
                     "default_worker_qos": std::env::var("ZIPZI_TRACE_DEFAULT_WORKER_QOS").is_ok_and(|v| v == "1"),
-                    "hide_mesh_edges": HIDE_MESH_EDGES.load(Ordering::Relaxed),
-                    "batch_mesh_edges": BATCH_MESH_EDGES.load(Ordering::Relaxed),
-                    "metal_mesh_overlay": METAL_MESH_OVERLAY.load(Ordering::Relaxed),
-                    "native_mesh_overlay": METAL_MESH_OVERLAY.load(Ordering::Relaxed),
-                    "native_canvas_overlay": METAL_MESH_OVERLAY.load(Ordering::Relaxed),
+                    "hide_mesh_edges": crate::canvas_overlay::hide_mesh_edges(),
+                    "batch_mesh_edges": crate::canvas_overlay::batch_mesh_edges(),
+                    "metal_mesh_overlay": crate::canvas_overlay::native_canvas_overlay(),
+                    "native_mesh_overlay": crate::canvas_overlay::native_canvas_overlay(),
+                    "native_canvas_overlay": crate::canvas_overlay::native_canvas_overlay(),
                 },
             })
         )?;
@@ -413,19 +397,6 @@ pub fn init() -> anyhow::Result<()> {
         "frame trace sink already installed"
     );
     Ok(())
-}
-
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn native_canvas_overlay() -> bool {
-    METAL_MESH_OVERLAY.load(Ordering::Relaxed)
-}
-
-pub fn batch_mesh_edges() -> bool {
-    BATCH_MESH_EDGES.load(Ordering::Relaxed)
-}
-
-pub fn hide_mesh_edges() -> bool {
-    HIDE_MESH_EDGES.load(Ordering::Relaxed)
 }
 
 // AppKit may deliver an unpressed hover move between synthetic drag samples.

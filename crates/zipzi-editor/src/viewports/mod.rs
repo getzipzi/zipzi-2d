@@ -306,8 +306,7 @@ impl ViewportSurface {
             if self.kind == zipzi_editor_core::ViewportKind::Animation {
                 false
             } else {
-                benchmark::parameter_overlay::animation_viewport_style()
-                    || owner.read(cx).editor.active_tool() == ToolId::Hand
+                owner.read(cx).editor.active_tool() == ToolId::Hand
             }
         })
     }
@@ -368,7 +367,7 @@ impl Render for ViewportSurface {
         if !display.origin_crosshair {
             overlay.origin_crosshair = None;
         }
-        if benchmark::hide_mesh_edges() {
+        if crate::canvas_overlay::hide_mesh_edges() {
             overlay.lines.clear();
         }
         let generation_panel = state

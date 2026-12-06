@@ -17,7 +17,7 @@ impl CanvasOverlay {
         window: &mut Window,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            benchmark::native_canvas_overlay(),
+            crate::canvas_overlay::native_canvas_overlay(),
             "GPUI diagnostic override"
         );
         let gpu = window
@@ -103,7 +103,7 @@ impl CanvasOverlay {
         window: &mut Window,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            benchmark::native_canvas_overlay(),
+            crate::canvas_overlay::native_canvas_overlay(),
             "GPUI diagnostic override"
         );
         let device = window
@@ -216,10 +216,7 @@ impl ViewportSurface {
                 // An update during prepaint counts as a write to GPUI's retained
                 // dependencies even when it changes no fields. Avoid invalidating
                 // the owner and its readers on every unchanged canvas frame.
-                if surface.bounds == bounds
-                    && !metrics_changed
-                    && !benchmark::parameter_overlay::eager_viewport_layout()
-                {
+                if surface.bounds == bounds && !metrics_changed {
                     return;
                 }
                 let _span = benchmark::parameter_overlay::ui_span("ui.viewport_layout_sync");
@@ -284,11 +281,7 @@ impl ViewportSurface {
                                         &list,
                                         bounds.origin,
                                         crate::canvas_overlay::FallbackOptions {
-                                            layer_quads:
-                                                benchmark::parameter_overlay::layer_markers(),
-                                            batch_lines: benchmark::batch_mesh_edges(),
-                                            tessellated_edges:
-                                                benchmark::parameter_overlay::tessellated_edges(),
+                                            batch_lines: crate::canvas_overlay::batch_mesh_edges(),
                                         },
                                         window,
                                     );

@@ -785,7 +785,7 @@ fn full_canvas_native_matches_shared_fallback_and_legacy_deformer_styles() -> an
                     p
                 };
                 let mut shared = painter();
-                canvas_overlay::paint_prepared(&list, origin, true, &mut shared);
+                canvas_overlay::paint_prepared(&list, origin, &mut shared);
                 shared.scene.finish();
                 let mut legacy = painter();
                 mesh_edges::paint_edges(&overlay.lines, origin, |path| {
@@ -942,7 +942,7 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
                 std::hint::black_box(&old.scene);
                 let start = Instant::now();
                 let mut shared = painter();
-                canvas_overlay::paint_prepared(&list, point(px(0.), px(0.)), true, &mut shared);
+                canvas_overlay::paint_prepared(&list, point(px(0.), px(0.)), &mut shared);
                 shared.scene.finish();
                 let b = start.elapsed().as_secs_f64() * 1e6;
                 std::hint::black_box(&shared.scene);

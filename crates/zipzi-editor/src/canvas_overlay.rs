@@ -13,6 +13,34 @@ pub(crate) mod reference;
 #[path = "canvas_overlay/tests.rs"]
 mod tests;
 
+struct OverlayDiagnostics {
+    native: bool,
+    batch_edges: bool,
+    hide_edges: bool,
+}
+
+static DIAGNOSTICS: std::sync::LazyLock<OverlayDiagnostics> = std::sync::LazyLock::new(|| {
+    let batch = std::env::var_os("ZIPZI_TRACE_BATCH_MESH_EDGES");
+    OverlayDiagnostics {
+        native: batch.is_none(),
+        batch_edges: batch.as_deref() != Some(std::ffi::OsStr::new("0")),
+        hide_edges: std::env::var_os("ZIPZI_TRACE_HIDE_MESH_EDGES").as_deref()
+            == Some(std::ffi::OsStr::new("1")),
+    }
+});
+
+pub(crate) fn native_canvas_overlay() -> bool {
+    DIAGNOSTICS.native
+}
+
+pub(crate) fn batch_mesh_edges() -> bool {
+    DIAGNOSTICS.batch_edges
+}
+
+pub(crate) fn hide_mesh_edges() -> bool {
+    DIAGNOSTICS.hide_edges
+}
+
 /// The native regression tests paint these same primitives into a headless scene.
 pub(crate) trait Painter {
     fn paint_quad(&mut self, quad: gpui_kit::PaintQuad);
@@ -114,32 +142,17 @@ impl Palette {
 pub(crate) fn paint_prepared<P: Painter>(
     list: &zipzi_editor_render::canvas_overlay::CanvasDrawList,
     origin: Point<Pixels>,
-    layer_quads: bool,
     window: &mut P,
 ) {
-    paint_prepared_with_options(
-        list,
-        origin,
-        FallbackOptions {
-            layer_quads,
-            ..Default::default()
-        },
-        window,
-    );
+    paint_prepared_with_options(list, origin, FallbackOptions::default(), window);
 }
 
 pub(crate) struct FallbackOptions {
-    pub layer_quads: bool,
     pub batch_lines: bool,
-    pub tessellated_edges: bool,
 }
 impl Default for FallbackOptions {
     fn default() -> Self {
-        Self {
-            layer_quads: true,
-            batch_lines: true,
-            tessellated_edges: false,
-        }
+        Self { batch_lines: true }
     }
 }
 fn rgba_components(color: Hsla) -> [f32; 4] {
@@ -191,19 +204,15 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                         );
                     }
                 };
-                if options.layer_quads {
-                    let bounds = run
-                        .iter()
-                        .map(|p| {
-                            let [a, b, c, d] = p.bounds();
-                            Bounds::from_corners(point_at(a, b), point_at(c, d))
-                        })
-                        .reduce(|a, b| a.union(&b))
-                        .unwrap();
-                    window.quad_layer(bounds, draw);
-                } else {
-                    draw(window);
-                }
+                let bounds = run
+                    .iter()
+                    .map(|p| {
+                        let [a, b, c, d] = p.bounds();
+                        Bounds::from_corners(point_at(a, b), point_at(c, d))
+                    })
+                    .reduce(|a, b| a.union(&b))
+                    .unwrap();
+                window.quad_layer(bounds, draw);
             }
             K::Line => {
                 let edges: Vec<_> = run
@@ -225,8 +234,6 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                             &mut paint,
                         );
                     }
-                } else if options.tessellated_edges {
-                    mesh_edges::paint_edges_with_width_tessellated(&edges, origin, width, paint);
                 } else {
                     mesh_edges::paint_edges_with_width(&edges, origin, width, paint);
                 }

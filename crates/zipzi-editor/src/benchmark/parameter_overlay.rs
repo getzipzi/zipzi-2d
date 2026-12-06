@@ -7,15 +7,8 @@ struct Options {
     selection: String,
     input: String,
     track_runtime_id: Option<String>,
-    viewport_style: String,
     paint: String,
     detail: bool,
-    eager_canvas: bool,
-    uncached_creation_menus: bool,
-    unlayered_markers: bool,
-    tessellated_edges: bool,
-    legacy_edge_bounds: bool,
-    eager_viewport_layout: bool,
 }
 static OPTIONS: OnceLock<Options> = OnceLock::new();
 static INITIAL_HISTORY: OnceLock<(usize, usize)> = OnceLock::new();
@@ -24,11 +17,6 @@ static TRACK_PARAMETER: OnceLock<String> = OnceLock::new();
 
 pub(super) fn init(automatic: bool) -> anyhow::Result<()> {
     let selection = std::env::var("ZIPZI_BENCH_SELECTION").unwrap_or("first".into());
-    let viewport_style = std::env::var("ZIPZI_BENCH_VIEWPORT_STYLE").unwrap_or("modeling".into());
-    ensure!(
-        ["modeling", "animation"].contains(&viewport_style.as_str()),
-        "invalid benchmark viewport style"
-    );
     let input = std::env::var("ZIPZI_BENCH_PARAMETER_INPUT").unwrap_or("track".into());
     let track_runtime_id = std::env::var("ZIPZI_BENCH_PARAMETER_RUNTIME_ID").ok();
     ensure!(
@@ -41,15 +29,6 @@ pub(super) fn init(automatic: bool) -> anyhow::Result<()> {
     );
     let paint = std::env::var("ZIPZI_BENCH_OVERLAY_PAINT").unwrap_or("all".into());
     let detail = std::env::var("ZIPZI_BENCH_OVERLAY_DETAIL").is_ok_and(|v| v == "1");
-    let eager_canvas = std::env::var("ZIPZI_BENCH_EAGER_CANVAS").is_ok_and(|v| v == "1");
-    let uncached_creation_menus =
-        std::env::var("ZIPZI_BENCH_UNCACHED_CREATION_MENUS").is_ok_and(|v| v == "1");
-    let unlayered_markers = std::env::var("ZIPZI_BENCH_UNLAYERED_MARKERS").is_ok_and(|v| v == "1");
-    let legacy_edge_bounds =
-        std::env::var("ZIPZI_BENCH_LEGACY_EDGE_BOUNDS").is_ok_and(|v| v == "1");
-    let tessellated_edges = std::env::var("ZIPZI_BENCH_TESSELLATED_EDGES").is_ok_and(|v| v == "1");
-    let eager_viewport_layout =
-        std::env::var("ZIPZI_BENCH_EAGER_VIEWPORT_LAYOUT").is_ok_and(|v| v == "1");
     ensure!(
         ["first", "none", "all"].contains(&selection.as_str()),
         "invalid benchmark selection"
@@ -65,16 +44,9 @@ pub(super) fn init(automatic: bool) -> anyhow::Result<()> {
     ensure!(
         input == "track"
             && track_runtime_id.is_none()
-            && viewport_style == "modeling"
             && selection == "first"
             && paint == "all"
             && !detail
-            && !eager_canvas
-            && !uncached_creation_menus
-            && !unlayered_markers
-            && !tessellated_edges
-            && !legacy_edge_bounds
-            && !eager_viewport_layout
             || automatic && std::env::var("ZIPZI_BENCH_PARAMETERS").is_ok_and(|v| v == "1"),
         "overlay diagnostics require automatic parameter workload"
     );
@@ -82,39 +54,19 @@ pub(super) fn init(automatic: bool) -> anyhow::Result<()> {
         selection,
         input,
         track_runtime_id,
-        viewport_style,
         paint,
         detail,
-        eager_canvas,
-        uncached_creation_menus,
-        unlayered_markers,
-        tessellated_edges,
-        legacy_edge_bounds,
-        eager_viewport_layout,
     });
-    mesh_edges::configure_legacy_bounds(OPTIONS.get().is_some_and(|o| o.legacy_edge_bounds));
     Ok(())
 }
 
 pub(super) fn metadata() -> serde_json::Value {
     OPTIONS.get().map_or(serde_json::Value::Null, |o| {
         serde_json::json!({
-            "selection": o.selection, "input": o.input, "viewport_style": o.viewport_style, "paint": o.paint, "detail": o.detail,
+            "selection": o.selection, "input": o.input, "paint": o.paint, "detail": o.detail,
             "track_runtime_id": o.track_runtime_id,
-            "eager_canvas": o.eager_canvas, "uncached_creation_menus": o.uncached_creation_menus,
-            "unlayered_markers": o.unlayered_markers,
-            "tessellated_edges": o.tessellated_edges,
-            "legacy_edge_bounds": o.legacy_edge_bounds,
-            "eager_viewport_layout": o.eager_viewport_layout,
         })
     })
-}
-
-/// Keep Modeling frame provenance and parameter input, using Animation's presentation.
-pub(crate) fn animation_viewport_style() -> bool {
-    OPTIONS
-        .get()
-        .is_some_and(|o| o.viewport_style == "animation")
 }
 
 pub(crate) fn parameter_input() -> &'static str {
@@ -123,25 +75,6 @@ pub(crate) fn parameter_input() -> &'static str {
 
 pub(crate) fn track_parameter() -> Option<&'static str> {
     TRACK_PARAMETER.get().map(String::as_str)
-}
-
-pub(crate) fn eager_canvas() -> bool {
-    OPTIONS.get().is_some_and(|o| o.eager_canvas)
-}
-
-pub(crate) fn layer_markers() -> bool {
-    !OPTIONS.get().is_some_and(|o| o.unlayered_markers)
-}
-
-pub(crate) fn eager_viewport_layout() -> bool {
-    OPTIONS.get().is_some_and(|o| o.eager_viewport_layout)
-}
-
-pub(crate) fn tessellated_edges() -> bool {
-    OPTIONS.get().is_some_and(|o| o.tessellated_edges)
-}
-pub(crate) fn uncached_creation_menus() -> bool {
-    OPTIONS.get().is_some_and(|o| o.uncached_creation_menus)
 }
 
 pub(super) fn prepare(
