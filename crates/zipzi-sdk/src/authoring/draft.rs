@@ -57,8 +57,8 @@ impl Draft {
                 sequence: 0,
             },
             workspace: Some((snapshot.document().builder(), snapshot.resources().clone())),
+            snapshot: std::sync::OnceLock::from(snapshot.clone()),
             baseline: snapshot,
-            snapshot: std::sync::OnceLock::new(),
         }
     }
     pub fn source(&self) -> DraftSource {

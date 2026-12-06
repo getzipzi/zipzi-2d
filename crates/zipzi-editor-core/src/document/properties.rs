@@ -800,7 +800,7 @@ impl Document {
                     .clone();
                 old.name == next.name && old.runtime_id == next.runtime_id
             });
-        let previous_revision = self.projection_revision;
+        let input = self.published_at(edit.base_version());
         let before = self.session.document();
         let receipt = edit.commit_to(&mut self.session)?;
         if matches!(
@@ -840,8 +840,16 @@ impl Document {
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
             self.pristine_blank = None;
             self.invalidate_projection(!preserves_structure);
-            if preserves_structure {
-                self.refresh_property_index(previous_revision, object, patch.affects_draw_groups());
+            if preserves_structure
+                && let Some(input) = input
+                && let Some(after) = self.published_at(receipt.version)
+            {
+                self.refresh_property_index(
+                    input.snapshot.content_id(),
+                    &after,
+                    object,
+                    patch.affects_draw_groups(),
+                );
             }
             if object.kind == ObjectKind::Parameter {
                 self.reconcile_parameter_preview()?;
@@ -852,25 +860,14 @@ impl Document {
         Ok(())
     }
 
-    pub(super) fn advance_object_index_revision(&self, previous_revision: u64) {
-        let mut cache = self.object_index.lock().unwrap();
-        if let Some((revision, _)) = cache.as_mut() {
-            if *revision == previous_revision {
-                *revision = self.projection_revision;
-            }
-        }
-    }
-
     pub(super) fn refresh_property_index(
         &self,
-        previous_revision: u64,
+        before: impl Into<super::view::IndexInput>,
+        after: &zipzi_sdk::SourcedSnapshot,
         object: &ObjectRef,
         draw_groups_changed: bool,
     ) {
-        let mut cache = self.object_index.lock().unwrap();
-        if let Some((revision, index)) = cache.as_mut()
-            && *revision == previous_revision
-        {
+        self.update_object_index(before, after, |index, model| {
             let previous =
                 matches!(object.kind, ObjectKind::Mesh | ObjectKind::Slot).then(|| index.clone());
             if {
@@ -880,20 +877,18 @@ impl Document {
                 } else {
                     "editor.object_index_unique"
                 });
-                Arc::make_mut(index).refresh_property_preview(
-                    &self.model(),
-                    object,
-                    draw_groups_changed,
-                )
+                Arc::make_mut(index).refresh_property_preview(model, object, draw_groups_changed)
             } {
-                *revision = self.projection_revision;
                 if let Some(previous) = previous
                     && previous.name(object) == index.name(object)
                 {
-                    self.retain_hierarchy_trees(&previous, index);
+                    self.projections.retain_hierarchy_trees(&previous, index);
                 }
+                true
+            } else {
+                false
             }
-        }
+        });
     }
 }
 

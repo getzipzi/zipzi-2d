@@ -29,8 +29,7 @@ impl Document {
         Ok(PoseAuthoringCapabilities {
             domain: self.model().pose_capabilities(&object.id)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }

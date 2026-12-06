@@ -1,12 +1,15 @@
 //! Shared editor visibility and protection policy for trees, canvas, and tools.
-use super::Document;
+use super::{Document, DocumentView};
 use crate::{ObjectKind as K, ObjectRef};
 use anyhow::{Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
-use zipzi_core::document::ObjectEditorState;
+use zipzi_core::{
+    document::{EditorState, ObjectEditorState},
+    state::{ContentId, DocumentState},
+};
 
 /// One resolved editor state for every scene object. Only `explicit` is persisted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -97,11 +100,14 @@ impl ObjectStateLayout {
                 }
             },
         );
+        let mut visited = vec![usize::MAX; count];
         layout.part_ancestors = (0..count)
             .map(|slot| {
                 let mut parts = Vec::new();
                 let mut parent = layout.part_owners[slot];
-                while let Some(part) = parent {
+                visited[slot] = slot;
+                while let Some(part) = parent.filter(|part| visited[*part] != slot) {
+                    visited[part] = slot;
                     parts.push(part);
                     parent = layout.part_owners[part];
                 }
@@ -119,7 +125,11 @@ impl ObjectStateLayout {
             .filter(|&slot| self.objects[slot] == *object)
     }
 
-    fn visit_descendants(edges: &[Vec<usize>], root: usize, mut visit: impl FnMut(usize)) {
+    fn visit_descendants(
+        edges: &[Vec<usize>],
+        root: usize,
+        mut visit: impl FnMut(usize) -> std::ops::ControlFlow<()>,
+    ) {
         if edges[root].is_empty() {
             return;
         }
@@ -129,7 +139,9 @@ impl ObjectStateLayout {
             for &child in &edges[parent] {
                 // A drawable can be below a bone through both its Slot and its space parent.
                 if seen.insert(child) {
-                    visit(child);
+                    if visit(child).is_break() {
+                        return;
+                    }
                     remaining.push(child);
                 }
             }
@@ -253,7 +265,7 @@ impl ObjectStateIndex {
                 && (target == source
                     || !matches!(layout.objects[target].kind, K::Mesh | K::Offscreen))
             {
-                return;
+                return std::ops::ControlFlow::Continue(());
             }
             #[cfg(feature = "bench-instrumentation")]
             zipzi_core::benchmark::count("editor.object_state_rows_updated", 1);
@@ -264,30 +276,83 @@ impl ObjectStateIndex {
             if let Some(hidden) = hidden {
                 layout.set_restriction(&mut state.hidden_by, target, source, hidden);
             }
+            std::ops::ControlFlow::Continue(())
         });
     }
 }
 
+pub(super) struct CachedObjectStates {
+    capture: u64,
+    layout: ContentId,
+    editor: Arc<EditorState>,
+    index: Arc<ObjectStateIndex>,
+}
+
+fn refresh_explicit_states(
+    index: &mut Arc<ObjectStateIndex>,
+    before: &EditorState,
+    after: &EditorState,
+) {
+    for (id, &flags) in &after.objects {
+        if before.objects.get(id) != Some(&flags) {
+            Arc::make_mut(index).update(id, flags);
+        }
+    }
+    for id in before.objects.keys() {
+        if !after.objects.contains_key(id) {
+            Arc::make_mut(index).update(id, ObjectEditorState::default());
+        }
+    }
+}
+
+pub(super) fn read_object_states(
+    model: &DocumentState,
+    capture: u64,
+    cache: &Mutex<Option<CachedObjectStates>>,
+) -> Arc<ObjectStateIndex> {
+    let layout = model.scene_lock_layout_id();
+    let editor = model.editor_state_handle();
+    let mut cache = cache.lock().unwrap();
+    if let Some(cached) = cache.as_mut() {
+        if cached.layout == layout && Arc::ptr_eq(&cached.editor, &editor) {
+            cached.capture = cached.capture.max(capture);
+            return cached.index.clone();
+        }
+        if cached.layout == layout {
+            if capture < cached.capture {
+                let mut index = cached.index.clone();
+                refresh_explicit_states(&mut index, &cached.editor, &editor);
+                return index;
+            }
+            refresh_explicit_states(&mut cached.index, &cached.editor, &editor);
+            cached.capture = capture;
+            cached.editor = editor;
+            return cached.index.clone();
+        }
+        if capture < cached.capture {
+            return Arc::new(ObjectStateIndex::build(model));
+        }
+    }
+    let index = Arc::new(ObjectStateIndex::build(model));
+    *cache = Some(CachedObjectStates {
+        capture,
+        layout,
+        editor,
+        index: index.clone(),
+    });
+    index
+}
+
 impl Document {
     pub fn object_state_index(&self) -> Arc<ObjectStateIndex> {
-        // Pending geometry gestures never change lock membership or hierarchy.
-        let revision = self.session.version().revision;
-        let mut cache = self.object_state_index.lock().unwrap();
-        if cache.as_ref().is_none_or(|(r, _)| *r != revision) {
-            *cache = Some((
-                revision,
-                Arc::new(ObjectStateIndex::build(&self.session.document())),
-            ));
-        }
-        cache.as_ref().unwrap().1.clone()
+        self.view().object_state_index()
     }
     pub fn object_state(&self, object: &ObjectRef) -> ObjectState {
         self.object_state_index().state(object).clone()
     }
     /// Explicit lock IDs in stable order. Inherited locks also depend on the hierarchy.
     pub fn locked_object_ids(&self) -> Vec<String> {
-        self.session
-            .document()
+        self.model()
             .editor_state()
             .objects
             .iter()
@@ -296,36 +361,30 @@ impl Document {
             .collect()
     }
     pub fn ensure_editable(&self, objects: &[ObjectRef]) -> Result<()> {
-        let locks = self.object_state_index();
-        for object in objects {
-            let target = if object.kind.is_binding() {
-                self.object_index()
-                    .binding(object)
-                    .map(|b| b.target.clone())
-                    .unwrap_or_else(|| object.clone())
-            } else {
-                object.clone()
-            };
-            ensure!(
-                !locks.is_locked(&target),
-                "Object is locked: {}",
-                self.object_index().name(&target)
-            );
-        }
-        Ok(())
+        let view = self.view();
+        view.ensure_objects_editable(&view.object_state_index(), objects)
     }
     pub(crate) fn ensure_tree_editable(&self, object: &ObjectRef, deformer: bool) -> Result<()> {
-        self.ensure_editable(std::slice::from_ref(object))?;
+        let view = self.view();
+        let locks = view.object_state_index();
+        view.ensure_objects_editable(&locks, std::slice::from_ref(object))?;
         // Reordering a deformer does not edit the objects it deforms.
         if deformer {
             return Ok(());
         }
-        let locks = self.object_state_index();
         if let Some(part) = locks.layout.slot(object) {
-            for (slot, ancestors) in locks.layout.part_ancestors.iter().enumerate() {
-                if ancestors.contains(&part) {
-                    self.ensure_editable(std::slice::from_ref(&locks.layout.objects[slot]))?;
+            use std::ops::ControlFlow;
+            let mut locked = None;
+            ObjectStateLayout::visit_descendants(&locks.layout.part_children, part, |slot| {
+                if locks.states[slot].locked() {
+                    locked = Some(&locks.layout.objects[slot]);
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
                 }
+            });
+            if let Some(locked) = locked {
+                anyhow::bail!("Object is locked: {}", view.object_index().name(locked));
             }
         }
         Ok(())
@@ -340,8 +399,8 @@ impl Document {
         self.edit_object_state(objects, StateEdit::Locked(locked))
     }
     fn edit_object_state(&mut self, objects: &[ObjectRef], change: StateEdit) -> Result<()> {
-        let index = self.object_state_index();
         ensure!(!objects.is_empty(), "Select an object first");
+        let index = self.object_state_index();
         for object in objects {
             ensure!(
                 index.contains(object),
@@ -354,8 +413,11 @@ impl Document {
             StateEdit::Locked(_) => self.cancel_edit(),
             StateEdit::Hidden(_) => self.finish_edit()?,
         }
-        let previous = self.session.version().revision;
-        let mut state = self.model().editor_state().clone();
+        let view = self.view();
+        let zipzi_sdk::QuerySource::Published(version) = view.source() else {
+            unreachable!("editor state edit settles the active candidate");
+        };
+        let mut state = view.model().editor_state().clone();
         for object in objects {
             let flags = state.objects.entry(object.id.clone()).or_default();
             match change {
@@ -369,48 +431,21 @@ impl Document {
             StateEdit::Hidden(true) => "Hide in editor",
             StateEdit::Hidden(false) => "Show in editor",
         };
-        let (_, receipt) = self
-            .session
-            .edit(label, None, |edit| edit.replace_editor_state(state))?;
+        let (_, receipt) = self.session.edit(label, Some(version), |edit| {
+            edit.replace_editor_state(state)
+        })?;
         self.session.acknowledge_receipts();
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
-            self.refresh_object_states(previous, objects.iter().map(|object| object.id.as_str()));
             self.invalidate_editor_state_projection();
             self.pristine_blank = None;
         }
         Ok(())
     }
 
-    pub(super) fn refresh_object_states<'a>(
-        &mut self,
-        previous: u64,
-        objects: impl Iterator<Item = &'a str>,
-    ) {
-        let revision = self.session.version().revision;
-        if let Some((cached, index)) = self.object_state_index.get_mut().unwrap().as_mut()
-            && *cached == previous
-        {
-            let model = self.session.document();
-            let index = Arc::make_mut(index);
-            for id in objects {
-                index.update(id, model.editor_state().get(id));
-            }
-            *cached = revision;
-        }
-    }
-
     pub(crate) fn invalidate_editor_state_projection(&mut self) {
-        let previous = self.projection_revision;
         let animation_revision = self.animation_input_revision;
         self.invalidate_projection(false);
         self.animation_input_revision = animation_revision;
-        // ObjectIndex contains authoring data and relationships, not editor
-        // visibility or locks. Keep it shared while the state/tree revisions advance.
-        if let Some((revision, _)) = self.object_index.get_mut().unwrap().as_mut() {
-            if *revision == previous {
-                *revision = self.projection_revision;
-            }
-        }
     }
     pub fn select_canvas_objects(&mut self, objects: Vec<ObjectRef>) -> Result<()> {
         self.ensure_editable(&objects)?;
@@ -421,8 +456,105 @@ impl Document {
     }
 }
 
+impl DocumentView {
+    fn ensure_objects_editable(
+        &self,
+        locks: &ObjectStateIndex,
+        objects: &[ObjectRef],
+    ) -> Result<()> {
+        let index = objects
+            .iter()
+            .any(|object| object.kind.is_binding())
+            .then(|| self.object_index());
+        for object in objects {
+            let target = index
+                .as_ref()
+                .and_then(|index| index.binding(object))
+                .map_or(object, |binding| &binding.target);
+            ensure!(
+                !locks.is_locked(target),
+                "Object is locked: {}",
+                self.object_index().name(target)
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy)]
 enum StateEdit {
     Hidden(bool),
     Locked(bool),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn object_state_cache_reuses_scene_layout_across_editor_and_model_edits() -> Result<()> {
+        let mut doc = Document::new_blank()?;
+        let part = ObjectRef::new(K::Part, uuid::Uuid::new_v4().to_string());
+        doc.session.edit("Part fixture", None, |edit| {
+            crate::test_sdk::insert_fixture_part(
+                edit,
+                zipzi_core::Part {
+                    id: part.id.clone(),
+                    ..Default::default()
+                },
+            )
+        })?;
+        let baseline = doc.object_state_index();
+        assert!(baseline.contains(&part));
+
+        let document = ObjectRef::new(K::Document, doc.model().id());
+        doc.set_object_property(&document, "export_settings.padding_pixels", json!(200.))?;
+        assert!(Arc::ptr_eq(&baseline, &doc.object_state_index()));
+
+        let path = crate::property::display_color::PATH;
+        let patch = doc.object_property_patch(&part, path, &json!([18, 99, 240]))?;
+        let serial = doc.begin_property_edit(&part, &patch)?;
+        doc.update_property_edit(&part, serial, &patch)?;
+        let candidate = doc.view();
+        let colored = candidate.object_state_index();
+        assert!(Arc::ptr_eq(&baseline.layout, &colored.layout));
+        assert_eq!(
+            colored.state(&part).explicit.display_color,
+            Some([18, 99, 240])
+        );
+        assert_eq!(baseline.state(&part).explicit.display_color, None);
+        doc.finish_edit()?;
+        assert!(Arc::ptr_eq(&colored, &doc.object_state_index()));
+        doc.undo()?;
+        let restored = doc.object_state_index();
+        assert!(Arc::ptr_eq(&baseline.layout, &restored.layout));
+        assert_eq!(restored.state(&part).explicit.display_color, None);
+        let old_view = candidate.object_state_index();
+        assert!(Arc::ptr_eq(&baseline.layout, &old_view.layout));
+        assert_eq!(
+            old_view.state(&part).explicit.display_color,
+            Some([18, 99, 240])
+        );
+        doc.redo()?;
+        assert!(Arc::ptr_eq(
+            &baseline.layout,
+            &doc.object_state_index().layout
+        ));
+
+        let another = ObjectRef::new(K::Part, uuid::Uuid::new_v4().to_string());
+        doc.session.edit("Add part fixture", None, |edit| {
+            crate::test_sdk::insert_fixture_part(
+                edit,
+                zipzi_core::Part {
+                    id: another.id.clone(),
+                    ..Default::default()
+                },
+            )
+        })?;
+        let expanded = doc.object_state_index();
+        assert!(expanded.contains(&another));
+        assert!(!Arc::ptr_eq(&baseline.layout, &expanded.layout));
+        Ok(())
+    }
 }

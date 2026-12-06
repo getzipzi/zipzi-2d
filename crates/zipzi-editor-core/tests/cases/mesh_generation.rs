@@ -298,9 +298,20 @@ fn manual_mesh_drag_keeps_last_valid_candidate_and_undo_cancels_gesture() -> any
         },
     )?;
     assert!(editor.document().unwrap().has_pending_edit());
+    let candidate = editor.document().unwrap().view();
+    assert!(matches!(
+        candidate.source(),
+        zipzi_sdk::QuerySource::Draft(_)
+    ));
+    let candidate_content = candidate.model().content_id();
     editor.dispatch(editor.command(CommandId::Undo))?;
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     assert!(!editor.document().unwrap().has_pending_edit());
+    assert_ne!(
+        editor.document().unwrap().view().model().content_id(),
+        candidate_content
+    );
+    assert_eq!(candidate.model().content_id(), candidate_content);
     editor.dispatch(editor.command(CommandId::CancelGesture))?;
     assert!(!editor.manual_active());
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
@@ -2229,6 +2240,16 @@ fn viewport_generation_candidate_is_disposable_and_applies_once() -> anyhow::Res
     let n = plan.geometry().vertex_ids.len();
     assert!(n > 4);
     doc.preview_mesh_generation(&plan)?;
+    let candidate = doc.view();
+    assert!(matches!(
+        candidate.source(),
+        zipzi_sdk::QuerySource::Draft(_)
+    ));
+    assert_eq!(candidate.layers()[0].vertices, n);
+    assert_eq!(
+        candidate.object_index().get(&mesh()).unwrap().properties["vertices"],
+        n
+    );
     assert!(source.is_current(&doc));
     assert_eq!(doc.history_lengths(), (0, 0));
     let snapshot = doc.snapshot()?;
@@ -2241,6 +2262,7 @@ fn viewport_generation_candidate_is_disposable_and_applies_once() -> anyhow::Res
     assert_eq!(drawable.positions.len(), n);
     assert!(doc.clear_mesh_generation_preview());
     assert_eq!(doc.layers()[0].vertices, 4);
+    assert_eq!(candidate.layers()[0].vertices, n);
     doc.preview_mesh_generation(&plan)?;
     doc.finish_edit()?;
     assert_eq!(

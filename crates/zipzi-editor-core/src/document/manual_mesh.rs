@@ -209,9 +209,9 @@ impl Document {
         operation: ManualMeshOperation,
     ) -> Result<bool> {
         self.validate_manual_target(target)?;
-        if self.manual_pending.is_none() {
+        if self.manual_gesture().is_none() {
             self.finish_edit()?;
-            self.manual_pending = Some(ManualPending {
+            self.active_candidate = Some(ActiveCandidate::ManualMesh(ManualPending {
                 edit: self
                     .session
                     .begin_draft(
@@ -224,22 +224,27 @@ impl Document {
                     .interactive()?,
                 preview: PreviewState::default(),
                 changed: false,
-            });
+            }));
         }
         let before = self.model();
         let result = self
-            .manual_pending
+            .active_candidate
             .as_mut()
+            .and_then(ActiveCandidate::manual_mut)
             .unwrap()
             .edit
             .apply_manual_mesh(&target.object.id, operation);
         if let Err(error) = result {
-            if self.manual_pending.as_ref().is_some_and(|p| !p.changed) {
-                self.manual_pending.take();
+            if self.manual_gesture().is_some_and(|p| !p.changed) {
+                self.take_manual_gesture();
             }
             return Err(error.into());
         }
-        let pending = self.manual_pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::manual_mut)
+            .unwrap();
         pending.changed = true;
         self.publish_manual_mesh_projection(&before, std::slice::from_ref(&target.object));
         Ok(true)
@@ -253,19 +258,19 @@ impl Document {
         for (target, _) in &operations {
             self.validate_manual_target(target)?;
         }
-        if self.manual_pending.is_none() {
+        if self.manual_gesture().is_none() {
             self.finish_edit()?;
             let zipzi_sdk::QuerySource::Published(version) = operations[0].0.source else {
                 anyhow::bail!("Mesh Edit requires a published source");
             };
-            self.manual_pending = Some(ManualPending {
+            self.active_candidate = Some(ActiveCandidate::ManualMesh(ManualPending {
                 edit: self
                     .session
                     .begin_draft("Mesh Edit", Some(version))?
                     .interactive()?,
                 preview: PreviewState::default(),
                 changed: false,
-            });
+            }));
         }
         let objects: Vec<_> = operations
             .iter()
@@ -277,18 +282,23 @@ impl Document {
             .collect();
         let before = self.model();
         let result = self
-            .manual_pending
+            .active_candidate
             .as_mut()
+            .and_then(ActiveCandidate::manual_mut)
             .unwrap()
             .edit
             .apply_manual_mesh_batch(operations);
         if let Err(error) = result {
-            if self.manual_pending.as_ref().is_some_and(|p| !p.changed) {
-                self.manual_pending.take();
+            if self.manual_gesture().is_some_and(|p| !p.changed) {
+                self.take_manual_gesture();
             }
             return Err(error.into());
         }
-        self.manual_pending.as_mut().unwrap().changed = true;
+        self.active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::manual_mut)
+            .unwrap()
+            .changed = true;
         self.publish_manual_mesh_projection(&before, &objects);
         Ok(true)
     }
@@ -298,43 +308,42 @@ impl Document {
         before: &zipzi_core::state::DocumentState,
         objects: &[crate::ObjectRef],
     ) {
-        let previous_revision = self.projection_revision;
         self.invalidate_projection(false);
-        let changed = {
-            let model = self.model();
-            let mut cache = self.object_index.lock().unwrap();
-            if let Some((revision, index)) = cache.as_mut().filter(|(r, _)| *r == previous_revision)
-            {
-                let refreshed = objects.iter().all(|object| {
-                    let mesh = model.mesh(&object.id).unwrap();
-                    let old = before.mesh(&object.id).expect("validated manual mesh");
-                    let same_bones = match (&old.skinning, &mesh.skinning) {
-                        (None, None) => true,
-                        (Some(a), Some(b)) => {
-                            std::sync::Arc::ptr_eq(a, b)
-                                || a.referenced_bones() == b.referenced_bones()
-                        }
-                        _ => false,
-                    };
-                    if !same_bones {
-                        return false;
+        let Some(after) = self
+            .manual_gesture()
+            .and_then(|pending| pending.edit.read_snapshot().ok())
+        else {
+            return;
+        };
+        self.update_object_index(before.content_id(), &after, |index, model| {
+            objects.iter().all(|object| {
+                let mesh = model.mesh(&object.id).unwrap();
+                let old = before.mesh(&object.id).expect("validated manual mesh");
+                let same_bones = match (&old.skinning, &mesh.skinning) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => {
+                        std::sync::Arc::ptr_eq(a, b) || a.referenced_bones() == b.referenced_bones()
                     }
-                    let unchanged = index.get(object).is_some_and(|object| {
-                        object.properties["vertices"].as_u64() == Some(mesh.vertex_ids.len() as u64)
-                            && object.properties["triangles"].as_u64()
-                                == Some(mesh.triangles.len() as u64)
-                    });
-                    unchanged
-                        || std::sync::Arc::make_mut(index).refresh_mesh_geometry_counts(
-                            object,
-                            mesh.vertex_ids.len(),
-                            mesh.triangles.len(),
-                        )
-                });
-                if refreshed {
-                    *revision = self.projection_revision;
+                    _ => false,
+                };
+                if !same_bones {
+                    return false;
                 }
-            }
+                let unchanged = index.get(object).is_some_and(|object| {
+                    object.properties["vertices"].as_u64() == Some(mesh.vertex_ids.len() as u64)
+                        && object.properties["triangles"].as_u64()
+                            == Some(mesh.triangles.len() as u64)
+                });
+                unchanged
+                    || std::sync::Arc::make_mut(index).refresh_mesh_geometry_counts(
+                        object,
+                        mesh.vertex_ids.len(),
+                        mesh.triangles.len(),
+                    )
+            })
+        });
+        let changed = {
+            let model = after.snapshot.document();
             let topology = self.canvas_topology.lock().unwrap();
             objects
                 .iter()
@@ -356,11 +365,11 @@ impl Document {
     }
 
     pub(crate) fn has_manual_mesh_gesture(&self) -> bool {
-        self.manual_pending.is_some()
+        self.manual_gesture().is_some()
     }
 
     pub fn finish_manual_mesh_gesture(&mut self) -> Result<()> {
-        let Some(mut pending) = self.manual_pending.take() else {
+        let Some(mut pending) = self.take_manual_gesture() else {
             return Ok(());
         };
         if pending.changed {
@@ -368,7 +377,7 @@ impl Document {
                 Ok(receipt) => receipt,
                 Err(error) => {
                     if pending.edit.is_active() {
-                        self.manual_pending = Some(pending);
+                        self.active_candidate = Some(ActiveCandidate::ManualMesh(pending));
                     } else {
                         self.invalidate_projection(false);
                     }
@@ -385,7 +394,7 @@ impl Document {
     }
 
     pub fn cancel_manual_mesh_gesture(&mut self) -> bool {
-        let Some(pending) = self.manual_pending.take() else {
+        let Some(pending) = self.take_manual_gesture() else {
             return false;
         };
         if pending.changed {

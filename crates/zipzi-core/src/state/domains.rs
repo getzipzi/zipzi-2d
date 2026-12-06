@@ -195,6 +195,9 @@ impl DocumentState {
     pub fn editor_state(&self) -> &EditorState {
         &self.content.editor_state
     }
+    pub fn editor_state_handle(&self) -> Arc<EditorState> {
+        self.content.editor_state.clone()
+    }
     pub fn motion_groups(&self) -> &Vec<MotionGroup> {
         &self.content.motion_groups
     }

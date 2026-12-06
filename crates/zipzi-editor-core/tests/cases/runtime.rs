@@ -1,5 +1,5 @@
 use zipzi_core::{Canvas, Vec2};
-use zipzi_editor_core::HostedDocument;
+use zipzi_editor_core::{DocumentView, HostedDocument, ObjectKind, ObjectRef};
 use zipzi_runtime::Runtime;
 use zipzi_sdk::AuthoringSession;
 
@@ -137,6 +137,15 @@ fn history(host: &RuntimeHost, session: SessionKey) -> (usize, usize) {
     (snapshot.history.undo_steps, snapshot.history.redo_steps)
 }
 
+fn assert_projection_padding(view: &DocumentView, padding: f32) {
+    let document = ObjectRef::new(ObjectKind::Document, view.model().id());
+    assert_eq!(view.export_settings().padding_pixels, padding);
+    assert_eq!(
+        view.object_index().get(&document).unwrap().properties["export_settings"]["padding_pixels"],
+        serde_json::json!(padding)
+    );
+}
+
 #[test]
 fn r2_external_publication_updates_projection_and_shares_editor_history_once() -> anyhow::Result<()>
 {
@@ -145,19 +154,30 @@ fn r2_external_publication_updates_projection_and_shares_editor_history_once() -
     let host = editor.runtime_host();
     let session = editor.document().unwrap().runtime_session_id();
     let agent = host.write().register_client()?;
+    let before = editor.document().unwrap().view();
+    assert_projection_padding(&before, 50.);
     resize(&host, agent, session, 200.);
+    let first = editor.document().unwrap().view();
+    resize(&host, agent, session, 250.);
+    let second = editor.document().unwrap().view();
+    assert_projection_padding(&second, 250.);
+    assert_projection_padding(&first, 200.);
+    assert_projection_padding(&before, 50.);
+
     assert!(editor.sync_runtime()?);
     assert_eq!(editor.inspection_context_token(), Some(inspection));
     assert_eq!(
         editor.document().unwrap().export_settings().padding_pixels,
-        200.
+        250.
     );
+    assert_projection_padding(&editor.document().unwrap().view(), 250.);
     let revision = editor.document().unwrap().properties_revision();
     assert!(!editor.sync_runtime()?);
     assert_eq!(editor.document().unwrap().properties_revision(), revision);
-    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
     editor.execute(EditorCommand::Undo)?;
-    assert_eq!(history(&host, session), (0, 1));
+    assert_eq!(history(&host, session), (1, 1));
+    assert_projection_padding(&editor.document().unwrap().view(), 200.);
     assert!(!editor.sync_runtime()?); // local receipt already reached its projection
     editor.execute(EditorCommand::Redo)?;
     assert_eq!(
@@ -168,8 +188,33 @@ fn r2_external_publication_updates_projection_and_shares_editor_history_once() -
             .setup()
             .export
             .padding_pixels,
-        200.
+        250.
     );
+    assert_projection_padding(&editor.document().unwrap().view(), 250.);
+    assert_projection_padding(&second, 250.);
+    assert_projection_padding(&before, 50.);
+    Ok(())
+}
+
+#[test]
+fn r2_external_publication_rebuilds_projection_after_a_receipt_gap() -> anyhow::Result<()> {
+    let host = RuntimeHost::from_runtime(Runtime::new(zipzi_runtime::RuntimeLimits {
+        events_per_session: 1,
+        ..Default::default()
+    }));
+    let mut editor = Editor::with_runtime(host.clone());
+    editor.new_document()?;
+    let document = editor.document().unwrap();
+    let before = document.view();
+    assert_projection_padding(&before, 50.);
+    let session = document.runtime_session_id();
+    let agent = host.write().register_client()?;
+    resize(&host, agent, session, 200.);
+    resize(&host, agent, session, 250.);
+    assert_projection_padding(&editor.document().unwrap().view(), 250.);
+    assert!(editor.sync_runtime()?);
+    assert_projection_padding(&editor.document().unwrap().view(), 250.);
+    assert_projection_padding(&before, 50.);
     Ok(())
 }
 

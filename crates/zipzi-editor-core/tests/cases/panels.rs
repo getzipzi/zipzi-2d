@@ -340,7 +340,8 @@ fn cancelled_candidates_never_reuse_stale_projection_content() -> anyhow::Result
     let (mut doc, _) = support::sample_document()?;
     let mesh = doc.context().selection.clone().unwrap();
     doc.preview_name("First candidate")?;
-    let first = doc.object_index();
+    let first_view = doc.view();
+    let first = first_view.object_index();
     assert_eq!(first.name(&mesh), "First candidate");
     doc.cancel_edit();
     doc.preview_name("Second candidate")?;
@@ -349,6 +350,26 @@ fn cancelled_candidates_never_reuse_stale_projection_content() -> anyhow::Result
     assert!(!Arc::ptr_eq(&first, &second));
     doc.cancel_edit();
     assert_eq!(doc.object_index().name(&mesh), "Diamond");
+    assert_eq!(first_view.layers()[0].name, "First candidate");
+    assert_eq!(first_view.object_index().name(&mesh), "First candidate");
+    let mesh_node = |view: &zipzi_editor_core::DocumentView| {
+        fn name(nodes: &[zipzi_editor_core::TreeNode], id: &str) -> Option<String> {
+            nodes.iter().find_map(|node| {
+                if node.id == id {
+                    Some(node.name.clone())
+                } else {
+                    name(&node.children, id)
+                }
+            })
+        }
+        name(
+            &view.structure_tree(zipzi_editor_core::HierarchyKind::Part),
+            &mesh.id,
+        )
+        .unwrap()
+    };
+    assert_eq!(mesh_node(&first_view), "First candidate");
+    assert_eq!(mesh_node(&doc.view()), "Diamond");
     Ok(())
 }
 

@@ -2,7 +2,7 @@ use super::*;
 
 impl Document {
     pub(crate) fn previews_mesh_render_properties(&self) -> bool {
-        self.pending.as_ref().is_some_and(|pending| {
+        self.gesture().is_some_and(|pending| {
             matches!(&pending.original, PendingOriginal::Properties(object, _, _)
                 if matches!(object.kind, ObjectKind::Mesh | ObjectKind::Slot))
                 && !pending.topology_changed
@@ -10,7 +10,7 @@ impl Document {
     }
 
     pub(crate) fn property_edit_serial(&self) -> Option<u64> {
-        self.pending.as_ref().and_then(|p| match p.kind {
+        self.gesture().and_then(|p| match p.kind {
             Gesture::Properties(serial) => Some(serial),
             _ => None,
         })
@@ -18,7 +18,7 @@ impl Document {
 
     pub(crate) fn property_edit_matches(&self, serial: u64, object: &ObjectRef) -> bool {
         self.property_edit_serial() == Some(serial)
-            && self.pending.as_ref().is_some_and(|pending| {
+            && self.gesture().is_some_and(|pending| {
                 let PendingOriginal::Properties(target, _, scope) = &pending.original else {
                     return false;
                 };
@@ -72,7 +72,7 @@ impl Document {
             };
         self.next_property_edit += 1;
         let serial = self.next_property_edit;
-        self.pending = Some(PendingEdit {
+        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind: Gesture::Properties(serial),
             original: PendingOriginal::Properties(object.clone(), original, patch.scope.clone()),
             edit: self
@@ -84,7 +84,7 @@ impl Document {
             topology_changed: !patch.preserves_structure(),
             draw_groups_changed: patch.affects_draw_groups(),
             property_write: patch.preview_write(),
-        });
+        }));
         Ok(serial)
     }
 
@@ -102,8 +102,7 @@ impl Document {
         );
         use crate::property::PropertyWrite;
         let write = self
-            .pending
-            .as_ref()
+            .gesture()
             .and_then(|p| p.property_write)
             .ok_or_else(|| anyhow!("Missing property preview strategy"))?;
         ensure!(
@@ -116,8 +115,12 @@ impl Document {
         } else {
             self.checked_payload(object, patch)?
         };
-        let previous_revision = self.projection_revision;
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
+        let before = pending.edit.read_snapshot()?.snapshot.content_id();
         if write == PropertyWrite::DisplayColor {
             let color = match payload {
                 PropertyPayload::DisplayColor(color) => Some(color),
@@ -133,7 +136,9 @@ impl Document {
                 Ok(())
             })?;
             pending.changed.take();
+            let after = pending.edit.read_snapshot()?;
             self.invalidate_editor_state_projection();
+            self.update_object_index(before, &after, |_, _| true);
             return Ok(());
         }
         match (write, payload) {
@@ -213,24 +218,24 @@ impl Document {
         let structure_changed = pending.topology_changed;
         let keyform_order_changed = pending.draw_groups_changed;
         let bone_keyform = pending.edits_bone_keyform_values();
+        let after = pending.edit.read_snapshot()?;
         if write == PropertyWrite::ExpressionEntry {
-            let owner = self
-                .session
+            let owner = &after
+                .snapshot
                 .document()
                 .expression_entry(&object.id)
                 .unwrap()
                 .0
-                .id
-                .clone();
+                .id;
             self.invalidate_expression_projection();
-            self.refresh_expression_index(previous_revision, &[owner]);
+            self.refresh_expression_index(before, &after, owner);
             return Ok(());
         }
         self.invalidate_projection(structure_changed);
         if bone_keyform {
-            self.advance_object_index_revision(previous_revision);
+            self.update_object_index(before, &after, |_, _| true);
         } else if !structure_changed {
-            self.refresh_property_index(previous_revision, object, keyform_order_changed);
+            self.refresh_property_index(before, &after, object, keyform_order_changed);
         }
         Ok(())
     }

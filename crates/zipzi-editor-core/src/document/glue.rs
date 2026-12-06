@@ -55,13 +55,18 @@ impl Document {
             self.session.version() == version,
             "Glue changed during the stroke"
         );
-        if self.pending.is_none() {
+        if self.gesture().is_none() {
+            ensure!(
+                !self.has_manual_mesh_gesture(),
+                "Finish the active Editor gesture"
+            );
+            self.clear_mesh_generation_preview();
             let glue = self
                 .model()
                 .glue(id)
                 .cloned()
                 .ok_or_else(|| anyhow!("Glue no longer exists"))?;
-            self.pending = Some(PendingEdit {
+            self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
                 kind: Gesture::GlueWeights,
                 original: PendingOriginal::GlueWeights(glue),
                 edit: self
@@ -73,9 +78,13 @@ impl Document {
                 topology_changed: false,
                 draw_groups_changed: false,
                 property_write: None,
-            });
+            }));
         }
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
         ensure!(
             pending.kind == Gesture::GlueWeights && pending.original.id() == id,
             "Glue stroke lost its edit"
@@ -98,8 +107,7 @@ impl Document {
     }
 
     pub(crate) fn has_glue_weight_edit(&self) -> bool {
-        self.pending
-            .as_ref()
+        self.gesture()
             .is_some_and(|pending| pending.kind == Gesture::GlueWeights)
     }
 

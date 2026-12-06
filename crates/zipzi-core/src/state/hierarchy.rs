@@ -31,6 +31,11 @@ pub struct HierarchyLayout<'a> {
 }
 
 impl DocumentState {
+    /// Identity of scene membership and the edges used to inherit editor locks and visibility.
+    pub fn scene_lock_layout_id(&self) -> ContentId {
+        self.scene_lock_layout_id
+    }
+
     pub fn hierarchy_layout(&self, projection: HierarchyProjection) -> HierarchyLayout<'_> {
         HierarchyLayout::new(&self.content, projection)
     }
@@ -45,6 +50,72 @@ impl DocumentState {
         for id in ids {
             visit(id, model.scene_lock_parents(id));
         }
+    }
+}
+
+impl DocumentBuilder {
+    pub(super) fn scene_lock_layout_changed(&self, writes: &WriteSet) -> bool {
+        use RecordDomain::*;
+        let before = &self.base.content;
+        let after = &self.content;
+        [Part, Transform, Mesh, Offscreen, Glue, Bone, Slot]
+            .into_iter()
+            .any(|domain| writes.order_changed(domain))
+            || (writes.root_changed(RootDomain::HierarchyOrder)
+                && before.hierarchy_order.mesh_bone_owners
+                    != after.hierarchy_order.mesh_bone_owners)
+            || writes.records().iter().any(|record| {
+                let id = &record.id;
+                match record.domain {
+                    Part => {
+                        before.parts.get(id).map(|p| &p.parent_id)
+                            != after.parts.get(id).map(|p| &p.parent_id)
+                    }
+                    Transform => {
+                        before.transforms.get(id).map(|t| (t.part(), &t.parent_id))
+                            != after.transforms.get(id).map(|t| (t.part(), &t.parent_id))
+                    }
+                    Mesh => {
+                        before.meshes.get(id).map(|m| (&m.part_id, &m.parent_id))
+                            != after.meshes.get(id).map(|m| (&m.part_id, &m.parent_id))
+                    }
+                    Offscreen => {
+                        before.offscreens.get(id).map(|o| &o.part_id)
+                            != after.offscreens.get(id).map(|o| &o.part_id)
+                    }
+                    Bone => {
+                        before
+                            .bones
+                            .get(id)
+                            .map(|b| (&b.part_id, &b.bone.parent_id))
+                            != after.bones.get(id).map(|b| (&b.part_id, &b.bone.parent_id))
+                    }
+                    Slot => before
+                        .slots
+                        .get(id)
+                        .zip(after.slots.get(id))
+                        .is_none_or(|(a, b)| {
+                            a.bone_id != b.bone_id
+                                || !a
+                                    .placeholders
+                                    .iter()
+                                    .map(|p| &p.id)
+                                    .eq(b.placeholders.iter().map(|p| &p.id))
+                                || !a
+                                    .members
+                                    .iter()
+                                    .map(|m| (m.target_id(), m.control().is_some()))
+                                    .eq(b
+                                        .members
+                                        .iter()
+                                        .map(|m| (m.target_id(), m.control().is_some())))
+                        }),
+                    Glue => record.change != RecordChange::Replaced,
+                    Asset | Parameter | Binding | SceneBinding | BlendKeyTable
+                    | BlendConstraint | BlendBinding | Expression | Motion | Skin
+                    | SkeletalConstraint | DrawingGroup => false,
+                }
+            })
     }
 }
 

@@ -174,8 +174,7 @@ impl Document {
         }
         let mut result = cache.objects[object].clone();
         result.session_reason = self
-            .pending
-            .as_ref()
+            .gesture()
             .map(|_| AuthoringSessionReason::CandidateActive);
         Ok(result)
     }
@@ -327,8 +326,7 @@ impl Document {
         Ok(AuthoringCollectionCapabilities {
             domain: self.model().collection_capabilities(collection)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }

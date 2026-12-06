@@ -174,6 +174,37 @@ struct ManualPending {
 struct GenerationPending {
     edit: crate::EditPreview<zipzi_sdk::ManualMeshOutcome>,
     preview: PreviewState,
+    texture: Option<SceneTexture>,
+}
+
+enum ActiveCandidate {
+    Edit(PendingEdit),
+    ManualMesh(ManualPending),
+    MeshGeneration(GenerationPending),
+}
+
+impl ActiveCandidate {
+    fn gesture_mut(&mut self) -> Option<&mut PendingEdit> {
+        match self {
+            Self::Edit(pending) => Some(pending),
+            _ => None,
+        }
+    }
+
+    fn manual_mut(&mut self) -> Option<&mut ManualPending> {
+        match self {
+            Self::ManualMesh(pending) => Some(pending),
+            _ => None,
+        }
+    }
+
+    fn snapshot(&self) -> zipzi_runtime::Result<zipzi_sdk::SourcedSnapshot> {
+        match self {
+            Self::Edit(pending) => pending.edit.read_snapshot(),
+            Self::ManualMesh(pending) => pending.edit.read_snapshot(),
+            Self::MeshGeneration(pending) => Ok(pending.edit.snapshot().clone()),
+        }
+    }
 }
 
 /// CPU presentation prepared on a load worker; contains no writable SDK state.
@@ -193,12 +224,8 @@ pub struct Document {
     projection_revision: u64,
     animation_input_revision: u64,
     preview_revision: u64,
-    object_state_index: std::sync::Mutex<Option<(u64, Arc<ObjectStateIndex>)>>,
-    object_index: std::sync::Mutex<Option<(u64, Arc<crate::ObjectIndex>)>>,
-    tree_cache: std::sync::Mutex<[Option<crate::tree::TreeProjection>; 3]>,
+    projections: Arc<view::DocumentProjections>,
     authoring_capability_cache: std::sync::Mutex<authoring::AuthoringCapabilityCache>,
-    #[cfg(test)]
-    object_index_builds: std::sync::atomic::AtomicUsize,
     pub(crate) animation_catalog: std::sync::Mutex<Option<(u64, Arc<crate::AnimationCatalog>)>>,
     canvas_topology: std::sync::Mutex<Option<Arc<crate::canvas_topology::CanvasTopology>>>,
     canvas_topology_source:
@@ -206,16 +233,13 @@ pub struct Document {
     previous_canvas_topology: std::sync::Mutex<Option<Arc<crate::canvas_topology::CanvasTopology>>>,
     previous_canvas_source: std::sync::Mutex<Option<zipzi_sdk::QuerySource>>,
     changed_canvas_meshes: std::sync::Mutex<Option<std::collections::HashSet<String>>>,
-    pending: Option<PendingEdit>,
-    manual_pending: Option<ManualPending>,
+    active_candidate: Option<ActiveCandidate>,
     manual_vertex_ids: std::cell::RefCell<
         std::collections::HashMap<
             String,
             std::sync::Arc<std::sync::Mutex<zipzi_sdk::ManualVertexIdAllocator>>,
         >,
     >,
-    generation_pending: Option<GenerationPending>,
-    generation_texture: Option<SceneTexture>,
     next_property_edit: u64,
     textures: textures::DocumentTextures,
     pristine_blank: Option<zipzi_sdk::Version>,
@@ -248,6 +272,8 @@ mod projection;
 mod properties;
 mod textures;
 mod transfer;
+mod view;
+pub use view::DocumentView;
 
 impl Document {
     pub fn runtime_session_id(&self) -> zipzi_sdk::SessionKey {
@@ -292,8 +318,7 @@ impl Document {
     pub(crate) fn saved_by_runtime(&mut self) {
         self.pristine_blank = None;
     }
-    /// Presentation indexes use the projection revision as their cache key.
-    /// Topology also has an unversioned cache and must be cleared explicitly.
+    /// Advance the UI invalidation revision independently of the captured model.
     fn invalidate_projection(&mut self, topology_changed: bool) {
         self.projection_revision += 1;
         self.animation_input_revision = self.session.version().revision;
@@ -361,12 +386,7 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.animation_source");
         let snapshot = if self.has_inspector_edit() || self.has_bone_weight_edit() {
-            self.pending
-                .as_ref()
-                .expect("active model gesture")
-                .edit
-                .read_snapshot()
-                .expect("active model Draft")
+            self.sourced_model()
         } else {
             self.session.sourced_snapshot()
         };
@@ -495,22 +515,24 @@ impl Document {
     }
     fn from_hosted(session: crate::runtime_host::HostedSession) -> Result<Self> {
         let prepared = session.host.take_prepared_view(session.id)?;
+        let captured = session.sourced_snapshot();
         let prepared = match prepared {
-            Some(prepared) if prepared.content == session.read().snapshot().content_id() => {
-                prepared
-            }
-            _ => Self::prepare_runtime_view(session.read().snapshot())?,
+            Some(prepared) if prepared.content == captured.snapshot.content_id() => prepared,
+            _ => Self::prepare_runtime_view(&captured.snapshot)?,
         };
         let PreparedDocument {
             textures,
             projection,
             ..
         } = prepared;
+        let zipzi_sdk::QuerySource::Published(version) = captured.source else {
+            unreachable!("Hosted session provides published content");
+        };
         let pristine_blank = session
             .host
             .pristine_view(session.id)
-            .filter(|version| *version == session.version());
-        let animation_input_revision = session.version().revision;
+            .filter(|pristine| *pristine == version);
+        let animation_input_revision = version.revision;
         Ok(Self {
             animation_input_revision,
             session,
@@ -518,12 +540,8 @@ impl Document {
             context: crate::PanelContext::default(),
             projection_revision: 1,
             preview_revision: 0,
-            object_state_index: std::sync::Mutex::new(None),
-            object_index: std::sync::Mutex::new(Some((1, projection))),
-            tree_cache: Default::default(),
+            projections: Arc::new(view::DocumentProjections::new(captured, projection)),
             authoring_capability_cache: Default::default(),
-            #[cfg(test)]
-            object_index_builds: std::sync::atomic::AtomicUsize::new(1),
             animation_catalog: std::sync::Mutex::new(None),
             canvas_topology: std::sync::Mutex::new(None),
             canvas_topology_source: std::sync::Mutex::new(None),
@@ -531,11 +549,8 @@ impl Document {
             previous_canvas_source: std::sync::Mutex::new(None),
             changed_canvas_meshes: std::sync::Mutex::new(None),
             selected: None,
-            pending: None,
-            manual_pending: None,
+            active_candidate: None,
             manual_vertex_ids: Default::default(),
-            generation_pending: None,
-            generation_texture: None,
             next_property_edit: 0,
             textures,
             pristine_blank,
@@ -581,29 +596,47 @@ impl Document {
         self.session.history_lengths()
     }
     pub fn has_pending_edit(&self) -> bool {
-        self.pending.is_some() || self.manual_pending.is_some() || self.generation_pending.is_some()
+        self.active_candidate.is_some()
     }
+
+    fn gesture(&self) -> Option<&PendingEdit> {
+        match &self.active_candidate {
+            Some(ActiveCandidate::Edit(pending)) => Some(pending),
+            _ => None,
+        }
+    }
+
+    fn take_gesture(&mut self) -> Option<PendingEdit> {
+        if self.gesture().is_some()
+            && let Some(ActiveCandidate::Edit(pending)) = self.active_candidate.take()
+        {
+            return Some(pending);
+        }
+        None
+    }
+
+    fn manual_gesture(&self) -> Option<&ManualPending> {
+        match &self.active_candidate {
+            Some(ActiveCandidate::ManualMesh(pending)) => Some(pending),
+            _ => None,
+        }
+    }
+
+    fn take_manual_gesture(&mut self) -> Option<ManualPending> {
+        if self.manual_gesture().is_some()
+            && let Some(ActiveCandidate::ManualMesh(pending)) = self.active_candidate.take()
+        {
+            return Some(pending);
+        }
+        None
+    }
+
     pub fn selected_id(&self) -> Option<&str> {
         self.selected.as_deref()
     }
 
     fn mesh(&self, id: &str) -> Option<Mesh> {
-        if let Some(pending) = &self.generation_pending {
-            return pending
-                .edit
-                .snapshot()
-                .snapshot
-                .document()
-                .mesh(id)
-                .cloned();
-        }
-        if let Some(pending) = &self.manual_pending {
-            return pending.edit.candidate_document().mesh(id).cloned();
-        }
-        match &self.pending {
-            Some(pending) => pending.edit.candidate_document().mesh(id).cloned(),
-            None => self.session.mesh(id),
-        }
+        self.model().mesh(id).cloned()
     }
 
     pub(crate) fn committed_model(&self) -> crate::runtime_host::ModelRead {
@@ -611,35 +644,18 @@ impl Document {
     }
 
     pub(crate) fn model(&self) -> crate::runtime_host::ModelRead {
-        if let Some(pending) = &self.generation_pending {
-            return crate::runtime_host::ModelRead(pending.edit.snapshot().snapshot.clone());
-        }
-        if let Some(pending) = &self.manual_pending {
-            return pending.edit.candidate_document();
-        }
-        self.pending
-            .as_ref()
-            .map_or_else(|| self.session.document(), |p| p.edit.candidate_document())
+        crate::runtime_host::ModelRead(self.sourced_model().snapshot)
     }
 
-    fn layer(&self, id: &str) -> Option<Layer> {
-        let mesh = self.mesh(id)?;
-        Some(Layer {
-            id: mesh.id,
-            name: mesh.name,
-            opacity: mesh.appearance.opacity,
-            visible: !self.model().editor_state().get(id).hidden_in_editor,
-            vertices: mesh.vertex_ids.len(),
-            triangles: mesh.triangles.len(),
-        })
+    fn sourced_model(&self) -> zipzi_sdk::SourcedSnapshot {
+        self.active_candidate
+            .as_ref()
+            .and_then(|candidate| candidate.snapshot().ok())
+            .unwrap_or_else(|| self.session.sourced_snapshot())
     }
 
     pub fn layers(&self) -> Vec<Layer> {
-        self.session
-            .mesh_ids()
-            .iter()
-            .filter_map(|id| self.layer(id))
-            .collect()
+        self.view().layers()
     }
 
     pub fn preview_revision(&self) -> u64 {
@@ -702,7 +718,7 @@ impl Document {
     }
 
     pub fn selected_layer(&self) -> Option<Layer> {
-        self.selected.as_deref().and_then(|id| self.layer(id))
+        self.view().layer(self.selected.as_deref()?)
     }
 
     pub fn context(&self) -> &crate::PanelContext {
@@ -718,24 +734,7 @@ impl Document {
     }
 
     pub fn object_index(&self) -> Arc<crate::ObjectIndex> {
-        let model = self.model();
-        let mut cache = self.object_index.lock().unwrap();
-        if cache
-            .as_ref()
-            .is_none_or(|(revision, _)| *revision != self.projection_revision)
-        {
-            #[cfg(test)]
-            self.object_index_builds
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            *cache = Some((
-                self.projection_revision,
-                Arc::new(crate::ObjectIndex::build_from_previous(
-                    &model,
-                    cache.as_ref().map(|(_, index)| index.as_ref()),
-                )),
-            ));
-        }
-        cache.as_ref().unwrap().1.clone()
+        self.view().object_index()
     }
     pub fn select(&mut self, id: &str) -> Result<()> {
         self.select_object(crate::ObjectRef::new(crate::ObjectKind::Mesh, id))
@@ -876,18 +875,17 @@ impl Document {
         Arc::new(crate::CanvasScene::new(self, scene.clone()))
     }
 
-    pub(crate) fn canvas_topology(&self) -> Arc<crate::canvas_topology::CanvasTopology> {
-        let snapshot = if let Some(pending) = &self.generation_pending {
-            pending.edit.snapshot().clone()
-        } else if let Some(pending) = &self.manual_pending {
-            pending.edit.read_snapshot().expect("active canvas Draft")
-        } else if let Some(pending) = &self.pending {
-            pending.edit.read_snapshot().expect("active canvas Draft")
-        } else {
-            self.session.sourced_snapshot()
-        };
-        let source = snapshot.source;
-        let model = snapshot.snapshot.document();
+    #[cfg(test)]
+    fn canvas_topology(&self) -> Arc<crate::canvas_topology::CanvasTopology> {
+        self.canvas_topology_for(&self.view())
+    }
+
+    pub(crate) fn canvas_topology_for(
+        &self,
+        view: &DocumentView,
+    ) -> Arc<crate::canvas_topology::CanvasTopology> {
+        let source = view.source();
+        let model = view.model();
         let layout = model.canvas_topology_id();
         let mut current = self.canvas_topology.lock().unwrap();
         let mut cached_source = self.canvas_topology_source.lock().unwrap();
@@ -942,40 +940,38 @@ impl Document {
     }
 
     pub fn snapshot(&mut self) -> Result<SceneSnapshot> {
+        let view = self.view();
+        self.snapshot_for(&view)
+    }
+
+    pub(crate) fn snapshot_for(&mut self, view: &DocumentView) -> Result<SceneSnapshot> {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.snapshot");
-        let frame = if let Some(pending) = &mut self.generation_pending {
-            let document = pending.edit.snapshot().snapshot.document();
-            pending
-                .preview
-                .replace(document, 0, self.session.preview_values().clone())?;
-            pending.preview.frame(document, 0)?
-        } else if let Some(pending) = &mut self.manual_pending {
-            let document = pending.edit.candidate_document();
-            pending
-                .preview
-                .replace(&document, 0, self.session.preview_values().clone())
-                .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
-            pending
-                .preview
-                .frame(&document, 0)
-                .map_err(|status| anyhow!("{}: {}", status.code, status.message))?
-        } else if let Some(pending) = &mut self.pending {
-            let document = pending.edit.candidate_document();
-            pending
-                .preview
-                .replace(&document, 0, self.session.preview_values().clone())
-                .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
-            pending
-                .preview
-                .frame(&document, 0)
-                .map_err(|status| anyhow!("{}: {}", status.code, status.message))?
-        } else {
-            self.session.preview_frame()?
+        let model = view.model();
+        let frame = match (&mut self.active_candidate, view.source()) {
+            (Some(edit), zipzi_sdk::QuerySource::Draft(_)) => {
+                let preview = match edit {
+                    ActiveCandidate::Edit(pending) => &mut pending.preview,
+                    ActiveCandidate::ManualMesh(pending) => &mut pending.preview,
+                    ActiveCandidate::MeshGeneration(pending) => &mut pending.preview,
+                };
+                preview
+                    .replace(model, 0, self.session.preview_values().clone())
+                    .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;
+                preview
+                    .frame(model, 0)
+                    .map_err(|status| anyhow!("{}: {}", status.code, status.message))?
+            }
+            (_, zipzi_sdk::QuerySource::Published(version)) => {
+                self.session.preview_frame(model, version)?
+            }
+            (None, zipzi_sdk::QuerySource::Draft(_)) => unreachable!("captured active candidate"),
         };
-        let viewport_frame = self.viewport_frame(&frame);
+        let viewport_frame = view.object_state_index().viewport_frame(&frame);
         let mut textures = self.textures.snapshot();
-        if let Some(texture) = &self.generation_texture {
+        if let Some(ActiveCandidate::MeshGeneration(pending)) = &self.active_candidate
+            && let Some(texture) = &pending.texture
+        {
             let items = Arc::make_mut(&mut textures);
             if let Some(item) = items
                 .iter_mut()

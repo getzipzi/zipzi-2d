@@ -451,11 +451,13 @@ impl HostedSession {
             .replace(sdk.snapshot().document(), sdk.version().generation, values)
             .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))
     }
-    pub(crate) fn preview_frame(&mut self) -> anyhow::Result<Arc<zipzi_core::DrawableFrame>> {
-        let runtime = self.host.read();
-        let sdk = runtime.session_read(self.client, self.id)?;
+    pub(crate) fn preview_frame(
+        &mut self,
+        model: &Model,
+        version: Version,
+    ) -> anyhow::Result<Arc<zipzi_core::DrawableFrame>> {
         self.preview
-            .frame(sdk.snapshot().document(), sdk.version().generation)
+            .frame(model, version.generation)
             .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))
     }
 }

@@ -26,12 +26,10 @@ Keep native widgets, GPU resources and window lifecycle in the consuming crates.
 Reusable model semantics belong in the SDK; this crate supplies Editor policy
 and coordination around them.
 
-Control previews keep the panel object index current as poses change. Successful
-non-topological control commits retain that exact candidate index, advancing its
-projection revision instead of rebuilding the entire relation graph on mouse-up.
-An absent/stale cache, topology changes, cancellation or failed publication still
-uses the normal invalidation path. The `mesh_edit::` tests compare retained Mesh
-and Warp indexes with fresh builds through commit, cancel, Undo and Redo.
+Control previews update the panel object index against the captured input.
+Successful non-topological control commits reuse the index of the published
+candidate content. The `mesh_edit::` tests compare retained Mesh and Warp
+indexes with fresh builds through commit, cancel, Undo and Redo.
 
 See the [viewport interaction contract](../../docs/archive/references/viewport-interactions.md)
 for gesture ownership, capture lifecycle and cancellation rules.
@@ -65,8 +63,12 @@ consumption pass through Runtime. `Editor::with_runtime` attaches a workspace to
 an application host. `detach_document` retains resident content/history, while
 explicit close releases it after save/discard coordination.
 
-View reads capture immutable snapshots. Gestures use Runtime `DraftSource`
-values, and another client can publish and invalidate a captured candidate.
+Each `DocumentView` captures one immutable snapshot for model, object index,
+object state, layers and hierarchy reads. Continuous published receipts can
+update the object index incrementally. A receipt gap triggers a rebuild.
+Object state shares the scene lock layout across editor-state edits.
+Gestures use Runtime `DraftSource` values, and another client can publish and
+invalidate a captured candidate.
 Save admission can hold a gesture for retry. Textures come from the captured
 resource version. A confirmation owns the Draft snapshot it displays, and
 field captures contain stable IDs, expected values and the full Version.

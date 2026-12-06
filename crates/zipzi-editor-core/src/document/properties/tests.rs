@@ -41,7 +41,7 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
     })?;
     doc.invalidate_projection(false);
     let baseline = doc.object_index();
-    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     doc.set_object_property(&motion, "fade_in", serde_json::json!(0.5))?;
     let after_fade = doc.object_index();
     assert_eq!(after_fade.get(&motion).unwrap().properties["fade_in"], 0.5);
@@ -101,7 +101,10 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         doc.object_index().get(&key).unwrap().properties["value"],
         0.5
     );
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds
+    );
 
     let mut draft = doc.session.begin_draft("Timeline track target", None)?;
     draft.apply(|edit| {
@@ -114,7 +117,10 @@ fn motion_fields_reuse_the_object_index_through_history() -> Result<()> {
         relation.kind == crate::RelationKind::MotionWrites
             && relation.target.kind == ObjectKind::Unresolved
     }));
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds + 1);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds + 1
+    );
     Ok(())
 }
 
@@ -139,7 +145,7 @@ fn registration_fades_refresh_the_group_and_registration_in_place() -> Result<()
     })?;
     doc.invalidate_projection(false);
     let baseline = doc.object_index();
-    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     let patch = |doc: &Document, value| -> Result<PropertyPatch> {
         Ok(PropertyPatch {
             scope: doc.property_scope(&registration),
@@ -186,7 +192,10 @@ fn registration_fades_refresh_the_group_and_registration_in_place() -> Result<()
         redone.get(&group).unwrap().properties["entries"][0]["fade_in"],
         0.5
     );
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds
+    );
     Ok(())
 }
 
@@ -228,12 +237,15 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
     let serial = doc.begin_property_edit(&object, &patch(0.2))?;
     let snapshot = doc.object_index();
     let old = snapshot.get(&object).unwrap().properties.clone();
-    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     let topology = doc.canvas_topology();
     for value in [0.2, 0.4, 0.7] {
         doc.update_property_edit(&object, serial, &patch(value))?;
         let index = doc.object_index();
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
         assert_eq!(snapshot.get(&object).unwrap().properties, old);
         for info in snapshot
@@ -253,7 +265,10 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
     doc.cancel_edit();
     assert_eq!(doc.property_values(&object)?, initial);
     assert_eq!(doc.object_index().get(&object).unwrap().properties, old);
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds
+    );
     for finish in [false, true] {
         let patch = doc.object_property_patch(&object, "fps", &serde_json::json!(60.))?;
         let serial = doc.begin_property_edit(&object, &patch)?;
@@ -281,7 +296,10 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
             );
         }
         assert_eq!(snapshot.get(&object).unwrap().properties, old);
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
     }
     doc.set_object_properties(&object, &patch(0.3))?;
@@ -304,7 +322,10 @@ fn physics_field_candidates_reuse_indexes_and_keep_scalar_preview_snapshots_inde
         doc.object_index().get(&node).unwrap().properties,
         changed.get(&node).unwrap().properties
     );
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds
+    );
     Ok(())
 }
 
@@ -372,7 +393,7 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     for preview in [false, true] {
         let old = doc.object_index();
         let old_payload = old.get(&object).unwrap().properties.clone();
-        let builds = doc.object_index_builds.load(Ordering::Relaxed);
+        let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         let history = doc.session.history_lengths().0;
         #[cfg(feature = "bench-instrumentation")]
         let capture = {
@@ -440,7 +461,10 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
         );
         assert_eq!(old.get(&object).unwrap().properties, old_payload);
         let index = doc.object_index();
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         let rebuilt = crate::ObjectIndex::build(&doc.model());
         assert_eq!(
             index.get(&object).unwrap().properties,
@@ -461,7 +485,10 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
                 .opacity,
             1.
         );
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         let binding_row = ObjectRef::new(ObjectKind::MeshBinding, &binding);
         assert!(std::ptr::eq(
             old.get(&binding_row).unwrap(),
@@ -510,7 +537,7 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
     ] {
         let old = doc.object_index();
         let old_payload = old.get(&object).unwrap().properties.clone();
-        let builds = doc.object_index_builds.load(Ordering::Relaxed);
+        let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         let topology = doc.canvas_topology();
         #[cfg(feature = "bench-instrumentation")]
         let capture = zipzi_core::benchmark::Capture::start();
@@ -523,7 +550,10 @@ fn mesh_presentation_commits_preserve_index_snapshots_and_relations() -> Result<
             }
         }
         let index = doc.object_index();
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert_eq!(old.get(&object).unwrap().properties, old_payload);
         // Only the edited record detaches; large descriptor payloads,
         // relation records, bindings and lookup paths stay shared.
@@ -660,7 +690,7 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
     })?;
     doc.invalidate_projection(true);
     let baseline = doc.object_index();
-    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     for (field, value) in [
         (mesh::RUNTIME_ID, json!("renamed_mesh")),
         (mesh::COLOR_BLEND, json!("add")),
@@ -676,7 +706,7 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         let animation_revision = doc.animation_generation();
         doc.structure_tree(HierarchyKind::Part);
         let tree_nodes = || {
-            doc.tree_cache.lock().unwrap()[HierarchyKind::Part as usize]
+            doc.projections.trees.lock().unwrap()[HierarchyKind::Part as usize]
                 .as_ref()
                 .unwrap()
                 .nodes
@@ -719,7 +749,7 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
         if !masked {
             doc.structure_tree(HierarchyKind::Part);
             assert_eq!(
-                doc.tree_cache.lock().unwrap()[HierarchyKind::Part as usize]
+                doc.projections.trees.lock().unwrap()[HierarchyKind::Part as usize]
                     .as_ref()
                     .unwrap()
                     .nodes
@@ -753,7 +783,10 @@ fn mesh_layer_properties_refresh_index_and_mask_diagnostics_through_history() ->
             masked
         );
     }
-    assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+    assert_eq!(
+        doc.projections.object_index_builds.load(Ordering::Relaxed),
+        builds
+    );
     Ok(())
 }
 
@@ -784,7 +817,7 @@ fn offscreen_opacity_moves_reuse_the_gesture_draft_and_reject_invalid_values() -
     };
     let mut previous = source(&doc);
     let _ = doc.object_index();
-    let builds = doc.object_index_builds.load(Ordering::Relaxed);
+    let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
     let topology = doc.canvas_topology();
     for value in [0.8, 0.4, 1.0, 0.6] {
         patch
@@ -805,7 +838,10 @@ fn offscreen_opacity_moves_reuse_the_gesture_draft_and_reject_invalid_values() -
             index.get(&offscreen).unwrap().properties,
             rebuilt.get(&offscreen).unwrap().properties
         );
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
         assert_eq!(source(&doc), previous.next_sequence().unwrap());
         previous = source(&doc);
@@ -866,13 +902,16 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
         // Keep an old snapshot alive too: copy-on-write must preserve it.
         let old = doc.object_index();
         let old_payload = old.get(&object).unwrap().properties.clone();
-        let builds = doc.object_index_builds.load(Ordering::Relaxed);
+        let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
         for sample in 1..=12 {
             let value = sample as f32 / 16.;
             let patch = doc.object_property_patch(&object, spec.path, &serde_json::json!(value))?;
             doc.update_property_edit(&object, serial, &patch)?;
             let index = doc.object_index();
-            assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+            assert_eq!(
+                doc.projections.object_index_builds.load(Ordering::Relaxed),
+                builds
+            );
             assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
             assert_eq!(old.get(&object).unwrap().properties, old_payload);
             let rebuilt = crate::ObjectIndex::build(&doc.model());
@@ -898,7 +937,10 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
             doc.object_index().get(&object).unwrap().properties,
             old_payload
         );
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
         let patch = doc.object_property_patch(&object, spec.path, &serde_json::json!(0.5))?;
         let serial = doc.begin_property_edit(&object, &patch)?;
@@ -910,7 +952,10 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
             rebuilt.get(&object).unwrap().properties
         );
         assert_eq!(doc.object_index().draw_groups, rebuilt.draw_groups);
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         assert!(Arc::ptr_eq(&topology, &doc.canvas_topology()));
         assert_eq!(
             doc.property_values(&object)?[&field],
@@ -923,13 +968,19 @@ fn numeric_candidates_refresh_payloads_without_rebuilding_indexes() -> Result<()
             old_payload
         );
         if object.kind == ObjectKind::Parameter {
-            assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+            assert_eq!(
+                doc.projections.object_index_builds.load(Ordering::Relaxed),
+                builds
+            );
             doc.redo()?;
             assert_eq!(
                 doc.property_values(&object)?[&field],
                 PropertyValue::Float(0.5)
             );
-            assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+            assert_eq!(
+                doc.projections.object_index_builds.load(Ordering::Relaxed),
+                builds
+            );
         }
     }
     Ok(())

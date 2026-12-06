@@ -59,7 +59,7 @@ impl Document {
         Ok(PhysicsAuthoringCapabilities {
             domain: self.model().physics_capabilities(&object.id)?,
             session_reason: self
-                .pending
+                .gesture()
                 .is_some()
                 .then_some(AuthoringSessionReason::CandidateActive),
         })

@@ -39,9 +39,6 @@ impl HostedSession {
     pub fn mesh(&self, id: &str) -> Option<Mesh> {
         self.document().mesh(id).cloned()
     }
-    pub fn mesh_ids(&self) -> Vec<String> {
-        self.document().mesh_order().to_vec()
-    }
     pub fn modified(&self) -> bool {
         self.read().is_dirty()
     }

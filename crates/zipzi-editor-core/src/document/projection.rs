@@ -23,7 +23,7 @@ mod tests {
         let parameter = ObjectRef::new(ObjectKind::Parameter, &a);
         let baseline = doc.object_index();
         let layout = doc.evaluation_layout_id();
-        let builds = doc.object_index_builds.load(Ordering::Relaxed);
+        let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
 
         doc.toggle_parameter_link(&a)?;
         let linked = doc.object_index();
@@ -63,7 +63,10 @@ mod tests {
         );
         assert_eq!(linked.outgoing(&set.reference).count(), 2);
         assert!(doc.parameter_links().is_empty());
-        assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+        assert_eq!(
+            doc.projections.object_index_builds.load(Ordering::Relaxed),
+            builds
+        );
         Ok(())
     }
 }
@@ -188,7 +191,7 @@ impl Document {
 
     pub fn toggle_parameter_link(&mut self, parameter_id: &str) -> Result<crate::OperationResult> {
         ensure!(
-            self.pending.is_none(),
+            self.gesture().is_none(),
             "Finish the active editor gesture first"
         );
         ensure!(
@@ -402,21 +405,29 @@ impl Document {
         self.structure_tree(HierarchyKind::Bone)
     }
 
+    pub fn structure_tree(&self, hierarchy: HierarchyKind) -> Vec<TreeNode> {
+        self.view().structure_tree(hierarchy)
+    }
+}
+
+impl view::DocumentProjections {
     pub(super) fn retain_hierarchy_trees(
         &self,
         previous: &Arc<crate::ObjectIndex>,
         current: &Arc<crate::ObjectIndex>,
     ) {
-        for tree in self.tree_cache.lock().unwrap().iter_mut().flatten() {
+        for tree in self.trees.lock().unwrap().iter_mut().flatten() {
             if Arc::ptr_eq(&tree.index, previous) {
                 tree.index = current.clone();
             }
         }
     }
+}
 
+impl DocumentView {
     pub fn structure_tree(&self, hierarchy: HierarchyKind) -> Vec<TreeNode> {
         let index = self.object_index();
-        let mut cache = self.tree_cache.lock().unwrap();
+        let mut cache = self.projections.trees.lock().unwrap();
         let cached = &mut cache[hierarchy as usize];
         if cached
             .as_ref()
@@ -439,7 +450,7 @@ impl Document {
                 refresh(&mut node.children, model);
             }
         }
-        refresh(&mut nodes, &model);
+        refresh(&mut nodes, model);
         nodes
     }
 

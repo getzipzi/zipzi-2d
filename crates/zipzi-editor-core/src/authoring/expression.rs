@@ -20,8 +20,7 @@ impl Document {
         Ok(ExpressionAuthoringCapabilities {
             domain: self.model().expression_capabilities(&object.id)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }
@@ -76,7 +75,7 @@ impl Document {
             "Expression source changed"
         );
         let token = ExpressionEntryEditToken(Uuid::new_v4());
-        self.pending = Some(PendingEdit {
+        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind: Gesture::ExpressionEntry(token.0),
             original: PendingOriginal::ExpressionEntry(address.clone()),
             edit: self
@@ -88,17 +87,15 @@ impl Document {
             topology_changed: false,
             draw_groups_changed: false,
             property_write: None,
-        });
+        }));
         Ok(token)
     }
 
     pub(in crate::document) fn expression_edit_token(&self) -> Option<ExpressionEntryEditToken> {
-        self.pending
-            .as_ref()
-            .and_then(|pending| match pending.kind {
-                Gesture::ExpressionEntry(id) => Some(ExpressionEntryEditToken(id)),
-                _ => None,
-            })
+        self.gesture().and_then(|pending| match pending.kind {
+            Gesture::ExpressionEntry(id) => Some(ExpressionEntryEditToken(id)),
+            _ => None,
+        })
     }
 
     pub(crate) fn has_inspector_edit(&self) -> bool {
@@ -123,7 +120,11 @@ impl Document {
             self.expression_edit_token() == Some(token),
             "Expression edit expired"
         );
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
         let PendingOriginal::ExpressionEntry(address) = &pending.original else {
             unreachable!()
         };
@@ -132,21 +133,14 @@ impl Document {
             .as_deref()
             .expect("expression owner")
             .to_owned();
-        let previous_target = pending
-            .edit
-            .candidate_document()
-            .expression_entry(&address.id)
-            .unwrap()
-            .1
-            .target
-            .clone();
-        let references_changed = previous_target != fields.target;
-        let expected = pending
-            .edit
-            .candidate_document()
+        let before = pending.edit.read_snapshot()?;
+        let expected = before
+            .snapshot
+            .document()
             .expression_entry(&address.id)
             .map(|(_, entry)| ExpressionEntryFields::from(entry))
             .ok_or_else(|| zipzi_sdk::Status::error("MISSING_EXPRESSION_ENTRY", &address.id))?;
+        let references_changed = expected.target != fields.target;
         pending.edit.preview(|c| {
             c.edit_expression(ExpressionEdit::PatchEntry {
                 id: address.id.clone(),
@@ -155,10 +149,10 @@ impl Document {
             })
         })?;
         pending.changed.take();
-        let previous_revision = self.projection_revision;
+        let after = pending.edit.read_snapshot()?;
         self.invalidate_expression_projection();
         if !references_changed {
-            self.refresh_expression_index(previous_revision, &[owner]);
+            self.refresh_expression_index(before.snapshot.content_id(), &after, &owner);
         }
         Ok(())
     }
@@ -190,7 +184,7 @@ impl Document {
             self.expression_edit_token() == Some(token),
             "Expression edit expired"
         );
-        let mut pending = self.pending.take().unwrap();
+        let mut pending = self.take_gesture().unwrap();
         let PendingOriginal::ExpressionEntry(address) = &pending.original else {
             unreachable!()
         };
@@ -208,19 +202,19 @@ impl Document {
             .target
             != address.value.target;
         let before = self.session.document();
+        let draft = pending.edit.source();
         let result = pending.edit.commit_to(&mut self.session);
         if result.is_err() && pending.edit.is_active() {
-            self.pending = Some(pending);
+            self.active_candidate = Some(ActiveCandidate::Edit(pending));
             return Err(result.unwrap_err().into());
         }
         if !result
             .as_ref()
             .is_ok_and(|receipt| receipt.kind != zipzi_sdk::PublicationKind::Unchanged)
         {
-            let previous_revision = self.projection_revision;
             self.invalidate_expression_projection();
-            if !references_changed {
-                self.refresh_expression_index(previous_revision, &[owner]);
+            if !references_changed && let Some(after) = self.published_at(draft.base) {
+                self.refresh_expression_index(draft, &after, &owner);
             }
         }
         self.expression_operation_result(result?, &before)

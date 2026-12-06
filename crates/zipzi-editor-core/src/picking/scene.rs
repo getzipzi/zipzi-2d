@@ -422,17 +422,23 @@ impl CanvasScene {
     }
 
     pub fn new(document: &Document, source: SceneSnapshot) -> Self {
-        Self::build(document, source, None)
+        Self::build(document, &document.view(), source, None)
     }
     /// Controls and authoring handles are captured anew even when meshes are reused.
+    #[cfg(test)]
     pub(crate) fn with_positions(&self, document: &Document, source: SceneSnapshot) -> Self {
-        Self::build(document, source, Some(self))
+        Self::build(document, &document.view(), source, Some(self))
     }
-    fn build(document: &Document, source: SceneSnapshot, previous: Option<&Self>) -> Self {
+    pub(crate) fn build(
+        document: &Document,
+        view: &crate::DocumentView,
+        source: SceneSnapshot,
+        previous: Option<&Self>,
+    ) -> Self {
         Self::build_from(
-            &document.model(),
-            document.canvas_topology(),
-            &document.object_state_index(),
+            view.model(),
+            document.canvas_topology_for(view),
+            &view.object_state_index(),
             source,
             previous,
             None,
@@ -698,16 +704,21 @@ impl CanvasScene {
     }
     /// Reuse immutable positions while publishing the new opacity, masks and
     /// render plan for picking. Older presented frames retain their own source.
-    pub(crate) fn with_appearance(&self, document: &Document, source: SceneSnapshot) -> Self {
+    pub(crate) fn with_appearance(
+        &self,
+        document: &Document,
+        view: &crate::DocumentView,
+        source: SceneSnapshot,
+    ) -> Self {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.canvas_geometry_appearance");
-        let topology = document.canvas_topology();
+        let topology = document.canvas_topology_for(view);
+        let object_state = view.object_state_index();
         if !self.topology.same_geometry(&topology) {
-            return Self::new(document, source);
+            return Self::build_from(view.model(), topology, &object_state, source, None, None);
         }
         let visible_meshes = visible_meshes(&source.viewport_frame);
         let mut controls = self.controls.clone();
-        let object_state = document.object_state_index();
         for control in &mut controls {
             if control.object.kind == K::Deformer {
                 control.visible = object_state.state(&control.object).visible();

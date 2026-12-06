@@ -11,19 +11,13 @@ impl Document {
 
     pub(in crate::document) fn refresh_expression_index(
         &self,
-        previous_revision: u64,
-        owners: &[String],
+        before: impl Into<super::view::IndexInput>,
+        after: &zipzi_sdk::SourcedSnapshot,
+        owner: &str,
     ) {
-        let mut cache = self.object_index.lock().unwrap();
-        if let Some((revision, index)) = cache.as_mut() {
-            if *revision == previous_revision
-                && owners
-                    .iter()
-                    .all(|id| Arc::make_mut(index).refresh_expression(&self.model(), id))
-            {
-                *revision = self.projection_revision;
-            }
-        }
+        self.update_object_index(before, after, |index, model| {
+            Arc::make_mut(index).refresh_expression(model, owner)
+        });
     }
 
     pub(in crate::document) fn writes_only_editor_state(writes: &WriteSet) -> bool {
@@ -52,18 +46,6 @@ impl Document {
         }
         let writes = &receipt.writes;
         if Self::writes_only_editor_state(writes) {
-            if let Some(before) = before
-                && let Some(previous) = receipt.version.revision.checked_sub(1)
-            {
-                let after = self.session.document();
-                let objects = before
-                    .editor_state()
-                    .objects
-                    .keys()
-                    .chain(after.editor_state().objects.keys())
-                    .map(String::as_str);
-                self.refresh_object_states(previous, objects);
-            }
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();
             return;
@@ -103,40 +85,6 @@ impl Document {
         {
             self.animation_catalog.get_mut().unwrap().take();
         }
-        if let Some(before) = before {
-            let model = self.model();
-            let keep_trees = !writes.setup_changed()
-                && !ALL_CONTENT_ROOTS
-                    .iter()
-                    .any(|root| writes.root_changed(*root))
-                && writes.records().iter().all(|record| match record.domain {
-                    RecordDomain::Mesh => before
-                        .mesh(&record.id)
-                        .zip(model.mesh(&record.id))
-                        .is_some_and(|(old, new)| old.name == new.name && old.masks == new.masks),
-                    RecordDomain::Slot => before
-                        .slot(&record.id)
-                        .zip(model.slot(&record.id))
-                        .is_some_and(|(old, new)| {
-                            old.setup_placeholder_id == new.setup_placeholder_id
-                        }),
-                    RecordDomain::Binding => true,
-                    _ => false,
-                });
-            let mut reused_index = None;
-            if let Some((revision, index)) = self.object_index.get_mut().unwrap().as_mut() {
-                if *revision == self.projection_revision {
-                    let previous = keep_trees.then(|| index.clone());
-                    if refresh_index(Arc::make_mut(index), writes, before, &model) {
-                        *revision += 1;
-                        reused_index = previous.map(|previous| (previous, index.clone()));
-                    }
-                }
-            }
-            if let Some((previous, current)) = reused_index {
-                self.retain_hierarchy_trees(&previous, &current);
-            }
-        }
         let animation_revision = self.animation_input_revision;
         self.after_history(false);
         if !writes.animation_inputs_changed() {
@@ -145,9 +93,30 @@ impl Document {
     }
 }
 
+pub(in crate::document) fn keeps_hierarchy_trees(
+    writes: &WriteSet,
+    before: &DocumentState,
+    after: &DocumentState,
+) -> bool {
+    !writes.setup_changed()
+        && !ALL_CONTENT_ROOTS.iter().any(|r| writes.root_changed(*r))
+        && writes.records().iter().all(|record| match record.domain {
+            RecordDomain::Mesh => before
+                .mesh(&record.id)
+                .zip(after.mesh(&record.id))
+                .is_some_and(|(old, new)| old.name == new.name && old.masks == new.masks),
+            RecordDomain::Slot => before
+                .slot(&record.id)
+                .zip(after.slot(&record.id))
+                .is_some_and(|(old, new)| old.setup_placeholder_id == new.setup_placeholder_id),
+            RecordDomain::Binding => true,
+            _ => false,
+        })
+}
+
 /// Refresh only the rows whose published records changed. Unsupported writes
-/// leave the old cache revision in place, so the next read rebuilds it.
-fn refresh_index(
+/// require a rebuild of the index.
+pub(in crate::document) fn refresh_index(
     index: &mut crate::ObjectIndex,
     writes: &WriteSet,
     before: &DocumentState,

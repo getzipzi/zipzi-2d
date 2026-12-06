@@ -1,6 +1,6 @@
 # Editor 重构计划
 
-状态：待实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
+第一批第 1 项已完成验收，第 2–14 项待实施。四批工作覆盖 `zipzi-editor-core`、`zipzi-editor-render`、`zipzi-editor`。文末另列可独立实施的[渲染与 SDK 重复实现](#渲染与-sdk-重复实现)。
 
 **规模基线（`20b324fd`）。** `git ls-files 'crates/**/*.rs'` 共 1,573 个文件、542,271 个物理行，含注释和空行。按测试、验收目录和测试文件命名可识别 232,132 行。其余 `src/` 文件共 299,781 行，包含内联测试及基准代码，其中三个 Editor crate 合计 143,763 行（48%）。其余 10,358 行在示例、独立基准及 crate 根目录。后续用需要同步修改的实现数量和正常入口的行为衡量重构收益。
 
@@ -39,6 +39,12 @@
 ## 第一批：核心地基与运行时正确性
 
 ### 1. 统一 `Document` 快照视图与派生缓存键（含 `ObjectStateIndex` 与编辑槽）
+
+模型、对象索引、对象状态、图层和层级树现由 `DocumentView` 固定到同一份快照。Modeling 的帧求值和画布几何也共用这份快照。对象索引在回执连续且变更受支持时增量更新，回执缺失或变更超出增量范围时重建。对象状态索引按场景锁布局和 `EditorState` 身份复用，三种交互候选由 `ActiveCandidate` 互斥持有。[快照视图](../../crates/zipzi-editor-core/src/document/view.rs) · [对象状态缓存](../../crates/zipzi-editor-core/src/object_state.rs) · [外部发布回归](../../crates/zipzi-editor-core/tests/cases/runtime.rs)
+
+Editor Core 快速套件通过 882 项，2 项保持忽略。SDK authoring 通过 49 项，定向 UI 通过 15 项。骨骼权重和蒙皮网格拖拽测试确认每次移动只冻结一次候选。
+
+#### 改造前的问题与原验收要求
 
 `HostedSession::document()` 从 Runtime 取最新的已发布快照。`Document` 上的派生缓存却各自使用三套版本键：`object_index` 用本地 `projection_revision`，`object_state_index` 用实时 `session.version().revision`（且分两次独立锁读 `version()` 和 `document()`），`canvas_topology` 用 `(QuerySource, ContentId)`。外部发布与 Editor 消费回执之间，模型读取与索引读取遵循不同版本规则；`Document::layers()` 与 `Document::structure_tree()` 也会跨越多次锁读拼装同一份视图。[Runtime 快照与回执游标](../../crates/zipzi-editor-core/src/runtime_host.rs#L293) · [图层读取](../../crates/zipzi-editor-core/src/document.rs#L625) · [索引缓存](../../crates/zipzi-editor-core/src/document.rs#L720) · [对象状态索引缓存](../../crates/zipzi-editor-core/src/object_state.rs#L272) · [结构树缓存](../../crates/zipzi-editor-core/src/document/projection.rs#L417)
 

@@ -40,19 +40,28 @@ impl Document {
         let prepared = crate::control_edit::ControlEdit::prepare(self, &scene, object)?;
         self.begin_control_edit(&[prepared])?;
         let result = (|| {
-            self.pending.as_mut().unwrap().edit.apply(|edit| {
-                edit.edit_scene_content(
-                    zipzi_contract::document::SceneContentEdit::WarpShape {
-                        transform_id: object.id.clone(),
-                        target,
-                        action,
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )?;
-                Ok(())
-            })?;
-            self.pending.as_mut().unwrap().topology_changed = true;
+            self.active_candidate
+                .as_mut()
+                .and_then(ActiveCandidate::gesture_mut)
+                .unwrap()
+                .edit
+                .apply(|edit| {
+                    edit.edit_scene_content(
+                        zipzi_contract::document::SceneContentEdit::WarpShape {
+                            transform_id: object.id.clone(),
+                            target,
+                            action,
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                    Ok(())
+                })?;
+            self.active_candidate
+                .as_mut()
+                .and_then(ActiveCandidate::gesture_mut)
+                .unwrap()
+                .topology_changed = true;
             self.invalidate_projection(true);
             self.finish_edit()
         })();

@@ -57,8 +57,7 @@ impl Document {
         Ok(OrganizationAuthoringCapabilities {
             domain: self.model().organization_capabilities(kind, &object.id)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }

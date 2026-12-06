@@ -48,7 +48,7 @@ pub use document::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
-    CollectionTarget, Document, EditPreview, ExpressionAuthoringCapabilities,
+    CollectionTarget, Document, DocumentView, EditPreview, ExpressionAuthoringCapabilities,
     ExpressionEntryEditToken, FieldCapture, IkControlPosition, Layer, ManualMeshTarget,
     MeshGenerationOptions, MeshGenerationPreview, MeshGenerationSource, MeshGridOptions,
     MeshSettings, MotionCopyKind, MotionCopyPlan, NewParameter, ObjectAuthoringCapabilities,

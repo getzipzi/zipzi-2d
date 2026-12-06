@@ -61,7 +61,7 @@ fn parameter_tables_share_unchanged_values_and_retain_each_frames_own_pose() -> 
         &original.parameter_values,
         &clone.parameter_values
     ));
-    let appearance = original.with_appearance(&document, source.clone());
+    let appearance = original.with_appearance(&document, &document.view(), source.clone());
     assert!(Arc::ptr_eq(
         &original.parameter_values,
         &appearance.parameter_values
@@ -74,7 +74,7 @@ fn parameter_tables_share_unchanged_values_and_retain_each_frames_own_pose() -> 
 
     Arc::make_mut(&mut source.viewport_frame).parameters[0].value = 0.75;
     let updated = original.with_positions(&document, source.clone());
-    let appearance = original.with_appearance(&document, source);
+    let appearance = original.with_appearance(&document, &document.view(), source);
     assert!(!Arc::ptr_eq(
         &original.parameter_values,
         &updated.parameter_values

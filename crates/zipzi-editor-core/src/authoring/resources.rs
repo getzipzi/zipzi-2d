@@ -65,8 +65,7 @@ impl Document {
                 .model()
                 .resource_capabilities(zipzi_contract::authoring::ObjectKind::Asset, id)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }
@@ -80,8 +79,7 @@ impl Document {
             self.model()
                 .collection_capabilities(&CollectionTarget::Resources)
                 .expect("root resource collection"),
-            self.pending
-                .as_ref()
+            self.gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         )
     }
@@ -120,8 +118,7 @@ impl Document {
     ) {
         (
             self.session.document_field_capability(f),
-            self.pending
-                .as_ref()
+            self.gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         )
     }

@@ -118,6 +118,7 @@ pub struct DocumentState {
     frame_input_id: ContentId,
     evaluation_layout_id: ContentId,
     canvas_topology_id: ContentId,
+    scene_lock_layout_id: ContentId,
     content: Arc<Content>,
 }
 
@@ -143,6 +144,7 @@ impl DocumentState {
             frame_input_id: content_id,
             evaluation_layout_id: content_id,
             canvas_topology_id: content_id,
+            scene_lock_layout_id: content_id,
             content: Arc::new(Content {
                 id,
                 setup,
@@ -522,6 +524,11 @@ impl DocumentBuilder {
             let content_id = ContentId::new();
             let share_layout = self.validation == CandidateValidation::ValidatedWithSharedLayout;
             DocumentState {
+                scene_lock_layout_id: if self.scene_lock_layout_changed(&writes) {
+                    content_id
+                } else {
+                    self.base.scene_lock_layout_id
+                },
                 canvas_topology_id: if self.prepared_evaluation.is_some()
                     || (share_layout && !self.canvas_labels_changed(&writes))
                 {

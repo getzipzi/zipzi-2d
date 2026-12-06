@@ -804,15 +804,19 @@ impl DocumentSession {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.scene");
         if self.cache.is_none() {
-            let scene = self.document.snapshot()?;
+            let view = self.document.view();
+            let scene = self.document.snapshot_for(&view)?;
             if self.geometry.is_none() {
                 let previous = self.previous_geometry.take();
                 self.geometry = Some(if let Some(previous) = self.appearance_geometry.take() {
-                    Arc::new(previous.with_appearance(&self.document, scene.clone()))
-                } else if let Some(previous) = previous {
-                    Arc::new(previous.with_positions(&self.document, scene.clone()))
+                    Arc::new(previous.with_appearance(&self.document, &view, scene.clone()))
                 } else {
-                    self.document.geometry(&scene)
+                    Arc::new(CanvasScene::build(
+                        &self.document,
+                        &view,
+                        scene.clone(),
+                        previous.as_deref(),
+                    ))
                 });
             }
             self.cache = Some(scene);

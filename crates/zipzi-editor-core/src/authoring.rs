@@ -36,6 +36,7 @@ pub use animation_management::{
 };
 #[path = "authoring/publication.rs"]
 mod publication;
+pub(super) use publication::{keeps_hierarchy_trees, refresh_index};
 
 /// Identifies one editor-owned gesture. Cancel/finish permanently retires it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +113,7 @@ pub use resources::{ResourceAuthoringCapabilities, TextureInfo};
 impl Document {
     pub(super) fn ensure_authoring_idle(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.pending.is_none(),
+            self.gesture().is_none(),
             "Finish the active editor gesture first"
         );
         Ok(())

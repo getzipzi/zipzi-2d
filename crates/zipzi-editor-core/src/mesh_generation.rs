@@ -87,8 +87,8 @@ impl MeshGenerationSource {
     }
     pub fn is_current(&self, document: &Document) -> bool {
         document.mesh_generation_revision() == self.revision
-            && document.pending.is_none()
-            && document.manual_pending.is_none()
+            && document.gesture().is_none()
+            && document.manual_gesture().is_none()
             && self
                 .manual_target
                 .as_ref()
@@ -555,10 +555,13 @@ impl Document {
 
     /// A generation preview is disposable and never committed by FinishEdit/Save.
     pub fn clear_mesh_generation_preview(&mut self) -> bool {
-        if self.generation_pending.take().is_none() {
+        if !matches!(
+            self.active_candidate,
+            Some(super::ActiveCandidate::MeshGeneration(_))
+        ) {
             return false;
         }
-        self.generation_texture = None;
+        self.active_candidate = None;
         self.preview_revision += 1;
         self.invalidate_canvas_topology(None);
         true
@@ -574,7 +577,7 @@ impl Document {
             "Generation options changed"
         );
         ensure!(
-            self.pending.is_none() && self.manual_pending.is_none(),
+            self.gesture().is_none() && self.manual_gesture().is_none(),
             "Finish the current edit first"
         );
         if let Some(target) = &preview.manual_target {
@@ -584,14 +587,21 @@ impl Document {
             preview.plan.is_some() || matches!(preview.options, MeshGenerationOptions::Grid(_)),
             "Missing mesh transfer plan"
         );
-        self.generation_texture = preview.padded_texture.clone();
-        self.generation_pending = Some(super::GenerationPending {
-            edit: preview
-                .plan
-                .clone()
-                .context("Missing generated candidate")?,
-            preview: Default::default(),
-        });
+        let edit = preview
+            .plan
+            .clone()
+            .context("Missing generated candidate")?;
+        ensure!(
+            self.session.version() == edit.version(),
+            "Document has changed"
+        );
+        self.active_candidate = Some(super::ActiveCandidate::MeshGeneration(
+            super::GenerationPending {
+                edit,
+                preview: Default::default(),
+                texture: preview.padded_texture.clone(),
+            },
+        ));
         self.preview_revision += 1;
         self.invalidate_canvas_topology(None);
         Ok(())

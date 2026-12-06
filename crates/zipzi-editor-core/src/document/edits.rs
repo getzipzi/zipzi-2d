@@ -23,15 +23,14 @@ impl PendingEdit {
 
 impl Document {
     pub(crate) fn previews_display_color(&self) -> bool {
-        self.pending.as_ref().is_some_and(|edit| {
+        self.gesture().is_some_and(|edit| {
             edit.property_write == Some(crate::property::PropertyWrite::DisplayColor)
         })
     }
 
     /// The candidate changes the local pose of an existing, selected bone keyform.
     pub fn previews_bone_keyform_values(&self) -> bool {
-        self.pending
-            .as_ref()
+        self.gesture()
             .is_some_and(PendingEdit::edits_bone_keyform_values)
     }
 
@@ -50,7 +49,7 @@ impl Document {
             .rotation_bone_lengths
             .get(&object.id)
             .copied();
-        self.pending = Some(PendingEdit {
+        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind: Gesture::Controls,
             original: PendingOriginal::RotationLength(object.id.clone(), original),
             edit: self
@@ -62,7 +61,7 @@ impl Document {
             topology_changed: false,
             draw_groups_changed: false,
             property_write: None,
-        });
+        }));
         Ok(())
     }
 
@@ -73,8 +72,9 @@ impl Document {
     ) -> Result<()> {
         ensure!(length.is_finite() && length > 0., "Invalid bone length");
         let pending = self
-            .pending
+            .active_candidate
             .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
             .ok_or_else(|| anyhow!("No bone length edit"))?;
         let PendingOriginal::RotationLength(id, original) = &pending.original else {
             return Err(anyhow!("Another edit is active"));
@@ -107,8 +107,7 @@ impl Document {
     fn begin_mesh_gesture(&mut self, kind: Gesture, mesh: &str) -> Result<()> {
         self.ensure_editable(&[crate::ObjectRef::new(crate::ObjectKind::Mesh, mesh)])?;
         if self
-            .pending
-            .as_ref()
+            .gesture()
             .is_some_and(|pending| pending.kind == kind && pending.original.id() == mesh)
         {
             return Ok(());
@@ -127,7 +126,7 @@ impl Document {
                 unreachable!()
             }
         };
-        self.pending = Some(PendingEdit {
+        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind,
             original: PendingOriginal::Controls(crate::control_edit::EditOriginal::Mesh(original)),
             edit: self.session.begin_draft(label, None)?.interactive()?,
@@ -136,13 +135,12 @@ impl Document {
             topology_changed: false,
             draw_groups_changed: false,
             property_write: None,
-        });
+        }));
         Ok(())
     }
 
     pub(crate) fn has_bone_weight_edit(&self) -> bool {
-        self.pending
-            .as_ref()
+        self.gesture()
             .is_some_and(|p| p.kind == Gesture::BoneWeights)
     }
     pub(crate) fn preview_bone_weights(
@@ -150,22 +148,28 @@ impl Document {
         mesh: &str,
         binding: zipzi_core::skeleton::MeshSkinning,
     ) -> Result<()> {
-        let same_relations = self
-            .model()
+        self.begin_mesh_gesture(Gesture::BoneWeights, mesh)?;
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
+        let before = pending.edit.read_snapshot()?;
+        let same_relations = before
+            .snapshot
+            .document()
             .mesh(mesh)
             .and_then(|m| m.skinning.as_deref())
             .is_some_and(|old| old.referenced_bones() == binding.referenced_bones());
-        self.begin_mesh_gesture(Gesture::BoneWeights, mesh)?;
-        let pending = self.pending.as_mut().unwrap();
         ensure!(pending.original.id() == mesh, "Weight target changed");
         pending
             .edit
             .apply(|c| Ok(c.set_mesh_skinning(mesh, Some(binding))?))?;
         pending.changed.take();
-        let previous = self.projection_revision;
+        let after = pending.edit.read_snapshot()?;
         self.invalidate_projection(false);
         if same_relations {
-            self.advance_object_index_revision(previous);
+            self.update_object_index(before.snapshot.content_id(), &after, |_, _| true);
         }
         Ok(())
     }
@@ -177,7 +181,7 @@ impl Document {
         self.ensure_editable(&self.context.selections)?;
         self.ensure_editable(&targets.iter().map(|t| t.object.clone()).collect::<Vec<_>>())?;
         self.finish_edit()?;
-        self.pending = Some(PendingEdit {
+        self.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
             kind: Gesture::Controls,
             original: PendingOriginal::Controls(crate::control_edit::EditOriginal::Batch(
                 targets
@@ -194,7 +198,7 @@ impl Document {
             topology_changed: false,
             draw_groups_changed: false,
             property_write: None,
-        });
+        }));
         Ok(())
     }
     pub(crate) fn preview_control_edit(
@@ -242,17 +246,16 @@ impl Document {
         mut mesh_positions: std::collections::HashMap<usize, Vec<zipzi_core::Vec2>>,
         preview: impl Fn(&crate::control_edit::ControlEdit, &mut zipzi_sdk::Commands<'_>) -> Result<()>,
     ) -> Result<()> {
-        let pending = self
-            .pending
-            .as_ref()
-            .ok_or_else(|| anyhow!("No canvas edit"))?;
+        let pending = self.gesture().ok_or_else(|| anyhow!("No canvas edit"))?;
         ensure!(pending.kind == Gesture::Controls, "Another edit is active");
-        let previous_revision = self.projection_revision;
         self.invalidate_projection(targets.iter().any(|target| target.kept_children.is_some()));
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
         pending.changed.take();
-        let warp_shapes = |pending: &PendingEdit| {
-            let document = pending.edit.candidate_document();
+        let warp_shapes = |document: &zipzi_core::state::DocumentState| {
             targets
                 .iter()
                 .filter(|t| t.mesh.is_none())
@@ -264,10 +267,11 @@ impl Document {
                 })
                 .collect::<Vec<_>>()
         };
-        let before = targets
+        let before = pending.edit.read_snapshot()?;
+        let before_warps = targets
             .iter()
             .any(|target| target.mesh.is_none())
-            .then(|| warp_shapes(pending));
+            .then(|| warp_shapes(before.snapshot.document()));
         let mut apply = |sdk: &mut zipzi_sdk::Commands<'_>| -> Result<()> {
             for (index, target) in targets.iter().enumerate() {
                 if let Some(positions) = mesh_positions.remove(&index) {
@@ -299,7 +303,8 @@ impl Document {
         } else {
             pending.edit.apply(apply)?;
         }
-        if before.is_some_and(|before| before != warp_shapes(pending)) {
+        let after = pending.edit.read_snapshot()?;
+        if before_warps.is_some_and(|before| before != warp_shapes(after.snapshot.document())) {
             pending.topology_changed = true;
             let old = self.canvas_topology.get_mut().unwrap().take();
             let old_source = self.canvas_topology_source.get_mut().unwrap().take();
@@ -310,29 +315,29 @@ impl Document {
             }
             *self.changed_canvas_meshes.get_mut().unwrap() = None;
         }
-        if let Some((revision, index)) = self.object_index.get_mut().unwrap() {
-            if *revision == previous_revision {
-                for target in targets {
-                    if target.object.kind == crate::ObjectKind::Deformer {
-                        Arc::make_mut(index)
-                            .refresh_deformer(&pending.edit.candidate_document(), &target.object);
-                    }
+        self.update_object_index(before.snapshot.content_id(), &after, |index, model| {
+            for target in targets {
+                if target.object.kind == crate::ObjectKind::Deformer {
+                    Arc::make_mut(index).refresh_deformer(model, &target.object);
                 }
-                // Mesh positions and keyform poses are not index properties;
-                // axes, keys, topology IDs and relation edges remain unchanged.
-                *revision = self.projection_revision;
             }
-        }
+            // Mesh positions and keyform poses are not index properties.
+            true
+        });
         Ok(())
     }
     pub fn preview_name(&mut self, name: &str) -> Result<()> {
         self.begin_gesture(Gesture::Rename)?;
         self.invalidate_projection(true);
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
         pending.changed.take();
         let result = pending.edit.rename_mesh(pending.original.id(), name);
         if result.is_err() {
-            self.pending = None;
+            self.take_gesture();
         }
         Ok(result?)
     }
@@ -343,35 +348,42 @@ impl Document {
             "Opacity must be between 0 and 1"
         );
         self.begin_gesture(Gesture::Opacity)?;
-        let previous_revision = self.projection_revision;
         self.invalidate_projection(false);
-        let pending = self.pending.as_mut().unwrap();
+        let pending = self
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .unwrap();
+        let before = pending.edit.read_snapshot()?;
+        let draft = pending.edit.source();
         let object = crate::ObjectRef::new(crate::ObjectKind::Mesh, pending.original.id());
         pending.changed.take();
         let result = pending
             .edit
             .set_mesh_opacity(pending.original.id(), opacity);
-        if result.is_err() {
-            self.pending = None;
+        match result {
+            Ok(()) => {
+                let after = pending.edit.read_snapshot()?;
+                self.refresh_property_index(before.snapshot.content_id(), &after, &object, false);
+                Ok(())
+            }
+            Err(error) => {
+                self.take_gesture();
+                if let Some(after) = self.published_at(draft.base) {
+                    self.refresh_property_index(draft, &after, &object, false);
+                }
+                Err(error.into())
+            }
         }
-        // Read the accepted candidate, or the committed model after a failure.
-        // Publishing the new cache revision keeps inspector title reads local.
-        self.refresh_property_index(previous_revision, &object, false);
-        Ok(result?)
     }
 
     pub(super) fn pending_changed(&self) -> bool {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.pending_changed");
-        if self
-            .manual_pending
-            .as_ref()
-            .is_some_and(|pending| pending.changed)
-        {
+        if self.manual_gesture().is_some_and(|pending| pending.changed) {
             return true;
         }
-        self.pending
-            .as_ref()
+        self.gesture()
             .filter(|pending| pending.edit.is_active())
             .is_some_and(|pending| {
                 *pending.changed.get_or_init(|| {
@@ -386,12 +398,11 @@ impl Document {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("editor.finish_edit");
         self.clear_mesh_generation_preview();
-        if self.manual_pending.is_some() {
+        if self.has_manual_mesh_gesture() {
             self.finish_manual_mesh_gesture()?;
         }
         if self
-            .pending
-            .as_ref()
+            .gesture()
             .is_some_and(|pending| !pending.edit.is_active())
         {
             self.cancel_edit();
@@ -404,21 +415,23 @@ impl Document {
             return Ok(());
         }
         let changed = self.pending_changed();
-        if let Some(mut pending) = self.pending.take() {
-            let previous_revision = self.projection_revision;
+        if let Some(mut pending) = self.take_gesture() {
             let property = pending.property_index_target();
-            let bone_keyform = pending.edits_bone_keyform_values();
             if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
                 if changed {
                     if let Err(error) = pending.edit.commit_to(&mut self.session) {
                         if pending.edit.is_active() {
-                            self.pending = Some(pending);
+                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
+                        } else {
+                            self.restore_gesture_index(&pending);
                         }
                         self.invalidate_editor_state_projection();
                         return Err(error.into());
                     }
                     self.session.acknowledge_receipts();
                     self.pristine_blank = None;
+                } else {
+                    self.restore_gesture_index(&pending);
                 }
                 self.invalidate_editor_state_projection();
                 return Ok(());
@@ -436,18 +449,10 @@ impl Document {
                     Ok(receipt) => receipt,
                     Err(error) => {
                         if pending.edit.is_active() {
-                            self.pending = Some(pending);
+                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
                             return Err(error.into());
                         }
-                        if let Some(object) =
-                            property.as_ref().filter(|_| !pending.topology_changed)
-                        {
-                            self.refresh_property_index(
-                                previous_revision,
-                                object,
-                                pending.draw_groups_changed,
-                            );
-                        }
+                        self.restore_gesture_index(&pending);
                         return Err(error.into());
                     }
                 };
@@ -466,53 +471,21 @@ impl Document {
                     Ok(receipt) => receipt,
                     Err(error) => {
                         if pending.edit.is_active() {
-                            self.pending = Some(pending);
+                            self.active_candidate = Some(ActiveCandidate::Edit(pending));
                             return Err(error.into());
                         }
-                        if let Some(object) =
-                            property.as_ref().filter(|_| !pending.topology_changed)
-                        {
-                            self.refresh_property_index(
-                                previous_revision,
-                                object,
-                                pending.draw_groups_changed,
-                            );
-                        }
+                        self.restore_gesture_index(&pending);
                         return Err(error.into());
                     }
                 };
                 self.animation_input_revision = receipt.version.revision;
-                // Successful control publication installs the exact candidate
-                // whose inspector index was refreshed during preview. Advance
-                // only a current cache; failed, cancelled and structural edits
-                // must still rebuild against their resulting document.
-                if receipt.kind == zipzi_sdk::PublicationKind::Commit
-                    && !pending.topology_changed
-                    && matches!(
-                        &pending.original,
-                        PendingOriginal::Controls(crate::control_edit::EditOriginal::Batch(_))
-                    )
-                    && let Some((revision, _)) = self.object_index.get_mut().unwrap()
-                    && *revision == previous_revision
-                {
-                    *revision = self.projection_revision;
-                }
                 if parameter {
                     self.reconcile_parameter_preview()?;
                 }
                 self.session.acknowledge_receipts();
                 self.pristine_blank = None;
-            }
-            if let Some(object) = property {
-                if bone_keyform {
-                    self.advance_object_index_revision(previous_revision);
-                } else {
-                    self.refresh_property_index(
-                        previous_revision,
-                        &object,
-                        pending.draw_groups_changed,
-                    );
-                }
+            } else {
+                self.restore_gesture_index(&pending);
             }
         }
         Ok(())
@@ -520,64 +493,53 @@ impl Document {
 
     pub fn cancel_edit(&mut self) {
         self.clear_mesh_generation_preview();
-        if self.manual_pending.is_some() {
+        if self.has_manual_mesh_gesture() {
             self.cancel_manual_mesh_gesture();
             return;
         }
-        if let Some(pending) = self.pending.take() {
+        if let Some(pending) = self.take_gesture() {
             if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor) {
                 self.invalidate_editor_state_projection();
-                return;
-            }
-            if let PendingOriginal::ExpressionEntry(address) = &pending.original {
-                let references_changed = pending
-                    .edit
-                    .read_snapshot()
-                    .ok()
-                    .and_then(|snapshot| {
-                        snapshot
-                            .snapshot
-                            .document()
-                            .expression_entry(&address.id)
-                            .map(|(_, entry)| entry.target != address.value.target)
-                    })
-                    .unwrap_or(true);
-                let previous_revision = self.projection_revision;
+            } else if matches!(pending.original, PendingOriginal::ExpressionEntry(_)) {
                 self.invalidate_expression_projection();
-                if !references_changed {
-                    self.refresh_expression_index(
-                        previous_revision,
-                        &[address
-                            .owner
-                            .as_deref()
-                            .expect("expression owner")
-                            .to_owned()],
-                    );
-                }
-                return;
+            } else {
+                self.invalidate_projection(
+                    matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
+                );
             }
-            let previous_revision = self.projection_revision;
-            // A scalar refresh cannot restore structural fields such as a
-            // Warp's lattice dimensions or a Rotation pose. Keep the old cache
-            // revision so the next read rebuilds it from the restored model.
-            let property = pending
-                .property_index_target()
-                .filter(|_| !pending.topology_changed);
-            let bone_keyform = pending.edits_bone_keyform_values();
-            self.invalidate_projection(
-                matches!(pending.kind, Gesture::Rename) || pending.topology_changed,
-            );
-            if let Some(object) = property {
-                if bone_keyform {
-                    self.advance_object_index_revision(previous_revision);
-                } else {
-                    self.refresh_property_index(
-                        previous_revision,
-                        &object,
-                        pending.draw_groups_changed,
-                    );
-                }
+            self.restore_gesture_index(&pending);
+        }
+    }
+
+    fn restore_gesture_index(&self, pending: &PendingEdit) {
+        let draft = pending.edit.source();
+        let Some(after) = self.published_at(draft.base) else {
+            return;
+        };
+        if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor)
+            || pending.edits_bone_keyform_values()
+        {
+            self.update_object_index(draft, &after, |_, _| true);
+        } else if let PendingOriginal::ExpressionEntry(address) = &pending.original {
+            let same_target = pending.edit.read_snapshot().ok().is_some_and(|snapshot| {
+                snapshot
+                    .snapshot
+                    .document()
+                    .expression_entry(&address.id)
+                    .is_some_and(|(_, entry)| entry.target == address.value.target)
+            });
+            if same_target {
+                self.refresh_expression_index(
+                    draft,
+                    &after,
+                    address.owner.as_deref().expect("expression owner"),
+                );
             }
+        } else if let Some(object) = pending
+            .property_index_target()
+            .filter(|_| !pending.topology_changed)
+        {
+            self.refresh_property_index(draft, &after, &object, pending.draw_groups_changed);
         }
     }
 
@@ -673,13 +635,16 @@ mod tests {
             let original = doc.object_index();
             let original_payload = original.get(&mesh).unwrap().properties.clone();
             let topology = doc.canvas_topology();
-            let builds = doc.object_index_builds.load(Ordering::Relaxed);
+            let builds = doc.projections.object_index_builds.load(Ordering::Relaxed);
             let history = doc.history_lengths();
             for sample in 1..=12 {
                 let opacity = sample as f32 / 16.;
                 doc.preview_opacity(opacity)?;
                 let index = doc.object_index();
-                assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+                assert_eq!(
+                    doc.projections.object_index_builds.load(Ordering::Relaxed),
+                    builds
+                );
                 assert_eq!(
                     index.get(&mesh).unwrap().properties["appearance"]["opacity"],
                     serde_json::json!(opacity)
@@ -711,8 +676,9 @@ mod tests {
                 }
                 "failed_commit" => {
                     assert!(
-                        doc.pending
+                        doc.active_candidate
                             .as_mut()
+                            .and_then(ActiveCandidate::gesture_mut)
                             .unwrap()
                             .edit
                             .set_mesh_opacity(&mesh.id, f32::NAN)
@@ -731,9 +697,12 @@ mod tests {
                     0.75
                 }
             };
-            assert!(doc.pending.is_none());
+            assert!(doc.gesture().is_none());
             let restored = doc.object_index();
-            assert_eq!(doc.object_index_builds.load(Ordering::Relaxed), builds);
+            assert_eq!(
+                doc.projections.object_index_builds.load(Ordering::Relaxed),
+                builds
+            );
             assert_eq!(
                 restored.get(&mesh).unwrap().properties["appearance"]["opacity"],
                 serde_json::json!(expected)

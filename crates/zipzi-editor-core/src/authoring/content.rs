@@ -26,8 +26,7 @@ impl Document {
         Ok(SceneContentAuthoringCapabilities {
             domain: self.model().scene_content_capabilities(kind, &object.id)?,
             session_reason: self
-                .pending
-                .as_ref()
+                .gesture()
                 .map(|_| AuthoringSessionReason::CandidateActive),
         })
     }
