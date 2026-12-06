@@ -255,8 +255,8 @@ pub(crate) fn shape_label(scope: &zipzi_editor_core::PropertyScope) -> &'static 
     use zipzi_editor_core::PropertyScope::*;
     match scope {
         DeformerKeyform { .. } => "properties.deformer_shape_keyform",
-        InterpolatedDeformer => "properties.deformer_shape_interpolated",
-        DeformerBlendShape => "properties.deformer_shape_blend",
+        Interpolated => "properties.deformer_shape_interpolated",
+        BlendShapeBaseRequired => "properties.deformer_shape_blend",
         _ => "properties.deformer_shape_base",
     }
 }

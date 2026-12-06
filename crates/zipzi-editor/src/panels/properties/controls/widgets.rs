@@ -572,7 +572,7 @@ impl PropertiesPanel {
             use zipzi_editor_core::PropertyScope;
             let reason = match self.target.as_ref().map(|target| &target.scope) {
                 Some(PropertyScope::UnavailableGlueBlendShape { reason }) => reason.clone(),
-                Some(PropertyScope::DeformerBlendShape | PropertyScope::OffscreenBlendShape) => {
+                Some(PropertyScope::BlendShapeBaseRequired) => {
                     t!("properties.deformer_blend_base").into_owned()
                 }
                 _ => t!("properties.select_keyform").into_owned(),

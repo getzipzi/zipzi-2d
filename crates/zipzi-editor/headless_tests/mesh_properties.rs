@@ -117,7 +117,7 @@ fn mesh_properties_revisit_interpolated_and_stored_meshes(cx: &mut TestAppContex
             h.view.read_with(cx, |view, _| {
                 let scope = view.editor.document().unwrap().property_scope(object);
                 if *object == bound {
-                    assert_eq!(scope, zipzi_editor_core::PropertyScope::InterpolatedMesh);
+                    assert_eq!(scope, zipzi_editor_core::PropertyScope::Interpolated);
                 } else {
                     assert!(matches!(
                         scope,
@@ -282,7 +282,7 @@ fn mesh_properties_mao_interpolated_selection_revisit(cx: &mut TestAppContext) {
                         zipzi_editor_core::PropertyScope::MeshKeyform { .. }
                     ));
                 } else {
-                    assert_eq!(scope, zipzi_editor_core::PropertyScope::InterpolatedMesh);
+                    assert_eq!(scope, zipzi_editor_core::PropertyScope::Interpolated);
                 }
             });
         }

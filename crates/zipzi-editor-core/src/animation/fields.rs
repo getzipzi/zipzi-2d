@@ -1,7 +1,7 @@
 //! Object fields and authored Motion channels share a write address at the edit head.
 use crate::{property, *};
 use anyhow::{Result, anyhow, ensure};
-use zipzi_core::skeleton::BoneChannel;
+use property::PropertyMotionChannel as Channel;
 
 enum MotionFieldEdit {
     Write(f32),
@@ -21,15 +21,12 @@ fn keys_at_playhead(track: &TimelineTrack, playhead: f64, snapped: f64) -> &[Tim
 impl TimelineChannelId {
     pub fn property_key(&self) -> Option<PropertyKey> {
         Some(match self {
-            Self::Bone { channel, .. } => match channel {
-                BoneChannel::X => property::bone::X.key,
-                BoneChannel::Y => property::bone::Y.key,
-                BoneChannel::Rotation => property::bone::ROTATION.key,
-                BoneChannel::ScaleX => property::bone::SCALE_X.key,
-                BoneChannel::ScaleY => property::bone::SCALE_Y.key,
-                BoneChannel::ShearX => property::bone::SHEAR_X.key,
-                BoneChannel::ShearY => property::bone::SHEAR_Y.key,
-            },
+            Self::Bone { channel, .. } => {
+                property::bone::FIELDS
+                    .iter()
+                    .find(|spec| spec.motion == Some(Channel::Bone(*channel)))?
+                    .key
+            }
             Self::Constraint { channel, .. } => property::constraint::channel_spec(*channel).key,
             Self::PartOpacity(_) => property::part::MOTION_OPACITY.key,
             Self::Parameter(_) => property::parameter::MOTION_VALUE.key,
@@ -44,32 +41,38 @@ impl Editor {
         object: &ObjectRef,
         key: PropertyKey,
     ) -> Option<TimelineChannelId> {
-        let channel = match object.kind {
-            ObjectKind::Bone => BoneChannel::ALL
-                .into_iter()
-                .map(|channel| TimelineChannelId::Bone {
-                    bone_id: object.id.clone(),
-                    channel,
-                })
-                .find(|id| id.property_key() == Some(key))?,
-            ObjectKind::Parameter if key == property::parameter::MOTION_VALUE.key => {
-                TimelineChannelId::Parameter(object.id.clone())
-            }
-            ObjectKind::Part if key == property::part::MOTION_OPACITY.key => {
-                TimelineChannelId::PartOpacity(object.id.clone())
-            }
-            ObjectKind::RigConstraint => self
-                .document()?
-                .model()
-                .skeletal_constraint(&object.id)?
-                .setup_channels()
-                .into_iter()
-                .map(|(channel, _)| TimelineChannelId::Constraint {
+        if object.kind != key.object_kind() {
+            return None;
+        }
+        let spec = if key == property::parameter::MOTION_VALUE.key {
+            property::parameter::MOTION_VALUE
+        } else if key == property::part::MOTION_OPACITY.key {
+            property::part::MOTION_OPACITY
+        } else {
+            property::property_spec(key)?
+        };
+        let channel = match spec.motion? {
+            Channel::Bone(channel) => TimelineChannelId::Bone {
+                bone_id: object.id.clone(),
+                channel,
+            },
+            Channel::Parameter => TimelineChannelId::Parameter(object.id.clone()),
+            Channel::PartOpacity => TimelineChannelId::PartOpacity(object.id.clone()),
+            Channel::Constraint(channel) => {
+                let model = self.document()?.model();
+                if !model
+                    .skeletal_constraint(&object.id)?
+                    .setup_channels()
+                    .iter()
+                    .any(|(supported, _)| *supported == channel)
+                {
+                    return None;
+                }
+                TimelineChannelId::Constraint {
                     id: object.id.clone(),
                     channel,
-                })
-                .find(|id| id.property_key() == Some(key))?,
-            _ => return None,
+                }
+            }
         };
         self.timeline_projection()?.channel(&channel)?;
         Some(channel)

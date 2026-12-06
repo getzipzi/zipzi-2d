@@ -149,7 +149,7 @@ pub(super) fn glue_details(
     let scope = match &target.scope {
         zipzi_editor_core::PropertyScope::GlueKeyform { .. } => "properties.glue_strength_keyform",
         zipzi_editor_core::PropertyScope::GlueBlendShape { .. } => "properties.glue_strength_blend",
-        zipzi_editor_core::PropertyScope::InterpolatedGlue
+        zipzi_editor_core::PropertyScope::Interpolated
         | zipzi_editor_core::PropertyScope::UnavailableGlueBlendShape { .. } => {
             "properties.glue_strength_preview"
         }

@@ -102,7 +102,7 @@ pub(crate) fn scope(
         .collect::<Option<Vec<_>>>();
     samples
         .filter(|samples| binding.keyforms.iter().any(|form| form.samples == *samples))
-        .map_or(PropertyScope::InterpolatedGlue, |samples| {
+        .map_or(PropertyScope::Interpolated, |samples| {
             PropertyScope::GlueKeyform { samples }
         })
 }
@@ -337,7 +337,7 @@ mod tests {
         document.set_preview_parameter(&id(40), 0.5)?;
         assert_eq!(
             document.property_scope(&object),
-            PropertyScope::InterpolatedGlue
+            PropertyScope::Interpolated
         );
         assert_eq!(intensity(&document), PropertyValue::Float(0.5625));
         assert!(

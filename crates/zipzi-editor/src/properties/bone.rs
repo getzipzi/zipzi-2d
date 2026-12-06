@@ -70,7 +70,7 @@ pub(super) fn definition(scope: &zipzi_editor_core::PropertyScope) -> FormDefini
                 zipzi_editor_core::PropertyScope::BoneKeyform { .. } => {
                     "skeletal.bone_pose_keyform"
                 }
-                zipzi_editor_core::PropertyScope::InterpolatedBone => "skeletal.bone_pose_preview",
+                zipzi_editor_core::PropertyScope::Interpolated => "skeletal.bone_pose_preview",
                 _ => TRANSFORM_SECTION,
             });
             if !scope.shape_editable() {

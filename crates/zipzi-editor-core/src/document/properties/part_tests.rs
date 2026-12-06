@@ -155,10 +155,7 @@ fn part_offscreen_interpolated_appearance_is_guarded_and_static_settings_remain_
     let (mut doc, part, parameter) = fixture(true)?;
     doc.set_object_property(&part, fields::OFFSCREEN.path, json!(true))?;
     doc.set_preview_parameter(&parameter, 0.5)?;
-    assert_eq!(
-        doc.property_scope(&part),
-        PropertyScope::InterpolatedOffscreen
-    );
+    assert_eq!(doc.property_scope(&part), PropertyScope::Interpolated);
     let before = doc.history_lengths();
     assert!(
         doc.set_object_property(&part, fields::OPACITY.path, json!(0.5))

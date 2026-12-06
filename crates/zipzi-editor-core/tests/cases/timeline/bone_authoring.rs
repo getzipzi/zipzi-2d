@@ -551,7 +551,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
     modeling.set_preview_parameter(&id(4), 0.5)?;
     assert_eq!(
         modeling.property_scope(&bone),
-        PropertyScope::InterpolatedBone
+        PropertyScope::Interpolated
     );
     assert_eq!(
         modeling.property_values(&bone)?[&angle.key],

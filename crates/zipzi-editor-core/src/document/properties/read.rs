@@ -32,7 +32,7 @@ impl Document {
             .blend_bindings_for_target(blend_id)
             .any(|b| !zipzi_core::evaluation::evaluate_blend_binding(model, &values, b).is_empty())
         {
-            return PropertyScope::DeformerBlendShape;
+            return PropertyScope::BlendShapeBaseRequired;
         }
         let Some(binding) = model
             .binding_for_scene(id)
@@ -53,7 +53,7 @@ impl Document {
                         .is_some_and(|value| (value - key).abs() < 1e-6)
                 })
         });
-        slot.map_or(PropertyScope::InterpolatedDeformer, |slot| {
+        slot.map_or(PropertyScope::Interpolated, |slot| {
             PropertyScope::DeformerKeyform {
                 binding: binding.id.clone(),
                 samples: binding.track.sample_ids(slot).to_vec(),
@@ -67,7 +67,8 @@ impl Document {
         let _benchmark_span = zipzi_core::benchmark::span("editor.property_values");
         let model = self.session.document();
         let scope = self.property_scope_in(&model, object);
-        let mut values = if scope == PropertyScope::InterpolatedBone {
+        let mut values = if object.kind == ObjectKind::Bone && scope == PropertyScope::Interpolated
+        {
             let pose = zipzi_core::evaluation::sample_bone_base(&*model, |id| {
                 self.session.preview_values().get(id).copied()
             })?;
@@ -81,10 +82,12 @@ impl Document {
             PropertyAdapter::for_kind(object.kind).read(&model, object, &scope)?
         };
         Self::read_display_color(&model, object, &mut values);
-        if matches!(
-            scope,
-            PropertyScope::InterpolatedGlue | PropertyScope::UnavailableGlueBlendShape { .. }
-        ) {
+        if object.kind == ObjectKind::Glue
+            && matches!(
+                scope,
+                PropertyScope::Interpolated | PropertyScope::UnavailableGlueBlendShape { .. }
+            )
+        {
             // Read-only preview positions have no stored authoring target. Show
             // their evaluated strength instead of the unrelated base field.
             let glue = model.glue(&object.id).unwrap();
@@ -138,7 +141,7 @@ impl Document {
                         .is_some_and(|value| (value - key).abs() < 1e-6)
                 })
         });
-        form.map_or(PropertyScope::InterpolatedMesh, |f| {
+        form.map_or(PropertyScope::Interpolated, |f| {
             PropertyScope::MeshKeyform {
                 binding: binding.id.clone(),
                 samples: f.samples.clone(),
@@ -211,8 +214,6 @@ impl PropertyAdapter {
                     PropertyScope::DeformerKeyform { binding, samples } => {
                         PropertyScope::OffscreenKeyform { binding, samples }
                     }
-                    PropertyScope::InterpolatedDeformer => PropertyScope::InterpolatedOffscreen,
-                    PropertyScope::DeformerBlendShape => PropertyScope::OffscreenBlendShape,
                     scope => scope,
                 }
             }
@@ -220,7 +221,6 @@ impl PropertyAdapter {
                 PropertyScope::DeformerKeyform { binding, samples } => {
                     PropertyScope::BoneKeyform { binding, samples }
                 }
-                PropertyScope::InterpolatedDeformer => PropertyScope::InterpolatedBone,
                 scope => scope,
             },
             PropertyDomain::Deformer => document.scene_property_scope(model, id, id),

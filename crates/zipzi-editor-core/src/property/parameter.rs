@@ -10,6 +10,7 @@ pub const MOTION_VALUE: PropertySpec = PropertySpec::new(
     "motion_value",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Parameter)
 .timeline_preview();
 pub const NAME: PropertySpec =
     PropertySpec::new(ObjectKind::Parameter, "name", "name", PropertyType::Text);

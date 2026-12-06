@@ -151,10 +151,7 @@ fn rotation_fields_preserve_origin_precision_and_definition_scope() -> Result<()
     drop(model);
     // Definition-level controls remain writable between ordinary keyforms.
     doc.set_preview_parameter(&parameter, 0.5)?;
-    assert_eq!(
-        doc.property_scope(&object),
-        PropertyScope::InterpolatedDeformer
-    );
+    assert_eq!(doc.property_scope(&object), PropertyScope::Interpolated);
     doc.set_object_property(&object, fields::BASE_ANGLE.path, json!(-30.))?;
     assert_eq!(
         doc.model()
@@ -371,7 +368,7 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
         doc.set_preview_parameter(&parameter, 0.5)?;
         assert_eq!(
             doc.property_scope(&object),
-            PropertyScope::DeformerBlendShape
+            PropertyScope::BlendShapeBaseRequired
         );
         let history = doc.history_lengths();
         assert!(

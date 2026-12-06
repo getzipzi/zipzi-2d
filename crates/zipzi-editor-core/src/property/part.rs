@@ -55,6 +55,7 @@ pub const MOTION_OPACITY: PropertySpec = PropertySpec::new(
     PropertyType::Float,
 )
 .range(0., 1., 0.01)
+.motion_channel(super::PropertyMotionChannel::PartOpacity)
 .timeline_preview();
 pub const OPACITY: PropertySpec = offscreen_field(
     "offscreen_opacity",

@@ -16,34 +16,81 @@ const fn field(name: &'static str, path: &'static str, value_type: PropertyType)
     }
 }
 
-pub const MIX: PropertySpec = field("mix", "mix", PropertyType::Float).range(0., 1., 0.01);
-pub const SOFTNESS: PropertySpec =
-    field("softness", "softness", PropertyType::Float).range(0., 1000000000., 0.1);
-pub const BEND_POSITIVE: PropertySpec = field("bend_positive", "bend_positive", PropertyType::Bool);
-pub const STRETCH: PropertySpec = field("stretch", "stretch", PropertyType::Bool);
-pub const COMPRESS: PropertySpec = field("compress", "compress", PropertyType::Bool);
-pub const MIX_ROTATE: PropertySpec =
-    field("mix_rotate", "mix_rotate", PropertyType::Float).range(0., 1., 0.01);
-pub const MIX_X: PropertySpec = field("mix_x", "mix_x", PropertyType::Float).range(0., 1., 0.01);
-pub const MIX_Y: PropertySpec = field("mix_y", "mix_y", PropertyType::Float).range(0., 1., 0.01);
-pub const MIX_SCALE_X: PropertySpec =
-    field("mix_scale_x", "mix_scale_x", PropertyType::Float).range(0., 1., 0.01);
-pub const MIX_SCALE_Y: PropertySpec =
-    field("mix_scale_y", "mix_scale_y", PropertyType::Float).range(0., 1., 0.01);
-pub const MIX_SHEAR_Y: PropertySpec =
-    field("mix_shear_y", "mix_shear_y", PropertyType::Float).range(0., 1., 0.01);
-pub const POSITION: PropertySpec = field("position", "position", PropertyType::Float);
-pub const SPACING: PropertySpec = field("spacing", "spacing", PropertyType::Float);
-pub const INERTIA: PropertySpec =
-    field("inertia", "inertia", PropertyType::Float).range(0., 1., 0.01);
-pub const STRENGTH: PropertySpec =
-    field("strength", "strength", PropertyType::Float).range(0., 1000000000., 0.1);
-pub const DAMPING: PropertySpec =
-    field("damping", "damping", PropertyType::Float).range(0., 1., 0.01);
-pub const MASS: PropertySpec =
-    field("mass", "mass", PropertyType::Float).range(0.000001, 1000000., 0.1);
-pub const WIND: PropertySpec = field("wind", "wind", PropertyType::Float);
-pub const GRAVITY: PropertySpec = field("gravity", "gravity", PropertyType::Float);
+pub const MIX: PropertySpec = field("mix", "mix", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::Mix));
+pub const SOFTNESS: PropertySpec = field("softness", "softness", PropertyType::Float)
+    .range(0., 1000000000., 0.1)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Softness,
+    ));
+pub const BEND_POSITIVE: PropertySpec = field("bend_positive", "bend_positive", PropertyType::Bool)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::BendPositive,
+    ));
+pub const STRETCH: PropertySpec = field("stretch", "stretch", PropertyType::Bool).motion_channel(
+    PropertyMotionChannel::Constraint(ConstraintChannel::Stretch),
+);
+pub const COMPRESS: PropertySpec = field("compress", "compress", PropertyType::Bool)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Compress,
+    ));
+pub const MIX_ROTATE: PropertySpec = field("mix_rotate", "mix_rotate", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::MixRotate,
+    ));
+pub const MIX_X: PropertySpec = field("mix_x", "mix_x", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::MixX));
+pub const MIX_Y: PropertySpec = field("mix_y", "mix_y", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::MixY));
+pub const MIX_SCALE_X: PropertySpec = field("mix_scale_x", "mix_scale_x", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::MixScaleX,
+    ));
+pub const MIX_SCALE_Y: PropertySpec = field("mix_scale_y", "mix_scale_y", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::MixScaleY,
+    ));
+pub const MIX_SHEAR_Y: PropertySpec = field("mix_shear_y", "mix_shear_y", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::MixShearY,
+    ));
+pub const POSITION: PropertySpec = field("position", "position", PropertyType::Float)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Position,
+    ));
+pub const SPACING: PropertySpec = field("spacing", "spacing", PropertyType::Float).motion_channel(
+    PropertyMotionChannel::Constraint(ConstraintChannel::Spacing),
+);
+pub const INERTIA: PropertySpec = field("inertia", "inertia", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Inertia,
+    ));
+pub const STRENGTH: PropertySpec = field("strength", "strength", PropertyType::Float)
+    .range(0., 1000000000., 0.1)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Strength,
+    ));
+pub const DAMPING: PropertySpec = field("damping", "damping", PropertyType::Float)
+    .range(0., 1., 0.01)
+    .motion_channel(PropertyMotionChannel::Constraint(
+        ConstraintChannel::Damping,
+    ));
+pub const MASS: PropertySpec = field("mass", "mass", PropertyType::Float)
+    .range(0.000001, 1000000., 0.1)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::Mass));
+pub const WIND: PropertySpec = field("wind", "wind", PropertyType::Float)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::Wind));
+pub const GRAVITY: PropertySpec = field("gravity", "gravity", PropertyType::Float).motion_channel(
+    PropertyMotionChannel::Constraint(ConstraintChannel::Gravity),
+);
 pub const SCALE_Y_MODE: PropertySpec = field("scale_y_mode", "scale_y", PropertyType::Text);
 pub const LOCAL_SOURCE: PropertySpec = field("local_source", "local_source", PropertyType::Bool);
 pub const LOCAL_TARGET: PropertySpec = field("local_target", "local_target", PropertyType::Bool);

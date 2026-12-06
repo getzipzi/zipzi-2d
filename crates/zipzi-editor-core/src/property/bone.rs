@@ -27,6 +27,9 @@ pub const LENGTH: PropertySpec =
 const TRANSLATION_PREVIEW: super::PropertyKey = super::PropertyKey::new(ObjectKind::Bone, "x");
 pub const X: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "x", "setup.x", PropertyType::Float)
+        .motion_channel(super::PropertyMotionChannel::Bone(
+            zipzi_core::skeleton::BoneChannel::X,
+        ))
         .keyframed()
         .preview_group(TRANSLATION_PREVIEW)
         .preview(
@@ -36,6 +39,9 @@ pub const X: PropertySpec =
         );
 pub const Y: PropertySpec =
     PropertySpec::new(ObjectKind::Bone, "y", "setup.y", PropertyType::Float)
+        .motion_channel(super::PropertyMotionChannel::Bone(
+            zipzi_core::skeleton::BoneChannel::Y,
+        ))
         .keyframed()
         .preview_group(TRANSLATION_PREVIEW)
         .preview(
@@ -49,6 +55,9 @@ pub const ROTATION: PropertySpec = PropertySpec::new(
     "setup.rotation",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Bone(
+    zipzi_core::skeleton::BoneChannel::Rotation,
+))
 .keyframed()
 .preview(
     BoneKeyformPose,
@@ -61,6 +70,9 @@ pub const SCALE_X: PropertySpec = PropertySpec::new(
     "setup.scale_x",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Bone(
+    zipzi_core::skeleton::BoneChannel::ScaleX,
+))
 .keyframed()
 .preview(
     BoneKeyformPose,
@@ -73,6 +85,9 @@ pub const SCALE_Y: PropertySpec = PropertySpec::new(
     "setup.scale_y",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Bone(
+    zipzi_core::skeleton::BoneChannel::ScaleY,
+))
 .keyframed()
 .preview(
     BoneKeyformPose,
@@ -85,6 +100,9 @@ pub const SHEAR_X: PropertySpec = PropertySpec::new(
     "setup.shear_x",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Bone(
+    zipzi_core::skeleton::BoneChannel::ShearX,
+))
 .keyframed()
 .preview(
     BoneKeyformPose,
@@ -97,6 +115,9 @@ pub const SHEAR_Y: PropertySpec = PropertySpec::new(
     "setup.shear_y",
     PropertyType::Float,
 )
+.motion_channel(super::PropertyMotionChannel::Bone(
+    zipzi_core::skeleton::BoneChannel::ShearY,
+))
 .keyframed()
 .preview(
     BoneKeyformPose,

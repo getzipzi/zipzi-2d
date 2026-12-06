@@ -118,7 +118,7 @@ fn mesh_deformer_property_reparents_bound_meshes_with_warp_root_and_undo() -> an
     // Structural properties remain editable between stored keyforms.
     let parameter = doc.parameters()[0].id.clone();
     doc.set_preview_parameter(&parameter, 0.5)?;
-    assert_eq!(doc.property_scope(&object), PropertyScope::InterpolatedMesh);
+    assert_eq!(doc.property_scope(&object), PropertyScope::Interpolated);
     let before = doc.property_values(&object)?;
     let tree = doc.deformer_tree();
     let organization = doc.part_tree();
@@ -450,7 +450,7 @@ fn mesh_properties_keyform_targets_preview_cancel_history_and_parameter_navigati
     })?;
     assert_eq!(
         editor.document().unwrap().property_scope(&object),
-        PropertyScope::InterpolatedMesh
+        PropertyScope::Interpolated
     );
     assert!(
         editor

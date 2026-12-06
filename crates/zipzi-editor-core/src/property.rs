@@ -167,6 +167,14 @@ pub(crate) enum PropertyEffect {
     DrawOrder,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PropertyMotionChannel {
+    Bone(zipzi_core::skeleton::BoneChannel),
+    Constraint(zipzi_core::skeleton::ConstraintChannel),
+    Parameter,
+    PartOpacity,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PropertySpec {
     pub key: PropertyKey,
@@ -180,6 +188,7 @@ pub struct PropertySpec {
     pub max: f64,
     pub step: f64,
     pub preview: Option<PropertyPreview>,
+    pub(crate) motion: Option<PropertyMotionChannel>,
     preview_group: Option<PropertyKey>,
     scalar_write: bool,
     pub readonly: bool,
@@ -205,6 +214,7 @@ impl PropertySpec {
             max: f32::MAX as f64,
             step: 0.1,
             preview: None,
+            motion: None,
             preview_group: None,
             scalar_write: false,
             readonly: false,
@@ -212,6 +222,11 @@ impl PropertySpec {
             indexed: false,
         }
     }
+    pub(crate) const fn motion_channel(mut self, channel: PropertyMotionChannel) -> Self {
+        self.motion = Some(channel);
+        self
+    }
+
     /// Descriptor for repeated fields; the concrete key carries its element index.
     pub const fn indexed(mut self) -> Self {
         self.indexed = true;
@@ -620,29 +635,24 @@ pub enum PropertyScope {
         binding: String,
         samples: Vec<String>,
     },
-    InterpolatedMesh,
+    Interpolated,
     DeformerKeyform {
         binding: String,
         samples: Vec<String>,
     },
-    InterpolatedDeformer,
     BoneKeyform {
         binding: String,
         samples: Vec<String>,
     },
-    InterpolatedBone,
     /// Deformer BlendShapes currently require returning to their base shape.
-    DeformerBlendShape,
+    BlendShapeBaseRequired,
     OffscreenKeyform {
         binding: String,
         samples: Vec<String>,
     },
-    InterpolatedOffscreen,
-    OffscreenBlendShape,
     GlueKeyform {
         samples: Vec<String>,
     },
-    InterpolatedGlue,
     GlueBlendShape {
         binding: String,
         sample: String,
@@ -662,13 +672,8 @@ impl PropertyScope {
     pub fn shape_editable(&self) -> bool {
         !matches!(
             self,
-            Self::InterpolatedMesh
-                | Self::InterpolatedDeformer
-                | Self::InterpolatedBone
-                | Self::DeformerBlendShape
-                | Self::InterpolatedOffscreen
-                | Self::OffscreenBlendShape
-                | Self::InterpolatedGlue
+            Self::Interpolated
+                | Self::BlendShapeBaseRequired
                 | Self::UnavailableGlueBlendShape { .. }
         )
     }

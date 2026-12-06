@@ -534,7 +534,7 @@ fn main() -> Result<()> {
                 .document()
                 .unwrap()
                 .property_scope(&ObjectRef::new(ObjectKind::Mesh, &l.id))
-                != PropertyScope::InterpolatedMesh
+                != PropertyScope::Interpolated
         })
         .collect();
     let view = editor.document().unwrap().view();
