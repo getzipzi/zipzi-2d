@@ -140,7 +140,6 @@ fields! {
     crate::skeleton::BoneDisplay => [icon];
     crate::skeleton::SkinRecord => [skin,bones,constraints];
     crate::skeleton::BoneRecord => [bone,part_id,display];
-    crate::skeleton::Rig => [id,part_id,clips,skeleton];
     crate::skeleton::Skeleton => [bone_display,bones,slots,skins,default_skin_id,setup_skins,skin_required,skin_bones,constraints,skin_constraints];
     crate::skeleton::SkeletalRecords => [bones,slots,skins,skeletal_constraints,skin_settings];
     crate::skeleton::SkinSettings => [default_skin_id,setup_skins];
@@ -148,7 +147,6 @@ fields! {
     crate::skeleton::RigConstraint=>[id,name,target,bones,kind,setup,globals];
     crate::skeleton::SequenceFrame => [asset,uvs,positions];
     crate::skeleton::AttachmentSequence => [frames];
-    crate::skeleton::LegacyRigClip => [physics_resets,motion_id,scalars,attachments,events,draw_order,deforms,sequences];
     crate::skeleton::SkeletalChannels => [source_deforms,physics_resets,scalars,attachments,draw_order,deforms,sequences];
     crate::skeleton::SkeletalMotion => [binding_name,channels];
     crate::skeleton::ScalarTrack => [id,initial_key_id,target,curve];
@@ -156,7 +154,6 @@ fields! {
     crate::skeleton::ScalarCurve => [segments];
     crate::skeleton::AttachmentTrack => [id,slot,keys];
     crate::skeleton::AttachmentKey => [id,placeholder_id];
-    crate::skeleton::SkeletalEvent => [name, string, audio];
     crate::skeleton::SkeletalEventPayload => [string, audio];
     crate::skeleton::DrawOrderKey => [id, values, mesh_values];
     crate::skeleton::DeformKey => [id, values, interpolation, vertex_offsets, influence_offsets];
@@ -289,7 +286,7 @@ fields! {
  OwnedDocument=>[
      id, assets, parameters, parts, transforms, meshes, bindings, scene_bindings,
      blend_key_tables, blend_constraints, blend_bindings, glues, offscreens,
-     rig, skeletal, expressions, motions, draw_order_groups, display_info, hierarchy_order,
+     skeletal, expressions, motions, draw_order_groups, display_info, hierarchy_order,
      editor_state, motion_groups, motion_roots, pose, physics, missing_attachments,
      model3_settings, package_attachments,
  ];

@@ -408,53 +408,6 @@ pub struct SkeletalChannels {
     pub source_deforms: BTreeMap<String, SkeletalKeyTrack<DeformKey>>,
 }
 
-/// The layout used by v25–v27. Admission moves its data into a MotionClip.
-#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
-pub struct LegacyRigClip {
-    #[serde(default)]
-    pub motion_id: Option<String>,
-    pub events: Vec<SkeletalEvent>,
-    #[serde(default)]
-    pub physics_resets: std::collections::BTreeMap<String, Vec<f32>>,
-    pub scalars: Vec<ScalarTrack>,
-    pub attachments: Vec<AttachmentTrack>,
-    #[serde(default)]
-    pub draw_order: Vec<DrawOrderKey>,
-    #[serde(default)]
-    pub sequences: std::collections::BTreeMap<String, Vec<SequenceKey>>,
-    #[serde(default)]
-    pub deforms: std::collections::BTreeMap<String, Vec<DeformKey>>,
-}
-
-impl LegacyRigClip {
-    pub fn into_channels(self) -> SkeletalChannels {
-        SkeletalChannels {
-            physics_resets: self
-                .physics_resets
-                .into_iter()
-                .map(|(target, times)| {
-                    let keys: Vec<_> = times.into_iter().map(PhysicsResetKey::from).collect();
-                    (target, keys.into())
-                })
-                .collect(),
-            scalars: self.scalars,
-            attachments: self.attachments,
-            draw_order: self.draw_order.into(),
-            sequences: self
-                .sequences
-                .into_iter()
-                .map(|(target, keys)| (target, keys.into()))
-                .collect(),
-            deforms: Default::default(),
-            source_deforms: self
-                .deforms
-                .into_iter()
-                .map(|(target, keys)| (target, keys.into()))
-                .collect(),
-        }
-    }
-}
-
 /// Interior time coordinates can reverse on exported cubic curves. Keep their source order.
 #[derive(
     Clone,

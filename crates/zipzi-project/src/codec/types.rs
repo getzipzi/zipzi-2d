@@ -1,3 +1,4 @@
+use super::legacy_skeleton::LegacyRig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zipzi_core::document::{
@@ -472,7 +473,7 @@ pub(super) const UNSUPPORTED_SKELETAL_ATTACHMENTS: &str =
 
 fn read_rig<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> Result<Present<Option<zipzi_core::skeleton::Rig>>, D::Error> {
+) -> Result<Present<Option<LegacyRig>>, D::Error> {
     use serde::de::IgnoredAny;
     #[derive(Deserialize)]
     struct RigWire {
@@ -487,7 +488,7 @@ fn read_rig<'de, D: serde::Deserializer<'de>>(
         #[serde(default)]
         timeline_sources: BTreeMap<String, IgnoredAny>,
         #[serde(flatten)]
-        rig: zipzi_core::skeleton::Rig,
+        rig: LegacyRig,
     }
     let Some(wire) = Option::<RigWire>::deserialize(deserializer)? else {
         return Ok(Present::Present(None));
@@ -517,7 +518,7 @@ pub(super) struct DocumentWire<
         deserialize_with = "read_rig",
         skip_serializing_if = "Present::is_absent"
     )]
-    pub(super) rig: Present<Option<zipzi_core::skeleton::Rig>>,
+    pub(super) rig: Present<Option<LegacyRig>>,
     #[serde(flatten)]
     pub(super) skeletal: zipzi_core::skeleton::SkeletalRecords,
     pub(super) id: String,

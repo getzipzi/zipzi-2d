@@ -1,8 +1,66 @@
 use super::*;
 use crate::skeleton::{
-    Bone, BoneDisplay, BoneRecord, BoneTree, BoneWorld, Rig, SkeletalRecords, Skeleton,
-    SkinSettings,
+    Bone, BoneDisplay, BoneRecord, BoneTree, BoneWorld, SkeletalRecords, Skeleton, SkinSettings,
 };
+
+/// Convert an imported skeleton and its owning Part into native records.
+pub fn skeletal_records_from_import(
+    part: PartId,
+    mut skeleton: Skeleton,
+) -> Result<SkeletalRecords, Status> {
+    let required: BTreeSet<_> = skeleton.skin_required.iter().map(String::as_str).collect();
+    let ids: BTreeSet<_> = skeleton.bones.iter().map(|bone| bone.id.as_str()).collect();
+    if let Some(id) = required.difference(&ids).next() {
+        return Err(Status::error(
+            "INVALID_RIG",
+            format!("Unknown skin bone: {id}"),
+        ));
+    }
+    let bones = skeleton
+        .bones
+        .drain(..)
+        .map(|bone| BoneRecord {
+            part_id: part.clone(),
+            skin_required: required.contains(bone.id.as_str()),
+            display: skeleton.bone_display.remove(&bone.id),
+            bone,
+        })
+        .collect();
+    let constraint_ids: BTreeSet<_> = skeleton.constraints.iter().map(|c| c.id.as_str()).collect();
+    if skeleton
+        .skin_bones
+        .keys()
+        .any(|id| !skeleton.skins.iter().any(|skin| skin.id == *id))
+    {
+        return Err(Status::error("INVALID_RIG", "Unknown skin"));
+    }
+    let skins = skeleton
+        .skins
+        .drain(..)
+        .map(|skin| {
+            let mut constraints = skeleton.skin_constraints.remove(&skin.id);
+            if let Some(ids) = &mut constraints {
+                ids.retain(|id| constraint_ids.contains(id.as_str()));
+            }
+            crate::skeleton::SkinRecord {
+                bones: skeleton.skin_bones.remove(&skin.id),
+                constraints,
+                skin,
+            }
+        })
+        .collect();
+    let skin_settings = SkinSettings {
+        default_skin_id: skeleton.default_skin_id,
+        setup_skins: skeleton.setup_skins,
+    };
+    Ok(SkeletalRecords {
+        bones,
+        slots: skeleton.slots,
+        skins,
+        skeletal_constraints: skeleton.constraints,
+        skin_settings: (skin_settings != SkinSettings::default()).then_some(skin_settings),
+    })
+}
 
 pub(super) type BindWorldCache =
     Arc<std::sync::OnceLock<Result<HashMap<String, BoneWorld>, Status>>>;
@@ -114,93 +172,17 @@ impl DocumentBuilder {
         self.content.invalidate_rig_projection();
     }
 
-    pub(super) fn admit_legacy_rig(
-        &mut self,
-        rig: Rig,
-        report: &mut dyn FnMut(&str, Status),
-    ) -> Result<(), Status> {
-        self.write(|this| {
-            this.check_new_id(&rig.id)?;
-            if rig
-                .bones
-                .iter()
-                .filter(|bone| bone.parent_id.is_none())
-                .count()
-                != 1
-            {
-                return Err(Status::error(
-                    "INVALID_BONE_ROOT",
-                    "A legacy rig requires exactly one root bone",
-                ));
-            }
-            this.admit_legacy_skeletal_motions(rig.clips, report)?;
-            this.admit_imported_skeleton(rig.part_id, rig.skeleton)
-        })
-    }
-
-    /// Admit a Spine import or migrate decoded legacy records into native storage.
+    /// Admit an imported skeleton into native storage.
     pub fn admit_imported_skeleton(
         &mut self,
         part: PartId,
-        mut skeleton: Skeleton,
+        skeleton: Skeleton,
     ) -> Result<(), Status> {
         self.write(|this| {
             if this.part(part.as_str()).is_none() {
                 return Err(Status::error("MISSING_PART", part.as_str()));
             }
-            let required: BTreeSet<_> = skeleton.skin_required.iter().map(String::as_str).collect();
-            let ids: BTreeSet<_> = skeleton.bones.iter().map(|bone| bone.id.as_str()).collect();
-            if let Some(id) = required.difference(&ids).next() {
-                return Err(Status::error(
-                    "INVALID_RIG",
-                    format!("Unknown skin bone: {id}"),
-                ));
-            }
-            let bones = skeleton
-                .bones
-                .drain(..)
-                .map(|bone| BoneRecord {
-                    part_id: part.clone(),
-                    skin_required: required.contains(bone.id.as_str()),
-                    display: skeleton.bone_display.remove(&bone.id),
-                    bone,
-                })
-                .collect();
-            let constraint_ids: BTreeSet<_> =
-                skeleton.constraints.iter().map(|c| c.id.as_str()).collect();
-            if skeleton
-                .skin_bones
-                .keys()
-                .any(|id| !skeleton.skins.iter().any(|skin| skin.id == *id))
-            {
-                return Err(Status::error("INVALID_RIG", "Unknown skin"));
-            }
-            let skins = skeleton
-                .skins
-                .drain(..)
-                .map(|skin| {
-                    let mut constraints = skeleton.skin_constraints.remove(&skin.id);
-                    if let Some(ids) = &mut constraints {
-                        ids.retain(|id| constraint_ids.contains(id.as_str()));
-                    }
-                    crate::skeleton::SkinRecord {
-                        bones: skeleton.skin_bones.remove(&skin.id),
-                        constraints,
-                        skin,
-                    }
-                })
-                .collect();
-            let skin_settings = SkinSettings {
-                default_skin_id: skeleton.default_skin_id,
-                setup_skins: skeleton.setup_skins,
-            };
-            this.admit_skeletal_records(SkeletalRecords {
-                bones,
-                slots: skeleton.slots,
-                skins,
-                skeletal_constraints: skeleton.constraints,
-                skin_settings: (skin_settings != SkinSettings::default()).then_some(skin_settings),
-            })
+            this.admit_skeletal_records(skeletal_records_from_import(part, skeleton)?)
         })
     }
 

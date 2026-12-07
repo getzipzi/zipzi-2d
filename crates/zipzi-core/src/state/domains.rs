@@ -20,7 +20,6 @@ pub struct OwnedDocument {
     pub offscreens: Vec<Offscreen>,
     pub expressions: Vec<ExpressionAsset>,
     pub motions: Vec<MotionClip>,
-    pub rig: Option<crate::skeleton::Rig>,
     pub skeletal: crate::skeleton::SkeletalRecords,
     pub draw_order_groups: Option<Vec<DrawOrderGroup>>,
     pub display_info: DisplayInfo,
@@ -36,14 +35,6 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
-        Self::from_owned_with_diagnostics(input, |_, _| {})
-    }
-
-    /// Report recoverable legacy-motion ambiguities to the host loading the document.
-    pub fn from_owned_with_diagnostics(
-        input: OwnedDocument,
-        mut report: impl FnMut(&str, Status),
-    ) -> Result<Self, Status> {
         let mut builder = Self::new(input.id, input.setup)?.builder();
         for value in input.assets {
             builder.create_asset(value)?;
@@ -93,19 +84,12 @@ impl DocumentState {
         builder.set_editor_state(input.editor_state)?;
         builder.set_motion_groups(input.motion_groups)?;
         builder.set_motion_roots(input.motion_roots)?;
-        let legacy_rig_id = input.rig.as_ref().map(|rig| rig.id.clone());
-        if let Some(rig) = input.rig {
-            builder.admit_legacy_rig(rig, &mut report)?;
-        }
         builder.admit_skeletal_records(input.skeletal)?;
         builder.set_pose(input.pose)?;
         builder.set_physics(input.physics)?;
         builder.set_missing_attachments(input.missing_attachments)?;
         builder.set_model3_settings(input.model3_settings)?;
         builder.set_package_attachments(input.package_attachments)?;
-        if let Some(id) = legacy_rig_id.filter(|id| builder.content.model().contains_id(id)) {
-            return Err(Status::error("DUPLICATE_ID", id));
-        }
         Ok(builder.freeze()?.state)
     }
     pub fn part(&self, id: &str) -> Option<&Part> {

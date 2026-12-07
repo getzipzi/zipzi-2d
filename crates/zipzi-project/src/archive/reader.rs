@@ -154,8 +154,7 @@ pub(super) fn open_content(
     // of the budget for image decoding and captured pixels.
     let model_workspace = match memory {
         Some(memory) => {
-            let workspace =
-                index_workspace.saturating_add(document_freeze_workspace(&document.model));
+            let workspace = index_workspace.saturating_add(document_freeze_workspace(&document));
             memory.ensure_at_least(workspace)?;
             memory.shrink_to(workspace.max(reservation_floor));
             workspace

@@ -1,7 +1,6 @@
 //! In-memory authoring data for a single skeleton.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 mod animation;
 mod constraints;
 mod relations;
@@ -41,45 +40,6 @@ impl Default for BoneDisplay {
 
 impl BoneDisplay {
     pub const DEFAULT_RGBA: u32 = 0x989898ff;
-}
-
-/// Legacy decoding payload for v25–v34.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Rig {
-    pub id: String,
-    pub part_id: PartId,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub clips: Arc<std::collections::BTreeMap<String, LegacyRigClip>>,
-    #[serde(flatten)]
-    pub skeleton: Skeleton,
-}
-
-impl std::ops::Deref for Rig {
-    type Target = Skeleton;
-
-    fn deref(&self) -> &Skeleton {
-        &self.skeleton
-    }
-}
-
-impl std::ops::DerefMut for Rig {
-    fn deref_mut(&mut self) -> &mut Skeleton {
-        &mut self.skeleton
-    }
-}
-
-impl Rig {
-    pub fn new(id: String, part_id: PartId, bones: Vec<Bone>) -> Self {
-        Self {
-            id,
-            part_id,
-            clips: Default::default(),
-            skeleton: Skeleton {
-                bones,
-                ..Default::default()
-            },
-        }
-    }
 }
 
 /// A read-only projection of the native skeletal records for pose and drawing evaluation.

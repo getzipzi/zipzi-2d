@@ -1,6 +1,6 @@
 //! Stable identities and relationships shared by the Modeling tree and inspector.
 use super::{ObjectIndex, ObjectKind as K, ObjectRef, RelationKind as R};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use zipzi_core::skeleton::{Bone, BoneWorld, Skeleton};
 
 pub(super) fn bone_properties(bone: &Bone, part: &str, world: Option<&BoneWorld>) -> Value {
@@ -51,8 +51,8 @@ impl ObjectIndex {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use zipzi_core::skeleton::{BoneLocal, ConstraintKind, Inherit, Rig, RigConstraint};
-    use zipzi_core::state::{DocumentState, OwnedDocument};
+    use zipzi_core::skeleton::{BoneLocal, ConstraintKind, Inherit, RigConstraint, Skeleton};
+    use zipzi_core::state::{skeletal_records_from_import, DocumentState, OwnedDocument};
 
     #[test]
     fn bone_preview_keeps_relations_and_refreshes_descendants_and_constraint_dependents() {
@@ -68,17 +68,16 @@ mod tests {
                 ..Default::default()
             },
         };
-        let mut rig = Rig::new(
-            id(7),
-            id(2).into(),
-            vec![
+        let mut skeleton = Skeleton {
+            bones: vec![
                 bone(4, Some(id(3)), 3.),
                 bone(3, Some(id(8)), 10.),
                 bone(5, Some(id(8)), 0.),
                 bone(8, None, 0.),
             ],
-        );
-        rig.constraints.push(RigConstraint {
+            ..Default::default()
+        };
+        skeleton.constraints.push(RigConstraint {
             id: id(6),
             name: "aim at root".into(),
             target: id(3),
@@ -93,7 +92,7 @@ mod tests {
         });
         let source = DocumentState::from_owned(OwnedDocument {
             id: id(1),
-            rig: Some(rig),
+            skeletal: skeletal_records_from_import(id(2).into(), skeleton).unwrap(),
             parts: vec![zipzi_core::Part {
                 id: id(2),
                 runtime_id: "rig".into(),

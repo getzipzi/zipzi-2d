@@ -104,14 +104,13 @@ impl ProjectIo {
         }
         let resources = ResourceView::default().with_images(loaded.images.into_values());
         let mut diagnostics = loaded.diagnostics;
-        let document =
-            DocumentState::from_owned_with_diagnostics(decoded.model, |motion, status| {
-                diagnostics.push(crate::ResourceDiagnostic {
-                    asset_id: motion.to_owned(),
-                    code: status.code,
-                    message: format!("Motion {motion}: {}", status.message),
-                });
-            })?;
+        let document = DocumentState::from_owned(decoded.model)?;
+        if let Some(migration) = decoded.migration {
+            if document.contains_id(&migration.retired_rig_id) {
+                return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
+            }
+            diagnostics.extend(migration.diagnostics);
+        }
         let resources = resources.for_state(&document)?;
         check(&mut keep_going)?;
         Ok(LoadedProject {

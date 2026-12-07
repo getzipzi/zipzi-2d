@@ -1,6 +1,6 @@
 # 项目级架构重构方案
 
-**Runtime 和时间轴两批已实施。** Runtime 统一报告草稿状态，Editor 在工作区现有宿主创建空白会话，SDK 执行时间轴事件编辑。SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史。Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
+**Runtime、时间轴和旧骨架动作迁移已实施。** Runtime 统一报告草稿状态，Editor 在工作区现有宿主创建空白会话，SDK 执行时间轴事件编辑。Project 在解码时将旧骨架归入当前骨架记录与动作。SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史。Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
 
 ## Editor、Runtime 与 SDK 的职责
 
@@ -37,10 +37,10 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 | 变化来自哪里 | 今天在哪里作决定 | 对下一次修改的影响 |
 | --- | --- | --- |
-| 历史工程升级 | Project 识别版本，Core 的 `OwnedDocument` 同时接受旧 `rig` 和当前 `skeletal`。归档加载再通过 Core 的诊断回调取回迁移警告。[版本分派](../../crates/zipzi-project/src/codec/state_decode.rs#L21) · [构造输入](../../crates/zipzi-core/src/state/domains.rs#L22) · [加载回调](../../crates/zipzi-project/src/archive/state_io.rs#L108) | 修改“同名同时间的旧事件如何匹配”，需要改通用模型构造器背后的迁移代码。这个决定只在解释旧工程时有意义。[事件匹配与歧义诊断](../../crates/zipzi-core/src/state/motions.rs#L95) |
+| 历史工程升级 | Project 识别版本、迁移旧 `rig`，并收集可恢复的诊断。Core 的 `OwnedDocument` 接收当前骨架记录。[版本分派](../../crates/zipzi-project/src/codec/state_decode.rs) · [构造输入](../../crates/zipzi-core/src/state/domains.rs#L6) | 旧事件的时间和名称配对规则只在 Project 解码时使用。Core 统一校验当前对象身份、引用与轨道。[旧骨架迁移](../../crates/zipzi-project/src/codec/legacy_skeleton.rs) |
 | 当前客户端协议 | Core 的记录表直接存 Contract 的 `MotionClip`。公开的 `CreateMotion`、`PutMotion` 接收同一个类型，Python 类也暴露了普通轨道和骨架通道的组织方式。[Core 记录表](../../crates/zipzi-core/src/state.rs#L89) · [类型来源](../../crates/zipzi-core/src/document/motions.rs#L102) · [公开命令](../../crates/zipzi-contract/src/kernel_commands.rs#L633) · [Python 载荷](../../crates/zipzi-python/client/python/zipzi/values/motion.py#L230) | 如果想重新组织内存里的轨道集合，又要兼容既有客户端，今天就得在这个共享类型上同时解决两个问题。Project 已经有一个成功对照：v43 引入独立的 `MotionWire`，磁盘可以使用统一轨道数组，客户端继续使用原来的形状。[文件表示与双向转换](../../crates/zipzi-project/src/codec/motion_tracks.rs#L17) |
 
-**第一步先迁移一条真实的历史规则。** 以 v27 骨架动作为验收样例，在 Project 解码后统一处理支持版本中的旧骨架布局，把轨道和事件归入当前动作。Project 收集可恢复的迁移诊断，再把当前记录交给 Core。Core 继续决定当前文档的 ID、引用和轨道是否合法。借此逐步收窄 `OwnedDocument` 的旧输入。Spine 也在使用的骨架写入与校验可以继续复用。沿用当前打开工程的内存预算并保留错误定位。仓库已有一条 v27 用例同时覆盖已注册／未注册动作、重名同时间事件、诊断和保存重开。实施时还要走原有支持版本的打开、保存、重开门槛，以及旧附件记录的拒绝用例。[旧骨架入库](../../crates/zipzi-core/src/state/bones.rs#L117) · [Spine 的当前写入路径](../../crates/zipzi-spine/src/clips.rs#L668) · [v27 端到端用例](../../crates/zipzi-project/tests/native_compatibility.rs#L685) · [旧附件兼容约定](../../crates/zipzi-project/tests/native_compatibility.rs#L1563)
+**旧骨架迁移已移到 Project。** v25–v27 的旧轨道归入已有动作或新建独立动作。唯一匹配的事件沿用普通时间轴 ID，歧义事件保留原交付路径并产生定位到动作的诊断。旧骨架的根约束和退役 ID 冲突由 Project 检查，骨骼、插槽和皮肤到当前记录的转换与 Spine 导入共用。加载预算涵盖解码时的迁移和保留的诊断。兼容性用例覆盖保存重开，以及不支持的旧附件记录。[骨架记录转换](../../crates/zipzi-core/src/state/bones.rs#L7) · [v27 端到端用例](../../crates/zipzi-project/tests/native_compatibility.rs#L685) · [迁移内存用例](../../crates/zipzi-project/src/archive/decode_workspace/tests.rs)
 
 **第二步选一个确实要改变内存结构的类型。** 下文的表情来源场景就是候选。由 Core 持有类型化场景，在 SDK 命令入口把 Contract 表情转换为原生记录，在公开读取出口做反向投影。稳定的 ID、枚举等值类型继续共享，Contract 仍能独立生成 Python schema。验收时，一次内部表示调整应能让现有 Python 命令、查询结果和当前文件形状逐项保持兼容，Core 的编辑与校验则直接使用新结构。只搬 Rust 文件不能达到这个目标。[SDK 的命令分派](../../crates/zipzi-sdk/src/authoring/commands/dispatch.rs#L261) · [Contract 的独立生成约定](../../crates/zipzi-contract/README.md#L20)
 
@@ -52,7 +52,7 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 **首批只收拢 Spine 图集导入。** 可以先放在现有 Project 的 Spine 模块，它已经能同时使用格式解析器和图像资源，SDK 也已有到 Project 的依赖。让文件入口提供读出的图像，Draft 提供已有资产及其图像。共同流程产出页到目标资产的映射和待加入的资源，再调用已有的区域解析。文件发现、受管导出包的回读和可选裁图仍属于文件导入，锁检查、出错时中止批次仍由 Draft 处理，最终发布归 SDK 会话。验收用同一份骨架、图集和像素分别走两个入口，对照有标记和无标记页的有效像素及 UV，同时检查已有工程的共享原图，以及失败后正式快照和历史是否保持原状。今后改页解释规则，应能在一处完成，两个入口各自的事务测试继续通过。[Project 对裁图与回读的处理](../../crates/zipzi-project/src/spine.rs#L184) · [Draft 的资源登记](../../crates/zipzi-sdk/src/authoring/commands/resources.rs#L122)
 
-在这个方向内，先迁移旧骨架动作，已有保存重开对照。随后在表情场景真正需要换表示时引入公开载荷转换。Spine 共用流程可独立实施。
+表情场景更换内存表示时引入公开载荷转换。Spine 图集共用流程可独立实施。
 
 ## 文档模型内部的重构
 

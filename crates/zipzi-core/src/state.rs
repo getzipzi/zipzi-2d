@@ -51,6 +51,7 @@ mod writes;
 pub use crate::model_validation::expression_projection::{
     DisabledExpressionEntry, ExpressionDisabledReason, ExpressionProjection,
 };
+pub use bones::skeletal_records_from_import;
 pub use domains::OwnedDocument;
 
 pub use crate::model_validation::SceneLockParents;

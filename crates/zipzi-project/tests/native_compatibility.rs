@@ -712,11 +712,43 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     expected.assign_timeline_ids(true, || standalone_ids.next().unwrap().to_owned());
     assert_eq!(&expected, standalone_channels.as_ref());
     assert_ne!(&standalone.id, id);
+    assert!(moved
+        .motion_roots()
+        .iter()
+        .any(|entry| entry.clip_id == standalone.id));
     let saved = native_bytes_with_resources(&moved, &loaded.resources);
     assert!(project_json(&saved)["document"].get("rig").is_none());
     let reopened = load_native(&saved).unwrap();
     assert_eq!(reopened.motion(id), Some(original));
     assert_eq!(reopened.motion(&standalone.id), Some(standalone));
+
+    let mut colliding = wire.clone();
+    colliding["document"]["rig"]["id"] = json!(id);
+    let error = load_native(&replace_project_json(&bytes, &colliding)).unwrap_err();
+    assert_eq!(error.code, "DUPLICATE_ID");
+    assert_eq!(&error.message, id);
+
+    let mut rootless = wire.clone();
+    for bone in rootless["document"]["rig"]["bones"].as_array_mut().unwrap() {
+        bone["parent_id"] = bone["id"].clone();
+    }
+    let error = load_native(&replace_project_json(&bytes, &rootless)).unwrap_err();
+    assert_eq!(error.code, "INVALID_BONE_ROOT");
+
+    let unique_id = "00000000-0000-4000-8000-000000000071";
+    let mut unique = wire.clone();
+    unique["document"]["animation_assets"]["motions"][0]["events"] = json!([
+        {"id":unique_id,"time":0.1,"value":"single","extensions":{}}
+    ]);
+    unique["document"]["rig"]["clips"][&skeletal.binding_name]["events"] = json!([
+        {"time":0.1,"name":"single","int":4,"float":0.0,"string":""}
+    ]);
+    let unique = load_native(&replace_project_json(&bytes, &unique)).unwrap();
+    let events = &unique.motion(id).unwrap().events;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].id, unique_id);
+    assert_eq!(events[0].skeletal.as_ref().unwrap().int, 4);
+    assert!(events[0].fires_in_motion_preview());
 
     // Two legacy data events can share a name and time. Keep their occurrence
     // order and preserve a third event whose ordinary timeline was edited.

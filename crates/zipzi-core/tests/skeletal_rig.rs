@@ -1,10 +1,10 @@
 use zipzi_core::skeleton::{
-    Bone, BoneDisplay, BoneLocal, Inherit, Placeholder, Rig, RigPoseInput, Skin, SkinEntry, Slot,
-    SlotMember, SlotSelection,
+    Bone, BoneDisplay, BoneLocal, BoneRecord, Inherit, Placeholder, RigPoseInput, Skeleton, Skin,
+    SkinEntry, Slot, SlotMember, SlotSelection,
 };
 use zipzi_core::state::{
-    AssetContent, AssetRecord, DocumentState, OwnedDocument, RecordChange, RecordDomain,
-    RecordWrite, ResourceKey, RootDomain,
+    skeletal_records_from_import, AssetContent, AssetRecord, DocumentState, OwnedDocument,
+    RecordChange, RecordDomain, RecordWrite, ResourceKey, RootDomain,
 };
 use zipzi_core::{DrawableFrame, FrameEvaluator, Mesh, Part, SceneReference, Vec2};
 
@@ -189,12 +189,20 @@ fn entry(slot: u32, key: u32, target: u32) -> SkinEntry {
         target_id: id(target),
     }
 }
+fn bone_record(bone: Bone) -> BoneRecord {
+    BoneRecord {
+        bone,
+        part_id: id(2).into(),
+        skin_required: false,
+        display: None,
+    }
+}
+
 fn setup() -> OwnedDocument {
-    let mut rig = Rig::new(
-        id(4),
-        id(2).into(),
-        vec![bone(6, Some(5), 2.), bone(5, None, 3.)],
-    );
+    let mut rig = Skeleton {
+        bones: vec![bone(6, Some(5), 2.), bone(5, None, 3.)],
+        ..Default::default()
+    };
     rig.slots = vec![slot(10, Some(11)), slot(12, None), slot(13, Some(14))];
     for (rank, slot) in rig.slots.iter_mut().enumerate() {
         slot.draw_order = rank as i32;
@@ -216,7 +224,7 @@ fn setup() -> OwnedDocument {
     ];
     OwnedDocument {
         id: id(1),
-        rig: Some(rig),
+        skeletal: skeletal_records_from_import(id(2).into(), rig).unwrap(),
         parts: vec![Part {
             id: id(2),
             runtime_id: "rig_part".into(),
@@ -258,7 +266,7 @@ fn slot_setup_edits_share_geometry_and_match_full_evaluation() {
     let mut builder = base.builder();
     for (priority, key, color) in [(17, Some(id(11)), [0.5; 4]), (-3, None, [1.; 4])] {
         let mut owned = setup();
-        let slot = &mut owned.rig.as_mut().unwrap().slots[0];
+        let slot = &mut owned.skeletal.slots[0];
         slot.draw_order = priority;
         slot.setup_placeholder_id = key;
         slot.color = color;
@@ -463,13 +471,26 @@ fn bone_display_edits_reuse_prepared_geometry_and_track_only_the_bone() {
 fn legacy_display_admission_validates_owned_entries() {
     for n in [5, 99] {
         let mut input = setup();
-        input.rig.as_mut().unwrap().bone_display.insert(
-            id(n),
-            BoneDisplay {
-                icon_rotation: f32::NAN,
-                ..Default::default()
-            },
-        );
+        let skeleton = Skeleton {
+            bones: input
+                .skeletal
+                .bones
+                .into_iter()
+                .map(|record| record.bone)
+                .collect(),
+            bone_display: [(
+                id(n),
+                BoneDisplay {
+                    icon_rotation: f32::NAN,
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        input.skeletal.bones = skeletal_records_from_import(id(2).into(), skeleton)
+            .unwrap()
+            .bones;
         let result = DocumentState::from_owned(input);
         if n == 5 {
             assert_eq!(result.unwrap_err().code, "INVALID_BONE_DISPLAY");
@@ -488,12 +509,12 @@ fn legacy_display_admission_validates_owned_entries() {
 fn attachment_mesh_deletion_reviews_and_removes_only_its_mappings() {
     use zipzi_core::document::{DeletionField, DeletionKind, DeletionRequest, DeletionTarget};
     let mut input = setup();
-    let rig = input.rig.as_mut().unwrap();
+    let rig = &mut input.skeletal;
     rig.slots[0].placeholders.push(Placeholder {
         id: id(41),
         name: "Spare".into(),
     });
-    rig.skins[1].entries.push(entry(10, 41, 20));
+    rig.skins[1].skin.entries.push(entry(10, 41, 20));
     let doc = DocumentState::from_owned(input).unwrap();
     let request = DeletionRequest {
         roots: vec![DeletionTarget::Mesh(id(20))],
@@ -596,7 +617,7 @@ fn scene_lock_parents_follow_slot_membership_changes_in_a_candidate() {
 fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication() {
     use zipzi_core::document::HierarchyProjection;
     let mut input = setup();
-    input.rig.as_mut().unwrap().bones.push(bone(7, Some(6), 1.));
+    input.skeletal.bones.push(bone_record(bone(7, Some(6), 1.)));
     let doc = DocumentState::from_owned(input).unwrap();
     let mut flags = doc.editor_state().clone();
     flags.objects.entry(id(6)).or_default().locked = true;
@@ -628,10 +649,10 @@ fn locked_parent_blocks_deformation_sibling_reorder_and_child_bone_duplication()
 
 #[test]
 fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
-    use zipzi_core::document::{DeletionRequest, DeletionTarget};
-    use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack, LegacyRigClip};
+    use zipzi_core::document::{DeletionRequest, DeletionTarget, MotionClip};
+    use zipzi_core::skeleton::{AttachmentKey, AttachmentTrack, SkeletalChannels, SkeletalMotion};
     let mut input = setup();
-    let rig = input.rig.as_mut().unwrap();
+    let rig = &mut input.skeletal;
     let SlotMember::Mesh {
         timeline_source, ..
     } = &mut rig.slots[0].members[1]
@@ -639,21 +660,39 @@ fn deleting_a_mesh_keeps_linked_and_animated_slot_content_protected() {
         unreachable!()
     };
     *timeline_source = Some(id(20));
-    std::sync::Arc::make_mut(&mut rig.clips).insert(
-        "Equip".into(),
-        LegacyRigClip {
-            attachments: vec![AttachmentTrack {
-                id: id(50),
-                slot: id(10),
-                keys: vec![AttachmentKey {
-                    id: id(51),
-                    time: 0.,
-                    placeholder_id: Some(id(11)),
+    input.motions.push(MotionClip {
+        id: id(52),
+        name: "Equip".into(),
+        duration: 1. / 30.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: false,
+        fade_in: Some(0.),
+        fade_out: Some(0.),
+        track_order: vec![],
+        tracks: Default::default(),
+        events: Default::default(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: Some(SkeletalMotion {
+            binding_name: "Equip".into(),
+            channels: SkeletalChannels {
+                attachments: vec![AttachmentTrack {
+                    id: id(50),
+                    slot: id(10),
+                    keys: vec![AttachmentKey {
+                        id: id(51),
+                        time: 0.,
+                        placeholder_id: Some(id(11)),
+                    }],
                 }],
-            }],
-            ..Default::default()
-        },
-    );
+                ..Default::default()
+            }
+            .into(),
+        }),
+    });
     let doc = DocumentState::from_owned(input).unwrap();
     let request = DeletionRequest {
         roots: vec![DeletionTarget::Mesh(id(20))],
@@ -717,11 +756,11 @@ fn deleting_a_bone_branch_preserves_sibling_order_and_the_original_snapshot() {
     use zipzi_contract::authoring::ObjectKind;
     use zipzi_core::document::DeletionRequest;
     let mut owned = setup();
-    let rig = owned.rig.as_mut().unwrap();
+    let rig = &mut owned.skeletal;
     rig.bones.extend([
-        bone(70, Some(5), 0.),
-        bone(71, Some(5), 0.),
-        bone(72, Some(70), 0.),
+        bone_record(bone(70, Some(5), 0.)),
+        bone_record(bone(71, Some(5), 0.)),
+        bone_record(bone(72, Some(70), 0.)),
     ]);
     let doc = DocumentState::from_owned(owned).unwrap();
     let original = doc.rig().unwrap();
@@ -768,16 +807,25 @@ fn native_slot_admission_preserves_order_and_reserves_every_placeholder_id() {
     let input = || {
         let mut input = setup();
         let count = 512;
-        input.skeletal.slots = (0..count).map(|i| slot(1000 + i, Some(2000 + i))).collect();
+        input
+            .skeletal
+            .slots
+            .extend((0..count).map(|i| slot(1000 + i, Some(2000 + i))));
         input
     };
     let valid = DocumentState::from_owned(input()).unwrap();
     assert_eq!(valid.slot_order().last(), Some(&id(1511)));
     assert_eq!(valid.slot(&id(1511)).unwrap().placeholders[0].id, id(2511));
-    // Cross the batch boundary, precede a colliding slot, or repeat a placeholder.
+    // Collide with an existing placeholder, a later slot, or a later placeholder.
     for duplicate in [11, 1511, 2511] {
         let mut input = input();
-        input.skeletal.slots[0].placeholders[0].id = id(duplicate);
+        let first_added = input
+            .skeletal
+            .slots
+            .iter_mut()
+            .find(|slot| slot.id == id(1000))
+            .unwrap();
+        first_added.placeholders[0].id = id(duplicate);
         assert_eq!(
             DocumentState::from_owned(input).unwrap_err().code,
             "DUPLICATE_ID"
@@ -857,21 +905,19 @@ fn invalid_graph_edits_fail_before_publication() {
     edit.remove_part(&id(2)).unwrap();
     assert!(edit.freeze().is_err());
     let mut input = setup();
-    input.rig.as_mut().unwrap().skins[1].entries[0].placeholder_id = id(14);
+    input.skeletal.skins[1].skin.entries[0].placeholder_id = id(14);
     assert_eq!(
         DocumentState::from_owned(input).unwrap_err().code,
         "INVALID_RIG"
     );
     let mut input = setup();
-    input.rig.as_mut().unwrap().slots[2]
-        .members
-        .push(mesh_member(20));
+    input.skeletal.slots[2].members.push(mesh_member(20));
     assert_eq!(
         DocumentState::from_owned(input).unwrap_err().code,
         "DUPLICATE_SLOT_MEMBER"
     );
     let mut input = setup();
-    input.rig.as_mut().unwrap().bones[0].parent_id = Some(id(6));
+    input.skeletal.bones[0].bone.parent_id = Some(id(6));
     assert_eq!(
         DocumentState::from_owned(input).unwrap_err().code,
         "BONE_CYCLE"
@@ -902,8 +948,8 @@ fn bind_preserving(
 fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_frame() {
     use zipzi_core::{Transform, TransformData, WarpTransform};
     let mut owned = setup();
-    let rig = owned.rig.as_mut().unwrap();
-    rig.bones[0].setup = BoneLocal {
+    let rig = &mut owned.skeletal;
+    rig.bones[0].bone.setup = BoneLocal {
         x: 7.,
         y: -2.,
         rotation: 31.,
@@ -912,20 +958,21 @@ fn bone_parent_evaluates_rigid_mesh_and_warp_subtree_once_in_the_constrained_fra
         shear_y: 19.,
         ..Default::default()
     };
-    rig.bones.push(bone(7, Some(5), 12.));
-    rig.constraints.push(zipzi_core::skeleton::RigConstraint {
-        id: id(50),
-        name: "aim".into(),
-        target: id(7),
-        bones: vec![id(6)],
-        kind: zipzi_core::skeleton::ConstraintKind::Ik {
-            scale_y: Default::default(),
-        },
-        globals: vec![],
-        setup: Default::default(),
-        skin_required: false,
-        legacy_spine_42: false,
-    });
+    rig.bones.push(bone_record(bone(7, Some(5), 12.)));
+    rig.skeletal_constraints
+        .push(zipzi_core::skeleton::RigConstraint {
+            id: id(50),
+            name: "aim".into(),
+            target: id(7),
+            bones: vec![id(6)],
+            kind: zipzi_core::skeleton::ConstraintKind::Ik {
+                scale_y: Default::default(),
+            },
+            globals: vec![],
+            setup: Default::default(),
+            skin_required: false,
+            legacy_spine_42: false,
+        });
     let grid = vec![
         Vec2::new(-3., -1.),
         Vec2::new(9., -1.),
@@ -1050,21 +1097,22 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
         }),
         ..Default::default()
     });
-    let rig = owned.rig.as_mut().unwrap();
-    rig.bones.push(bone(7, Some(5), 12.));
-    rig.constraints.push(zipzi_core::skeleton::RigConstraint {
-        id: id(50),
-        name: "aim".into(),
-        target: id(7),
-        bones: vec![id(6)],
-        kind: zipzi_core::skeleton::ConstraintKind::Ik {
-            scale_y: Default::default(),
-        },
-        setup: Default::default(),
-        globals: vec![],
-        skin_required: false,
-        legacy_spine_42: false,
-    });
+    let rig = &mut owned.skeletal;
+    rig.bones.push(bone_record(bone(7, Some(5), 12.)));
+    rig.skeletal_constraints
+        .push(zipzi_core::skeleton::RigConstraint {
+            id: id(50),
+            name: "aim".into(),
+            target: id(7),
+            bones: vec![id(6)],
+            kind: zipzi_core::skeleton::ConstraintKind::Ik {
+                scale_y: Default::default(),
+            },
+            setup: Default::default(),
+            globals: vec![],
+            skin_required: false,
+            legacy_spine_42: false,
+        });
     for (bone, parameter, binding) in [(5, 51, 52), (7, 53, 54)] {
         owned.parameters.push(Parameter {
             id: id(parameter),
@@ -1073,7 +1121,13 @@ fn preserving_a_bone_parent_uses_the_captured_parameter_pose_and_ik_target() {
             ..Default::default()
         });
         let axis = BindingAxis::new(id(parameter), vec![0., 1.]);
-        let setup = rig.bone(&id(bone)).unwrap().setup;
+        let setup = rig
+            .bones
+            .iter()
+            .find(|record| record.bone.id == id(bone))
+            .unwrap()
+            .bone
+            .setup;
         let keyforms = axis
             .samples
             .iter()
@@ -1225,9 +1279,9 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
         (1e-6, true, true),
     ] {
         let mut owned = setup();
-        let parent = owned.rig.as_mut().unwrap().bone(&id(5)).unwrap().setup;
+        let parent = owned.skeletal.bones[1].bone.setup;
         let rotation = -56.;
-        let root = &mut owned.rig.as_mut().unwrap().bones[1];
+        let root = &mut owned.skeletal.bones[1].bone;
         root.setup = BoneLocal {
             rotation,
             scale_x: if mirror_x { -scale } else { scale },
@@ -1291,8 +1345,8 @@ fn ordinary_mesh_matches_a_single_rotation_deformer_with_reflection_and_small_sc
 fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
     use zipzi_core::skeleton::{AttachmentSequence, RigPoseChannels, SequenceFrame};
     let mut owned = setup();
-    let rig = owned.rig.as_mut().unwrap();
-    rig.bones[0].setup.rotation = 90.;
+    let rig = &mut owned.skeletal;
+    rig.bones[0].bone.setup.rotation = 90.;
     let sequence = SequenceFrame {
         asset: id(3),
         uvs: vec![Vec2::default(); 3],
@@ -1309,7 +1363,7 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         frames: vec![sequence],
     });
     let mut uv_only = setup();
-    uv_only.rig = owned.rig.clone();
+    uv_only.skeletal = owned.skeletal.clone();
     let state = DocumentState::from_owned(owned).unwrap();
     let mut channels = RigPoseChannels::default();
     channels
@@ -1339,7 +1393,7 @@ fn rigid_sequence_positions_and_deform_offsets_follow_the_slot_basis_once() {
         bind_preserving(&state, &[20], 5).unwrap_err().code,
         "ATTACHMENT_OWNS_GEOMETRY"
     );
-    let rig = uv_only.rig.as_mut().unwrap();
+    let rig = &mut uv_only.skeletal;
     let SlotMember::Mesh {
         sequence: Some(seq),
         ..
@@ -1366,8 +1420,7 @@ fn sequence_geometry_follows_vertex_order_and_interpolation_sources() {
         ]),
         uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
     };
-    let SlotMember::Mesh { sequence, .. } = &mut owned.rig.as_mut().unwrap().slots[0].members[0]
-    else {
+    let SlotMember::Mesh { sequence, .. } = &mut owned.skeletal.slots[0].members[0] else {
         unreachable!()
     };
     *sequence = Some(AttachmentSequence {
@@ -1756,7 +1809,7 @@ fn drawing_members_share_slot_priority_across_skins_empty_slots_and_stepped_pose
             ..mesh(23)
         };
         input.meshes.insert(2, scarf);
-        let rig = input.rig.as_mut().unwrap();
+        let rig = &mut input.skeletal;
         rig.slots[0].draw_order = 600;
         rig.slots[1].draw_order = 200;
         rig.slots[2].draw_order = 100;
@@ -1826,7 +1879,7 @@ fn negative_integer_priorities_match_for_mesh_slot_and_group() {
             ..mesh(23)
         },
     );
-    input.rig.as_mut().unwrap().slots[0].draw_order = -1;
+    input.skeletal.slots[0].draw_order = -1;
     let doc = DocumentState::from_owned(input).unwrap();
     let mut frame = DrawableFrame::default();
     assert!(FrameEvaluator::default()
@@ -1850,8 +1903,8 @@ fn cached_spring_offsets_compose_with_an_edited_pose() {
         ScaleYMode, SkeletalPhysics,
     };
     let mut input = setup();
-    let skeleton = input.rig.as_mut().unwrap();
-    skeleton.constraints.push(RigConstraint {
+    let skeleton = &mut input.skeletal;
+    skeleton.skeletal_constraints.push(RigConstraint {
         id: id(80),
         name: "Spring".into(),
         target: id(5),

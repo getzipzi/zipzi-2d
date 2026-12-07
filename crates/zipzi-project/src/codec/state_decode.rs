@@ -11,12 +11,16 @@ use zipzi_core::{PartKeyform, RotationKeyform, SceneTrack, WarpKeyform};
 
 use crate::resources::is_valid_asset_path;
 
-use super::types::*;
+use super::{
+    legacy_skeleton::{self, LegacyMigration, LegacyRig},
+    types::*,
+};
 
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
     pub model: OwnedDocument,
     pub images: Vec<zipzi_core::ImageAsset>,
+    pub migration: Option<LegacyMigration>,
 }
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
@@ -62,7 +66,11 @@ pub(super) fn decode_wire<
             .skeletal
             .slots
             .iter()
-            .chain(legacy_rig.into_iter().flat_map(|rig| rig.slots.iter()))
+            .chain(
+                legacy_rig
+                    .into_iter()
+                    .flat_map(|rig| rig.skeleton.slots.iter()),
+            )
             .any(|s| !s.members.is_empty())
     {
         return Err(Status::error(
@@ -88,12 +96,12 @@ pub(super) fn decode_wire<
             super::motion_tracks::decode_expression(expression)?;
         }
     }
+    let mut rig = match doc.rig {
+        Present::Present(value) => value,
+        Present::Absent => None,
+    };
     let mut input = OwnedDocument {
         id: doc.id,
-        rig: match doc.rig {
-            Present::Present(value) => value,
-            Present::Absent => None,
-        },
         skeletal: doc.skeletal,
         setup: zipzi_core::ModelSetup {
             export: doc.export_settings,
@@ -141,10 +149,9 @@ pub(super) fn decode_wire<
         ));
     }
     if version < 43 {
-        let slots = input
-            .rig
+        let slots = rig
             .as_ref()
-            .map_or(&input.skeletal.slots, |rig| &rig.slots);
+            .map_or(&input.skeletal.slots, |rig| &rig.skeleton.slots);
         if slots
             .iter()
             .any(|slot| input.editor_state.objects.contains_key(&slot.id))
@@ -162,10 +169,8 @@ pub(super) fn decode_wire<
             .iter()
             .map(|r| r.bone.id.as_str())
             .chain(
-                input
-                    .rig
-                    .iter()
-                    .flat_map(|r| r.bones.iter().map(|b| b.id.as_str())),
+                rig.iter()
+                    .flat_map(|r| r.skeleton.bones.iter().map(|b| b.id.as_str())),
             )
             .collect();
         if !input.hierarchy_order.skeleton.is_empty()
@@ -183,16 +188,15 @@ pub(super) fn decode_wire<
         }
     }
     if version < 37 {
-        let slots = match &mut input.rig {
-            Some(rig) => &mut rig.slots,
+        let slots = match &mut rig {
+            Some(rig) => &mut rig.skeleton.slots,
             None => &mut input.skeletal.slots,
         };
         for (rank, slot) in slots.iter_mut().enumerate() {
             slot.draw_order = rank as i32;
         }
         let slot_count = slots.len();
-        let legacy = input
-            .rig
+        let legacy = rig
             .iter()
             .flat_map(|rig| rig.clips.values())
             .flat_map(|clip| &clip.draw_order);
@@ -221,7 +225,7 @@ pub(super) fn decode_wire<
             "Motion-owned skeletal channels require document v28",
         ));
     }
-    if version >= 28 && input.rig.as_ref().is_some_and(|rig| !rig.clips.is_empty()) {
+    if version >= 28 && rig.as_ref().is_some_and(|rig| !rig.clips.is_empty()) {
         return Err(Status::error(
             "INVALID_PROJECT",
             "Skeletal channels must belong to a motion in document v28",
@@ -242,8 +246,7 @@ pub(super) fn decode_wire<
         };
         if !input.hierarchy_order.mesh_bone_owners.is_empty()
             || motions.clone().any(has_mesh_orders)
-            || input
-                .rig
+            || rig
                 .iter()
                 .flat_map(|rig| rig.clips.values())
                 .flat_map(|clip| &clip.draw_order)
@@ -260,7 +263,7 @@ pub(super) fn decode_wire<
             ));
         }
     }
-    if version < 41 && contains_spine_bezier(&input) {
+    if version < 41 && contains_spine_bezier(&input, rig.as_ref()) {
         return Err(Status::error(
             "INVALID_PROJECT",
             "Spine Bezier controls require document v41",
@@ -281,8 +284,7 @@ pub(super) fn decode_wire<
             .clone()
             .flat_map(|motion| motion.channels.deforms.values())
             .flat_map(|track| track.keys.iter());
-        let legacy_keys = input
-            .rig
+        let legacy_keys = rig
             .iter()
             .flat_map(|rig| rig.clips.values())
             .flat_map(|clip| clip.deforms.values())
@@ -303,7 +305,7 @@ pub(super) fn decode_wire<
         }
     }
     for motion in motions {
-        if version < 32 && input.rig.is_none() {
+        if version < 32 && rig.is_none() {
             return Err(Status::error(
                 "MISSING_RIG",
                 "Skeletal motion requires a skeleton",
@@ -341,10 +343,9 @@ pub(super) fn decode_wire<
             .meshes
             .push(super::decode::mesh_from_wire(m, version)?);
     }
-    let bones: std::collections::HashSet<_> = input
-        .rig
+    let bones: std::collections::HashSet<_> = rig
         .iter()
-        .flat_map(|rig| rig.bones.iter().map(|b| b.id.as_str()))
+        .flat_map(|rig| rig.skeleton.bones.iter().map(|b| b.id.as_str()))
         .chain(
             input
                 .skeletal
@@ -421,10 +422,9 @@ pub(super) fn decode_wire<
 
     for sb in doc.scene_bindings {
         let axes = sb.axes.into_iter().map(BindingAxis::from).collect();
-        let bone = input
-            .rig
+        let bone = rig
             .as_ref()
-            .is_some_and(|rig| rig.bone(&sb.target_id).is_some())
+            .is_some_and(|rig| rig.skeleton.bone(&sb.target_id).is_some())
             || input
                 .skeletal
                 .bones
@@ -700,14 +700,18 @@ pub(super) fn decode_wire<
         });
     }
 
+    let migration = rig
+        .map(|rig| legacy_skeleton::migrate(rig, &mut input))
+        .transpose()?;
     Ok(DecodedState {
         model: input,
         images: doc.assets,
+        migration,
     })
 }
 
-fn contains_spine_bezier(input: &OwnedDocument) -> bool {
-    let legacy = input.rig.iter().flat_map(|rig| rig.clips.values());
+fn contains_spine_bezier(input: &OwnedDocument, rig: Option<&LegacyRig>) -> bool {
+    let legacy = rig.iter().flat_map(|rig| rig.clips.values());
     let mut legacy_curves = legacy
         .clone()
         .flat_map(|clip| clip.scalars.iter().map(|t| &t.curve))

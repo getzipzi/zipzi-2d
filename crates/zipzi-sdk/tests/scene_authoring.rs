@@ -688,14 +688,13 @@ fn bezier_authoring_rejects_invalid_metadata_and_incomplete_grid_migration_atomi
 #[test]
 fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
     use zipzi_core::{
-        skeleton::{Bone, DrawOrderKey, LegacyRigClip, Rig, Slot},
-        state::{DocumentState, OwnedDocument},
+        document::MotionClip,
+        skeleton::{Bone, DrawOrderKey, SkeletalChannels, SkeletalMotion, Skeleton, Slot},
+        state::{skeletal_records_from_import, DocumentState, OwnedDocument},
     };
     use zipzi_sdk::RigEdit;
-    let mut rig = Rig::new(
-        id(3),
-        id(2).into(),
-        vec![Bone {
+    let mut skeleton = Skeleton {
+        bones: vec![Bone {
             id: id(4),
             name: "head".into(),
             parent_id: None,
@@ -703,8 +702,9 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             inherit: Default::default(),
             setup: Default::default(),
         }],
-    );
-    rig.slots = [5, 6]
+        ..Default::default()
+    };
+    skeleton.slots = [5, 6]
         .map(|n| Slot {
             members: Default::default(),
             legacy_attachment_ties: false,
@@ -717,26 +717,44 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             setup_placeholder_id: None,
         })
         .to_vec();
-    std::sync::Arc::make_mut(&mut rig.clips).insert(
-        "swap".into(),
-        LegacyRigClip {
-            draw_order: vec![
-                DrawOrderKey {
-                    mesh_values: Default::default(),
-                    id: String::new(),
-                    time: 0.,
-                    values: [(id(6), 0), (id(5), 1)].into(),
-                },
-                DrawOrderKey {
-                    mesh_values: Default::default(),
-                    id: String::new(),
-                    time: 1.,
-                    values: Default::default(),
-                },
-            ],
-            ..Default::default()
-        },
-    );
+    let motion = MotionClip {
+        id: id(9),
+        name: "swap".into(),
+        duration: 1.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: false,
+        fade_in: Some(0.),
+        fade_out: Some(0.),
+        track_order: vec![],
+        tracks: Default::default(),
+        events: Default::default(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: Some(SkeletalMotion {
+            binding_name: "swap".into(),
+            channels: Arc::new(SkeletalChannels {
+                draw_order: vec![
+                    DrawOrderKey {
+                        mesh_values: Default::default(),
+                        id: String::new(),
+                        time: 0.,
+                        values: [(id(6), 0), (id(5), 1)].into(),
+                    },
+                    DrawOrderKey {
+                        mesh_values: Default::default(),
+                        id: String::new(),
+                        time: 1.,
+                        values: Default::default(),
+                    },
+                ]
+                .into(),
+                ..Default::default()
+            }),
+        }),
+    };
     let model = DocumentState::from_owned(OwnedDocument {
         id: id(1),
         parts: vec![Part {
@@ -744,7 +762,8 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             runtime_id: "face".into(),
             ..Default::default()
         }],
-        rig: Some(rig),
+        skeletal: skeletal_records_from_import(id(2).into(), skeleton).unwrap(),
+        motions: vec![motion],
         ..Default::default()
     })
     .unwrap();

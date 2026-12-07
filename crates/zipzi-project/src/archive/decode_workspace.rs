@@ -44,11 +44,30 @@ const SKELETAL_SCALAR_SLOT_ALLOWANCE: usize = 96;
 // misses that cost (the small calibration fixture peaks at ~6 KiB vs ~4.7 KiB).
 const FREEZE_FIXED_ALLOWANCE: usize = 16 << 10;
 
-pub(super) fn document_freeze_workspace(model: &zipzi_core::state::OwnedDocument) -> usize {
-    model
+pub(super) fn document_freeze_workspace(document: &crate::codec::DecodedState) -> usize {
+    let migration_bytes = document.migration.as_ref().map_or(0, |migration| {
+        let header_bytes = migration.retired_rig_id.capacity().saturating_add(
+            migration
+                .diagnostics
+                .capacity()
+                .saturating_mul(size_of::<crate::ResourceDiagnostic>()),
+        );
+        migration
+            .diagnostics
+            .iter()
+            .fold(header_bytes, |bytes, diagnostic| {
+                bytes
+                    .saturating_add(diagnostic.asset_id.capacity())
+                    .saturating_add(diagnostic.code.capacity())
+                    .saturating_add(diagnostic.message.capacity())
+            })
+    });
+    document
+        .model
         .estimated_bytes()
         .saturating_mul(3)
         .saturating_add(FREEZE_FIXED_ALLOWANCE)
+        .saturating_add(migration_bytes)
 }
 
 #[cfg(test)]
