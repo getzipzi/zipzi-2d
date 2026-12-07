@@ -483,7 +483,7 @@ pub(crate) fn decode_motion_clip(
         tracks,
         events,
         extensions: wire.extensions,
-        meta_extensions: wire.meta.extensions,
+        meta_extensions: wire.meta.extensions.into(),
         opaque_source_ids: None,
         opaque_source_content_hash: None,
         skeletal: None,

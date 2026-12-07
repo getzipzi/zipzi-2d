@@ -216,7 +216,7 @@ pub struct MotionClip {
     /// Owned opaque imported fields preserved for format roundtrips; declared fields cannot be shadowed.
     pub extensions: BTreeMap<String, Value>,
     /// Owned opaque motion metadata fields preserved for format roundtrips.
-    pub meta_extensions: BTreeMap<String, Value>,
+    pub meta_extensions: MotionMetadata,
     /// Original runtime-ID namespace used to validate preservation of opaque imported fields.
     pub opaque_source_ids: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -279,7 +279,7 @@ pub struct MotionGroup {
 /// Source-authoring key storage can extend outside the scene playback range.
 /// Native projects preserve this recognized provenance; runtime export splits
 /// curves to the playback range and omits the source-only metadata.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[derive(zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryWire)]
 pub struct MotionSourceRange {
@@ -289,44 +289,54 @@ pub struct MotionSourceRange {
     pub end: f32,
 }
 
-const SOURCE_RANGE: &str = "ZipziSourceKeyRange";
 const SPINE_ZERO_DURATION: &str = "ZipziSpineZeroDuration";
 
 impl MotionClip {
     pub fn runtime_meta_extensions(&self) -> BTreeMap<String, Value> {
         self.meta_extensions
+            .opaque_fields()
             .iter()
             .filter(|(key, _)| !self.is_source_meta_extension(key))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect()
     }
     pub fn source_key_range(&self) -> Option<MotionSourceRange> {
-        self.meta_extensions
-            .get(SOURCE_RANGE)
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+        self.meta_extensions.source_key_range()
+    }
+    pub fn set_source_key_range(&mut self, range: MotionSourceRange) {
+        self.meta_extensions.set_source_key_range(range);
     }
     /// Preserve a zero-duration Spine source when the authoring clip needs a positive duration.
     pub fn preserve_spine_zero_source_duration(&mut self) {
         self.meta_extensions
+            .opaque_fields_mut()
             .insert(SPINE_ZERO_DURATION.into(), Value::Bool(true));
     }
     /// Opaque motion3 provenance identifies a user field with the same name.
     pub fn spine_zero_source_duration(&self) -> bool {
         self.opaque_source_ids.is_none()
             && self.opaque_source_content_hash.is_none()
-            && self.meta_extensions.get(SPINE_ZERO_DURATION) == Some(&Value::Bool(true))
+            && self
+                .meta_extensions
+                .opaque_fields()
+                .get(SPINE_ZERO_DURATION)
+                == Some(&Value::Bool(true))
     }
     fn is_source_meta_extension(&self, key: &str) -> bool {
-        key == SOURCE_RANGE || (key == SPINE_ZERO_DURATION && self.spine_zero_source_duration())
+        key == SPINE_ZERO_DURATION && self.spine_zero_source_duration()
     }
     /// Check a freshly decoded motion3 clip before recording its opaque source provenance.
     pub fn has_motion3_import_extensions(&self) -> bool {
-        self.meta_extensions.contains_key(SPINE_ZERO_DURATION) || self.has_extensions()
+        self.meta_extensions
+            .opaque_fields()
+            .contains_key(SPINE_ZERO_DURATION)
+            || self.has_extensions()
     }
     pub fn has_extensions(&self) -> bool {
         !self.extensions.is_empty()
             || self
                 .meta_extensions
+                .opaque_fields()
                 .keys()
                 .any(|key| !self.is_source_meta_extension(key))
             || self.tracks.iter().any(|track| !track.extensions.is_empty())

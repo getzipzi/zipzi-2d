@@ -1037,14 +1037,10 @@ impl CurveWorkspace {
             }
             clip.duration = duration;
             if let Some(range) = source_range {
-                clip.meta_extensions.insert(
-                    "ZipziSourceKeyRange".into(),
-                    serde_json::to_value(zipzi_core::document::MotionSourceRange {
-                        start: scale(range.start),
-                        end: scale(range.end),
-                    })
-                    .expect("finite source range serializes"),
-                );
+                clip.set_source_key_range(zipzi_core::document::MotionSourceRange {
+                    start: scale(range.start),
+                    end: scale(range.end),
+                });
             }
             Ok(())
         })

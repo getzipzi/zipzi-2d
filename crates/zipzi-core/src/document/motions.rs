@@ -100,7 +100,6 @@ impl MotionTrackEditing for MotionTrack {
 }
 
 pub use zipzi_contract::document::{MotionClip, MotionSourceRange};
-const SOURCE_RANGE: &str = "ZipziSourceKeyRange";
 pub trait MotionClipEditing {
     fn preserve_source_key_range(&mut self);
 }
@@ -123,11 +122,7 @@ impl MotionClipEditing for MotionClip {
             })
             .fold(range.map_or(self.duration, |range| range.end), f32::max);
         if start < 0. || end > self.duration {
-            self.meta_extensions.insert(
-                SOURCE_RANGE.into(),
-                serde_json::to_value(MotionSourceRange { start, end })
-                    .expect("finite validated source keys"),
-            );
+            self.set_source_key_range(MotionSourceRange { start, end });
         }
     }
 }

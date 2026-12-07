@@ -135,6 +135,14 @@ no_extra!(
     crate::MeshConstraint
 );
 macro_rules! fields {($($ty:ty=>[$($($field:ident).+),*$(,)?];)*)=>{$(impl Retained for $ty{fn retained(&self,cost:&mut Footprint){$(self.$($field).+.retained(cost);)*}})*};}
+impl Retained for MotionMetadata {
+    fn retained(&self, cost: &mut Footprint) {
+        self.opaque_fields().retained(cost);
+        if let Some(payload) = self.decoded_source_range_payload() {
+            payload.retained(cost);
+        }
+    }
+}
 fields! {
 
     crate::skeleton::BoneDisplay => [icon];

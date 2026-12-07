@@ -1,6 +1,5 @@
 use super::*;
 use crate::document::MotionCurve;
-use zipzi_contract::document::MotionSourceRange;
 impl Model<'_> {
     pub(crate) fn validate_motion(&self, clip: &MotionClip) -> Status {
         self.validate_motion_clip(clip, false, true)
@@ -314,7 +313,6 @@ impl Model<'_> {
         Status::ok()
     }
 }
-const SOURCE_RANGE: &str = "ZipziSourceKeyRange";
 pub(crate) fn validate_properties(
     id: &str,
     duration: f32,
@@ -339,20 +337,14 @@ pub(crate) fn validate_properties(
 }
 
 pub(crate) fn time_range(clip: &MotionClip, duration: f32) -> Result<(f32, f32), Status> {
-    let source_range = match clip.meta_extensions.get(SOURCE_RANGE) {
-        Some(value) => match serde_json::from_value::<MotionSourceRange>(value.clone()) {
-            Ok(range)
-                if range.start.is_finite()
-                    && range.end.is_finite()
-                    && range.start <= 0.
-                    && range.end >= 0. =>
-            {
-                Some(range)
-            }
-            _ => return Err(Status::error("INVALID_MOTION_SOURCE_RANGE", &clip.id)),
-        },
-        None => None,
-    };
+    let source_range = clip.source_key_range();
+    if clip.meta_extensions.has_malformed_source_key_range()
+        || source_range.is_some_and(|range| {
+            !range.start.is_finite() || !range.end.is_finite() || range.start > 0. || range.end < 0.
+        })
+    {
+        return Err(Status::error("INVALID_MOTION_SOURCE_RANGE", &clip.id));
+    }
     Ok((
         source_range.map_or(0., |r| r.start),
         source_range.map_or(duration, |r| r.end.max(duration)),

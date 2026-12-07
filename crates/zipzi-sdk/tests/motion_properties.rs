@@ -33,10 +33,10 @@ fn fixture(source_range: bool) -> AuthoringSession {
     }))
     .unwrap();
     if source_range {
-        clip.meta_extensions.insert(
-            "ZipziSourceKeyRange".into(),
-            serde_json::json!({"start": -1., "end": 2.}),
-        );
+        clip.set_source_key_range(zipzi_core::document::MotionSourceRange {
+            start: -1.,
+            end: 2.,
+        });
         clip.tracks[0].initial.time = -0.5;
     }
     {

@@ -1049,10 +1049,10 @@ fn authoring_raw_preview_recompiles_on_fps_and_result_events_use_real_time() {
 fn authoring_time_scaling_preserves_source_range_and_does_not_scale_frame_count() {
     let mut s = session();
     let mut clip = s.motion(&id(3)).unwrap().clone();
-    clip.meta_extensions.insert(
-        "ZipziSourceKeyRange".into(),
-        serde_json::json!({"start":-1.,"end":2.}),
-    );
+    clip.set_source_key_range(zipzi_core::document::MotionSourceRange {
+        start: -1.,
+        end: 2.,
+    });
     Arc::make_mut(&mut clip.tracks[0].segments)[0].frame_step =
         MotionFrameStep::EveryFrames { frames: 3 };
     s.replace_authored_motion(clip).unwrap();

@@ -1347,6 +1347,46 @@ class Lifecycle(ObservationCases):
                 self.assertEqual(session.info(), before)
             assert_payload(session, updated, updated_scene)
 
+    def test_motion_source_range_keeps_the_existing_metadata_payload(self):
+        key = 'ZipziSourceKeyRange'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            parameter, clip, track, start, end = (str(uuid4()) for _ in range(5))
+            original = v.MotionClip(
+                id=clip, name='Cropped motion', duration=1, fps=30, looping=False,
+                restricted_beziers=True, track_order=(track,), events=(), extensions={},
+                tracks=(v.MotionTrack(
+                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
+                    initial=v.MotionKey(id=start, time=-0.25, value=0),
+                    segments=(v.MotionSegment(
+                        end=v.MotionKey(id=end, time=1.5, value=1), curve=v.MotionCurveLinear(),
+                        frame_step=v.MotionFrameStepOff(),
+                    ),), extensions={},
+                ),),
+                meta_extensions={key: {'start': -0.25, 'end': 1.5}},
+            )
+            request = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip),))
+
+            def read():
+                return session.query(request).records(v.MotionClip)[0]
+
+            with session.draft() as draft:
+                draft.apply(create(parameter, 'Driver'), v.CommandCreateMotion(value=original))
+            self.assertEqual(read(), original)
+            with session.draft() as draft:
+                draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditScaleTime(duration=2)))
+            scaled = read()
+            self.assertEqual(scaled.meta_extensions[key], {'start': -0.5, 'end': 3})
+            self.assertEqual((scaled.tracks[0].initial.time, scaled.tracks[0].segments[0].end.time), (-0.5, 3))
+            session.undo()
+            self.assertEqual(read(), original)
+
+            invalid = replace(original, meta_extensions={**original.meta_extensions, key: None})
+            with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                draft.apply(v.CommandPutMotion(value=invalid))
+            self.assertEqual(failure.exception.code, 'INVALID_MOTION_SOURCE_RANGE')
+            self.assertEqual(read(), original)
+
     def test_captured_keys_and_loop_events(self):
         from zipzi.docs import recipes
         with self.factory() as runtime:

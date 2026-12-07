@@ -87,6 +87,32 @@ fn roundtrip_motion(source: &DocumentState) -> (DocumentState, zipzi_project::Mo
     (imported.candidate, exported.summary)
 }
 
+#[test]
+fn legacy_source_key_range_survives_native_upgrade_and_crops_motion3() {
+    let mut clip = clip([-0.25, 0.], &[(1.5, 1., MotionCurve::Linear {}, 1)], 30.);
+    clip.duration = 1.;
+    clip.set_source_key_range(zipzi_core::document::MotionSourceRange {
+        start: -0.25,
+        end: 1.5,
+    });
+    let expected = state(clip.clone());
+    let bytes = native_bytes(&expected);
+    let mut old = project_json(&bytes);
+    support::legacy_layout::split_motion_tracks(&mut old);
+    old["format_version"] = 42.into();
+    let legacy = load_native(&replace_project_json(&bytes, &old)).unwrap();
+    let reopened = roundtrip(&legacy);
+    assert_eq!(reopened.motion(MOTION), Some(&clip));
+    let exported = export_motion3(&reopened, MOTION).unwrap();
+    assert_eq!(exported, export_motion3(&expected, MOTION).unwrap());
+    let wire: Value = serde_json::from_str(&exported).unwrap();
+    assert!(wire["Meta"].get("ZipziSourceKeyRange").is_none());
+    assert_eq!(wire["Curves"][0]["Segments"][0], 0.);
+    let imported = import_motion3(&document(), MOTION, "Cropped", &exported).unwrap();
+    let track = &imported.candidate.motion(MOTION).unwrap().tracks[0];
+    assert_eq!(track.keys().last().unwrap().time, clip.duration);
+}
+
 fn assert_samples(source: &DocumentState, result: &DocumentState, mut times: Vec<f32>) {
     let a = source.motion(MOTION).unwrap();
     let b = result.motion(MOTION).unwrap();
@@ -183,10 +209,7 @@ fn legacy_nonmonotonic_time_is_baked_or_explicitly_rejected_when_cropped() {
         vec![0., 0_f32.next_up(), 0.1_f32.next_down(), 0.1],
     );
     definition.duration = 0.5;
-    definition.meta_extensions.insert(
-        "ZipziSourceKeyRange".into(),
-        serde_json::json!({"start":0.,"end":1.}),
-    );
+    definition.set_source_key_range(zipzi_core::document::MotionSourceRange { start: 0., end: 1. });
     Arc::make_mut(&mut definition.tracks[0].segments)[0].frame_step = MotionFrameStep::Off {};
     let source = state(definition);
     assert_eq!(
@@ -354,10 +377,10 @@ fn cropped_frame_steps_keep_the_original_negative_subframe_origin_and_final_jump
             );
             definition.duration = 0.75;
             definition.restricted_beziers = restricted;
-            definition.meta_extensions.insert(
-                "ZipziSourceKeyRange".into(),
-                serde_json::json!({"start":-0.125,"end":1.25}),
-            );
+            definition.set_source_key_range(zipzi_core::document::MotionSourceRange {
+                start: -0.125,
+                end: 1.25,
+            });
             let source = state(definition);
             let (result, summary) = roundtrip_motion(&source);
             assert_samples(
@@ -452,10 +475,7 @@ fn export_preflight_rejects_unbounded_expansion_and_tiny_workspaces_before_bakin
 fn cropped_loop_keeps_a_frame_step_tick_after_duration_or_reports_the_format_limit() {
     let mut definition = clip([0., 0.], &[(1., 1., MotionCurve::Linear {}, 3)], 30.);
     definition.looping = true;
-    definition.meta_extensions.insert(
-        "ZipziSourceKeyRange".into(),
-        serde_json::json!({"start":0.,"end":1.}),
-    );
+    definition.set_source_key_range(zipzi_core::document::MotionSourceRange { start: 0., end: 1. });
     definition.duration = 0.49;
     let source = state(definition.clone());
     let (reimported, summary) = roundtrip_motion(&source);

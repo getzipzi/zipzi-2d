@@ -5,7 +5,9 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
-    document::{ExpressionAsset, MotionClip, MotionEvent, MotionTrack, MotionTrackView},
+    document::{
+        ExpressionAsset, MotionClip, MotionEvent, MotionMetadata, MotionTrack, MotionTrackView,
+    },
     skeleton::{
         AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
         SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
@@ -28,7 +30,7 @@ pub(super) struct MotionWire {
     tracks: Vec<TrackWire>,
     events: SharedVec<MotionEvent>,
     extensions: BTreeMap<String, Value>,
-    meta_extensions: BTreeMap<String, Value>,
+    meta_extensions: MotionMetadata,
     opaque_source_ids: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opaque_source_content_hash: Option<String>,

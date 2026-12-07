@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 // Include the domain files in this module to retain type paths and wire signatures.
 include!("document/state_and_pose.rs");
 include!("document/motion.rs");
+mod motion_metadata;
+pub use motion_metadata::MotionMetadata;
 mod motion_tracks;
 pub use motion_tracks::{MotionKeyView, MotionTrackView};
 include!("document/display_info.rs");
