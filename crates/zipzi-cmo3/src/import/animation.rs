@@ -380,6 +380,7 @@ pub fn read_with_budget(
                     })
                     .collect::<Result<Vec<_>>>()?,
                 extensions: Default::default(),
+                source_scene: Some(clip.into()),
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
             };
@@ -388,7 +389,6 @@ pub fn read_with_budget(
                     .extensions
                     .insert("Version".into(), serde_json::json!(3));
             }
-            expression.preserve_source_scene(&clip);
             candidate.create_expression(expression)
         } else {
             candidate.create_authored_motion(clip)
@@ -596,6 +596,7 @@ mod tests {
                 fade_out: None,
                 entries: entries.clone(),
                 extensions: Default::default(),
+                source_scene: None,
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
             })
@@ -674,9 +675,7 @@ mod tests {
         assert_eq!(expression.entries[0].value, 0.7 - 0.5);
         assert_eq!(expression.entries[0].blend, Some(ExpressionBlend::Add));
         let mut invalid = expression.clone();
-        invalid
-            .extensions
-            .insert("ZipziSourceScene".into(), serde_json::Value::Null);
+        invalid.source_scene_mut().unwrap().id = id();
         assert_eq!(
             {
                 let mut b = document.builder();

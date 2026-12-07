@@ -22,6 +22,7 @@ fn asset(n: u32, name: &str, entries: Vec<ExpressionEntry>) -> ExpressionAsset {
         fade_out: None,
         entries,
         extensions: Default::default(),
+        source_scene: None,
         opaque_source_ids: None,
         opaque_source_content_hash: None,
     }
@@ -527,7 +528,7 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
     let mut expression = s.snapshot().document().expression(&id(3)).unwrap().clone();
     let track_id = "00000000-0000-4000-8000-00000000e010";
     let key_id = "00000000-0000-4000-8000-00000000e011";
-    expression.preserve_source_scene(&MotionClip {
+    let scene = MotionClip {
         track_order: Vec::new(),
         id: id(3),
         name: "A source".into(),
@@ -559,7 +560,8 @@ fn expression_copy_remaps_imported_source_scene_owned_identities() {
         opaque_source_ids: None,
         opaque_source_content_hash: None,
         skeletal: None,
-    });
+    };
+    expression.source_scene = Some(scene.into());
     edit(&mut s, |c| c.replace_expression(expression));
     let copied_id = "00000000-0000-4000-8000-00000000e012";
     let child = "00000000-0000-4000-8000-00000000e013";

@@ -194,6 +194,7 @@ pub(super) fn owned() -> OwnedDocument {
             extensions: Default::default(),
         }],
         extensions: Default::default(),
+        source_scene: None,
         opaque_source_ids: None,
         opaque_source_content_hash: None,
     });

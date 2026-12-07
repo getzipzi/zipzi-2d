@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
+use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
     document::{ExpressionAsset, MotionClip, MotionEvent, MotionTrack, MotionTrackView},
     skeleton::{
@@ -173,22 +174,21 @@ impl TryFrom<MotionWire> for MotionClip {
     }
 }
 
-pub(super) fn encode_expression(expression: &ExpressionAsset) -> Result<ExpressionAsset, Status> {
-    let mut result = expression.clone();
-    if let Some(scene) = result.extensions.get_mut("ZipziSourceScene") {
-        let clip: MotionClip = serde_json::from_value(scene.take()).map_err(invalid)?;
-        *scene = serde_json::to_value(MotionWire::from(&clip)).map_err(invalid)?;
-    }
-    Ok(result)
+pub(super) fn encode_expression(expression: &ExpressionAsset) -> Result<ExpressionPayload, Status> {
+    expression.encode_payload(|clip| serde_json::to_value(MotionWire::from(clip)).map_err(invalid))
 }
 
-pub(super) fn decode_expression(expression: &mut ExpressionAsset) -> Result<(), Status> {
-    if let Some(scene) = expression.extensions.get_mut("ZipziSourceScene") {
-        let wire: MotionWire = serde_json::from_value(scene.take()).map_err(invalid)?;
-        let clip = MotionClip::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))?;
-        expression.preserve_source_scene(&clip);
+pub(super) fn decode_expression(
+    payload: ExpressionPayload,
+    version: u64,
+) -> Result<ExpressionAsset, Status> {
+    if version < 43 {
+        return ExpressionAsset::from_authoring_payload(payload);
     }
-    Ok(())
+    ExpressionAsset::decode_payload(payload, |_, scene| {
+        let wire: MotionWire = serde_json::from_value(scene).map_err(invalid)?;
+        MotionClip::try_from(wire).map_err(|e| Status::error("INVALID_PROJECT", e))
+    })
 }
 
 fn invalid(error: serde_json::Error) -> Status {

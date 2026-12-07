@@ -44,6 +44,7 @@ fn expression_companions_keep_runtime_blends_and_publish_as_one_managed_group() 
                 extensions: Default::default(),
             }],
             extensions: Default::default(),
+            source_scene: None,
             opaque_source_ids: None,
             opaque_source_content_hash: None,
         })

@@ -69,6 +69,7 @@ impl Model<'_> {
                     fade_out: None,
                     entries: vec![],
                     extensions: Default::default(),
+                    source_scene: None,
                     opaque_source_ids: None,
                     opaque_source_content_hash: None,
                 });
@@ -189,13 +190,12 @@ impl Model<'_> {
                 }
                 asset.id = id.clone();
                 asset.name = name.clone();
-                if let Some(mut scene) = asset.source_scene() {
+                if let Some(scene) = asset.source_scene_mut() {
                     scene.id = id.clone();
                     for track in &mut scene.tracks {
                         track.id = uuid::Uuid::new_v4().to_string();
                         track.initial.id = uuid::Uuid::new_v4().to_string();
                     }
-                    asset.preserve_source_scene(&scene);
                 }
                 for (entry, id) in asset.entries.iter_mut().zip(entry_ids) {
                     if self.contains_id(id) {

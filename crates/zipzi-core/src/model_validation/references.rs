@@ -202,7 +202,7 @@ impl Model<'_> {
                 }
             }
             if let Some(scene) = expression.source_scene() {
-                if skeletal_refers(&scene) {
+                if skeletal_refers(scene) {
                     refs.push(expression.id.clone());
                 }
                 for (index, track) in scene.tracks.iter().enumerate() {

@@ -95,7 +95,7 @@ impl ObjectIndex {
                 json!(clip.events.iter().find(|event| event.id == id)?)
             }
             K::Motion => super::motions::motion_properties(model.motion(id)?),
-            K::Expression => json!(model.expression(id)?),
+            K::Expression => json!(model.expression(id)?.authoring_payload()),
             K::ExpressionEntry => json!(model.expression_entry(id)?.1),
             K::Physics => {
                 let physics = model.physics().as_deref().filter(|p| p.id == id)?;

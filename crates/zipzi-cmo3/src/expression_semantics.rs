@@ -111,7 +111,7 @@ pub(crate) fn files(doc: &DocumentState) -> Result<BTreeMap<String, Vec<u8>>, Cm
             fade_in: asset.fade_in,
             fade_out: asset.fade_out,
             parameters: Some(parameters),
-            extensions: asset.runtime_extensions(),
+            extensions: asset.extensions.clone(),
         };
         let name = format!("expression-{id}.exp3.json");
         files.insert(

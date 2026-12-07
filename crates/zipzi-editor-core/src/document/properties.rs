@@ -717,7 +717,11 @@ fn replace(edit: &mut Commands<'_>, kind: ObjectKind, payload: serde_json::Value
         ObjectKind::Glue => replace!(replace_glue),
         ObjectKind::Offscreen => replace!(replace_offscreen),
         ObjectKind::Texture => replace!(replace_asset),
-        ObjectKind::Expression => replace!(replace_expression),
+        ObjectKind::Expression => edit.replace_expression(
+            zipzi_core::document::ExpressionAsset::from_authoring_payload(serde_json::from_value(
+                payload,
+            )?)?,
+        )?,
         _ => bail!("This property is read only"),
     }
     Ok(())

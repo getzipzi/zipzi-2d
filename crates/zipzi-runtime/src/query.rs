@@ -9,7 +9,7 @@ use zipzi_contract::skeleton::{RigConstraint, SkinRecord, Slot, SlotMember};
 use zipzi_contract::{
     authoring::ObjectKind, document::*, kernel_wire::Query, model::*, physics_document::*,
 };
-use zipzi_core::state::DocumentState;
+use zipzi_core::{document::ExpressionAsset, state::DocumentState};
 use zipzi_sdk::{SourcedSnapshot, Status};
 trait Record {
     fn id(&self) -> &str;
@@ -55,7 +55,6 @@ record!(
     BlendShapeBinding,
     Glue,
     Offscreen,
-    ExpressionAsset,
     MotionClip,
     BindingAxis,
     BindingSample,
@@ -84,6 +83,14 @@ record!(
     Slot,
     RigConstraint
 );
+impl Record for ExpressionAsset {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(&self.authoring_payload(), remaining)
+    }
+}
 impl<T: Serialize> Record for ReferenceEntry<T> {
     fn id(&self) -> &str {
         &self.id

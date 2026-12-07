@@ -4,11 +4,8 @@ impl Model<'_> {
         if !valid_uuid(&expression.id) {
             return Status::error("INVALID_EXPRESSION_ID", &expression.id);
         }
-        if expression.extensions.contains_key("ZipziSourceScene") {
-            let Some(scene) = expression.source_scene() else {
-                return Status::error("INVALID_EXPRESSION_SOURCE_SCENE", &expression.id);
-            };
-            let status = self.validate_expression_source_scene(&scene);
+        if let Some(scene) = expression.source_scene() {
+            let status = self.validate_expression_source_scene(scene);
             if !status.is_ok() {
                 return status;
             }

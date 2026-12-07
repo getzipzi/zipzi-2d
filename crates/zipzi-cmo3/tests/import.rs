@@ -173,7 +173,7 @@ fn initial_values_classify_as_expressions_regardless_of_duration_or_name() {
         assert_eq!(expression.fade_out, Some(0.5));
         assert_eq!(expression.source_scene().unwrap().duration, frames / 30.);
         assert!(!expression.has_extensions());
-        assert!(expression.runtime_extensions().is_empty());
+        assert!(expression.extensions.is_empty());
     }
 }
 
@@ -633,7 +633,7 @@ fn expression_source_scene_targets_block_deletion_until_detached() {
         assert_eq!(imported.content_id(), identity);
         assert!(imported.builder().freeze().is_ok());
     }
-    expression.extensions.remove("ZipziSourceScene");
+    expression.source_scene = None;
     imported = prepare(&imported, |builder| builder.replace_expression(expression));
     for target in [&parameter, &part] {
         assert!(imported.references_to(target).is_empty());

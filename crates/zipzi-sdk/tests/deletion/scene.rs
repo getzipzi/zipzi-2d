@@ -193,6 +193,7 @@ pub(super) fn animation(s: &mut AuthoringSession) {
                     fade_out: None,
                     entries: vec![],
                     extensions: Default::default(),
+                    source_scene: None,
                     opaque_source_ids: None,
                     opaque_source_content_hash: None,
                 };
@@ -206,7 +207,7 @@ pub(super) fn animation(s: &mut AuthoringSession) {
                 scene.tracks[0].segments = Default::default();
                 scene.tracks[1].id = id(123);
                 scene.tracks[1].initial.id = id(124);
-                expression.preserve_source_scene(&scene);
+                expression.source_scene = Some(scene.into());
                 e.create_expression(expression)
             })
             .and_then(|value| {

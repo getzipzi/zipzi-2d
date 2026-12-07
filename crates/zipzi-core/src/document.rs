@@ -10,6 +10,8 @@ mod parameters;
 pub use parameters::*;
 mod motions;
 pub use motions::*;
+mod expressions;
+pub use expressions::ExpressionAsset;
 mod reference_entry;
 pub use reference_entry::*;
 pub(crate) mod physics;

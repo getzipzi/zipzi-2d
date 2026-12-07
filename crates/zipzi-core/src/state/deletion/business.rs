@@ -531,17 +531,24 @@ impl Model<'_> {
             expression
                 .entries
                 .retain(|e| !deleted(DeletionKind::ExpressionEntry, &e.id));
-            if let Some(mut scene) = expression.source_scene() {
-                let before = (scene.tracks.len(), scene.events.len());
-                scene.retain_curve_tracks(|id| {
-                    !scoped_deleted(DeletionKind::ExpressionTrack, id, &expression.id)
+            let scene_affected = expression.source_scene().is_some_and(|scene| {
+                scene
+                    .tracks
+                    .iter()
+                    .any(|track| scoped_deleted(DeletionKind::ExpressionTrack, &track.id, &id))
+                    || scene
+                        .events
+                        .iter()
+                        .any(|event| scoped_deleted(DeletionKind::MotionEvent, &event.id, &id))
+            });
+            if scene_affected {
+                let scene = expression.source_scene_mut().unwrap();
+                scene.retain_curve_tracks(|track| {
+                    !scoped_deleted(DeletionKind::ExpressionTrack, track, &id)
                 });
                 scene
                     .events
-                    .retain(|e| !scoped_deleted(DeletionKind::MotionEvent, &e.id, &expression.id));
-                if before != (scene.tracks.len(), scene.events.len()) {
-                    expression.preserve_source_scene(&scene);
-                }
+                    .retain(|e| !scoped_deleted(DeletionKind::MotionEvent, &e.id, &id));
             }
         }
         let changed_ids: BTreeSet<_> = removed

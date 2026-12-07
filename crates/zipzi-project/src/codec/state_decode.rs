@@ -90,12 +90,7 @@ pub(super) fn decode_wire<
             "Native skeletal records require document v35",
         ));
     }
-    let (mut doc, display_info) = super::decode::admit_wire(wire)?;
-    if version >= 43 {
-        for expression in &mut doc.expressions {
-            super::motion_tracks::decode_expression(expression)?;
-        }
-    }
+    let (doc, display_info) = super::decode::admit_wire(wire)?;
     let mut rig = match doc.rig {
         Present::Present(value) => value,
         Present::Absent => None,
@@ -116,7 +111,11 @@ pub(super) fn decode_wire<
             Present::Present(value) => value,
             Present::Absent => Default::default(),
         },
-        expressions: doc.expressions,
+        expressions: doc
+            .expressions
+            .into_iter()
+            .map(|payload| super::motion_tracks::decode_expression(payload, version))
+            .collect::<Result<_, _>>()?,
         motions: doc
             .motions
             .into_iter()

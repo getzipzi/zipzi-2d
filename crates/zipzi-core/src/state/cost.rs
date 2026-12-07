@@ -189,6 +189,7 @@ fields! {
         name,
         file_type,
         entries,
+        source_scene,
         extensions,
         opaque_source_ids,
         opaque_source_content_hash,

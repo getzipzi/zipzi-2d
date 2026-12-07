@@ -1298,6 +1298,55 @@ class Lifecycle(ObservationCases):
             self.assertTrue(all(issue.owner_id == clip_id and issue.legacy_coverage == frame['coverage'][0]
                                 for issue in static.values()))
 
+    def test_expression_source_scene_roundtrips_through_existing_payload(self):
+        source_key = 'ZipziSourceScene'
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            parameter, expression, track, key = (str(uuid4()) for _ in range(4))
+            scene = v.MotionClip(
+                id=expression, name='Source pose', duration=0.25, fps=32,
+                looping=False, restricted_beziers=True, track_order=(track,),
+                tracks=(v.MotionTrack(
+                    id=track, target=v.MotionTrackTargetParameter(parameter_id=parameter),
+                    initial=v.MotionKey(id=key, time=0, value=0.5), segments=(), extensions={},
+                ),), events=(), extensions={'VendorLayout': {'row': 2}}, meta_extensions={},
+            )
+            value = v.ExpressionAsset(
+                id=expression, name='Face', entries=(),
+                extensions={source_key: scene.to_wire(), 'Vendor': {'opaque': [1, '保留']}},
+                opaque_source_ids={parameter: 'Driver'}, opaque_source_content_hash='a' * 64,
+            )
+            address = v.ObjectAddress(kind=v.ObjectKind.EXPRESSION, id=expression)
+            request = v.QueryObjects(addresses=(address,))
+
+            def assert_payload(view, expected, expected_scene):
+                actual, = view.query(request).records(v.ExpressionAsset)
+                self.assertEqual(v.MotionClip.from_wire(actual.extensions[source_key]), expected_scene)
+                self.assertEqual(replace(actual, extensions={
+                    **actual.extensions, source_key: expected_scene.to_wire(),
+                }), expected)
+
+            with session.draft() as draft:
+                draft.apply(create(parameter, 'Driver'), v.CommandCreateExpression(value=value))
+                assert_payload(draft, value, scene)
+            assert_payload(session, value, scene)
+
+            updated_scene = replace(scene, tracks=(replace(scene.tracks[0],
+                initial=replace(scene.tracks[0].initial, value=0.75)),))
+            updated = replace(value, extensions={**value.extensions, source_key: updated_scene.to_wire()})
+            with session.draft() as draft:
+                draft.apply(v.CommandPutExpression(value=updated))
+            assert_payload(session, updated, updated_scene)
+
+            before = session.info()
+            for invalid_scene in (None, replace(updated_scene, id=str(uuid4())).to_wire()):
+                invalid = replace(updated, extensions={**updated.extensions, source_key: invalid_scene})
+                with self.assertRaises(zipzi.SdkFailure) as failure, session.draft() as draft:
+                    draft.apply(v.CommandPutExpression(value=invalid))
+                self.assertEqual(failure.exception.code, 'INVALID_EXPRESSION_SOURCE_SCENE')
+                self.assertEqual(session.info(), before)
+            assert_payload(session, updated, updated_scene)
+
     def test_captured_keys_and_loop_events(self):
         from zipzi.docs import recipes
         with self.factory() as runtime:

@@ -1,6 +1,7 @@
 use super::*;
 use zipzi_contract::authoring::ObjectKind;
 pub use zipzi_contract::kernel_commands::{Command, CommandOutcome, ImageInput};
+use zipzi_core::document::ExpressionAsset;
 impl Commands<'_> {
     /// Execute the shared typed command. Input/resource and domain failures are
     /// tracked by the same batch failure latch as direct Rust calls.
@@ -271,11 +272,11 @@ impl Commands<'_> {
                     None
                 }
                 Command::CreateExpression { value } => {
-                    this.create_expression(value)?;
+                    this.create_expression(ExpressionAsset::from_authoring_payload(value)?)?;
                     None
                 }
                 Command::PutExpression { value } => {
-                    this.replace_expression(value)?;
+                    this.replace_expression(ExpressionAsset::from_authoring_payload(value)?)?;
                     None
                 }
                 Command::PutPose { value } => {

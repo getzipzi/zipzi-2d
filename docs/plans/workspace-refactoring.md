@@ -52,8 +52,6 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 **验收覆盖。** 同一份骨架、图集和像素分别经两个入口导入，对照 Spine 4.2 和 4.3 的显式标记、未标记页、像素及 UV。还覆盖共享原图、重复页资源、图集区域越界时的失败回滚和 Undo。[跨入口对照](../../crates/zipzi-sdk/tests/spine_fk.rs#L313) · [文件导入、裁图与保存重开](../../crates/zipzi-project/tests/spine_workflows.rs)
 
-表情场景更换内存表示时引入公开载荷转换。
-
 ## 文档模型内部的重构
 
 ### 由模型声明对象之间的关系
@@ -68,13 +66,13 @@ Core 统一定义 Mesh、Offscreen 的遮罩字段和遍历顺序。每条引用
 
 ### 将可编辑的来源数据建模为显式字段
 
-CAN3 表情同时有两类内容。播放时使用表情参数条目，导回 CAN3 时还需要原场景的布局和非参数轨道。一份已有测试清空了表情的全部参数条目，原场景里的轨道仍引用 Parameter 和 Part，删除任一对象都会被拒绝。可见这份场景有模型身份、引用和生命周期。今天它作为整段 JSON 存在 `ExpressionAsset.extensions["ZipziSourceScene"]`，这个字段在 Rust 和 Python 的声明里都被描述为保留未知来源数据。[表情模型](../../crates/zipzi-contract/src/document/motion.rs#L341) · [现有删除用例](../../crates/zipzi-cmo3/tests/import.rs#L579) · [CAN3 重建表情](../../crates/zipzi-cmo3/src/can3.rs#L373) · [Python 声明](../../crates/zipzi-python/client/python/zipzi/values/expressions.py#L11)
+原生表情记录直接持有可选的类型化来源场景。Core 直接校验场景身份，遍历其轨道和引用，并在修改时保留候选与既有快照的隔离。只编辑表情条目或属性时可以复用已验证的场景。表情参数条目决定播放贡献，CAN3 导出读取来源场景的布局和非参数轨道。[表情记录](../../crates/zipzi-core/src/document/expressions.rs) · [Core 校验](../../crates/zipzi-core/src/model_validation/expressions.rs) · [CAN3 重建表情](../../crates/zipzi-cmo3/src/can3.rs#L369)
 
-这个边界已经影响过格式演进。v43 统一动画轨道时，提交 `9ef17b9a` 还要在原生编解码器里按这个字符串找出内嵌动作，转换其中的轨道。今天 Core 删除关键帧也要先把整段 JSON 还原成 `MotionClip`，改完再写回。同类问题还出现在动作的来源时间范围上，SDK 缩放时间必须直接把新范围写入 `"ZipziSourceKeyRange"`。如果继续沿用这个设计，每接入一种需要编辑的来源数据，原生编辑操作都可能再承担一部分格式知识。[v43 编解码](../../crates/zipzi-project/src/codec/motion_tracks.rs#L176) · [Core 删除](../../crates/zipzi-core/src/state/deletion/leaves.rs#L163) · [SDK 缩放时间](../../crates/zipzi-sdk/src/motion_curve.rs#L1038)
+Project 根据文档版本解析 `extensions["ZipziSourceScene"]` 的轨道布局，当前格式仍写入原键。Runtime 命令与 Python 保留现有载荷，通过同一适配层读写。第三方扩展和来源 ID、内容哈希按原有约定保存。[Project 编解码](../../crates/zipzi-project/src/codec/motion_tracks.rs#L176) · [Runtime 查询](../../crates/zipzi-runtime/src/query.rs) · [SDK 命令](../../crates/zipzi-sdk/src/authoring/commands/dispatch.rs)
 
-**先迁移表情来源场景。** 让原生表情记录显式持有可选的类型化场景，以表情为所有者。Core 直接校验和遍历其中的轨道与引用。表情参数条目继续决定播放贡献，CAN3 导出按现有规则合成两者。Project 在文件边界读写原来的键，Runtime 命令和 Python 仍可通过现有载荷读写，由边界适配成同一份内存数据。格式无法解释的第三方扩展以及用于检验往返保真度的来源 ID、哈希继续按原有约定保存。[表情校验](../../crates/zipzi-core/src/model_validation/expressions.rs#L7) · [公开命令](../../crates/zipzi-contract/src/kernel_commands.rs#L647)
+**验收覆盖。** v42 工程以当前格式保存并重开后，来源轨道和关键帧 ID、Part 引用约束以及 CAN3 导出结果一致。测试还用旧算法生成不透明来源哈希，验证重开后仍可导出第三方字段。Python 测试通过 Local 与 Connected 执行创建、替换和查询，并检查无效场景被拒绝。[v42 保存重开与导出](../../crates/zipzi-project/tests/motion_tests.rs#L91) · [Python 往返](../../crates/zipzi-python/tests/test_kernel.py#L1301)
 
-**验收看两条路径。** 其一，打开含内嵌场景的 v42 工程，以当前格式保存并重开，源轨道和关键帧 ID、引用约束、CAN3 导出结果与迁移前一致。其二，用现有 Python 载荷写入表情并读回，同时验证未知字段、来源哈希及格式错误的拒绝行为。完成后，删除和校验代码应能在完全不知道 JSON 键名的情况下处理内嵌场景。再用同一判据决定是否迁移动作的来源时间范围。[v42 保存重开用例](../../crates/zipzi-project/tests/motion_tests.rs#L91) · [未知同名字段的往返用例](../../crates/zipzi-project/tests/motion_tests.rs#L223)
+动作的来源时间范围仍由 `ZipziSourceKeyRange` 保存，缩放时间会改写它，播放和验证也会读取它。它符合可编辑来源字段的迁移判据，可独立验证时间缩放、历史工程和 motion3 导出后再迁移。[SDK 缩放时间](../../crates/zipzi-sdk/src/motion_curve.rs#L1038)
 
 ## 已记录的局部工程改进
 

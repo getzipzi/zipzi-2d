@@ -90,6 +90,7 @@ fn restricted_bezier_preserves_unordered_handle_times_across_save_and_export() {
 #[test]
 fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     const EXPRESSION: &str = "00000000-0000-4000-8000-000000000c04";
+    const PART: &str = "00000000-0000-4000-8000-000000000c05";
     let state = import_motion3(
         &document(),
         MOTION,
@@ -102,6 +103,14 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         zipzi_project::import_expression3(&state, EXPRESSION, "Face", r#"{"Parameters":[]}"#)
             .unwrap()
             .candidate;
+    let state = prepare(&state, |builder| {
+        builder.create_part(zipzi_core::Part {
+            id: PART.into(),
+            runtime_id: "FacePart".into(),
+            name: "Face Part".into(),
+            ..Default::default()
+        })
+    });
     let mut scene = state.motion(MOTION).unwrap().clone();
     scene.id = EXPRESSION.into();
     scene.name = "Smile".into();
@@ -111,8 +120,16 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     scene.tracks[0].initial.id = uuid::Uuid::new_v4().to_string();
     scene.tracks[0].segments = Default::default();
     scene.events.clear();
+    let mut visibility = scene.tracks[0].clone();
+    visibility.id = uuid::Uuid::new_v4().to_string();
+    visibility.initial.id = uuid::Uuid::new_v4().to_string();
+    visibility.initial.value = 0.5;
+    visibility.target = zipzi_core::document::MotionTrackTarget::PartOpacity {
+        part_id: PART.into(),
+    };
+    scene.tracks.push(visibility);
     let mut expression = state.expression(EXPRESSION).unwrap().clone();
-    expression.preserve_source_scene(&scene);
+    expression.source_scene = Some(scene.clone().into());
     let state = roundtrip(&prepare(&state, |builder| {
         builder.replace_expression(expression)
     }));
@@ -129,8 +146,55 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     let upgraded = roundtrip(&load_native(&replace_project_json(&bytes, &old)).unwrap());
     assert_eq!(
         upgraded.expression(EXPRESSION).unwrap().source_scene(),
-        Some(scene.clone())
+        Some(&scene)
     );
+    assert_eq!(
+        upgraded.references_to(PART),
+        [format!("expression {EXPRESSION} source scene track 1")]
+    );
+    let mut deletion = upgraded.builder();
+    deletion.remove_part(PART).unwrap();
+    assert_eq!(deletion.freeze().unwrap_err().code, "MISSING_PART");
+    let export = |document: &DocumentState| {
+        let expression_only = prepare(document, |builder| {
+            builder.edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id: MOTION.into() })
+        });
+        zipzi_cmo3::encode_can3(&expression_only, &Default::default())
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(export(&state), export(&upgraded));
+
+    let extensions = std::collections::BTreeMap::from([
+        ("Vendor".to_owned(), serde_json::json!({"label": "保留"})),
+        (
+            "ZipziSourceScene".to_owned(),
+            serde_json::to_value(&scene).unwrap(),
+        ),
+    ]);
+    let mut expression = upgraded.expression(EXPRESSION).unwrap().clone();
+    let old_fingerprint = serde_json::to_vec(&(
+        &expression.name,
+        &expression.file_type,
+        expression.fade_in,
+        expression.fade_out,
+        &expression.entries,
+        &extensions,
+    ))
+    .unwrap();
+    expression
+        .extensions
+        .insert("Vendor".into(), extensions["Vendor"].clone());
+    expression.opaque_source_ids = Some([(PARAM.to_owned(), "ParamX".into())].into());
+    expression.opaque_source_content_hash = Some(zipzi_project::content_sha256(&old_fingerprint));
+    let opaque = roundtrip(&prepare(&upgraded, |builder| {
+        builder.replace_expression(expression)
+    }));
+    let exported = zipzi_project::export_expression3(&opaque, EXPRESSION).unwrap();
+    let exported: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(exported["Vendor"], extensions["Vendor"]);
+    assert!(exported.get("ZipziSourceScene").is_none());
+
     let mut clip = state.motion(MOTION).unwrap().clone();
     clip.name = scene.name.clone();
     let mut builder = state.builder();

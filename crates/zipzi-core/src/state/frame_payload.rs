@@ -221,6 +221,7 @@ impl DocumentBuilder {
                             return Ok(false);
                         };
                         if old.id != new.id
+                            || !old.shares_source_scene(new)
                             || old.extensions != new.extensions
                             || old.entries.len() != new.entries.len()
                             || !old

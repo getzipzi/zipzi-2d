@@ -370,7 +370,7 @@ fn expression_clip(
     asset: &ExpressionAsset,
     report: &mut Cmo3Report,
 ) -> MotionClip {
-    let mut clip = asset.source_scene().unwrap_or_else(|| MotionClip {
+    let mut clip = asset.source_scene().cloned().unwrap_or_else(|| MotionClip {
         track_order: Vec::new(),
         id: asset.id.clone(),
         name: asset.name.clone(),

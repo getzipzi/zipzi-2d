@@ -1,9 +1,8 @@
 use super::legacy_skeleton::LegacyRig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use zipzi_core::document::{
-    ExpressionAsset, MotionGroup, PackageAttachment, PhysicsAsset, PoseAsset,
-};
+use zipzi_contract::document::ExpressionAsset;
+use zipzi_core::document::{MotionGroup, PackageAttachment, PhysicsAsset, PoseAsset};
 use zipzi_core::draw_order::DrawOrderGroup;
 use zipzi_core::types::{
     Appearance, BindingAxis, ImageAsset, OffscreenKeyform, Part, RotationPose,

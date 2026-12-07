@@ -72,13 +72,16 @@ fn parameter_ids(
 }
 
 fn content_hash(asset: &ExpressionAsset) -> String {
+    let extensions = asset
+        .authoring_extensions()
+        .expect("validated expression extensions serialize");
     let payload = serde_json::to_vec(&(
         &asset.name,
         &asset.file_type,
         asset.fade_in,
         asset.fade_out,
         &asset.entries,
-        &asset.extensions,
+        extensions,
     ))
     .expect("validated expression content serializes");
     crate::content_sha256(&payload)
@@ -158,17 +161,19 @@ pub(crate) fn decode_expression_asset(
             }
         })
         .collect();
-    let mut asset = ExpressionAsset {
-        id: id.into(),
-        name: name.into(),
-        file_type: wire.file_type,
-        fade_in: wire.fade_in,
-        fade_out: wire.fade_out,
-        entries,
-        extensions: wire.extensions,
-        opaque_source_ids: None,
-        opaque_source_content_hash: None,
-    };
+    let mut asset =
+        ExpressionAsset::from_authoring_payload(zipzi_contract::document::ExpressionAsset {
+            id: id.into(),
+            name: name.into(),
+            file_type: wire.file_type,
+            fade_in: wire.fade_in,
+            fade_out: wire.fade_out,
+            entries,
+            extensions: wire.extensions,
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+        })
+        .map_err(|status| error(status.code, "$", status.message))?;
     if asset.has_extensions() {
         asset.opaque_source_ids = Some(parameter_ids(document, Some(&asset)));
         asset.opaque_source_content_hash = Some(content_hash(&asset));
@@ -303,7 +308,7 @@ pub(crate) fn export_expression_entries(
         fade_in: asset.fade_in,
         fade_out: asset.fade_out,
         parameters: Some(parameters),
-        extensions: asset.runtime_extensions(),
+        extensions: asset.extensions.clone(),
     })
     .map_err(wire_error)
 }

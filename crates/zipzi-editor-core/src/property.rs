@@ -836,7 +836,12 @@ pub(crate) fn object_payload(
         }
         K::Texture => get!(asset),
         K::Motion => get!(motion),
-        K::Expression => get!(expression),
+        K::Expression => serde_json::to_value(
+            model
+                .expression(&object.id)
+                .ok_or_else(|| anyhow::anyhow!("Object no longer exists"))?
+                .authoring_payload(),
+        )?,
         K::Physics | K::Pose | K::PoseGroup | K::PoseEntry | K::PoseLink => {
             business::payload(model, object)?
         }

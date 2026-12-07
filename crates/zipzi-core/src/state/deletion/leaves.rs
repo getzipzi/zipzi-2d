@@ -161,13 +161,12 @@ impl Model<'_> {
             }
             if let Some(expression) = &owner.owner_id {
                 let e = candidate.expressions_mut(expression).unwrap();
-                let mut clip = e.source_scene().unwrap();
+                let clip = e.source_scene_mut().unwrap();
                 let restricted = clip.restricted_beziers;
                 let track = clip.tracks.iter_mut().find(|t| t.id == owner.id).unwrap();
                 if !track.retain_keys(|id| !keys.contains(id), restricted) {
                     return Err(Status::error("DELETION_EMPTY_TRACK", &owner.id));
                 }
-                e.preserve_source_scene(&clip);
             } else if owner.kind == DeletionKind::MotionTrack {
                 let clip_id = self.get_motion_track(&owner.id).unwrap().0.id.clone();
                 let clip = candidate.motions_mut(&clip_id).unwrap();

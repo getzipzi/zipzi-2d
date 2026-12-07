@@ -35,6 +35,7 @@ fn empty_expression_reopens_alongside_a_motion_with_the_same_name() {
             fade_out: None,
             entries: Vec::new(),
             extensions: [("Version".into(), serde_json::json!(3))].into(),
+            source_scene: None,
             opaque_source_ids: None,
             opaque_source_content_hash: None,
         })
@@ -983,6 +984,7 @@ fn baked_expression_blends_keep_default_model_poses_and_source_data() {
                     extensions: Default::default(),
                 }],
                 extensions: Default::default(),
+                source_scene: None,
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
             })

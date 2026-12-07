@@ -546,6 +546,7 @@ pub fn animation_document_with_sound_bytes(
                     extensions: Default::default(),
                 }],
                 extensions: Default::default(),
+                source_scene: None,
                 opaque_source_ids: None,
                 opaque_source_content_hash: None,
             })?;
@@ -727,6 +728,7 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
                 extensions: Default::default(),
             }],
             extensions: Default::default(),
+            source_scene: None,
             opaque_source_ids: None,
             opaque_source_content_hash: None,
         })

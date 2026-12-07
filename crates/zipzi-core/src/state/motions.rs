@@ -25,7 +25,7 @@ impl DocumentState {
             })
     }
 
-    fn expression_source_scenes(&self) -> impl Iterator<Item = MotionClip> + '_ {
+    fn expression_source_scenes(&self) -> impl Iterator<Item = &MotionClip> {
         self.content
             .expressions
             .shared_map()
@@ -52,7 +52,7 @@ impl DocumentState {
         let occupied = self.contains_any_identity(added)
             || self
                 .expression_source_scenes()
-                .any(|scene| clip_ids(&scene).any(|id| added.contains(id)));
+                .any(|scene| clip_ids(scene).any(|id| added.contains(id)));
         if let Some(cache) = cache.as_mut() {
             **cache = Some(MotionIdentityCheck {
                 source: self.content_id,
