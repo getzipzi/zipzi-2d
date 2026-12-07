@@ -75,9 +75,11 @@ impl Runtime {
         client: ClientId,
         expected: DraftSource,
         commands: Vec<Command>,
-    ) -> Result<(DraftSource, Vec<CommandOutcome>)> {
-        self.admit_draft(client, expected.draft)?;
-        check_command_count(&commands)?;
+    ) -> DraftOperationResult<(DraftSource, Vec<CommandOutcome>)> {
+        self.draft_operation(client, expected.draft, |rt| {
+            rt.admit_draft(client, expected.draft)?;
+            check_command_count(&commands)
+        })?;
         let resources = self.resources.clone();
         self.batch(client, expected, move |c| {
             commands
@@ -120,9 +122,11 @@ impl Runtime {
         client: ClientId,
         expected: DraftSource,
         commands: Vec<Command>,
-    ) -> Result<(DraftSource, Vec<CommandOutcome>)> {
-        self.admit_draft(client, expected.draft)?;
-        check_command_count(&commands)?;
+    ) -> DraftOperationResult<(DraftSource, Vec<CommandOutcome>)> {
+        self.draft_operation(client, expected.draft, |rt| {
+            rt.admit_draft(client, expected.draft)?;
+            check_command_count(&commands)
+        })?;
         let resources = self.resources.clone();
         self.preview(client, expected, move |c| {
             commands

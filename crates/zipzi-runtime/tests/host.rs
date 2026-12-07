@@ -58,7 +58,7 @@ fn owner_reads_formal_state_while_worker_mutates_draft_and_delivers_without_poll
     let Some(Ok(JobValue::DraftUpdated(source))) = done.result else {
         panic!("missing candidate completion")
     };
-    host.call(move |rt| rt.publish(client, source, "create"))
+    host.call(move |rt| Ok(rt.publish(client, source, "create")?))
         .unwrap();
     assert_eq!(
         host.call(move |rt| Ok(rt.session_read(client, session)?.history_state().undo_steps))

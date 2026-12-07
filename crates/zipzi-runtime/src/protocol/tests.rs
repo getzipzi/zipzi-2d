@@ -78,6 +78,119 @@ fn draft_error_lifecycle_is_owned_and_cached_with_the_original_result() {
     assert!(forbidden["error"].get("draft_state").is_none());
     assert!(rt.read_draft(client, owned).is_ok());
 }
+
+#[test]
+fn native_and_protocol_draft_failures_report_the_same_lifecycle() {
+    let mut rt = Runtime::default();
+    let mut protocol = Protocol::default();
+    let (owner, _, _) = connect(&mut rt, &mut protocol);
+    let (peer, _, _) = connect(&mut rt, &mut protocol);
+    let session = rt
+        .create_session(owner, &uuid::Uuid::new_v4().to_string(), Default::default())
+        .unwrap();
+    rt.attach(peer, session).unwrap();
+    let version = rt.session_read(owner, session).unwrap().version();
+    let draft = rt.begin_draft(owner, version).unwrap();
+    let assert_response = |native: DraftOperationError, response: Value, state| {
+        assert_eq!(native.draft_state, state);
+        assert_eq!(response["error"]["code"], native.status.code);
+        assert_eq!(
+            response["error"].get("draft_state").cloned(),
+            state.map(|state| json!(state))
+        );
+    };
+    let publish = Operation::Publish {
+        expected: draft,
+        description: "Publish".into(),
+    };
+
+    assert_response(
+        rt.publish(peer, draft, "Publish").unwrap_err(),
+        protocol.execute_response(&mut rt, peer, publish.clone()),
+        None,
+    );
+    let job = rt
+        .request_batch(owner, draft, Default::default(), |_, _| Ok(()))
+        .unwrap();
+    let work = rt.take_work(job).unwrap();
+    assert_response(
+        rt.publish(owner, draft, "Publish").unwrap_err(),
+        protocol.execute_response(&mut rt, owner, publish.clone()),
+        Some(DraftLifecycle::Working),
+    );
+    rt.complete(work.run()).unwrap();
+    rt.release_job(owner, job).unwrap();
+    rt.cancel_draft(owner, draft.draft).unwrap();
+
+    let draft = rt.begin_draft(owner, version).unwrap();
+    let invalid: zipzi_contract::kernel_commands::Command = serde_json::from_value(json!({
+        "command": "rename", "target": {"kind": "parameter", "id": "missing"}, "name": "Rename"
+    }))
+    .unwrap();
+    let rename = |c: &mut zipzi_sdk::Commands<'_>| {
+        c.rename(zipzi_sdk::NameTarget::Parameter("missing"), "Rename".into())
+    };
+    assert_response(
+        rt.preview(owner, draft, rename).unwrap_err(),
+        protocol.execute_response(
+            &mut rt,
+            owner,
+            Operation::Preview {
+                expected: draft,
+                commands: vec![invalid.clone()],
+            },
+        ),
+        Some(DraftLifecycle::Ready),
+    );
+    assert_eq!(
+        rt.read_draft(owner, draft).unwrap().source,
+        QuerySource::Draft(draft)
+    );
+
+    let native = rt.batch(owner, draft, rename).unwrap_err();
+    let draft = rt.begin_draft(owner, version).unwrap();
+    assert_response(
+        native,
+        protocol.execute_response(
+            &mut rt,
+            owner,
+            Operation::Batch {
+                expected: draft,
+                commands: vec![invalid],
+            },
+        ),
+        Some(DraftLifecycle::Ended),
+    );
+
+    let native = rt.begin_draft(owner, version).unwrap();
+    let wire = rt.begin_draft(owner, version).unwrap();
+    let competing = rt.begin_draft(peer, version).unwrap();
+    let (competing, ()) = rt
+        .batch(peer, competing, |c| {
+            c.create_empty_asset(uuid::Uuid::new_v4().to_string(), "External image".into())
+        })
+        .unwrap();
+    let published = rt.publish(peer, competing, "External").unwrap();
+    let stale = rt.publish(owner, native, "Publish").unwrap_err();
+    assert_eq!(stale.status.code, "STALE_SOURCE");
+    assert_response(
+        stale,
+        protocol.execute_response(
+            &mut rt,
+            owner,
+            Operation::Publish {
+                expected: wire,
+                description: "Publish".into(),
+            },
+        ),
+        Some(DraftLifecycle::Ended),
+    );
+    assert_eq!(
+        rt.session_read(owner, session).unwrap().version(),
+        published.version
+    );
+}
+
 #[test]
 fn v4_rejects_old_protocol_before_registration_and_checks_resume_ownership() {
     let mut rt = Runtime::default();

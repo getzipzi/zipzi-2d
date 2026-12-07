@@ -123,7 +123,9 @@ impl Editor {
         self.entry_mut(id).ok()?.session_mut()
     }
     pub fn new() -> Result<Self> {
-        Ok(Self::from_document(Document::new_blank()?))
+        let mut editor = Self::empty();
+        editor.new_document()?;
+        Ok(editor)
     }
     pub fn empty() -> Self {
         Self::with_runtime(crate::RuntimeHost::new())
@@ -156,18 +158,18 @@ impl Editor {
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
-        self.insert(Document::new_blank()?)
+        Ok(self.insert(Document::new_blank_in(&self.runtime)?))
     }
     pub fn from_document(document: Document) -> Self {
         let mut editor = Self::with_runtime(document.session.host.clone());
-        editor.insert(document).expect("initial hosted view");
+        editor.insert(document);
         editor
     }
-    fn insert(&mut self, document: Document) -> Result<DocumentId> {
+    fn insert(&mut self, document: Document) -> DocumentId {
         self.insert_with_id(DocumentId(Uuid::new_v4()), document)
     }
-    fn insert_with_id(&mut self, id: DocumentId, mut document: Document) -> Result<DocumentId> {
-        document.session.rehost(self.runtime.clone())?;
+    fn insert_with_id(&mut self, id: DocumentId, document: Document) -> DocumentId {
+        debug_assert!(document.session.host.same_host(&self.runtime));
         self.pause_animation();
         let mut session = DocumentSession::from_document(document);
         for viewport in self.viewport_ids() {
@@ -178,7 +180,7 @@ impl Editor {
         self.active = Some(id);
         self.inspection_generation += 1;
         self.refresh_viewport_bindings();
-        Ok(id)
+        id
     }
     fn entry(&self, id: DocumentId) -> Result<&Entry> {
         self.documents

@@ -8,7 +8,7 @@ use std::{
 use uuid::Uuid;
 use zipzi_core::{Mesh, ModelSetup, ParameterKind, preview::PreviewState};
 use zipzi_sdk::Publication;
-use zipzi_sdk::{AuthoringSession, Commands, SaveReceipt};
+use zipzi_sdk::{Commands, SaveReceipt};
 
 #[path = "object_state.rs"]
 mod object_state;
@@ -449,23 +449,44 @@ impl Document {
     }
 
     pub fn new_blank() -> Result<Self> {
-        let mut document = Self::from_session(Self::empty_session()?)?;
-        document.pristine_blank = Some(document.session.version());
-        document
-            .session
-            .host
-            .mark_pristine_view(document.session.id, document.session.version());
-        Ok(document)
+        Self::new_blank_in(&crate::RuntimeHost::new())
     }
 
-    fn empty_session() -> Result<AuthoringSession> {
-        Ok(AuthoringSession::new(zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                Uuid::new_v4().to_string(),
+    pub(crate) fn new_blank_in(host: &crate::RuntimeHost) -> Result<Self> {
+        let client = host.client_id();
+        let (session, captured, prepared) = {
+            let mut runtime = host.write();
+            let id = runtime.create_session(
+                client,
+                &Uuid::new_v4().to_string(),
                 ModelSetup::default(),
-            )?,
-            Default::default(),
-        )?))
+            )?;
+            let attach = || {
+                let session =
+                    crate::runtime_host::HostedSession::from_attached(host, &runtime, id)?;
+                let captured = runtime.read_snapshot(client, id)?;
+                let prepared = Self::prepare_runtime_view(&captured.snapshot)?;
+                Ok::<_, anyhow::Error>((session, captured, prepared))
+            };
+            match attach() {
+                Ok((session, captured, prepared)) => {
+                    host.mark_pristine_view(&runtime, session.id, session.observed_version());
+                    (session, captured, prepared)
+                }
+                Err(error) => {
+                    // No other client can see the new session before initialization succeeds.
+                    runtime.close_session(client, id, true)?;
+                    return Err(error);
+                }
+            }
+        };
+        let version = session.observed_version();
+        Ok(Self::from_prepared(
+            session,
+            captured,
+            prepared,
+            Some(version),
+        ))
     }
 
     /// Decode into a separate resident host; invalid content cannot replace a live view.
@@ -558,9 +579,6 @@ impl Document {
             projection: Arc::new(crate::ObjectIndex::build(snapshot.document())),
         })
     }
-    fn from_session(session: AuthoringSession) -> Result<Self> {
-        Self::from_hosted(crate::runtime_host::HostedSession::from_session(session)?)
-    }
     pub fn attach_runtime(host: crate::RuntimeHost, id: zipzi_sdk::SessionKey) -> Result<Self> {
         Self::from_hosted(crate::runtime_host::HostedSession::attach(host, id)?)
     }
@@ -571,6 +589,23 @@ impl Document {
             Some(prepared) if prepared.content == captured.snapshot.content_id() => prepared,
             _ => Self::prepare_runtime_view(&captured.snapshot)?,
         };
+        let pristine_blank = session
+            .host
+            .pristine_view(session.id)
+            .filter(|pristine| captured.source == zipzi_sdk::QuerySource::Published(*pristine));
+        Ok(Self::from_prepared(
+            session,
+            captured,
+            prepared,
+            pristine_blank,
+        ))
+    }
+    fn from_prepared(
+        session: crate::runtime_host::HostedSession,
+        captured: zipzi_sdk::SourcedSnapshot,
+        prepared: PreparedDocument,
+        pristine_blank: Option<zipzi_sdk::Version>,
+    ) -> Self {
         let PreparedDocument {
             textures,
             projection,
@@ -579,13 +614,8 @@ impl Document {
         let zipzi_sdk::QuerySource::Published(version) = captured.source else {
             unreachable!("Hosted session provides published content");
         };
-        let pristine_blank = session
-            .host
-            .pristine_view(session.id)
-            .filter(|pristine| *pristine == version);
-        let animation_input_revision = version.revision;
-        Ok(Self {
-            animation_input_revision,
+        Self {
+            animation_input_revision: version.revision,
             session,
             import_name: None,
             context: crate::PanelContext::default(),
@@ -606,7 +636,7 @@ impl Document {
             next_property_edit: 0,
             textures,
             pristine_blank,
-        })
+        }
     }
 
     fn refresh_textures(&mut self) -> Result<()> {

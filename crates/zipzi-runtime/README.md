@@ -13,10 +13,10 @@ isolated; one working Draft does not block other Drafts or published reads.
 Ownership/busy/resource admission rejection leaves the Draft intact. An accepted
 command failure (including ignored command errors or panic) ends the Draft.
 
-`Protocol::execute_response` is the shared Local/Connected response boundary.
-Errors for owned Draft operations carry `draft_state` (`ready`, `working`, or
-`ended`), captured after execution on the owner thread and cached with the
-original response. Clients must not infer admission from an error code alone.
+Synchronous batch, preview and publication errors report the post-operation
+`DraftLifecycle` visible to the calling client. `Protocol::execute_response`
+encodes it as `draft_state` (`ready`, `working`, or `ended`) and caches it with
+the original Local/Connected response.
 Bounded `Query::Metadata` reads document roots without geometry or image bytes;
 all query responses preserve their exact source and content identity.
 

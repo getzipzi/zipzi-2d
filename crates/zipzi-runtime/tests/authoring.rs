@@ -228,6 +228,7 @@ fn manual_mesh_preview_requires_the_exact_candidate_owner_and_sequence() {
     assert_eq!(
         rt.preview_commands(peer, draft, constrain())
             .unwrap_err()
+            .status
             .code,
         "NOT_OWNER"
     );
@@ -256,6 +257,7 @@ fn manual_mesh_preview_requires_the_exact_candidate_owner_and_sequence() {
     assert_eq!(
         rt.preview_commands(client, draft, constrain())
             .unwrap_err()
+            .status
             .code,
         "STALE_SOURCE"
     );
@@ -754,7 +756,12 @@ fn baseline_preview_retains_the_last_valid_candidate_and_transfers_all_shapes() 
             ))
         },
     );
-    assert_eq!(rejected.unwrap_err().code, "INVALID_PREVIEW_FRAME");
+    let rejected = rejected.unwrap_err();
+    assert_eq!(rejected.status.code, "INVALID_PREVIEW_FRAME");
+    assert_eq!(
+        rejected.draft_state,
+        Some(zipzi_runtime::DraftLifecycle::Ready)
+    );
     assert_eq!(
         rt.read_draft(client, draft).unwrap().snapshot.content_id(),
         last.snapshot.content_id()

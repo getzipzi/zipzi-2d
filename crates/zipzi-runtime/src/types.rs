@@ -9,6 +9,46 @@ pub(crate) fn error(code: &str, message: &str) -> Status {
     Status::error(code, message)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftLifecycle {
+    Ready,
+    Working,
+    Ended,
+}
+
+pub type DraftOperationResult<T> = std::result::Result<T, DraftOperationError>;
+
+#[derive(Debug)]
+pub struct DraftOperationError {
+    pub status: Status,
+    /// Lifecycle after the operation, when visible to the calling client.
+    pub draft_state: Option<DraftLifecycle>,
+}
+
+impl From<Status> for DraftOperationError {
+    fn from(status: Status) -> Self {
+        Self {
+            status,
+            draft_state: None,
+        }
+    }
+}
+
+impl From<DraftOperationError> for Status {
+    fn from(error: DraftOperationError) -> Self {
+        error.status
+    }
+}
+
+impl std::fmt::Display for DraftOperationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.status.fmt(f)
+    }
+}
+
+impl std::error::Error for DraftOperationError {}
+
 /// Task slots and actual temporary/result storage, not document-size multipliers.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RuntimeLimits {

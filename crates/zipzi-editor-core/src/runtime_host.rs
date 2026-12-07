@@ -6,7 +6,9 @@ use std::{
 };
 use zipzi_core::Status;
 use zipzi_core::{PreviewValues, preview::PreviewState, state::DocumentState as Model};
-use zipzi_runtime::{ClientId, Runtime, SessionKey};
+use zipzi_runtime::{
+    ClientId, DraftLifecycle, DraftOperationError, DraftOperationResult, Runtime, SessionKey,
+};
 use zipzi_sdk::Publication;
 use zipzi_sdk::{AuthoringSession, Commands, SaveReceipt, Version};
 use zipzi_sdk::{DraftSource, QuerySource, SourcedSnapshot};
@@ -129,9 +131,13 @@ impl RuntimeHost {
             .transpose()
             .map_err(anyhow::Error::msg)
     }
-    pub(crate) fn mark_pristine_view(&self, session: SessionKey, version: Version) {
-        let live: std::collections::HashSet<_> = self
-            .read()
+    pub(crate) fn mark_pristine_view(
+        &self,
+        runtime: &Runtime,
+        session: SessionKey,
+        version: Version,
+    ) {
+        let live: std::collections::HashSet<_> = runtime
             .session_keys(self.client)
             .expect("Editor client")
             .into_iter()
@@ -227,30 +233,25 @@ impl HostedSession {
             captured: self.sourced_snapshot(),
         }
     }
-    pub(crate) fn from_session(session: AuthoringSession) -> anyhow::Result<Self> {
-        let host = RuntimeHost::new();
-        let id = host.write().adopt_session(host.client, session)?;
-        Self::attach(host, id)
-    }
     pub(crate) fn attach(host: RuntimeHost, id: SessionKey) -> anyhow::Result<Self> {
-        host.write().attach(host.client, id)?;
-        let (cursor, path, saved) = {
-            let runtime = host.read();
-            let sdk = runtime.session_read(host.client, id)?;
-            (
-                sdk.version(),
-                sdk.project().map(|p| p.path().to_owned()),
-                sdk.saved_marker().map(|m| m.content),
-            )
-        };
+        let mut runtime = host.write();
+        runtime.attach(host.client, id)?;
+        Ok(Self::from_attached(&host, &runtime, id)?)
+    }
+    pub(crate) fn from_attached(
+        host: &RuntimeHost,
+        runtime: &Runtime,
+        id: SessionKey,
+    ) -> zipzi_runtime::Result<Self> {
+        let sdk = runtime.session_read(host.client, id)?;
         Ok(Self {
             client: host.client,
-            host,
+            host: host.clone(),
             id,
-            path,
-            cursor,
+            path: sdk.project().map(|p| p.path().to_owned()),
+            cursor: sdk.version(),
             last_local: None,
-            saved,
+            saved: sdk.saved_marker().map(|m| m.content),
             needs_resync: false,
             management_changed: false,
             preview: PreviewState::with_rig_pose(),
@@ -268,7 +269,7 @@ impl HostedSession {
         )?;
         if let Some(version) = self.host.pristine_view(self.id) {
             self.host.forget_pristine_view(self.id);
-            target.mark_pristine_view(id, version);
+            target.mark_pristine_view(&target.read(), id, version);
         }
         self.id = id;
         self.client = target.client;
@@ -634,42 +635,50 @@ impl HostedDraft {
         run: impl FnOnce(&mut Commands<'_>) -> Result<T, Status>,
     ) -> zipzi_runtime::Result<T> {
         let result = self.host.write().batch(self.client, self.source, run);
+        self.apply_draft_update(result)
+    }
+    fn apply_draft_update<T>(
+        &mut self,
+        result: DraftOperationResult<(DraftSource, T)>,
+    ) -> zipzi_runtime::Result<T> {
         match result {
             Ok((source, value)) => {
                 self.source = source;
                 Ok(value)
             }
-            Err(error) => {
-                if !matches!(
-                    error.code.as_str(),
-                    "DRAFT_BUSY" | "PROJECT_BUSY" | "NOT_OWNER" | "CLIENT_NOT_FOUND"
-                ) {
-                    self.ended = true;
-                    self.interaction.take();
-                }
-                Err(error)
-            }
+            Err(error) => Err(self.apply_draft_failure(error)),
         }
+    }
+    fn end(&mut self) {
+        self.ended = true;
+        self.interaction.take();
+    }
+    fn apply_draft_failure(&mut self, error: DraftOperationError) -> Status {
+        if !matches!(
+            error.draft_state,
+            Some(DraftLifecycle::Ready | DraftLifecycle::Working)
+        ) {
+            self.end();
+        }
+        error.status
     }
     pub(crate) fn preview_checked<T>(
         &mut self,
         run: impl FnOnce(&mut Commands<'_>) -> Result<(), Status>,
         check: impl FnOnce(&zipzi_sdk::Snapshot) -> Result<T, Status>,
     ) -> zipzi_runtime::Result<T> {
-        let (source, value) =
-            self.host
-                .write()
-                .preview_checked(self.client, self.source, run, check)?;
-        self.source = source;
-        Ok(value)
+        let result = self
+            .host
+            .write()
+            .preview_checked(self.client, self.source, run, check);
+        self.apply_draft_update(result)
     }
     pub(crate) fn preview<T>(
         &mut self,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T, Status>,
     ) -> zipzi_runtime::Result<T> {
-        let (source, value) = self.host.write().preview(self.client, self.source, run)?;
-        self.source = source;
-        Ok(value)
+        let result = self.host.write().preview(self.client, self.source, run);
+        self.apply_draft_update(result)
     }
     pub(crate) fn apply<T>(
         &mut self,
@@ -690,7 +699,7 @@ impl HostedDraft {
         preview: &mut zipzi_core::preview::PreviewState,
         values: zipzi_core::PreviewValues,
     ) -> anyhow::Result<()> {
-        let (source, ()) = self.host.write().preview_from_baseline_checked(
+        let result = self.host.write().preview_from_baseline_checked(
             self.client,
             self.source,
             |commands| {
@@ -700,20 +709,18 @@ impl HostedDraft {
                 })
             },
             |snapshot| preview.replace(snapshot.document(), 0, values).map(|_| ()),
-        )?;
-        self.source = source;
-        Ok(())
+        );
+        Ok(self.apply_draft_update(result)?)
     }
     pub(crate) fn preview_from_baseline<T>(
         &mut self,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T, Status>,
     ) -> zipzi_runtime::Result<T> {
-        let (source, value) =
-            self.host
-                .write()
-                .preview_from_baseline(self.client, self.source, run)?;
-        self.source = source;
-        Ok(value)
+        let result = self
+            .host
+            .write()
+            .preview_from_baseline(self.client, self.source, run);
+        self.apply_draft_update(result)
     }
     fn preview_manual<T>(
         &mut self,
@@ -787,19 +794,14 @@ impl HostedDraft {
             .host
             .write()
             .publish(self.client, self.source, self.description.clone());
-        if result.as_ref().err().is_none_or(|error| {
-            !matches!(
-                error.code.as_str(),
-                "DRAFT_BUSY" | "PROJECT_BUSY" | "NOT_OWNER" | "CLIENT_NOT_FOUND"
-            )
-        }) {
-            self.ended = true;
-            self.interaction.take();
+        match result {
+            Ok(publication) => {
+                self.end();
+                session.last_local = Some(publication.version);
+                Ok(publication)
+            }
+            Err(error) => Err(self.apply_draft_failure(error)),
         }
-        if let Ok(publication) = &result {
-            session.last_local = Some(publication.version);
-        }
-        result
     }
 }
 impl Drop for HostedDraft {
@@ -905,6 +907,29 @@ mod notification_tests {
         assert!(session.host.interaction(session.id).is_ok());
         assert!(session.document().parameter(&id).is_some());
         assert_eq!(captured.snapshot.document().parameter(&id).unwrap().id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn batch_and_preview_use_lifecycle_even_when_the_command_returns_a_busy_code()
+    -> anyhow::Result<()> {
+        let session = session()?;
+        let mut draft = session.begin_draft("gesture", None)?.interactive()?;
+        let reject = |_: &mut Commands<'_>| -> Result<(), Status> {
+            Err(Status::error("PROJECT_BUSY", "Command rejected"))
+        };
+        assert_eq!(draft.preview(reject).unwrap_err().code, "PROJECT_BUSY");
+        assert!(draft.is_active());
+        assert!(draft.read_snapshot().is_ok());
+        assert_eq!(
+            session.host.interaction(session.id).err().unwrap().code,
+            "EDITOR_BUSY"
+        );
+
+        assert_eq!(draft.batch(reject).unwrap_err().code, "PROJECT_BUSY");
+        assert!(!draft.is_active());
+        assert_eq!(draft.read_snapshot().unwrap_err().code, "DRAFT_ENDED");
+        assert!(session.host.interaction(session.id).is_ok());
         Ok(())
     }
 

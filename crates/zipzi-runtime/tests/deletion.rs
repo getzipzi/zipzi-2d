@@ -65,10 +65,9 @@ fn reviewed_candidate_has_one_owner_and_cannot_publish_after_the_source_changes(
         .iter()
         .any(|row| row.owner.id == id(3)));
     assert_eq!(rt.read_draft(other, draft).unwrap_err().code, "NOT_OWNER");
-    assert_eq!(
-        rt.publish(other, draft, "Foreign").unwrap_err().code,
-        "NOT_OWNER"
-    );
+    let foreign = rt.publish(other, draft, "Foreign").unwrap_err();
+    assert_eq!(foreign.status.code, "NOT_OWNER");
+    assert_eq!(foreign.draft_state, None);
     let reviewed = rt.read_draft(owner, draft).unwrap();
     assert!(reviewed.snapshot.document().mesh(&id(2)).is_none());
     let competing = rt.begin_draft(other, version).unwrap();
@@ -78,9 +77,11 @@ fn reviewed_candidate_has_one_owner_and_cannot_publish_after_the_source_changes(
         })
         .unwrap();
     let published = rt.publish(other, competing, "Rename").unwrap();
+    let stale = rt.publish(owner, draft, "Stale deletion").unwrap_err();
+    assert_eq!(stale.status.code, "STALE_SOURCE");
     assert_eq!(
-        rt.publish(owner, draft, "Stale deletion").unwrap_err().code,
-        "STALE_SOURCE"
+        stale.draft_state,
+        Some(zipzi_runtime::DraftLifecycle::Ended)
     );
     assert!(reviewed.snapshot.document().mesh(&id(2)).is_none());
     let formal = rt.subscribe(owner, version.session).unwrap();
@@ -159,6 +160,7 @@ fn worker_deletion_publishes_once_and_blocked_review_keeps_the_candidate() {
             }]
         )
         .unwrap_err()
+        .status
         .code,
         "OBJECT_LOCKED"
     );
@@ -233,7 +235,10 @@ fn deletion_command_requires_explicit_resolution_for_referenced_texture() {
             request: request.clone(),
         }],
     );
-    assert_eq!(result.unwrap_err().code, "DELETION_DECISION_REQUIRED");
+    assert_eq!(
+        result.unwrap_err().status.code,
+        "DELETION_DECISION_REQUIRED"
+    );
     assert_eq!(
         rt.subscribe(client, version.session).unwrap().cursor,
         version

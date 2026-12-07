@@ -850,7 +850,7 @@ pub fn publish_host(
     let expected = runtime.session_read(client, session)?.version();
     let draft = runtime.begin_draft(client, expected)?;
     let (draft, ()) = runtime.batch(client, draft, write)?;
-    runtime.publish(client, draft, description)
+    Ok(runtime.publish(client, draft, description)?)
 }
 
 #[allow(dead_code)]

@@ -176,12 +176,14 @@ fn stale_resource_command_cannot_apply_after_another_batch() {
     assert_eq!(
         rt.commands(client, draft, vec![replace([7, 8, 9, 255])])
             .unwrap_err()
+            .status
             .code,
         "STALE_SOURCE"
     );
     assert_eq!(
         rt.publish(client, current, "Rejected draft")
             .unwrap_err()
+            .status
             .code,
         "DRAFT_ENDED"
     );

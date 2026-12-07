@@ -228,15 +228,31 @@ impl Runtime {
     }
     /// Capture lifecycle on the owner thread without constructing a snapshot.
     /// Never disclose a candidate owned by another client.
-    pub(crate) fn draft_state(&self, client: ClientId, id: DraftId) -> Option<&'static str> {
-        match self.draft(client, id) {
-            Ok(entry) => Some(match entry.state {
-                DraftState::Ready(_) => "ready",
-                DraftState::Working(_) => "working",
-            }),
-            Err(e) if e.code == "DRAFT_ENDED" => Some("ended"),
-            Err(_) => None,
+    pub(crate) fn draft_state(&self, client: ClientId, id: DraftId) -> Option<DraftLifecycle> {
+        self.client(client).ok()?;
+        match self.drafts.get(&id) {
+            Some(entry) if entry.owner != client => None,
+            Some(DraftEntry {
+                state: DraftState::Ready(_),
+                ..
+            }) => Some(DraftLifecycle::Ready),
+            Some(DraftEntry {
+                state: DraftState::Working(_),
+                ..
+            }) => Some(DraftLifecycle::Working),
+            None => Some(DraftLifecycle::Ended),
         }
+    }
+    fn draft_operation<T>(
+        &mut self,
+        client: ClientId,
+        draft: DraftId,
+        run: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> DraftOperationResult<T> {
+        run(self).map_err(|status| DraftOperationError {
+            status,
+            draft_state: self.draft_state(client, draft),
+        })
     }
     pub fn read_draft(&self, client: ClientId, expected: DraftSource) -> Result<SourcedSnapshot> {
         let entry = self.draft(client, expected.draft)?;
@@ -267,45 +283,50 @@ impl Runtime {
         client: ClientId,
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
-    ) -> Result<(DraftSource, T)> {
-        let mut draft = self.take_draft(client, expected)?;
-        let value =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draft.batch(expected, run)))
-                .unwrap_or_else(|_| Err(error("COMMAND_PANIC", "Draft command panicked")))?;
-        let source = draft.source();
-        self.drafts.insert(
-            source.draft,
-            DraftEntry {
-                owner: client,
-                source,
-                state: DraftState::Ready(draft),
-            },
-        );
-        Ok((source, value))
+    ) -> DraftOperationResult<(DraftSource, T)> {
+        self.draft_operation(client, expected.draft, |rt| {
+            let mut draft = rt.take_draft(client, expected)?;
+            let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                draft.batch(expected, run)
+            }))
+            .unwrap_or_else(|_| Err(error("COMMAND_PANIC", "Draft command panicked")))?;
+            let source = draft.source();
+            rt.drafts.insert(
+                source.draft,
+                DraftEntry {
+                    owner: client,
+                    source,
+                    state: DraftState::Ready(draft),
+                },
+            );
+            Ok((source, value))
+        })
     }
     pub fn publish(
         &mut self,
         client: ClientId,
         expected: DraftSource,
         description: impl Into<String>,
-    ) -> Result<Publication> {
-        let draft = self.take_draft(client, expected)?;
-        let prepared = draft.prepare(description)?;
-        let receipt = self
-            .sessions
-            .get_mut(&expected.base.session)
-            .unwrap()
-            .sdk
-            .publish(prepared)?;
-        self.record_publications(expected.base.session, client);
-        Ok(receipt)
+    ) -> DraftOperationResult<Publication> {
+        self.draft_operation(client, expected.draft, |rt| {
+            let draft = rt.take_draft(client, expected)?;
+            let prepared = draft.prepare(description)?;
+            let receipt = rt
+                .sessions
+                .get_mut(&expected.base.session)
+                .unwrap()
+                .sdk
+                .publish(prepared)?;
+            rt.record_publications(expected.base.session, client);
+            Ok(receipt)
+        })
     }
     pub fn preview<T>(
         &mut self,
         client: ClientId,
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
-    ) -> Result<(DraftSource, T)> {
+    ) -> DraftOperationResult<(DraftSource, T)> {
         self.preview_with(client, expected, false, run, |_, value| Ok(value))
     }
     /// Evaluate the frozen incremental preview before accepting the new position.
@@ -315,7 +336,7 @@ impl Runtime {
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<()>,
         check: impl FnOnce(&Snapshot) -> Result<T>,
-    ) -> Result<(DraftSource, T)> {
+    ) -> DraftOperationResult<(DraftSource, T)> {
         self.preview_with(client, expected, false, run, |candidate, ()| {
             check(&candidate.read_snapshot()?)
         })
@@ -325,7 +346,7 @@ impl Runtime {
         client: ClientId,
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
-    ) -> Result<(DraftSource, T)> {
+    ) -> DraftOperationResult<(DraftSource, T)> {
         self.preview_with(client, expected, true, run, |_, value| Ok(value))
     }
     /// Validate the frozen candidate before replacing the last accepted preview.
@@ -335,7 +356,7 @@ impl Runtime {
         expected: DraftSource,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
         check: impl FnOnce(&Snapshot) -> Result<()>,
-    ) -> Result<(DraftSource, T)> {
+    ) -> DraftOperationResult<(DraftSource, T)> {
         self.preview_with(client, expected, true, run, |candidate, value| {
             check(&candidate.read_snapshot()?)?;
             Ok(value)
@@ -348,24 +369,26 @@ impl Runtime {
         use_baseline: bool,
         run: impl FnOnce(&mut Commands<'_>) -> Result<T>,
         check: impl FnOnce(&zipzi_sdk::PreparedPreview, T) -> Result<U>,
-    ) -> Result<(DraftSource, U)> {
-        self.admit_draft(client, expected.draft)?;
-        self.source(client, expected.base)?;
-        let entry = self.drafts.get_mut(&expected.draft).unwrap();
-        let DraftState::Ready(draft) = &mut entry.state else {
-            unreachable!()
-        };
-        let (prepared, value) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if use_baseline {
-                draft.prepare_baseline_preview(expected, run)
-            } else {
-                draft.prepare_preview(expected, run)
-            }
-        }))
-        .unwrap_or_else(|_| Err(error("PREVIEW_PANIC", "Preview preparation panicked")))?;
-        let value = check(&prepared, value)?;
-        entry.source = draft.install_preview(prepared)?;
-        Ok((entry.source, value))
+    ) -> DraftOperationResult<(DraftSource, U)> {
+        self.draft_operation(client, expected.draft, |rt| {
+            rt.admit_draft(client, expected.draft)?;
+            rt.source(client, expected.base)?;
+            let entry = rt.drafts.get_mut(&expected.draft).unwrap();
+            let DraftState::Ready(draft) = &mut entry.state else {
+                unreachable!()
+            };
+            let (prepared, value) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if use_baseline {
+                    draft.prepare_baseline_preview(expected, run)
+                } else {
+                    draft.prepare_preview(expected, run)
+                }
+            }))
+            .unwrap_or_else(|_| Err(error("PREVIEW_PANIC", "Preview preparation panicked")))?;
+            let value = check(&prepared, value)?;
+            entry.source = draft.install_preview(prepared)?;
+            Ok((entry.source, value))
+        })
     }
     pub fn cancel_draft(&mut self, client: ClientId, draft: DraftId) -> Result<()> {
         self.draft(client, draft)?;

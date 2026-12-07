@@ -223,10 +223,10 @@ fn add(r: &mut Runtime, c: ClientId, s: SessionKey, n: u32) -> Publication {
         .unwrap();
     r.publish(c, d, "add").unwrap()
 }
-fn code<T>(value: Result<T>) -> String {
+fn code<T>(value: std::result::Result<T, impl Into<zipzi_sdk::Status>>) -> String {
     match value {
         Ok(_) => panic!("expected failure"),
-        Err(e) => e.code,
+        Err(e) => e.into().code,
     }
 }
 fn result<'a>(r: &'a Runtime, c: ClientId, j: JobId) -> &'a Result<JobValue> {

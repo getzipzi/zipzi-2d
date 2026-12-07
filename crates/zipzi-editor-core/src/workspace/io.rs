@@ -251,7 +251,7 @@ impl Editor {
                 {
                     self.activate(id)?;
                 } else {
-                    self.insert(Document::attach_runtime(host.clone(), session)?)?;
+                    self.insert(Document::attach_runtime(host.clone(), session)?);
                 }
                 return Ok(None);
             }
@@ -461,7 +461,7 @@ impl Editor {
                 self.close_document(id, false)?;
             }
         } else {
-            self.insert_with_id(id, document)?;
+            self.insert_with_id(id, document);
         }
         Ok(notices)
     }
@@ -791,7 +791,7 @@ impl Editor {
                     .any(|entry| entry.hosted_session_id() == session)
             {
                 let document = Document::attach_runtime(self.runtime.clone(), session)?;
-                self.insert(document)?;
+                self.insert(document);
             }
         }
         Ok(notices)

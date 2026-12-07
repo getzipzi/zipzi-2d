@@ -73,10 +73,14 @@ fn image_failure_aborts_prior_candidate_writes_for_inline_and_blob_inputs() {
         } else {
             rt.commands(client, draft, vec![image(&id, vec![1, 2, 3])])
                 .unwrap_err()
+                .status
         };
         assert_eq!(error.code, "INVALID_IMAGE");
         assert_eq!(
-            rt.publish(client, draft, "Invalid image").unwrap_err().code,
+            rt.publish(client, draft, "Invalid image")
+                .unwrap_err()
+                .status
+                .code,
             "DRAFT_ENDED"
         );
         let formal = rt.subscribe(client, version.session).unwrap();
@@ -96,11 +100,11 @@ fn batch_admission_preserves_the_draft_but_accepted_command_failure_aborts_all_w
     let (mut rt, client, version) = fixture(Default::default());
     let draft = rt.begin_draft(client, version).unwrap();
     let oversized = vec![rename(ObjectKind::Mesh, "missing"); 4097];
+    let rejected = rt.commands(client, draft, oversized.clone()).unwrap_err();
+    assert_eq!(rejected.status.code, "RESOURCE_LIMIT");
     assert_eq!(
-        rt.commands(client, draft, oversized.clone())
-            .unwrap_err()
-            .code,
-        "RESOURCE_LIMIT"
+        rejected.draft_state,
+        Some(zipzi_runtime::DraftLifecycle::Ready)
     );
     assert_eq!(
         rt.command_job(client, draft, oversized).unwrap_err().code,
@@ -115,7 +119,10 @@ fn batch_admission_preserves_the_draft_but_accepted_command_failure_aborts_all_w
     let commands = vec![asset(&id), rename(ObjectKind::Mesh, "missing")];
     assert!(rt.commands(client, draft, commands).is_err());
     assert_eq!(
-        rt.publish(client, draft, "Rejected").unwrap_err().code,
+        rt.publish(client, draft, "Rejected")
+            .unwrap_err()
+            .status
+            .code,
         "DRAFT_ENDED"
     );
     let formal = rt.subscribe(client, version.session).unwrap();
@@ -206,6 +213,7 @@ fn batch_requests_cannot_be_replayed_at_another_draft_sequence() {
     assert_eq!(
         rt.commands(client, second, vec![rename(ObjectKind::Asset, &id)])
             .unwrap_err()
+            .status
             .code,
         "MISSING_OBJECT"
     );
@@ -216,6 +224,7 @@ fn batch_requests_cannot_be_replayed_at_another_draft_sequence() {
     assert_eq!(
         rt.commands(client, first, vec![rename(ObjectKind::Asset, &id)])
             .unwrap_err()
+            .status
             .code,
         "STALE_SOURCE"
     );
@@ -239,6 +248,7 @@ fn image_budget_refusal_does_not_publish_candidate_pixels() {
             vec![asset(&id), image(&id, vec![0, 0, 0, 255])]
         )
         .unwrap_err()
+        .status
         .code,
         "RESOURCE_BUDGET_EXCEEDED"
     );

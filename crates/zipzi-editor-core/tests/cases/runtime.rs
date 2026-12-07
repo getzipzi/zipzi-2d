@@ -680,12 +680,28 @@ fn r2_load_dispatch_rejection_releases_provisional_job_and_path() -> anyhow::Res
 #[test]
 fn r2_pristine_blank_survives_detach_but_external_writes_cannot_hide_behind_it()
 -> anyhow::Result<()> {
-    let mut editor = Editor::new()?;
-    let host = editor.runtime_host();
-    let session = editor.document().unwrap().runtime_session_id();
+    let host = RuntimeHost::from_runtime(Runtime::new(zipzi_runtime::RuntimeLimits {
+        sessions: 1,
+        ..Default::default()
+    }));
+    let mut editor = Editor::with_runtime(host.clone());
+    let tab = editor.new_document()?;
+    let session = editor.runtime_session_id(tab).unwrap();
+    assert!(editor.document().unwrap().runtime_host().same_host(&host));
+    assert_eq!(host.read().session_keys(host.client_id())?, vec![session]);
+    assert_eq!(
+        editor
+            .new_document()
+            .unwrap_err()
+            .downcast::<Status>()?
+            .code,
+        "RESOURCE_LIMIT"
+    );
+    assert_eq!(editor.active_id(), Some(tab));
     assert!(!editor.document().unwrap().modified());
-    editor.detach_document(editor.active_id().unwrap())?;
+    editor.detach_document(tab)?;
     editor.attach_resident_sessions()?;
+    assert_eq!(editor.document().unwrap().runtime_session_id(), session);
     assert!(!editor.document().unwrap().modified());
     // An external publication is visible even before a view polls its receipt.
     let agent = host.write().register_client()?;
@@ -697,7 +713,14 @@ fn r2_pristine_blank_survives_detach_but_external_writes_cannot_hide_behind_it()
             .is_err()
     );
     editor.sync_runtime()?;
-    assert!(editor.document().unwrap().modified());
+    let document = editor.document().unwrap();
+    assert!(document.modified());
+    assert_eq!(document.export_settings().padding_pixels, 200.);
+    assert_eq!(document.history_lengths(), (1, 0));
+    let published = host.read().session_read(agent, session)?.version();
+    host.write().undo(agent, published)?;
+    editor.sync_runtime()?;
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 1));
     Ok(())
 }
 
@@ -801,6 +824,7 @@ fn external_publication_invalidates_a_local_timeline_gesture() -> anyhow::Result
         host.write()
             .publish(agent, obsolete, "Stale")
             .unwrap_err()
+            .status
             .code,
         "STALE_SOURCE"
     );
@@ -1091,7 +1115,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
         .write()
         .publish(agent, obsolete, "Old candidate")
         .unwrap_err();
-    assert_eq!(error.code, "STALE_SOURCE");
+    assert_eq!(error.status.code, "STALE_SOURCE");
     assert_eq!(editor.document().unwrap().layers()[0].name, "Human polish");
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(editor.document().unwrap().history_lengths(), (2, 1));

@@ -396,10 +396,7 @@ impl Protocol {
     /// the post-operation lifecycle, which is retained with replayable responses.
     pub fn execute_response(&mut self, rt: &mut Runtime, client: ClientId, op: Operation) -> Value {
         let draft = match &op {
-            Operation::Batch { expected, .. }
-            | Operation::Preview { expected, .. }
-            | Operation::BatchJob { expected, .. }
-            | Operation::Publish { expected, .. }
+            Operation::BatchJob { expected, .. }
             | Operation::PublishJob { expected, .. }
             | Operation::ReplaceImageBlob { expected, .. } => Some(expected.draft),
             Operation::Query {
@@ -409,11 +406,14 @@ impl Protocol {
             Operation::CancelDraft { draft } => Some(*draft),
             _ => None,
         };
-        match self.execute(rt, client, op) {
+        match self.execute_operation(rt, client, op) {
             Ok(value) => success(value),
             Err(error) => {
-                let mut response = status(error);
-                if let Some(state) = draft.and_then(|id| rt.draft_state(client, id)) {
+                let mut response = status(error.status);
+                if let Some(state) = error
+                    .draft_state
+                    .or_else(|| draft.and_then(|id| rt.draft_state(client, id)))
+                {
                     response["error"]["draft_state"] = json!(state);
                 }
                 response
@@ -421,6 +421,14 @@ impl Protocol {
         }
     }
     pub fn execute(&mut self, rt: &mut Runtime, client: ClientId, op: Operation) -> Result<Value> {
+        self.execute_operation(rt, client, op).map_err(Into::into)
+    }
+    fn execute_operation(
+        &mut self,
+        rt: &mut Runtime,
+        client: ClientId,
+        op: Operation,
+    ) -> DraftOperationResult<Value> {
         use Operation::*;
         Ok(match op {
             Sample { source, input } => json!(rt.request_samples(client, source, input)?),
@@ -460,7 +468,7 @@ impl Protocol {
                 length,
             } => {
                 if self.binary_input.take().is_none() {
-                    return Err(error("INVALID_REQUEST", "Binary frame required"));
+                    return Err(error("INVALID_REQUEST", "Binary frame required").into());
                 }
                 self.binary_output = Some(BinarySlice::new(
                     rt.read_blob_range(client, blob, offset, length)?,
@@ -597,7 +605,7 @@ impl Protocol {
             }
             ShowWindow { session } => {
                 if !self.windows {
-                    return Err(error("UNSUPPORTED_OPERATION", "Host has no windows"));
+                    return Err(error("UNSUPPORTED_OPERATION", "Host has no windows").into());
                 }
                 if let Some(s) = session {
                     rt.attach(client, s)?;
@@ -609,7 +617,8 @@ impl Protocol {
                 return Err(error(
                     "INVALID_REQUEST",
                     "Request recovery requires an authenticated connection",
-                ))
+                )
+                .into())
             }
         })
     }
