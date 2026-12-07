@@ -22,13 +22,35 @@ pub struct TransferPublishOptions {
     pub allow_loss: bool,
 }
 
+type SpinePlan = Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>>;
+
+fn spine_plan_bytes(plan: &SpinePlan) -> usize {
+    use zipzi_contract::binary_wire::WireWrite;
+    match plan {
+        Ok(export) => export
+            .skeleton
+            .capacity()
+            .saturating_add(export.atlas.capacity())
+            .saturating_add(export.images.expansion_bytes())
+            .saturating_add(export.playback.expansion_bytes()),
+        Err(issues) => issues.iter().fold(
+            issues
+                .capacity()
+                .saturating_mul(size_of::<zipzi_spine::export::SpineIssue>()),
+            |n, issue| {
+                n.saturating_add(issue.object_id.capacity())
+                    .saturating_add(issue.message.capacity())
+            },
+        ),
+    }
+}
+
 pub struct TransferSnapshot {
     document: DocumentState,
     resources: crate::ResourceView,
     protected_paths: Vec<PathBuf>,
-    spine: std::sync::OnceLock<
-        Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>>,
-    >,
+    spine: std::sync::OnceLock<SpinePlan>,
+    spine_lease: Option<crate::TransferReservation>,
 }
 fn codec(e: zipzi_cmo3::Cmo3Error) -> Status {
     Status::error(
@@ -119,6 +141,7 @@ impl TransferSnapshot {
             resources,
             protected_paths,
             spine: Default::default(),
+            spine_lease: None,
         })
     }
 
@@ -130,24 +153,35 @@ impl TransferSnapshot {
             .as_ref()
             .map_err(|issues| zipzi_spine::export::SpineIssue::status(issues))
     }
-    fn spine_plan(
-        &self,
-    ) -> &Result<zipzi_spine::export::SpineExport, Vec<zipzi_spine::export::SpineIssue>> {
+    fn spine_plan(&self) -> &SpinePlan {
         self.spine
             .get_or_init(|| zipzi_spine::export::plan(&self.document))
     }
     pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
         self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
     }
-    pub fn spine_preparation_workspace(&self) -> usize {
-        zipzi_spine::export::estimate_workspace(&self.document).saturating_add(1 << 20)
-    }
-
-    pub fn prepare_spine(&self, keep_running: impl Fn() -> bool) -> Result<(), Status> {
-        if self.spine.get().is_none() {
-            let plan = zipzi_spine::export::plan_with_control(&self.document, keep_running)?;
-            let _ = self.spine.set(plan);
+    pub fn prepare_spine(
+        &mut self,
+        budget: &crate::ImageMemoryBudget,
+        keep_running: impl Fn() -> bool,
+    ) -> Result<(), Status> {
+        if self.spine_lease.is_some() {
+            return Ok(());
         }
+        let lease = if let Some(plan) = self.spine.get() {
+            budget.reserve_transfer(spine_plan_bytes(plan))?
+        } else {
+            let workspace =
+                zipzi_spine::export::estimate_workspace(&self.document).saturating_add(1 << 20);
+            let lease = budget.reserve_transfer(workspace)?;
+            let plan = zipzi_spine::export::plan_with_control(&self.document, keep_running)?;
+            let retained = spine_plan_bytes(&plan);
+            lease.ensure_at_least(retained)?;
+            lease.shrink_to(retained);
+            self.spine = plan.into();
+            lease
+        };
+        self.spine_lease = Some(lease);
         Ok(())
     }
     pub fn with_export_settings(
@@ -161,6 +195,7 @@ impl TransferSnapshot {
             draft.set_setup(setup)?;
             self.document = draft.freeze()?.state;
             self.spine = Default::default();
+            self.spine_lease = None;
         }
         Ok(self)
     }
@@ -176,7 +211,13 @@ impl TransferSnapshot {
     /// Estimate Spine job storage without materializing geometry or animation JSON.
     pub fn spine_job_workspace(&self) -> Result<usize, Status> {
         let mut bytes = match self.spine.get() {
-            Some(Ok(_)) => zipzi_spine::export::estimate_workspace(&self.document),
+            Some(plan @ Ok(_)) => {
+                // Publication copies the cached skeleton, atlas and report into its output.
+                self.spine_lease.as_ref().map_or_else(
+                    || spine_plan_bytes(plan).saturating_mul(2),
+                    crate::TransferReservation::reserved_bytes,
+                )
+            }
             Some(Err(issues)) => return Err(zipzi_spine::export::SpineIssue::status(issues)),
             None => zipzi_spine::export::preflight_workspace(&self.document)?,
         };

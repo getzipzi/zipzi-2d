@@ -155,6 +155,7 @@ Edges and full take one top-down alpha byte per pixel. Interior fills an
 existing contour supplied as geometry. Explicit edge_mode and fill_algorithm
 override their entries in settings. Use the PSD layer recipe in docs/guide.md
 to preview the result in its authored coordinates and publish a remesh.
+If a reply is lost, recover_call() resumes the operation and returns its geometry.
 Requires the editor_mesh_generate host capability.
 
 Related: [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
@@ -196,7 +197,7 @@ def limits(self) -> WireMap:
 
 Read host admission and storage limits; calls can still be refused later.
 
-Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.SdkFailure](errors.md#zipzi-sdkfailure), [zipzi.Sessions](runtime.md#zipzi-sessions), [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry), [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
+Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.Job](runtime.md#zipzi-job), [zipzi.SdkFailure](errors.md#zipzi-sdkfailure), [zipzi.Sessions](runtime.md#zipzi-sessions), [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry), [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
 
 <a id="zipzi-sessions"></a>
 

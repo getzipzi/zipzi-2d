@@ -24,6 +24,12 @@ impl Model<'_> {
 
     /// The caller may reuse admission of the unchanged embedded source scene.
     pub(crate) fn validate_expression_fields(&self, expression: &ExpressionAsset) -> Status {
+        if expression
+            .extensions
+            .contains_key(ExpressionAsset::SOURCE_SCENE_KEY)
+        {
+            return Status::error("INVALID_EXPRESSION_SOURCE_SCENE", &expression.id);
+        }
         if expression.name.is_empty() || expression.name.contains('\0') {
             return Status::error("INVALID_EXPRESSION_NAME", &expression.id);
         }

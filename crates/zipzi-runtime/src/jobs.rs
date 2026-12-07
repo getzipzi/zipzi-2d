@@ -88,7 +88,7 @@ pub(crate) enum Task {
     },
     Save(PreparedSave),
     Export {
-        snapshot: Arc<zipzi_project::TransferSnapshot>,
+        snapshot: Box<zipzi_project::TransferSnapshot>,
         path: PathBuf,
         format: zipzi_project::TransferFormat,
         allow_loss: bool,

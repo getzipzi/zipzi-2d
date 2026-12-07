@@ -287,12 +287,12 @@ fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
         "CANCELLED"
     );
 
-    let capture = rt.capture_export(editor, source).unwrap();
+    let mut capture = rt.capture_export(editor, source).unwrap();
     assert_eq!(
-        capture.snapshot().prepare_spine(|| false).unwrap_err().code,
+        capture.prepare_spine(|| false).unwrap_err().code,
         "CANCELLED"
     );
-    capture.snapshot().prepare_spine(|| true).unwrap();
+    capture.prepare_spine(|| true).unwrap();
     // Publishing a newer version makes the wire source stale, but the hosted
     // export owns the exact snapshot confirmed before the picker opened.
     let draft = rt.begin_draft(editor, base).unwrap();

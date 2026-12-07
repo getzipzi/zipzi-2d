@@ -140,6 +140,47 @@ fn detached_jobs_yield_the_host_and_return_the_legacy_geometry() {
 }
 
 #[test]
+fn detached_mesh_admission_counts_padded_wrap_on_thin_images() {
+    let row = "00".repeat(4000) + &"ff".repeat(48) + &"00".repeat(4144);
+    let request = json!({"width":8192, "height":4, "stage":"edges", "alpha_hex":row.repeat(4),
+        "settings":{"wrap":64., "max_vertices":256}});
+    let mut runtime = Runtime::new(crate::RuntimeLimits {
+        task_bytes: 3 << 20,
+        ..Default::default()
+    });
+    let client = runtime.register_client().unwrap();
+    assert_eq!(
+        runtime
+            .request_mesh_generation(client, request.clone())
+            .unwrap_err()
+            .code,
+        "BUDGET_EXCEEDED"
+    );
+    assert_eq!(runtime.task_bytes(), 0);
+    for (wrap, scale) in [(0., 1.), (64., 16.)] {
+        let mut smaller = request.clone();
+        smaller["settings"]["wrap"] = json!(wrap);
+        smaller["settings"]["unit_scale"] = json!(scale);
+        let job = runtime.request_mesh_generation(client, smaller).unwrap();
+        let work = runtime.take_work(job).unwrap();
+        runtime.cancel_job(client, job).unwrap();
+        runtime.complete(work.run()).unwrap();
+        runtime.release_job(client, job).unwrap();
+    }
+    let mut runtime = Runtime::new(crate::RuntimeLimits {
+        task_bytes: 12 << 20,
+        ..Default::default()
+    });
+    let client = runtime.register_client().unwrap();
+    let job = runtime.request_mesh_generation(client, request).unwrap();
+    let work = runtime.take_work(job).unwrap();
+    runtime.complete(work.run()).unwrap();
+    assert_eq!(runtime.job(client, job).unwrap().state, JobState::Succeeded);
+    runtime.release_job(client, job).unwrap();
+    assert_eq!(runtime.task_bytes(), 0);
+}
+
+#[test]
 fn detached_job_cancellation_and_disconnect_release_storage() {
     let mut runtime = Runtime::default();
     let owner = runtime.register_client().unwrap();

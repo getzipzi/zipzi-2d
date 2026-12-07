@@ -57,7 +57,8 @@ impl Runtime {
             client,
             instance: self.instance,
             source,
-            snapshot: Arc::new(self.transfer_snapshot(client, source)?),
+            snapshot: Box::new(self.transfer_snapshot(client, source)?),
+            budget: self.transfer_budget(),
         })
     }
 

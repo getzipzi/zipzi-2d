@@ -563,7 +563,7 @@ impl Runtime {
         self.client(client)?;
         let input = crate::protocol::mesh_generation::admit(input)?;
         let leases = self.admit_job(TaskBudget {
-            workspace_bytes: input.workspace_bytes(),
+            workspace_bytes: input.workspace_bytes()?,
             result_bytes: 0,
         })?;
         Ok(self.enqueue(

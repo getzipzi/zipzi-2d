@@ -9,6 +9,7 @@ import tempfile
 import sys
 import time
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -2344,6 +2345,38 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_generate_mesh_recovers_geometry_and_releases_its_handles(self):
+        alpha = bytes(255 if 4 <= x < 28 and 4 <= y < 28 else 0
+                      for y in range(32) for x in range(32))
+        for operation in ('editor_mesh_generate_job', 'job', 'read_job_blob',
+                          'read_blob_binary', 'release_blob', 'release_job'):
+            # Lose the second read so a prefix of the geometry has already arrived.
+            after = '1' if operation == 'read_blob_binary' else '0'
+            with self.subTest(operation=operation), connected(
+                operation, ZIPZI_TEST_JOB_COUNT='1', ZIPZI_TEST_DROP_RESPONSE_AFTER=after
+            ) as runtime, patch('zipzi._kernel._BLOB_CHUNK_BYTES', 128):
+                with patch.object(runtime._backend, 'request', wraps=runtime._backend.request) as requests:
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        runtime.generate_mesh(32, 32, alpha=alpha)
+                    geometry = zipzi.recover_call(lost.exception)
+                self.assertIsInstance(geometry, v.MeshGeometry)
+                self.assertEqual(geometry, runtime.generate_mesh(32, 32, alpha=alpha))
+                releases = [args.args[0]['blob'] for args in requests.call_args_list
+                            if args.args[0]['op'] == 'release_blob']
+                self.assertEqual(len(releases), 1)
+                with self.assertRaises(zipzi.SdkFailure) as released:
+                    zipzi.Blob(runtime, releases[0], 0).read(0, 0)
+                self.assertEqual(released.exception.code, 'BLOB_NOT_FOUND')
+
+    def test_generate_mesh_preserves_job_failure_across_lost_cleanup(self):
+        with connected('release_job', ZIPZI_TEST_JOB_COUNT='1') as runtime:
+            with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                runtime.generate_mesh(32, 32, alpha=bytes(1024))
+            with self.assertRaises(zipzi.SdkFailure) as failed:
+                zipzi.recover_call(lost.exception)
+            self.assertEqual(failed.exception.code, 'MESH_EMPTY_FOREGROUND')
+            self.assertIsInstance(runtime.generate_mesh(32, 32, alpha=bytes([255]) * 1024), v.MeshGeometry)
+
     def test_recovered_rejection_retains_authoritative_draft_state(self):
         for oversized in (True, False):
             with self.subTest(oversized=oversized), connected('batch') as runtime:
@@ -2363,6 +2396,18 @@ class Recovery(unittest.TestCase):
                     draft.publish()
                 else:
                     draft.cancel()
+
+    def test_recover_closing_an_unresolved_job_releases_its_slot(self):
+        for operation in ('cancel_job', 'job'):
+            with self.subTest(operation=operation), connected(operation, ZIPZI_TEST_JOB_COUNT='1') as runtime:
+                session = runtime.sessions.create()
+                with session.draft() as draft:
+                    job = draft.apply_async(create())
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        job.close()
+                    self.assertIsNone(zipzi.recover_call(lost.exception))
+                    self.assertIsInstance(runtime.generate_mesh(32, 32, alpha=bytes([255]) * 1024), v.MeshGeometry)
+                    job.close()
 
     def test_recovered_job_release_is_idempotent_and_context_safe(self):
         with connected('release_job') as runtime:

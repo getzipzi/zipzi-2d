@@ -21,6 +21,8 @@ pub struct ExpressionAsset {
 }
 
 impl ExpressionAsset {
+    pub(crate) const SOURCE_SCENE_KEY: &'static str = "ZipziSourceScene";
+
     pub fn source_scene(&self) -> Option<&MotionClip> {
         self.source_scene.as_deref()
     }
@@ -52,8 +54,6 @@ impl ExpressionAsset {
     }
 }
 
-const SOURCE_SCENE: &str = "ZipziSourceScene";
-
 impl ExpressionAsset {
     /// Read the public authoring payload, including its optional embedded scene.
     pub fn from_authoring_payload(payload: ExpressionPayload) -> Result<Self, Status> {
@@ -70,7 +70,7 @@ impl ExpressionAsset {
     ) -> Result<Self, Status> {
         let source_scene = payload
             .extensions
-            .remove(SOURCE_SCENE)
+            .remove(Self::SOURCE_SCENE_KEY)
             .map(|value| decode_scene(&payload.id, value).map(Arc::new))
             .transpose()?;
         Ok(Self {
@@ -94,7 +94,7 @@ impl ExpressionAsset {
     ) -> Result<ExpressionPayload, Status> {
         let mut extensions = self.extensions.clone();
         if let Some(scene) = self.source_scene() {
-            extensions.insert(SOURCE_SCENE.into(), encode_scene(scene)?);
+            extensions.insert(Self::SOURCE_SCENE_KEY.into(), encode_scene(scene)?);
         }
         Ok(ExpressionPayload {
             id: self.id.clone(),
@@ -145,7 +145,7 @@ impl ExpressionAsset {
             return Ok(Cow::Borrowed(&self.extensions));
         };
         let mut fields = self.extensions.clone();
-        fields.insert(SOURCE_SCENE.into(), serde_json::to_value(scene)?);
+        fields.insert(Self::SOURCE_SCENE_KEY.into(), serde_json::to_value(scene)?);
         Ok(Cow::Owned(fields))
     }
 
@@ -166,12 +166,12 @@ impl Serialize for PayloadExtensions<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut fields = serializer.serialize_map(None)?;
         for (key, value) in self.fields {
-            if key != SOURCE_SCENE || self.scene.is_none() {
+            if key != ExpressionAsset::SOURCE_SCENE_KEY || self.scene.is_none() {
                 fields.serialize_entry(key, value)?;
             }
         }
         if let Some(scene) = self.scene {
-            fields.serialize_entry(SOURCE_SCENE, scene)?;
+            fields.serialize_entry(ExpressionAsset::SOURCE_SCENE_KEY, scene)?;
         }
         fields.end()
     }

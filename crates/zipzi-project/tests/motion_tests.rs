@@ -129,6 +129,19 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     };
     scene.tracks.push(visibility);
     let mut expression = state.expression(EXPRESSION).unwrap().clone();
+    for source_scene in [None, Some(scene.clone().into())] {
+        let mut conflicting = expression.clone();
+        conflicting.source_scene = source_scene;
+        conflicting
+            .extensions
+            .insert("ZipziSourceScene".into(), "opaque".into());
+        let mut builder = state.builder();
+        builder.replace_expression(conflicting).unwrap();
+        assert_eq!(
+            builder.freeze().unwrap_err().code,
+            "INVALID_EXPRESSION_SOURCE_SCENE"
+        );
+    }
     expression.source_scene = Some(scene.clone().into());
     let state = roundtrip(&prepare(&state, |builder| {
         builder.replace_expression(expression)

@@ -320,6 +320,66 @@ fn overlap(a: &[Vec<Point>], b: &[Vec<Point>], contact: bool) -> bool {
                 .any(|r| (0..r.len()).any(|i| on_segment(p, r[i], r[(i + 1) % r.len()])))
     })
 }
+struct TracingRaster {
+    width: usize,
+    height: usize,
+    factor: f64,
+    unit: f64,
+}
+
+impl TracingRaster {
+    fn new(w: usize, h: usize, settings: &MeshSettings) -> Self {
+        // Maximum-alpha reduction preserves fine strokes. Settings and tolerances share mesh units.
+        let detail = settings
+            .detail
+            .clamp(1., 4.)
+            .min(settings.unit_scale.max(1.))
+            .min(
+                (1_048_576. / (w as f64 * h as f64 / settings.unit_scale.powi(2)))
+                    .sqrt()
+                    .max(1.),
+            );
+        let factor = (settings.unit_scale / detail).max(1.);
+        let factor = if factor < 1.05 { 1. } else { factor };
+        let rw = (w as f64 / factor).ceil() as usize;
+        let rh = (h as f64 / factor).ceil() as usize;
+        let unit = if factor > 1. {
+            settings.unit_scale / factor
+        } else if detail > 1. {
+            settings.unit_scale.max(1.)
+        } else {
+            1.
+        };
+        Self {
+            width: rw,
+            height: rh,
+            factor,
+            unit,
+        }
+    }
+}
+
+impl MeshSettings {
+    /// Peak bytes used by wrap closing, including the reduced raster, horizontal blur
+    /// and mask alive during the distance transform. Excludes the caller's source.
+    pub fn wrap_workspace_bytes(&self, width: u32, height: u32) -> Result<usize, MeshError> {
+        self.validate()?;
+        if width == 0 || height == 0 {
+            return Err(MeshError::Input);
+        }
+        if width.max(height) > 16384 || u64::from(width) * u64::from(height) > 64 * 1024 * 1024 {
+            return Err(MeshError::Limit);
+        }
+        let raster = TracingRaster::new(width as usize, height as usize, self);
+        let Some(closing) =
+            contour::ClosingRaster::new(raster.width, raster.height, self.wrap * raster.unit)?
+        else {
+            return Ok(0);
+        };
+        Ok(raster.width * raster.height * 3 + closing.workspace_bytes())
+    }
+}
+
 /// Pure, deterministic generation. Alpha is top-down; output positions and UVs are bottom-up.
 pub fn generate_mesh(
     width: u32,
@@ -348,20 +408,12 @@ pub fn generate_mesh_with_control(
     if w > 16384 || h > 16384 || alpha.len() > 64 * 1024 * 1024 {
         return Err(MeshError::Limit);
     }
-    // Maximum-alpha reduction preserves fine strokes. Settings and tolerances share mesh units.
-    let detail = settings
-        .detail
-        .clamp(1., 4.)
-        .min(settings.unit_scale.max(1.))
-        .min(
-            (1_048_576. / (w as f64 * h as f64 / settings.unit_scale.powi(2)))
-                .sqrt()
-                .max(1.),
-        );
-    let factor = (settings.unit_scale / detail).max(1.);
-    let factor = if factor < 1.05 { 1. } else { factor };
-    let rw = (w as f64 / factor).ceil() as usize;
-    let rh = (h as f64 / factor).ceil() as usize;
+    let TracingRaster {
+        width: rw,
+        height: rh,
+        factor,
+        unit,
+    } = TracingRaster::new(w, h, settings);
     let mut reduced = vec![0; rw * rh];
     for y in 0..rh {
         check_running(&keep_running)?;
@@ -379,13 +431,6 @@ pub fn generate_mesh_with_control(
             reduced[y * rw + x] = peak;
         }
     }
-    let unit = if factor > 1. {
-        settings.unit_scale / factor
-    } else if detail > 1. {
-        settings.unit_scale.max(1.)
-    } else {
-        1.
-    };
     // Work in mesh units, including all geometric tolerances, then scale once on output.
     // Bound the densest possible Poisson candidate lattice before allocation.
     if (rw as f64 / unit / 2.88).ceil() * (rh as f64 / unit / 2.88).ceil() > 1_048_576. {

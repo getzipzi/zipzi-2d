@@ -57,8 +57,8 @@ pub(super) fn domains(
         .zip(blur)
         .map(|(&a, b)| a >= threshold && (a >= hard || b >= hard))
         .collect();
-    if s.wrap >= 1. {
-        close(width, height, &mut mask, s.wrap * 0.5)?;
+    if let Some(closing) = ClosingRaster::new(width, height, s.wrap)? {
+        closing.apply(width, height, &mut mask);
     }
     // Union pixel squares with merged runs. This replaces the Kotlin raster edge tracer;
     // coordinates remain pixel edges, and the same 0.35/1.0 simplification is applied.
@@ -257,27 +257,63 @@ fn squared_distance(w: usize, h: usize, mask: &[bool]) -> Vec<f64> {
     }
     out
 }
-fn close(w: usize, h: usize, mask: &mut [bool], radius: f64) -> Result<(), MeshError> {
-    let pad = radius.ceil() as usize + 1;
-    let pw = w + pad * 2;
-    let ph = h + pad * 2;
-    if pw * ph > 64 * 1024 * 1024 {
-        return Err(MeshError::Limit);
+pub(super) struct ClosingRaster {
+    width: usize,
+    height: usize,
+    pad: usize,
+    radius: f64,
+}
+
+impl ClosingRaster {
+    pub(super) fn new(w: usize, h: usize, wrap: f64) -> Result<Option<Self>, MeshError> {
+        if wrap < 1. {
+            return Ok(None);
+        }
+        let radius = wrap * 0.5;
+        let pad = radius.ceil() as usize + 1;
+        let width = w + pad * 2;
+        let height = h + pad * 2;
+        if width * height > 64 * 1024 * 1024 {
+            return Err(MeshError::Limit);
+        }
+        Ok(Some(Self {
+            width,
+            height,
+            pad,
+            radius,
+        }))
     }
-    let mut padded = vec![false; pw * ph];
-    for y in 0..h {
-        padded[(y + pad) * pw + pad..(y + pad) * pw + pad + w]
-            .copy_from_slice(&mask[y * w..(y + 1) * w]);
+
+    pub(super) fn workspace_bytes(&self) -> usize {
+        // One mask and one distance field, plus the v, z and f rows in squared_distance.
+        self.width * self.height * (size_of::<bool>() + size_of::<f64>())
+            + self.width * (size_of::<usize>() + 2 * size_of::<f64>())
+            + size_of::<f64>()
     }
-    let d = squared_distance(pw, ph, &padded);
-    let outside: Vec<_> = d.iter().map(|d| *d > radius * radius).collect();
-    let d = squared_distance(pw, ph, &outside);
-    for y in 0..h {
-        for x in 0..w {
-            mask[y * w + x] |= d[(y + pad) * pw + x + pad] > radius * radius;
+
+    fn apply(&self, w: usize, h: usize, mask: &mut [bool]) {
+        let Self {
+            width: pw,
+            height: ph,
+            pad,
+            radius,
+        } = *self;
+        let mut padded = vec![false; pw * ph];
+        for y in 0..h {
+            padded[(y + pad) * pw + pad..(y + pad) * pw + pad + w]
+                .copy_from_slice(&mask[y * w..(y + 1) * w]);
+        }
+        let distances = squared_distance(pw, ph, &padded);
+        for (outside, distance) in padded.iter_mut().zip(distances) {
+            *outside = distance > radius * radius;
+        }
+        let distances = squared_distance(pw, ph, &padded);
+        for y in 0..h {
+            for x in 0..w {
+                mask[y * w + x] |= distances[(y + pad) * pw + x + pad] > radius * radius;
+            }
         }
     }
-    Ok(())
 }
 
 fn turn(a: Point, b: Point, c: Point) -> f64 {

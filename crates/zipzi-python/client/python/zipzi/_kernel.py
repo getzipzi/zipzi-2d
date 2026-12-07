@@ -1,8 +1,9 @@
 """Explicit Session, Draft and Job ownership over the shared v4 contract."""
 
 from __future__ import annotations
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, Self, cast, overload
@@ -10,6 +11,7 @@ import hashlib
 import json
 import math
 import reprlib
+import sys
 import time
 from . import values as v
 from . import results as r
@@ -18,6 +20,7 @@ from ._errors import SdkFailure, Busy, OutcomeUnknown, JobTimeout, unwrap
 from .backends import Backend
 
 type WireMap = Mapping[str, Any]
+_BLOB_CHUNK_BYTES = 1 << 20
 
 
 def _identity(value: Any) -> Any:
@@ -26,6 +29,28 @@ def _identity(value: Any) -> Any:
 
 def _ignore(error: SdkFailure) -> None:
     pass
+
+
+def _run_steps[T](steps: Generator[Callable[[], Any], Any, T]) -> T:
+    """Resume a composite call at the exact request whose reply was lost."""
+    def run(request: Callable[[], Any]) -> T:
+        try:
+            while True:
+                try:
+                    value = request()
+                except OutcomeUnknown as unknown:
+                    resume = unknown._resume
+                    assert resume is not None
+                    unknown._resume = lambda: run(resume)
+                    raise
+                except BaseException as error:
+                    request = steps.throw(error)
+                else:
+                    request = steps.send(value)
+        except StopIteration as done:
+            return cast(T, done.value)
+
+    return run(next(steps))
 
 
 @dataclass(frozen=True, repr=False)
@@ -171,6 +196,7 @@ class Runtime:
         existing contour supplied as geometry. Explicit edge_mode and fill_algorithm
         override their entries in settings. Use the PSD layer recipe in docs/guide.md
         to preview the result in its authored coordinates and publish a remesh.
+        If a reply is lost, recover_call() resumes the operation and returns its geometry.
         Requires the editor_mesh_generate host capability.
         """
         info = self._backend.connection_info
@@ -209,22 +235,35 @@ class Runtime:
             geometry=None if geometry is None else geometry.to_wire(),
         )
         if info is None or "editor_mesh_generate_job" in info.get("capabilities", ()):
-            job = self._call(
-                v.OperationEditorMeshGenerateJob(input=value),
-                lambda id: Job(self, id, _identity),
-            )
-            with job:
-                job.wait()
-                with job.blob() as blob:
-                    chunk = 1 << 20
-                    payload = b"".join(
-                        blob.read(offset, min(chunk, blob.length - offset))
-                        for offset in range(0, blob.length, chunk)
-                    )
-                return v.MeshGeometry.from_wire(json.loads(payload))
+            return _run_steps(self._mesh_job_steps(value))
         return self._call(
             v.OperationEditorMeshGenerate(input=value), v.MeshGeometry.from_wire
         )
+
+    def _mesh_job_steps(
+        self, value: dict[str, Any]
+    ) -> Generator[Callable[[], Any], Any, v.MeshGeometry]:
+        job: Job[Any] = yield lambda: self._call(
+            v.OperationEditorMeshGenerateJob(input=value), lambda id: Job(self, id, _identity)
+        )
+        try:
+            while not job._resolved:
+                yield job.wait
+            blob: Blob = yield job.blob
+            try:
+                payload = bytearray()
+                chunk = _BLOB_CHUNK_BYTES
+                for offset in range(0, blob.length, chunk):
+                    data: bytes = yield partial(blob.read, offset, min(chunk, blob.length - offset))
+                    payload.extend(data)
+            finally:
+                # Disposing an abandoned continuation must not send another request.
+                if not isinstance(sys.exception(), GeneratorExit):
+                    yield blob.close
+            return v.MeshGeometry.from_wire(json.loads(payload))
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield from job._close_steps()
 
     def blob(self, length: int) -> Blob:
         """Allocate an upload of length bytes; append chunks, seal, then use it.
@@ -917,21 +956,23 @@ class Job[T]:
 
     def close(self) -> None:
         """Cancel unfinished work, resolve it and release the owned Job; idempotent."""
-        if self._closed:
-            return
+        if not self._closed:
+            _run_steps(self._close_steps())
+
+    def _close_steps(self) -> Generator[Callable[[], Any], Any, None]:
         if not self._resolved:
-            self.cancel()
+            yield self.cancel
             try:
-                self.wait()
-            except OutcomeUnknown:
-                raise
+                while not self._resolved:
+                    yield self.wait
             except SdkFailure:
                 if not self._resolved:
                     raise
+
         def done(_: Any) -> None:
             self._closed = True
 
-        self.runtime._call(v.OperationReleaseJob(job=self.id), done)
+        yield lambda: self.runtime._call(v.OperationReleaseJob(job=self.id), done)
 
     def __enter__(self) -> Self:
         return self
@@ -965,7 +1006,7 @@ class Blob:
 
     def append(self, offset: int, payload: bytes) -> int:
         """Write bytes at offset and return the next offset; at most 1 MiB per call."""
-        if not isinstance(payload, bytes) or len(payload) > 1 << 20:
+        if not isinstance(payload, bytes) or len(payload) > _BLOB_CHUNK_BYTES:
             raise ValueError("Payload must be bytes of at most 1 MiB")
         operation = v.OperationAppendBlobBinary(
             blob=self.id,

@@ -100,9 +100,18 @@ pub(crate) fn admit(input: Value) -> Result<Input, Status> {
 }
 
 impl Input {
-    pub(crate) fn workspace_bytes(&self) -> usize {
+    pub(crate) fn workspace_bytes(&self) -> Result<usize, Status> {
         let samples = self.width as usize * self.height as usize;
-        (1 << 20) + samples * 48 + self.settings.max_vertices * 384
+        let wrap = match self.stage {
+            Stage::Interior => 0,
+            Stage::Full | Stage::Edges => self
+                .settings
+                .wrap_workspace_bytes(self.width, self.height)
+                .map_err(mesh_failure)?,
+        };
+        // The hex input and decoded alpha coexist with the padded contour workspace.
+        let geometry = samples * 48 + self.settings.max_vertices * 384;
+        Ok((1 << 20) + geometry.max(samples * 3 + wrap))
     }
 
     pub(crate) fn run(self, keep_running: impl Fn() -> bool) -> Result<MeshGeometry, Status> {

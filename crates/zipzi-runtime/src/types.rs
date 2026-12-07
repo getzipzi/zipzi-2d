@@ -15,10 +15,15 @@ pub struct ExportCapture {
     pub(crate) client: ClientId,
     pub(crate) instance: RuntimeInstanceId,
     pub(crate) source: QuerySource,
-    pub(crate) snapshot: Arc<zipzi_project::TransferSnapshot>,
+    pub(crate) snapshot: Box<zipzi_project::TransferSnapshot>,
+    pub(crate) budget: zipzi_project::ImageMemoryBudget,
 }
 
 impl ExportCapture {
+    pub fn prepare_spine(&mut self, keep_running: impl Fn() -> bool) -> Result<()> {
+        self.snapshot.prepare_spine(&self.budget, keep_running)
+    }
+
     pub fn snapshot(&self) -> &zipzi_project::TransferSnapshot {
         &self.snapshot
     }

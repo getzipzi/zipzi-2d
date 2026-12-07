@@ -495,15 +495,74 @@ fn export_settings_are_project_data_and_continue_keeps_them_without_output() -> 
 }
 #[test]
 fn editor_hosted_export_publishes_through_runtime_and_releases_its_job() -> anyhow::Result<()> {
-    let editor = Editor::new()?;
+    let host = zipzi_editor_core::RuntimeHost::from_runtime(zipzi_runtime::Runtime::new(
+        zipzi_runtime::RuntimeLimits {
+            task_bytes: 272 << 20,
+            ..Default::default()
+        },
+    ));
+    let mut editor = Editor::with_runtime(host.clone());
+    let id = editor.new_document()?;
+    editor.set_editing_context(zipzi_editor_core::EditingContext::Animation)?;
+    let motion = editor.create_timeline_motion(id)?;
     let document = editor.document().unwrap();
-    let host = document.runtime_host();
+    let mut clip = document.view().model().motion(&motion).unwrap().clone();
+    let name = clip.name.clone();
+    clip.events = (0..4096)
+        .map(|index| zipzi_core::document::MotionEvent {
+            id: uuid::Uuid::new_v4().to_string(),
+            time: index as f32 / 4096.,
+            value: "pulse".into(),
+            extensions: Default::default(),
+            skeletal: None,
+        })
+        .collect::<Vec<_>>()
+        .into();
+    let client = host.client_id();
+    {
+        let mut runtime = host.write();
+        let version = runtime
+            .subscribe(client, document.runtime_session_id())?
+            .cursor;
+        let draft = runtime.begin_draft(client, version)?;
+        let (draft, ()) = runtime.batch(client, draft, |commands| commands.replace_motion(clip))?;
+        runtime.publish(client, draft, "Add export events")?;
+    }
+    editor.sync_runtime()?;
+    let document = editor.document().unwrap();
+    let dismissed = document
+        .capture_export()?
+        .prepare_spine(&Default::default())?;
+    assert!(dismissed.spine_issues().is_empty());
+    // Only the encoded plan survives preview. Its event-building workspace exceeds 8 MiB.
+    assert!((1..(2 << 20)).contains(&host.read().task_bytes()));
+    drop(dismissed);
+    assert_eq!(host.read().task_bytes(), 0);
     let temp = tempfile::tempdir()?;
+    let cold = temp.path().join("cold");
+    document
+        .capture_export()?
+        .publish(TransferFormat::Spine, &cold, Default::default())?;
+
+    // Under contention the cached export only needs enough space for its output.
+    let concurrent = host.read().reserve_transfer(12 << 20)?;
     let output = temp.path().join("spine");
-    let captured = document.capture_export()?.prepare_spine(&Default::default())?;
+    let captured = document
+        .capture_export()?
+        .prepare_spine(&Default::default())?;
     let receipt = captured.publish(TransferFormat::Spine, &output, Default::default())?;
+    drop(concurrent);
     assert!(receipt.published);
-    assert!(output.join("skeleton.json").is_file());
+    let encoded = std::fs::read(output.join("skeleton.json"))?;
+    assert_eq!(encoded, std::fs::read(cold.join("skeleton.json"))?);
+    let skeleton: serde_json::Value = serde_json::from_slice(&encoded)?;
+    assert_eq!(
+        skeleton["animations"][name]["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4096
+    );
     assert!(host.read().client_jobs(host.client_id())?.is_empty());
     assert_eq!(host.read().task_bytes(), 0);
     Ok(())

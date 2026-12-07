@@ -3,7 +3,6 @@ use super::*;
 pub struct HostedExport {
     host: crate::RuntimeHost,
     capture: zipzi_runtime::ExportCapture,
-    preparation: Option<zipzi_project::TransferReservation>,
 }
 
 impl HostedExport {
@@ -13,13 +12,7 @@ impl HostedExport {
 
     pub fn prepare_spine(mut self, control: &zipzi_sdk::ConversionControl) -> Result<Self> {
         control.check()?;
-        let snapshot = self.capture.snapshot();
-        let lease = self
-            .host
-            .read()
-            .reserve_transfer(snapshot.spine_preparation_workspace())?;
-        snapshot.prepare_spine(|| !control.is_cancelled())?;
-        self.preparation = Some(lease);
+        self.capture.prepare_spine(|| !control.is_cancelled())?;
         Ok(self)
     }
 
@@ -29,11 +22,7 @@ impl HostedExport {
         path: &Path,
         options: crate::TransferPublishOptions,
     ) -> Result<zipzi_runtime::ExportReceipt> {
-        let Self {
-            host,
-            capture,
-            preparation,
-        } = self;
+        let Self { host, capture } = self;
         let client = host.client_id();
         let work = host.write().start_captured_export(
             client,
@@ -54,7 +43,6 @@ impl HostedExport {
             .clone()
             .ok_or_else(|| anyhow!("Export did not complete"))?;
         runtime.release_job(client, job)?;
-        drop(preparation);
         match result? {
             zipzi_runtime::JobValue::Exported(receipt) => Ok(receipt),
             _ => Err(anyhow!("Expected an export receipt")),
@@ -105,7 +93,6 @@ impl Document {
         Ok(HostedExport {
             host: self.runtime_host(),
             capture: self.session.capture_export()?,
-            preparation: None,
         })
     }
     pub fn import_cubism(path: &Path) -> Result<(Self, Vec<String>)> {
