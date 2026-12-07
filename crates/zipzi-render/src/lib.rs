@@ -4,6 +4,10 @@
 //! host-engine resource. Backends consume the same plan but
 //! are free to choose different physical resource implementations.
 
+mod color_surfaces;
+pub use color_surfaces::{
+    color_layout, item_reads_destination, ColorLayout, ColorPool, SurfaceLayout,
+};
 pub mod gpu;
 mod plan;
 mod polygon_clip;

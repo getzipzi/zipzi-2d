@@ -7,36 +7,15 @@ use windows::Win32::Graphics::{
 use zipzi_core::{BlendMode, Drawable, DrawableFrame, Status, Vec2};
 use zipzi_render::{
     gpu::{compose_affine, inverse_affine, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT},
-    surface_layout_bounds, Affine2, Bounds2, MaskId, MeshId, ScenePlan, TargetId, TargetItem,
+    Affine2, ColorPool, MaskId, MeshId, ScenePlan, SurfaceLayout, TargetId, TargetItem,
     ViewportConfig,
 };
 
 use crate::{
     renderer::DrawRange,
-    resources::{bytes, dynamic_buffer, valid_extent, write_discard},
+    resources::{dynamic_buffer, valid_extent, write_discard},
     D3d11Renderer, D3d11Target, D3d11TextureCatalog,
 };
-
-#[derive(Clone, Copy)]
-struct Layout {
-    extent: [u32; 2],
-    transform: Affine2,
-    screen_origin: Vec2,
-}
-
-impl Layout {
-    fn cropped(bounds: Bounds2, view: ViewportConfig) -> Result<Self, Status> {
-        let (size, transform) = surface_layout_bounds(bounds, view.transform, view.target_extent)?;
-        Ok(Self {
-            extent: [size.width as u32, size.height as u32],
-            transform,
-            screen_origin: Vec2::new(
-                view.transform.origin.x - transform.origin.x,
-                view.transform.origin.y - transform.origin.y,
-            ),
-        })
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Attachment {
@@ -56,7 +35,7 @@ enum ColorOp {
 
 pub(crate) struct ColorPlan {
     pub(crate) sizes: Vec<[u32; 2]>,
-    layouts: Vec<Layout>,
+    layouts: Vec<SurfaceLayout>,
     ops: Vec<ColorOp>,
 }
 
@@ -67,33 +46,16 @@ impl ColorPlan {
         view: ViewportConfig,
         extent: [u32; 2],
     ) -> Result<Self, Status> {
-        let main = Layout {
-            extent,
-            transform: view.transform,
-            screen_origin: Vec2::default(),
-        };
-        let mut layouts = vec![main; plan.targets().len()];
-        for (layout, target) in layouts.iter_mut().zip(plan.targets()).skip(1) {
-            if target.active {
-                *layout = Layout::cropped(target.bounds, view)?;
-            }
-        }
-        let cropped = Self::lower(plan, frame, layouts);
-        let selected = if plan.active_target_count() == 0 {
-            cropped
-        } else {
-            let common = Layout::cropped(plan.effective_bounds(), view)?;
-            let mut layouts = vec![common; plan.targets().len()];
-            layouts[0] = main;
-            let global = Self::lower(plan, frame, layouts);
-            if global.sizes.iter().copied().map(bytes).sum::<u64>()
-                < cropped.sizes.iter().copied().map(bytes).sum::<u64>()
-            {
-                global
-            } else {
-                cropped
-            }
-        };
+        let layout =
+            zipzi_render::color_layout(plan, view, (extent[0], extent[1]), false, false, |item| {
+                if let TargetItem::Draw(id) = item {
+                    if !frame.drawables[id.0].renderable {
+                        return false;
+                    }
+                }
+                zipzi_render::item_reads_destination(plan, frame, item)
+            })?;
+        let selected = Self::lower(plan, frame, layout.surfaces);
         if !selected.sizes.iter().copied().all(valid_extent) {
             return Err(Status::error(
                 "OFFSCREEN_BUDGET_EXCEEDED",
@@ -103,9 +65,8 @@ impl ColorPlan {
         Ok(selected)
     }
 
-    fn lower(plan: &ScenePlan, frame: &DrawableFrame, layouts: Vec<Layout>) -> Self {
-        let mut sizes = Vec::new();
-        let mut free = Vec::new();
+    fn lower(plan: &ScenePlan, frame: &DrawableFrame, layouts: Vec<SurfaceLayout>) -> Self {
+        let mut pool = ColorPool::default();
         let main = Attachment {
             target: TargetId::MAIN,
             slot: None,
@@ -120,28 +81,32 @@ impl ColorPlan {
                 if let Some(&(parent, _)) = stack.last() {
                     let snapshot = target
                         .reads_destination
-                        .then(|| acquire(&mut sizes, &mut free, layouts[parent.target.0].extent));
+                        .then(|| pool.acquire(layouts[parent.target.0].size));
                     ops.push(ColorOp::Composite {
                         parent,
                         child: attachment,
                         snapshot,
                     });
-                    free.extend(snapshot);
-                    free.extend(attachment.slot);
+                    if let Some(slot) = snapshot {
+                        pool.release(slot);
+                    }
+                    pool.release(attachment.slot.expect("each child owns a color slot"));
                 }
                 continue;
             };
             *next += 1;
             match item {
                 TargetItem::Draw(id) if visible(&frame.drawables[id.0]) => {
-                    let snapshot = plan.meshes()[id.0].reads_destination.then(|| {
-                        acquire(&mut sizes, &mut free, layouts[attachment.target.0].extent)
-                    });
+                    let snapshot = plan.meshes()[id.0]
+                        .reads_destination
+                        .then(|| pool.acquire(layouts[attachment.target.0].size));
                     ops.push(ColorOp::Draw(attachment, id, snapshot));
-                    free.extend(snapshot);
+                    if let Some(slot) = snapshot {
+                        pool.release(slot);
+                    }
                 }
                 TargetItem::Composite(child) if plan.targets()[child.0].active => {
-                    let slot = acquire(&mut sizes, &mut free, layouts[child.0].extent);
+                    let slot = pool.acquire(layouts[child.0].size);
                     let child = Attachment {
                         target: child,
                         slot: Some(slot),
@@ -153,19 +118,15 @@ impl ColorPlan {
             }
         }
         Self {
-            sizes,
+            sizes: pool
+                .into_sizes()
+                .into_iter()
+                .map(|(width, height)| [width, height])
+                .collect(),
             layouts,
             ops,
         }
     }
-}
-
-fn acquire(sizes: &mut Vec<[u32; 2]>, free: &mut Vec<usize>, extent: [u32; 2]) -> usize {
-    if let Some(i) = free.iter().position(|&slot| sizes[slot] == extent) {
-        return free.swap_remove(i);
-    }
-    sizes.push(extent);
-    sizes.len() - 1
 }
 
 fn visible(mesh: &Drawable) -> bool {
@@ -503,8 +464,8 @@ pub(crate) fn encode(
                 let layout = color.layouts[child.target.0];
                 let parent_layout = color.layouts[parent.target.0];
                 let pixels = Affine2 {
-                    a: Vec2::new(layout.extent[0] as f32, 0.),
-                    b: Vec2::new(0., layout.extent[1] as f32),
+                    a: Vec2::new(layout.size.0 as f32, 0.),
+                    b: Vec2::new(0., layout.size.1 as f32),
                     origin: Vec2::default(),
                 };
                 let view = Affine2 {
@@ -527,7 +488,7 @@ pub(crate) fn encode(
                     },
                     &target(child).view,
                     view,
-                    parent_layout.extent,
+                    [parent_layout.size.0, parent_layout.size.1],
                     program,
                 );
                 draw.repeat = false;

@@ -204,6 +204,87 @@ fn group_bounds_follow_nesting_order_and_exclude_hidden_mask_sources() {
 }
 
 #[test]
+fn color_layout_counts_live_nested_targets_and_reuses_equal_crops() {
+    use zipzi_render::{color_layout, item_reads_destination, Affine2, ViewportConfig};
+
+    let mut frame = frame();
+    for point in &mut frame.drawables[0].positions {
+        point.x += 2.;
+    }
+    frame.drawables[2].raw_blend_mode = Some(0);
+    frame.offscreens[0].parent_offscreen_id = Some("outer".into());
+    frame.offscreens.push(OffscreenFrame {
+        id: "outer".into(),
+        enabled: true,
+        opacity: 1.,
+        ..Default::default()
+    });
+    frame.render_plan.insert(
+        1,
+        RenderCommand::BeginOffscreen {
+            offscreen_id: "outer".into(),
+        },
+    );
+    frame.render_plan.insert(
+        6,
+        RenderCommand::EndOffscreen {
+            offscreen_id: "outer".into(),
+        },
+    );
+    let sibling = OffscreenFrame {
+        id: "sibling".into(),
+        enabled: true,
+        opacity: 1.,
+        ..Default::default()
+    };
+    frame.offscreens.push(sibling);
+    frame.render_plan.insert(
+        7,
+        RenderCommand::BeginOffscreen {
+            offscreen_id: "sibling".into(),
+        },
+    );
+    frame.render_plan.push(RenderCommand::EndOffscreen {
+        offscreen_id: "sibling".into(),
+    });
+    let view = ViewportConfig {
+        transform: Affine2 {
+            a: Vec2::new(8., 0.),
+            b: Vec2::new(0., 8.),
+            origin: Vec2::new(10., 12.),
+        },
+        target_extent: Vec2::new(64., 64.),
+        mask_scale: 1.,
+    };
+    let direct = |frame: &_, scene: &_, main, global| {
+        color_layout(scene, view, (64, 64), main, global, |item| {
+            item_reads_destination(scene, frame, item)
+        })
+        .unwrap()
+    };
+    let mut scene = ScenePlan::default();
+    scene.update(&frame, &textures()).unwrap();
+    let local = direct(&frame, &scene, false, false);
+    let crop_bytes = 8 * 8 * 4;
+    assert_eq!(local.bytes, 3 * crop_bytes);
+    for layout in &local.surfaces[1..] {
+        assert_eq!(layout.size, (8, 8));
+        assert_eq!(layout.screen_origin, view.transform.origin);
+        assert_eq!(layout.transform.origin, Vec2::default());
+    }
+    assert_eq!(
+        direct(&frame, &scene, true, false).bytes,
+        64 * 64 * 4 + local.bytes
+    );
+    assert_eq!(direct(&frame, &scene, false, true).bytes, 3 * 24 * 8 * 4);
+
+    frame.offscreens[1].opacity = 0.;
+    scene.update(&frame, &textures()).unwrap();
+    assert_eq!(scene.active_target_count(), 1);
+    assert_eq!(direct(&frame, &scene, false, false).bytes, crop_bytes);
+}
+
+#[test]
 fn unavailable_geometry_slots_need_no_texture_and_never_fall_back_to_color_draws() {
     let mut pending = mesh("pending");
     pending.texture_asset_id.clear();
