@@ -16400,6 +16400,23 @@
           "rust_name": "EditorMeshGenerate"
         },
         {
+          "doc": "Start detached mesh generation owned by this client, even without an open session.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "input",
+              "rust_name": "input",
+              "shape": {
+                "kind": "json"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "editor_mesh_generate_job",
+          "rust_name": "EditorMeshGenerateJob"
+        },
+        {
           "fields": [
             {
               "doc": "",

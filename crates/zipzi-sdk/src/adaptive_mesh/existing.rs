@@ -12,6 +12,23 @@ pub fn fill_existing_geometry(
     remesh_interior(source, width, height, settings, &source.vertex_ids)
 }
 
+pub fn fill_existing_geometry_with_control(
+    source: &MeshGeometry,
+    width: u32,
+    height: u32,
+    settings: &MeshSettings,
+    keep_running: impl Fn() -> bool,
+) -> Result<MeshGeometry, MeshError> {
+    remesh_interior_with_control(
+        source,
+        width,
+        height,
+        settings,
+        &source.vertex_ids,
+        keep_running,
+    )
+}
+
 /// Regenerate ordinary interior sites while retaining the boundary loops, constraint
 /// endpoints and caller-supplied identities (for example Glue endpoints).
 pub fn remesh_interior(
@@ -21,6 +38,18 @@ pub fn remesh_interior(
     settings: &MeshSettings,
     retained_vertices: &[u32],
 ) -> Result<MeshGeometry, MeshError> {
+    remesh_interior_with_control(source, width, height, settings, retained_vertices, || true)
+}
+
+fn remesh_interior_with_control(
+    source: &MeshGeometry,
+    width: u32,
+    height: u32,
+    settings: &MeshSettings,
+    retained_vertices: &[u32],
+    keep_running: impl Fn() -> bool,
+) -> Result<MeshGeometry, MeshError> {
+    check_running(&keep_running)?;
     settings.validate()?;
     if width == 0 || height == 0 {
         return Err(MeshError::Input);
@@ -70,6 +99,7 @@ pub fn remesh_interior(
         mesh.triangles.push(t);
     }
     let boundaries = trace_boundaries(&mesh)?;
+    check_running(&keep_running)?;
     let loops: Loops = boundaries
         .iter()
         .map(|r| r.iter().map(|&i| points[i as usize]).collect())
@@ -112,6 +142,7 @@ pub fn remesh_interior(
     let spacing = settings.interior_spacing;
     let mut assigned = BTreeSet::new();
     for (outer, row) in loops.iter().enumerate().filter(|(_, r)| area(r) > 0.) {
+        check_running(&keep_running)?;
         let mut domain = vec![row.clone()];
         let mut original = boundaries[outer]
             .iter()
@@ -136,9 +167,9 @@ pub fn remesh_interior(
             spacing,
             settings.suppress_boundary_diagonals,
             false,
-        )
-        .ok_or(MeshError::Geometry("could not fill existing contour"))?;
-        let mut layout = proposal;
+        );
+        check_running(&keep_running)?;
+        let mut layout = proposal.ok_or(MeshError::Geometry("could not fill existing contour"))?;
         let mut ids: Vec<Option<u32>> = original
             .iter()
             .map(|&i| Some(source.vertex_ids[i]))
@@ -151,6 +182,7 @@ pub fn remesh_interior(
             .collect();
         assigned.extend(original.iter().copied());
         for (slot, &p) in points.iter().enumerate() {
+            check_running(&keep_running)?;
             let id = source.vertex_ids[slot];
             if !retained.contains(&id) || local_slots.contains_key(&id) || !in_domain(p, &domain) {
                 continue;

@@ -465,13 +465,14 @@ class Lifecycle(ObservationCases):
                       for y in range(64) for x in range(64))
         settings = dict(edge_spacing=12, interior_spacing=12)
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            self.assertIn('editor_mesh_generate_job', runtime.capabilities())
+            edges = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
             session = runtime.sessions.create()
             before = session.info()
             self.assertIn('editor_mesh_generate', runtime.capabilities())
             for edge_mode in ('single', 'double', 'triple'):
                 self.assertTrue(runtime.generate_mesh(64, 64, alpha=alpha,
                     settings=settings, edge_mode=edge_mode).triangles)
-            edges = runtime.generate_mesh(64, 64, alpha=alpha, settings=settings, stage='edges')
             for algorithm in ('graded_poisson', 'simple_triangles', 'adaptive_quadtree',
                               'triangle_fractal', 'contour_paving'):
                 options = dict(settings, fill_algorithm=algorithm)

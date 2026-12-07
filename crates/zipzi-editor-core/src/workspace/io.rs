@@ -156,7 +156,7 @@ impl LoadCompletion {
                     if job.state != zipzi_runtime::JobState::Succeeded {
                         return None;
                     }
-                    match job.source {
+                    match job.source? {
                         zipzi_sdk::QuerySource::Published(version) => Some(version.session),
                         zipzi_sdk::QuerySource::Draft(source) => Some(source.base.session),
                     }
@@ -378,7 +378,7 @@ impl Editor {
     fn finish_load_job(
         &mut self,
         operation: &LocalIo,
-        source: zipzi_sdk::QuerySource,
+        source: Option<zipzi_sdk::QuerySource>,
         result: std::result::Result<JobValue, zipzi_sdk::Status>,
     ) -> Result<Vec<String>> {
         let id = operation.document;
@@ -398,7 +398,7 @@ impl Editor {
             Ok(value) => value,
             Err(error) => {
                 if !reopening {
-                    let zipzi_sdk::QuerySource::Published(version) = source else {
+                    let Some(zipzi_sdk::QuerySource::Published(version)) = source else {
                         unreachable!("load source")
                     };
                     // A failed provisional load has no view. Remove only its
@@ -777,7 +777,8 @@ impl Editor {
                     .read()
                     .job(self.runtime.client_id(), op.job)
                     .ok()
-                    .map(|job| match job.source {
+                    .and_then(|job| job.source)
+                    .map(|source| match source {
                         zipzi_sdk::QuerySource::Published(version) => version.session,
                         zipzi_sdk::QuerySource::Draft(source) => source.base.session,
                     })

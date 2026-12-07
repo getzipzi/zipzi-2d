@@ -9,12 +9,12 @@ mod geometry;
 mod ribbon;
 mod structured;
 mod triangulate;
-pub use existing::{fill_existing_geometry, remesh_interior};
+use crate::extract_manual_meshing;
+pub use existing::{fill_existing_geometry, fill_existing_geometry_with_control, remesh_interior};
 use geometry::*;
 use std::collections::{BTreeMap, BTreeSet};
 use zipzi_contract::authoring::MeshGeometry;
 use zipzi_core::Vec2;
-use crate::extract_manual_meshing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -187,8 +187,17 @@ pub enum MeshError {
     Options,
     #[error("Mesh generation exceeds its work or vertex limit")]
     Limit,
+    #[error("Mesh generation cancelled")]
+    Cancelled,
     #[error("Mesh generation failed: {0}")]
     Geometry(&'static str),
+}
+fn check_running(keep_running: &impl Fn() -> bool) -> Result<(), MeshError> {
+    if keep_running() {
+        Ok(())
+    } else {
+        Err(MeshError::Cancelled)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MeshGenerationStage {
@@ -319,6 +328,18 @@ pub fn generate_mesh(
     settings: &MeshSettings,
     stage: MeshGenerationStage,
 ) -> Result<GeneratedMesh, MeshError> {
+    generate_mesh_with_control(width, height, alpha, settings, stage, || true)
+}
+
+pub fn generate_mesh_with_control(
+    width: u32,
+    height: u32,
+    alpha: &[u8],
+    settings: &MeshSettings,
+    stage: MeshGenerationStage,
+    keep_running: impl Fn() -> bool,
+) -> Result<GeneratedMesh, MeshError> {
+    check_running(&keep_running)?;
     settings.validate()?;
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 || w.checked_mul(h) != Some(alpha.len()) {
@@ -343,6 +364,7 @@ pub fn generate_mesh(
     let rh = (h as f64 / factor).ceil() as usize;
     let mut reduced = vec![0; rw * rh];
     for y in 0..rh {
+        check_running(&keep_running)?;
         for x in 0..rw {
             let mut peak = 0;
             for sy in (y as f64 * factor).floor() as usize
@@ -377,7 +399,9 @@ pub fn generate_mesh(
             wrap: settings.wrap * unit,
             ..*settings
         },
+        &keep_running,
     )?;
+    check_running(&keep_running)?;
     let raw: Vec<Loops> = raw
         .into_iter()
         .map(|ls| {
@@ -404,6 +428,7 @@ pub fn generate_mesh(
         })
         .collect();
     for i in 0..guides.len() {
+        check_running(&keep_running)?;
         let stations: Loops = guides[i]
             .iter()
             .map(|r| r.iter().step_by(2).copied().collect())
@@ -420,6 +445,7 @@ pub fn generate_mesh(
     let mut components: Vec<Component> = vec![];
     let mut recovered = 0;
     for (i, domain) in raw.iter().enumerate() {
+        check_running(&keep_running)?;
         let neighbors: Loops = raw
             .iter()
             .enumerate()
@@ -552,6 +578,7 @@ pub fn generate_mesh(
             }
             recovery = true;
         }
+        check_running(&keep_running)?;
         let c = built.ok_or(MeshError::Geometry("could not mesh a contour component"))?;
         if recovery {
             recovered += 1
@@ -564,6 +591,7 @@ pub fn generate_mesh(
     let mut inner = vec![];
     let mut fill_ids = vec![];
     for c in components {
+        check_running(&keep_running)?;
         let offset = mesh.points.len();
         let shift = |rows: Vec<Vec<usize>>| {
             rows.into_iter()

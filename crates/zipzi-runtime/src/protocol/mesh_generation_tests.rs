@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Protocol regression cases from the Editor mesh service.
 use super::*;
+use crate::{JobState, JobValue, QuerySource, Runtime};
 use serde_json::json;
 
 fn input(stage: &str) -> Value {
@@ -72,4 +73,98 @@ fn failure_categories_and_minimum_spacing_are_explicit() {
         mesh_failure(MeshError::Geometry("invalid raster contour")).code,
         "MESH_GENERATION_FAILED"
     );
+}
+
+#[test]
+fn detached_jobs_yield_the_host_and_return_the_legacy_geometry() {
+    let mut runtime = Runtime::default();
+    let owner = runtime.register_client().unwrap();
+    let reader = runtime.register_client().unwrap();
+    let session = runtime
+        .create_session(
+            reader,
+            "79000000-0000-4000-8000-000000000001",
+            Default::default(),
+        )
+        .unwrap();
+    let source = QuerySource::Published(runtime.subscribe(reader, session).unwrap().cursor);
+    let edges = generate(input("edges")).unwrap();
+    for request in [
+        input("edges"),
+        input("full"),
+        json!({"width":64,"height":64,"stage":"interior","geometry":edges}),
+    ] {
+        let expected = generate(request.clone()).unwrap();
+        let job = runtime.request_mesh_generation(owner, request).unwrap();
+        assert!(runtime.task_bytes() > 0);
+        let work = runtime.take_work(job).unwrap();
+        assert_eq!(work.source(), None);
+        assert_eq!(runtime.job(owner, job).unwrap().state, JobState::Running);
+        std::thread::scope(|scope| {
+            let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+            let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+            let worker = scope.spawn(move || {
+                entered_tx.send(()).unwrap();
+                if resume_rx.recv().is_err() {
+                    return None;
+                }
+                Some(work.run())
+            });
+            entered_rx.recv().unwrap();
+            assert_eq!(
+                runtime
+                    .query(reader, source, zipzi_contract::kernel_wire::Query::Summary)
+                    .unwrap()["value"]["meshes"],
+                0
+            );
+            resume_tx.send(()).unwrap();
+            runtime.complete(worker.join().unwrap().unwrap()).unwrap();
+        });
+        let Some(Ok(JobValue::MeshGenerated(result))) = &runtime.job(owner, job).unwrap().result
+        else {
+            panic!("expected geometry")
+        };
+        assert_eq!(
+            result.bytes(),
+            serde_json::to_vec(&json!(expected)).unwrap()
+        );
+        assert!(runtime.task_bytes() > 0);
+        let blob = runtime.read_job_blob(owner, job).unwrap();
+        assert!(blob["source"].is_null());
+        let blob = serde_json::from_value(blob["blob"].clone()).unwrap();
+        runtime.release_job(owner, job).unwrap();
+        assert!(runtime.task_bytes() > 0);
+        runtime.release_blob(owner, blob).unwrap();
+        assert_eq!(runtime.task_bytes(), 0);
+    }
+}
+
+#[test]
+fn detached_job_cancellation_and_disconnect_release_storage() {
+    let mut runtime = Runtime::default();
+    let owner = runtime.register_client().unwrap();
+    let job = runtime
+        .request_mesh_generation(owner, input("full"))
+        .unwrap();
+    let work = runtime.take_work(job).unwrap();
+    runtime.cancel_job(owner, job).unwrap();
+    runtime.complete(work.run()).unwrap();
+    assert_eq!(runtime.job(owner, job).unwrap().state, JobState::Cancelled);
+    runtime.release_job(owner, job).unwrap();
+    assert_eq!(runtime.task_bytes(), 0);
+
+    let completed = runtime
+        .request_mesh_generation(owner, input("edges"))
+        .unwrap();
+    let finished = runtime.take_work(completed).unwrap().run();
+    runtime.complete(finished).unwrap();
+    let pending = runtime
+        .request_mesh_generation(owner, input("full"))
+        .unwrap();
+    let work = runtime.take_work(pending).unwrap();
+    runtime.release_client(owner);
+    assert_eq!(runtime.outstanding_job_ids(), [pending]);
+    runtime.complete(work.run()).unwrap();
+    assert!(runtime.outstanding_job_ids().is_empty());
+    assert_eq!(runtime.task_bytes(), 0);
 }

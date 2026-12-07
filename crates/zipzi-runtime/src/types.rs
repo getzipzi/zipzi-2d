@@ -166,6 +166,30 @@ pub enum JobValue {
     Saved(SaveReceipt),
     Read(ReadResult),
     Exported(ExportReceipt),
+    MeshGenerated(MeshGenerationResult),
+}
+
+#[derive(Debug, Clone)]
+pub struct MeshGenerationResult {
+    bytes: Arc<Vec<u8>>,
+    _lease: Arc<TransferReservation>,
+}
+
+impl MeshGenerationResult {
+    pub(crate) fn new(bytes: Vec<u8>, lease: Arc<TransferReservation>) -> Self {
+        Self {
+            bytes: Arc::new(bytes),
+            _lease: lease,
+        }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn blob_parts(&self) -> (Arc<Vec<u8>>, Arc<TransferReservation>) {
+        (self.bytes.clone(), self._lease.clone())
+    }
 }
 /// The accepted reparent candidate and its report share one job and result lease.
 #[derive(Debug, Clone)]
@@ -204,7 +228,7 @@ pub struct ImportReceipt {
 pub struct JobInfo {
     pub id: JobId,
     pub client: ClientId,
-    pub source: QuerySource,
+    pub source: Option<QuerySource>,
     pub state: JobState,
     pub result: Option<Result<JobValue>>,
 }

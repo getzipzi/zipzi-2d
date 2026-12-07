@@ -7,6 +7,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Literal, Self, cast, overload
 import hashlib
+import json
 import math
 import reprlib
 import time
@@ -207,6 +208,20 @@ class Runtime:
             alpha_hex=alpha.hex(),
             geometry=None if geometry is None else geometry.to_wire(),
         )
+        if info is None or "editor_mesh_generate_job" in info.get("capabilities", ()):
+            job = self._call(
+                v.OperationEditorMeshGenerateJob(input=value),
+                lambda id: Job(self, id, _identity),
+            )
+            with job:
+                job.wait()
+                with job.blob() as blob:
+                    chunk = 1 << 20
+                    payload = b"".join(
+                        blob.read(offset, min(chunk, blob.length - offset))
+                        for offset in range(0, blob.length, chunk)
+                    )
+                return v.MeshGeometry.from_wire(json.loads(payload))
         return self._call(
             v.OperationEditorMeshGenerate(input=value), v.MeshGeometry.from_wire
         )

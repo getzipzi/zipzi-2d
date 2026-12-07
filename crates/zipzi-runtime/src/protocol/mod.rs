@@ -2,7 +2,7 @@
 mod project_queue;
 pub use project_queue::ProjectOpenQueue;
 mod binary;
-mod mesh_generation;
+pub(crate) mod mesh_generation;
 mod values;
 use crate::*;
 pub use binary::{BinaryReply, BinarySlice};
@@ -189,6 +189,7 @@ impl Protocol {
             "fk_pose_keys",
             "editor_sdk_authoring",
             "editor_mesh_generate",
+            "editor_mesh_generate_job",
             "sourced_queries",
             "isolated_drafts",
             "sessions",
@@ -593,6 +594,7 @@ impl Protocol {
                 Value::Null
             }
             EditorMeshGenerate { input } => json!(mesh_generation::generate(input)?),
+            EditorMeshGenerateJob { input } => json!(rt.request_mesh_generation(client, input)?),
             OpenProjects { paths } => {
                 self.project_queue
                     .as_ref()

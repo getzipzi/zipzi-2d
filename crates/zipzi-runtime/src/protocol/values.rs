@@ -60,6 +60,7 @@ pub(super) fn job(info: &JobInfo) -> Value {
                 "published":p.published,"durable":p.durable,"warnings":p.warnings}),
             JobValue::Exported(p) => json!({"kind":"exported","receipt":p}),
             JobValue::Read(p) => json!({"kind":"read","source":p.source,"length":p.bytes().len()}),
+            JobValue::MeshGenerated(p) => json!({"kind":"mesh_generated","length":p.bytes().len()}),
         })
     });
     json!({"id":info.id,"source":info.source,"state":info.state,"result":result})

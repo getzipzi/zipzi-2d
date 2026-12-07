@@ -821,7 +821,7 @@ fn corner_touching_holes_preserve_raster_centers_and_generate_all_fills() {
                 && !((8. ..13.).contains(&x) && (8. ..13.).contains(&y))
         });
         let settings = MeshSettings::default();
-        let domains = contour::domains(size, size, &alpha, &settings).unwrap();
+        let domains = contour::domains(size, size, &alpha, &settings, &|| true).unwrap();
         assert_eq!(domains.len(), 1);
         assert_eq!(domains[0].len(), 3, "both transparent holes must survive");
         for y in 0..size {

@@ -443,6 +443,13 @@ class OperationEditorMeshGenerate(Operation):
     input: object
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class OperationEditorMeshGenerateJob(Operation):
+    """Start detached mesh generation owned by this client, even without an open session.
+    """
+    _variant = 'editor_mesh_generate_job'
+    input: object
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class OperationOpenProjects(Operation):
     """OpenProjects variant of Operation.
     """
@@ -670,11 +677,12 @@ __all__ = [
     'OperationUndo', 'OperationRedo', 'OperationOpen', 'OperationImport',
     'OperationSave', 'OperationSaveAs', 'OperationJob', 'OperationCancelJob',
     'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
-    'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationOpenProjects', 'OperationShowWindow',
-    'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
-    'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents',
-    'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences',
-    'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings',
-    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
+    'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects',
+    'OperationShowWindow', 'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities',
+    'QuerySummary', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
+    'QueryMeshPlacement', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
+    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
+    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
+    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
+    'QueryCollection',
 ]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // PSD2Live AlphaEdgePreprocessor, MeshWrap and AdaptiveMeshGenerator contour port.
 use super::geometry::*;
-use super::{MeshError, MeshSettings};
+use super::{check_running, MeshError, MeshSettings};
 use geo::{Area, Coord, Polygon, Rect, Simplify, unary_union};
 use std::collections::BTreeMap;
 
@@ -10,11 +10,13 @@ pub(super) fn domains(
     height: usize,
     alpha: &[u8],
     s: &MeshSettings,
+    keep_running: &impl Fn() -> bool,
 ) -> Result<Vec<Loops>, MeshError> {
     let threshold = s.alpha_threshold.max(1);
     let mut horizontal = vec![0u8; alpha.len()];
     let mut blur = horizontal.clone();
     for y in 0..height {
+        check_running(keep_running)?;
         for x in 0..width {
             let at = |x| alpha[y * width + x] as u32;
             horizontal[y * width + x] =
@@ -24,6 +26,7 @@ pub(super) fn domains(
     let mut hist = [0usize; 256];
     let mut count = 0;
     for y in 0..height {
+        check_running(keep_running)?;
         for x in 0..width {
             let at = |y| horizontal[y * width + x] as u32;
             let v =
@@ -62,6 +65,7 @@ pub(super) fn domains(
     let mut active = BTreeMap::new();
     let mut rects = vec![];
     for y in 0..=height {
+        check_running(keep_running)?;
         let mut next = BTreeMap::new();
         if y < height {
             let mut x = 0;
@@ -110,6 +114,7 @@ pub(super) fn domains(
     let minimum = 6_f64.max(24_f64.min(largest * 0.0002));
     let mut result = vec![];
     for p in &polygons.0 {
+        check_running(keep_running)?;
         if p.unsigned_area() < minimum && p.unsigned_area() < largest {
             continue;
         }

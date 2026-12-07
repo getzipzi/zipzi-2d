@@ -243,10 +243,10 @@ impl Runtime {
         target.client(target_client)?;
         if entry.users.len() != 1
             || self.drafts.values().any(|d| d.source.base.session == key)
-            || self
-                .jobs
-                .values()
-                .any(|j| j.info.source.session() == key && !j.info.state.is_terminal())
+            || self.jobs.values().any(|j| {
+                j.info.source.is_some_and(|source| source.session() == key)
+                    && !j.info.state.is_terminal()
+            })
         {
             return Err(error(
                 "SESSION_BUSY",

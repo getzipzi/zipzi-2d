@@ -199,26 +199,28 @@ impl Runtime {
             .result
             .clone()
             .ok_or_else(|| error("JOB_BUSY", "Job is outstanding"))??;
-        let JobValue::Read(read) = result else {
-            return Err(error("INVALID_JOB_RESULT", "Job has no byte result"));
+        let (source, (data, lease)) = match result {
+            JobValue::Read(read) => (Some(read.source), read.blob_parts()),
+            JobValue::MeshGenerated(mesh) => (None, mesh.blob_parts()),
+            _ => return Err(error("INVALID_JOB_RESULT", "Job has no byte result")),
         };
         // Read results are immutable and already leased. A Blob owns another
         // handle to that same allocation, rather than copying every full sample
         // or observation result onto the owner thread. Chunk recovery still
         // retains only bounded copies through read_blob_range().
-        self.admit_blob(client, read.bytes().len())?;
-        let (data, lease) = read.blob_parts();
+        let length = data.len();
+        self.admit_blob(client, length)?;
         let blob = BlobId::new();
         self.blobs.insert(
             blob,
             BlobEntry {
                 owner: client,
-                length: read.bytes().len(),
+                length,
                 data,
                 lease,
                 sealed: true,
             },
         );
-        Ok(serde_json::json!({"source":read.source,"blob":blob,"length":read.bytes().len()}))
+        Ok(serde_json::json!({"source":source,"blob":blob,"length":length}))
     }
 }

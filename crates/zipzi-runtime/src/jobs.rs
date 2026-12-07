@@ -93,6 +93,10 @@ pub(crate) enum Task {
         format: zipzi_project::TransferFormat,
         allow_loss: bool,
     },
+    MeshGenerate {
+        input: crate::protocol::mesh_generation::Input,
+        max_bytes: usize,
+    },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TaskKind {
@@ -103,6 +107,7 @@ pub(crate) enum TaskKind {
     Import,
     Save,
     Export,
+    MeshGenerate,
 }
 impl Task {
     pub(crate) fn kind(&self) -> TaskKind {
@@ -114,6 +119,7 @@ impl Task {
             Self::Import { .. } => TaskKind::Import,
             Self::Save(_) => TaskKind::Save,
             Self::Export { .. } => TaskKind::Export,
+            Self::MeshGenerate { .. } => TaskKind::MeshGenerate,
         }
     }
 }
@@ -121,11 +127,11 @@ impl Task {
 pub(crate) struct Identity {
     pub job: JobId,
     pub client: ClientId,
-    pub source: QuerySource,
+    pub source: Option<QuerySource>,
 }
 impl Identity {
     pub fn base(self) -> Version {
-        match self.source {
+        match self.source.expect("session-backed job") {
             QuerySource::Published(v) => v,
             QuerySource::Draft(d) => d.base,
         }
@@ -159,6 +165,7 @@ pub(crate) enum Output {
     Import(crate::runtime::imports::PreparedImport),
     Save(CompletedSave),
     Export(ExportReceipt),
+    MeshGenerated(MeshGenerationResult),
 }
 /// Accepted work must deliver a completion even after client detachment. In
 /// particular, an externally published save always needs metadata installation.
@@ -205,11 +212,11 @@ impl Work {
     pub fn job_id(&self) -> JobId {
         self.identity.job
     }
-    pub fn source(&self) -> QuerySource {
+    pub fn source(&self) -> Option<QuerySource> {
         self.identity.source
     }
-    pub fn session_key(&self) -> SessionKey {
-        self.identity.base().session
+    pub fn session_key(&self) -> Option<SessionKey> {
+        self.identity.source.map(|_| self.identity.base().session)
     }
     /// Converts unwinding task failures to terminal results. Dropping a candidate
     /// or decoder never affects the resident Session/history.
@@ -225,7 +232,7 @@ impl Work {
             cancel.check()?;
             match task {
                 Task::Batch { mut draft, run } => {
-                    let QuerySource::Draft(source) = identity.source else {
+                    let Some(QuerySource::Draft(source)) = identity.source else {
                         unreachable!()
                     };
                     let report = draft.batch(source, |commands| match run {
@@ -260,7 +267,7 @@ impl Work {
                     Ok(Output::Draft { draft, reparent })
                 }
                 Task::Publish { draft, description } => {
-                    if identity.source != QuerySource::Draft(draft.source()) {
+                    if identity.source != Some(QuerySource::Draft(draft.source())) {
                         return Err(error("STALE_SOURCE", "Commit source changed"));
                     }
                     let prepared = draft.prepare(description)?;
@@ -281,7 +288,7 @@ impl Work {
                         ));
                     }
                     Ok(Output::Read(ReadResult::new(
-                        identity.source,
+                        identity.source.expect("session-backed read"),
                         bytes,
                         result_lease,
                     )))
@@ -314,7 +321,7 @@ impl Work {
                             ));
                         }
                         Ok(Output::Read(ReadResult::new(
-                            identity.source,
+                            identity.source.expect("session-backed read"),
                             bytes,
                             result_lease,
                         )))
@@ -351,13 +358,32 @@ impl Work {
                         &zipzi_project::TransferPublishOptions { allow_loss },
                     )?;
                     Ok(Output::Export(ExportReceipt {
-                        source: identity.source,
+                        source: identity.source.expect("session-backed export"),
                         path,
                         published: true,
                         durable: receipt.durable(),
                         warnings: receipt.warnings,
                         notices: receipt.notices,
                     }))
+                }
+                Task::MeshGenerate { input, max_bytes } => {
+                    let geometry = input.run(|| !cancel.is_cancelled())?;
+                    cancel.check()?;
+                    // The legacy operation serializes through Value, expanding each f32
+                    // into its exact f64 representation before encoding the wire bytes.
+                    let bytes = serde_json::to_vec(&serde_json::json!(geometry))
+                        .map_err(|e| error("MESH_GENERATION_FAILED", &e.to_string()))?;
+                    if bytes.capacity() > max_bytes {
+                        return Err(error(
+                            "RESOURCE_LIMIT",
+                            "Mesh result exceeds its admitted bound",
+                        ));
+                    }
+                    result_lease.ensure_at_least(bytes.capacity())?;
+                    Ok(Output::MeshGenerated(MeshGenerationResult::new(
+                        bytes,
+                        result_lease,
+                    )))
                 }
                 // No cancellation check after write: a success means externally published.
                 Task::Save(prepared) => prepared.write(|| !cancel.is_cancelled()).map(Output::Save),

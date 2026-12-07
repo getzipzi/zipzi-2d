@@ -514,11 +514,12 @@ impl Runtime {
     fn enqueue(
         &mut self,
         client: ClientId,
-        source: QuerySource,
+        source: impl Into<Option<QuerySource>>,
         task: Task,
         leases: Leases,
         target: Option<PathBuf>,
     ) -> JobId {
+        let source = source.into();
         let id = JobId::new();
         let cancel = Cancellation::default();
         let kind = task.kind();
@@ -553,6 +554,28 @@ impl Runtime {
             result_lease: leases.1,
         }));
         id
+    }
+    pub fn request_mesh_generation(
+        &mut self,
+        client: ClientId,
+        input: serde_json::Value,
+    ) -> Result<JobId> {
+        self.client(client)?;
+        let input = crate::protocol::mesh_generation::admit(input)?;
+        let leases = self.admit_job(TaskBudget {
+            workspace_bytes: input.workspace_bytes(),
+            result_bytes: 0,
+        })?;
+        Ok(self.enqueue(
+            client,
+            None,
+            Task::MeshGenerate {
+                input,
+                max_bytes: self.limits.result_bytes,
+            },
+            leases,
+            None,
+        ))
     }
     pub fn request_batch(
         &mut self,
@@ -739,7 +762,9 @@ impl Runtime {
         // Do not let an entered mutation finish during external publication.
         if self.jobs.values().any(|j| {
             !j.info.state.is_terminal()
-                && j.info.source.session() == expected.session
+                && j.info
+                    .source
+                    .is_some_and(|source| source.session() == expected.session)
                 && j.kind != TaskKind::Read
         }) {
             return Err(error("PROJECT_BUSY", "Mutation work is outstanding"));
@@ -856,11 +881,12 @@ impl Runtime {
         if entry.users.len() > 1 {
             return Err(error("SESSION_IN_USE", "Other clients are attached"));
         }
-        if self
-            .jobs
-            .values()
-            .any(|j| !j.info.state.is_terminal() && j.info.source.session() == session)
-        {
+        if self.jobs.values().any(|j| {
+            !j.info.state.is_terminal()
+                && j.info
+                    .source
+                    .is_some_and(|source| source.session() == session)
+        }) {
             return Err(error("SESSION_BUSY", "Jobs are outstanding"));
         }
         if entry.sdk.is_dirty() && !discard_unsaved {
@@ -906,8 +932,10 @@ impl Runtime {
             return Ok(());
         }
         let outcome = self.install(identity, &entry, completion.outcome);
-        self.record_publications(identity.base().session, identity.client);
-        if let QuerySource::Draft(source) = identity.source {
+        if let Some(source) = identity.source {
+            self.record_publications(source.session(), identity.client);
+        }
+        if let Some(QuerySource::Draft(source)) = identity.source {
             if self
                 .drafts
                 .get(&source.draft)
@@ -944,6 +972,11 @@ impl Runtime {
         outcome: Result<Output>,
     ) -> Result<JobValue> {
         let output = outcome?;
+        if let Output::MeshGenerated(mesh) = output {
+            entry.cancel.check()?;
+            self.client(identity.client)?;
+            return Ok(JobValue::MeshGenerated(mesh));
+        }
         let session = identity.base().session;
         if let Output::Save(completed) = output {
             // Work/Completion fields are private; this receipt is tied to the
@@ -969,7 +1002,7 @@ impl Runtime {
         self.source(identity.client, identity.base())?;
         match output {
             Output::Draft { draft, reparent } => {
-                let QuerySource::Draft(source) = identity.source else {
+                let Some(QuerySource::Draft(source)) = identity.source else {
                     unreachable!()
                 };
                 let expected = self.draft(identity.client, source.draft)?;
@@ -991,7 +1024,7 @@ impl Runtime {
                 Ok(reparent.map_or(JobValue::DraftUpdated(source), JobValue::Reparented))
             }
             Output::Publish(prepared) => {
-                if identity.source != QuerySource::Draft(prepared.source()) {
+                if identity.source != Some(QuerySource::Draft(prepared.source())) {
                     return Err(error("STALE_SOURCE", "Prepared source is stale"));
                 }
                 self.sessions
@@ -1029,7 +1062,11 @@ impl Runtime {
                     name: prepared.name,
                 }))
             }
-            Output::Read(_) | Output::Save(_) | Output::Export(_) | Output::Yield(_) => {
+            Output::Read(_)
+            | Output::Save(_)
+            | Output::Export(_)
+            | Output::MeshGenerated(_)
+            | Output::Yield(_) => {
                 unreachable!()
             }
         }

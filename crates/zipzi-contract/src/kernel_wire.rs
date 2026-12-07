@@ -393,6 +393,10 @@ pub enum Operation {
     EditorMeshGenerate {
         input: serde_json::Value,
     },
+    /// Start detached mesh generation owned by this client, even without an open session.
+    EditorMeshGenerateJob {
+        input: serde_json::Value,
+    },
     OpenProjects {
         paths: Vec<std::path::PathBuf>,
     },

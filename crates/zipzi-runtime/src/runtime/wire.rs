@@ -62,7 +62,9 @@ impl Runtime {
             .retain(|_, d| !(d.owner == client && d.source.base.session == session));
         for j in self.jobs.values_mut().filter(|j| {
             j.info.client == client
-                && j.info.source.session() == session
+                && j.info
+                    .source
+                    .is_some_and(|source| source.session() == session)
                 && !j.info.state.is_terminal()
         }) {
             j.cancel.cancel();
