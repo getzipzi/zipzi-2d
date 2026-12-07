@@ -46,13 +46,13 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 ### 让文件导入和 Draft 导入共用格式转换流程
 
-文件导入从路径创建新工程，Draft 导入把内容追加到已有 Part。两者本应分别负责找文件、检查编辑锁和提交事务。然而，Project 和 SDK 还分别决定何时将预乘 Alpha 像素转换为非预乘 RGBA、把转换后的图像登记为哪个资产、再用哪组资产解析图集区域。Spine 已经统一了解析器、透明度规则和骨架构造。中间这段把格式结果落到 Zipzi 资源与文档的流程仍有两个实现。[Project 文件入口](../../crates/zipzi-project/src/spine.rs#L150) · [SDK Draft 入口](../../crates/zipzi-sdk/src/authoring/commands/resources.rs#L70) · [Spine 图集规则](../../crates/zipzi-spine/src/atlas.rs#L31)
+文件导入和 SDK Draft 导入共用 Project 的 Spine 图集资源转换。流程根据 Spine 的页标记和版本规则转换预乘 Alpha，登记图像资产，再解析图集区域。文件入口逐页读取图像并登记到新工程。Draft 入口在一次导入中为同一源资源复用转换后的资产，保留场景中已有网格使用的原图。[Project 图集转换](../../crates/zipzi-project/src/spine.rs) · [SDK Draft 入口](../../crates/zipzi-sdk/src/authoring/commands/resources.rs#L70) · [Spine 图集规则](../../crates/zipzi-spine/src/atlas.rs#L31)
 
-提交 `dd9e1d94` 调整了没有显式透明度标记的图集页。除了 Spine 本身，Project 的文件入口和 SDK 的编辑命令都要跟进。新工程可以直接登记转换后的图片，已有工程里的原图可能被其他网格共用，必须保留原资产。值得共享的是页解释、转换和区域映射的顺序，以及它们之间传递的数据。资产的来源和归属应显式传入。[新工程用例](../../crates/zipzi-project/tests/spine_workflows.rs#L85) · [已有工程共享原图用例](../../crates/zipzi-sdk/tests/spine_fk.rs#L313)
+文件发现、受管导出包回读和裁图仍由文件入口处理。Draft 检查编辑锁，并在骨架导入成功后将新增图像纳入候选资源。失败的批次由 SDK 会话丢弃，Undo 一次恢复导入前的模型和资源。[文件导入](../../crates/zipzi-project/src/spine.rs) · [Draft 资源安装](../../crates/zipzi-sdk/src/authoring/commands/resources.rs#L79)
 
-**首批只收拢 Spine 图集导入。** 可以先放在现有 Project 的 Spine 模块，它已经能同时使用格式解析器和图像资源，SDK 也已有到 Project 的依赖。让文件入口提供读出的图像，Draft 提供已有资产及其图像。共同流程产出页到目标资产的映射和待加入的资源，再调用已有的区域解析。文件发现、受管导出包的回读和可选裁图仍属于文件导入，锁检查、出错时中止批次仍由 Draft 处理，最终发布归 SDK 会话。验收用同一份骨架、图集和像素分别走两个入口，对照有标记和无标记页的有效像素及 UV，同时检查已有工程的共享原图，以及失败后正式快照和历史是否保持原状。今后改页解释规则，应能在一处完成，两个入口各自的事务测试继续通过。[Project 对裁图与回读的处理](../../crates/zipzi-project/src/spine.rs#L184) · [Draft 的资源登记](../../crates/zipzi-sdk/src/authoring/commands/resources.rs#L122)
+**验收覆盖。** 同一份骨架、图集和像素分别经两个入口导入，对照 Spine 4.2 和 4.3 的显式标记、未标记页、像素及 UV。还覆盖共享原图、重复页资源、图集区域越界时的失败回滚和 Undo。[跨入口对照](../../crates/zipzi-sdk/tests/spine_fk.rs#L313) · [文件导入、裁图与保存重开](../../crates/zipzi-project/tests/spine_workflows.rs)
 
-表情场景更换内存表示时引入公开载荷转换。Spine 图集共用流程可独立实施。
+表情场景更换内存表示时引入公开载荷转换。
 
 ## 文档模型内部的重构
 

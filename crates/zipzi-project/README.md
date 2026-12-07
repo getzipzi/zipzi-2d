@@ -21,6 +21,10 @@ a layered raster snapshot of the default parameter pose from captured resources,
 using the document export bounds and atomic file replacement. Project no longer contains
 DocumentSession or DocumentStore; the caller decides when to publish an import.
 
+File imports and SDK drafts share Spine atlas page conversion and region
+resolution. A Draft reuses one converted image asset per premultiplied source
+resource and retains the original for meshes that already use it.
+
 Model3 import keeps diagnostics for sidecar IDs absent from the MOC. A loaded
 sidecar with a virtual parameter or Part ID counts as a complete resource.
 Runtime packages preserve those IDs in expression and motion tracks and in CDI

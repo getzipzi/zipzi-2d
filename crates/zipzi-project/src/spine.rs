@@ -1,15 +1,147 @@
 //! Project resource adapter and public Spine import APIs.
-use crate::{ImportedProject, ProjectImporter, ResourceView};
+use crate::{ImageResource, ImportedProject, ProjectImporter, ResourceView};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
 use zipzi_core::{
-    state::{AssetContent, AssetRecord, DocumentBuilder, DocumentState, OwnedDocument},
+    state::{
+        AssetContent, AssetRecord, DocumentBuilder, DocumentState, OwnedDocument, ResourceKey,
+    },
     Part, Status,
 };
 pub use zipzi_spine::*;
+
+enum PageImage {
+    File {
+        image: ImageResource,
+        premultiplied: bool,
+    },
+    ExistingPremultiplied(ImageResource),
+}
+
+/// Texture bindings for skeleton import and the new image resources they reference.
+pub struct SpineImportTextures {
+    pub regions: HashMap<String, ResolvedRegion>,
+    pub images: Vec<ImageResource>,
+}
+
+struct ImportPages<'a> {
+    assets: Cow<'a, HashMap<String, String>>,
+    converted: HashMap<ResourceKey, String>,
+    images: Vec<ImageResource>,
+}
+
+impl<'a> ImportPages<'a> {
+    fn new(assets: Cow<'a, HashMap<String, String>>) -> Self {
+        Self {
+            assets,
+            converted: HashMap::new(),
+            images: Vec::new(),
+        }
+    }
+
+    fn register(
+        &mut self,
+        draft: &mut DocumentBuilder,
+        name: &str,
+        source: PageImage,
+    ) -> Result<(), Status> {
+        let (image, premultiplied, reuse_key) = match source {
+            PageImage::File {
+                image,
+                premultiplied,
+            } => (image, premultiplied, None),
+            PageImage::ExistingPremultiplied(image) => {
+                let key = image.key();
+                (image, true, Some(key))
+            }
+        };
+        if let Some(id) = reuse_key.and_then(|key| self.converted.get(&key)) {
+            self.assets.to_mut().insert(name.to_owned(), id.clone());
+            return Ok(());
+        }
+
+        let image = if premultiplied {
+            image.unpremultiply()?
+        } else {
+            image
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        draft.create_asset(AssetRecord {
+            id: id.clone(),
+            name: name.to_owned(),
+            content: AssetContent::Image {
+                resource: image.key(),
+                width: image.width(),
+                height: image.height(),
+            },
+        })?;
+        if let Some(key) = reuse_key {
+            self.converted.insert(key, id.clone());
+        }
+        self.assets.to_mut().insert(name.to_owned(), id);
+        self.images.push(image);
+        Ok(())
+    }
+
+    fn resolve(
+        self,
+        draft: &DocumentBuilder,
+        atlas: Option<&str>,
+    ) -> Result<SpineImportTextures, Status> {
+        let regions = if let Some(atlas) = atlas {
+            resolve_atlas_regions(draft, atlas, &self.assets)?
+        } else {
+            self.assets
+                .into_owned()
+                .into_iter()
+                .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
+                .collect()
+        };
+        Ok(SpineImportTextures {
+            regions,
+            images: self.images,
+        })
+    }
+}
+
+/// Bind atlas pages backed by existing assets. Adds one straight-alpha asset
+/// to the draft for each premultiplied resource. Install the returned images
+/// with the draft when the skeleton import succeeds.
+pub fn prepare_existing_atlas(
+    draft: &mut DocumentBuilder,
+    resources: &ResourceView,
+    skeleton: &[u8],
+    atlas: &str,
+    pages: &HashMap<String, String>,
+) -> Result<SpineImportTextures, Status> {
+    let mut prepared = ImportPages::new(Cow::Borrowed(pages));
+    for (name, premultiplied) in atlas_pages(atlas, skeleton, UnmarkedAtlasAlpha::default())? {
+        if !premultiplied {
+            continue;
+        }
+        let asset = pages
+            .get(name)
+            .and_then(|id| draft.asset(id))
+            .ok_or_else(|| {
+                Status::error("INVALID_SPINE", format!("Unresolved atlas page {name}"))
+            })?;
+        let AssetContent::Image { resource, .. } = asset.content else {
+            return Err(Status::error(
+                "INVALID_SPINE",
+                format!("Atlas page {name} requires an image"),
+            ));
+        };
+        let image = resources
+            .image(resource)
+            .ok_or_else(|| Status::error("MISSING_RESOURCE", name))?;
+        prepared.register(draft, name, PageImage::ExistingPremultiplied(image.clone()))?;
+    }
+    prepared.resolve(draft, Some(atlas))
+}
 
 pub(crate) fn is_spine_report(report: &serde_json::Value) -> bool {
     matches!(report["format"].as_str(), Some("spine-4.2" | "spine-4.3"))
@@ -136,7 +268,7 @@ impl ProjectImporter {
         let source = SpineSource::open_with_atlas_alpha(path, unmarked_alpha)?;
         let uid = || uuid::Uuid::new_v4().to_string();
         let part = uid();
-        let mut input = OwnedDocument {
+        let input = OwnedDocument {
             id: uid(),
             parts: vec![Part {
                 id: part.clone(),
@@ -146,46 +278,34 @@ impl ProjectImporter {
             }],
             ..Default::default()
         };
-        let mut images = Vec::new();
+        let mut draft = DocumentState::from_owned(input)?.builder();
         let mut paths = Vec::new();
-        let mut pages = HashMap::new();
+        let mut pages = ImportPages::new(Cow::Owned(HashMap::new()));
         for (name, path) in source.pages {
             let image = self.resources.import_image(&path)?;
-            let image = if source.premultiplied_pages.contains(&name) {
-                image.unpremultiply()?
-            } else {
-                image
-            };
-            let id = uid();
-            pages.insert(name.clone(), id.clone());
-            input.assets.push(AssetRecord {
-                id,
-                name,
-                content: AssetContent::Image {
-                    resource: image.key(),
-                    width: image.width(),
-                    height: image.height(),
+            pages.register(
+                &mut draft,
+                &name,
+                PageImage::File {
+                    image,
+                    premultiplied: source.premultiplied_pages.contains(&name),
                 },
-            });
-            images.push(image);
+            )?;
             paths.push(path);
         }
-        let mut draft = DocumentState::from_owned(input)?.builder();
-        let regions = if let Some((path, atlas)) = source.atlas {
+        let textures = pages.resolve(
+            &draft,
+            source.atlas.as_ref().map(|(_, atlas)| atlas.as_str()),
+        )?;
+        if let Some((path, _)) = source.atlas {
             paths.push(path);
-            resolve_atlas_regions(&draft, &atlas, &pages)?
-        } else {
-            pages
-                .into_iter()
-                .map(|(name, asset)| (name, ResolvedRegion::whole_image(asset)))
-                .collect()
-        };
+        }
         let mut packed: HashMap<String, HashSet<Option<usize>>> = HashMap::new();
         import_animation_with_region_visitor(
             &mut draft,
             part.into(),
             &source.data,
-            &regions,
+            &textures.regions,
             merge_single_mesh_slots,
             |mesh, frame, region| {
                 if region.needs_extraction() {
@@ -200,7 +320,7 @@ impl ProjectImporter {
         )?);
         paths.insert(0, source.skeleton_path);
         let document = draft.freeze()?.state;
-        let resources = ResourceView::default().with_images(images);
+        let resources = ResourceView::default().with_images(textures.images);
         let (document, resources) = if packed.is_empty() {
             let resources = resources.for_state(&document)?;
             (document, resources)

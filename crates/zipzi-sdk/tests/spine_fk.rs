@@ -310,46 +310,150 @@ struct ReferenceFrame {
 }
 
 #[test]
-fn pma_page_import_keeps_the_shared_source_asset_and_straight_page_intact() {
-    let mut session = session();
-    let mut draft = session.begin_draft();
-    let raw = ResourceStore::default()
-        .prepare_rgba(1, 1, vec![128, 32, 0, 128].into())
-        .unwrap();
-    let json = json!({"skeleton":{"spine":"4.3"},"bones":[{"name":"root"}],
-        "slots":[{"name":"body","bone":"root","attachment":"red"}],
-        "skins":[{"name":"default","attachments":{"body":{"red":{"width":1,"height":1},"blue":{"width":1,"height":1}}}}]});
-    let atlas = "a.png\npma:true\nred\nbounds:0,0,1,1\n\nb.png\npma:false\nblue\nbounds:0,0,1,1";
-    draft
-        .batch(draft.source(), |c| {
-            c.replace_image(&id(4), raw)?;
-            c.import_spine(
-                id(2).into(),
-                json.to_string(),
-                atlas,
-                &HashMap::from([("a.png".into(), id(4)), ("b.png".into(), id(4))]),
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    session
-        .publish(draft.prepare("Import mixed atlas").unwrap())
-        .unwrap();
-    let snapshot = session.snapshot();
-    let doc = snapshot.document();
-    assert_eq!(doc.asset_order().len(), 2);
-    for a in doc.rig().unwrap().members() {
-        let mesh = doc.mesh(a.mesh_id().unwrap()).unwrap();
-        let asset = doc.asset(mesh.texture_asset_id.as_str()).unwrap();
-        let pixels = snapshot.resources().read_texture(asset).unwrap().rgba;
-        if a.name() == "red" {
-            assert_ne!(asset.id, id(4));
-            assert_eq!(*pixels, [255, 64, 0, 128]);
-        } else {
-            assert_eq!(asset.id, id(4));
-            assert_eq!(*pixels, [128, 32, 0, 128]);
-        }
+fn file_and_draft_atlas_import_agree_on_pixels_uvs_and_alpha_defaults(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use zipzi_core::{state::DocumentState, Mesh};
+    use zipzi_project::ProjectImporter;
+
+    fn attachment<'a>(doc: &'a DocumentState, name: &str) -> &'a Mesh {
+        let member = doc
+            .rig()
+            .unwrap()
+            .members()
+            .find(|member| member.name() == name)
+            .unwrap();
+        doc.mesh(member.mesh_id().unwrap()).unwrap()
     }
+
+    let dir = tempfile::tempdir()?;
+    let importer = ProjectImporter::default();
+    let original = [128, 32, 0, 128];
+    let straightened = [255, 64, 0, 128];
+    let raw = importer
+        .resources
+        .prepare_rgba(2, 2, original.repeat(4).into())?;
+    let png = raw.read_asset()?.bytes;
+    let original_id = id(4);
+    let mut pages = HashMap::new();
+    for page in ["pma.png", "straight.png", "unmarked.png", "alias.png"] {
+        fs::write(dir.path().join(page), &png)?;
+        pages.insert(page.into(), original_id.clone());
+    }
+    let atlas = concat!(
+        "pma.png\nsize:2,2\npma:true\nred\nbounds:0,0,2,2\n\n",
+        "straight.png\nsize:2,2\npma:false\nblue\nbounds:0,0,2,2\n\n",
+        "unmarked.png\nsize:2,2\nplain\nbounds:0,0,2,2\n\n",
+        "alias.png\nsize:2,2\npma:true\nalias\nbounds:0,0,2,2",
+    );
+    let bad_atlas = atlas.replace("alias\nbounds:0,0,2,2", "alias\nbounds:1,0,2,2");
+    let atlas_path = dir.path().join("actor.atlas");
+    let skeleton_path = dir.path().join("actor.json");
+    for (version, unmarked_pma) in [("4.2.0", true), ("4.3.0", false)] {
+        let source = json!({
+            "skeleton":{"spine":version}, "bones":[{"name":"root"}],
+            "slots":[{"name":"body","bone":"root","attachment":"red"}],
+            "skins":[{"name":"default","attachments":{"body":{
+                "red":{"width":2,"height":2}, "blue":{"width":2,"height":2},
+                "plain":{"width":2,"height":2}, "alias":{"width":2,"height":2}
+            }}}]
+        })
+        .to_string();
+        fs::write(&skeleton_path, &source)?;
+        fs::write(&atlas_path, &bad_atlas)?;
+        let file_error = importer.import_spine(&skeleton_path).unwrap_err();
+        assert_eq!(file_error.code, "INVALID_SPINE");
+        assert!(file_error.message.contains("region exceeds atlas page"));
+
+        let mut sdk = session();
+        let mut seed = sdk.begin_draft();
+        seed.batch(seed.source(), |edit| {
+            edit.replace_image(&original_id, raw.clone())
+        })?;
+        sdk.publish(seed.prepare("Source image")?)?;
+        let baseline = sdk.snapshot().clone();
+        let history = sdk.history_state();
+        let mut rejected = sdk.begin_draft();
+        let error = rejected
+            .batch(rejected.source(), |edit| {
+                edit.import_spine(id(2).into(), &source, &bad_atlas, &pages)
+            })
+            .unwrap_err();
+        assert_eq!(error, file_error);
+        assert!(rejected.prepare("Rejected import").is_err());
+        assert_eq!(sdk.snapshot().content_id(), baseline.content_id());
+        assert_eq!(sdk.history_state(), history);
+
+        fs::write(&atlas_path, atlas)?;
+        let file = importer.import_spine(&skeleton_path)?;
+        let mut draft = sdk.begin_draft();
+        draft.batch(draft.source(), |edit| {
+            edit.import_spine(id(2).into(), &source, atlas, &pages)
+        })?;
+        sdk.publish(draft.prepare("Import atlas")?)?;
+        assert_eq!(sdk.history_state().undo_steps, history.undo_steps + 1);
+        let snapshot = sdk.snapshot();
+        let doc = snapshot.document();
+        assert_eq!(doc.asset_order().len(), 2);
+        assert_eq!(snapshot.resources().len(), 2);
+        assert_eq!(file.document.asset_order().len(), 4);
+        let original_asset = doc.asset(&original_id).unwrap();
+        assert_eq!(
+            doc.mesh(&id(3)).unwrap().texture_asset_id.as_str(),
+            original_id.as_str()
+        );
+        assert_eq!(
+            original_asset,
+            baseline.document().asset(&original_id).unwrap()
+        );
+        assert_eq!(
+            &*snapshot.resources().read_texture(original_asset)?.rgba,
+            &original.repeat(4)
+        );
+
+        let converted_id = attachment(doc, "red").texture_asset_id.as_str();
+        assert_ne!(converted_id, original_id.as_str());
+        for (name, pma) in [
+            ("red", true),
+            ("blue", false),
+            ("plain", unmarked_pma),
+            ("alias", true),
+        ] {
+            let in_file = attachment(&file.document, name);
+            let in_draft = attachment(doc, name);
+            assert_eq!(in_file.uvs, in_draft.uvs, "{version} {name}");
+            let asset_id = in_draft.texture_asset_id.as_str();
+            assert_eq!(
+                asset_id,
+                if pma {
+                    converted_id
+                } else {
+                    original_id.as_str()
+                }
+            );
+            let file_asset = file
+                .document
+                .asset(in_file.texture_asset_id.as_str())
+                .unwrap();
+            let pixels = snapshot
+                .resources()
+                .read_texture(doc.asset(asset_id).unwrap())?
+                .rgba;
+            let expected = if pma { straightened } else { original };
+            assert_eq!(
+                pixels,
+                file.resources.read_texture(file_asset)?.rgba,
+                "{version} {name}"
+            );
+            assert!(
+                pixels.chunks_exact(4).all(|pixel| pixel == expected),
+                "{version} {name}"
+            );
+        }
+        sdk.undo(sdk.version())?;
+        assert_eq!(sdk.snapshot().content_id(), baseline.content_id());
+        assert_eq!(sdk.snapshot().resources().len(), 1);
+    }
+    Ok(())
 }
 
 #[test]
