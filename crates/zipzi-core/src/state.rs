@@ -239,6 +239,11 @@ impl DocumentState {
                     .map_or(&[], |parameter| std::slice::from_ref(&parameter.id))
             })
     }
+    /// Whether the immutable asset records share the same backing map.
+    pub fn shares_asset_records(&self, other: &Self) -> bool {
+        self.content.assets.shares_values(&other.content.assets)
+    }
+
     /// Resource requirements only; Core never acquires files, pixels or leases.
     pub fn image_resources(&self) -> impl Iterator<Item = (ResourceKey, u32, u32)> + '_ {
         self.asset_order()

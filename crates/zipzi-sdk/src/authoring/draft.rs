@@ -83,7 +83,9 @@ impl Draft {
             .as_ref()
             .ok_or_else(|| error("DRAFT_ENDED", "Draft has ended"))?;
         if self.snapshot.get().is_none() {
-            let snapshot = Snapshot::new(builder.preview()?, resources.clone())?;
+            let snapshot = self
+                .baseline
+                .derive_candidate(builder.preview()?, resources)?;
             let _ = self.snapshot.set(snapshot);
         }
         Ok(SourcedSnapshot {
@@ -167,7 +169,12 @@ impl Draft {
         commands.finish()?;
         builder.validate_candidate()?;
         // Resource validation is also preparation, never a post-install failure.
-        let snapshot = Snapshot::new(builder.preview()?, resources.clone())?;
+        let pairing = if use_baseline {
+            &self.baseline
+        } else {
+            self.snapshot.get().unwrap_or(&self.baseline)
+        };
+        let snapshot = pairing.derive_candidate(builder.preview()?, &resources)?;
         Ok((
             PreparedPreview {
                 source: expected,
@@ -205,7 +212,7 @@ impl Draft {
             source: self.source,
             snapshot: match self.snapshot.into_inner() {
                 Some(snapshot) => snapshot,
-                None => Snapshot::new(frozen.state, resources)?,
+                None => self.baseline.derive_candidate(frozen.state, &resources)?,
             },
             writes: frozen.writes,
             description: description.into(),

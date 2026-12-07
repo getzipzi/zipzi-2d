@@ -16,6 +16,22 @@ impl Snapshot {
             resources,
         })
     }
+    pub(super) fn derive_candidate(
+        &self,
+        document: DocumentState,
+        resources: &ResourceView,
+    ) -> Result<Self, Status> {
+        // A Draft adds immutable images with unique resource keys. When its asset
+        // records are shared with this verified input, it references exactly the
+        // already paired versions and needs no second pass over the asset table.
+        if self.document.shares_asset_records(&document) {
+            return Ok(Self {
+                document,
+                resources: self.resources.clone(),
+            });
+        }
+        Self::new(document, resources.clone())
+    }
     pub fn document(&self) -> &DocumentState {
         &self.document
     }

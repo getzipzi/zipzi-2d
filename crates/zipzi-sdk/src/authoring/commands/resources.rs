@@ -87,7 +87,7 @@ impl Commands<'_> {
             )?;
             let clips = zipzi_spine::import_animation(this.builder, part, data, &textures.regions)?;
             if !textures.images.is_empty() {
-                *this.resources = this.resources.with_images(textures.images);
+                this.resources.extend_images(textures.images);
             }
             Ok(clips)
         })

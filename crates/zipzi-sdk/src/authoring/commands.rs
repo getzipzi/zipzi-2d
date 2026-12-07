@@ -165,7 +165,7 @@ impl<'a> Commands<'a> {
                 height: image.height(),
             };
             this.builder.replace_asset(asset)?;
-            *this.resources = this.resources.with_images([image]);
+            this.resources.extend_images([image]);
             Ok(())
         })
     }

@@ -396,6 +396,21 @@ fn image_versions_follow_snapshots_history_and_last_holder_lifetime() {
         .publish(draft.prepare("old image").unwrap())
         .unwrap();
     let retained = session.read_snapshot();
+    let mut preview = session.begin_draft();
+    for label in ["First", "Second", "Third"] {
+        let (prepared, _) = preview
+            .prepare_baseline_preview(preview.source(), |c| {
+                c.rename(NameTarget::Mesh(&id(4)), label.into())
+            })
+            .unwrap();
+        let candidate = prepared.read_snapshot().unwrap();
+        assert!(candidate
+            .resources()
+            .shares_image_table(retained.snapshot.resources()));
+        assert!(candidate.resources().image(old_key).is_some());
+        preview.install_preview(prepared).unwrap();
+    }
+    preview.cancel();
     let new_image = store
         .prepare_rgba(1, 1, Arc::from([0, 0, 255, 255]))
         .unwrap();
@@ -422,6 +437,33 @@ fn image_versions_follow_snapshots_history_and_last_holder_lifetime() {
     assert!(weak.upgrade().is_some());
     drop(retained);
     assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn replacing_and_clearing_shared_images_pairs_only_the_live_versions() {
+    let store = ResourceStore::default();
+    let red = store.prepare_rgba(1, 1, Arc::from([255, 0, 0, 255])).unwrap();
+    let blue = store.prepare_rgba(1, 1, Arc::from([0, 0, 255, 255])).unwrap();
+    let mut session = AuthoringSession::new(snapshot());
+    let mut draft = session.begin_draft();
+    draft.batch(draft.source(), |commands| {
+        commands.replace_image(&id(5), red.clone())?;
+        commands.duplicate_asset(&id(5), id(6), "Shared image".into())
+    }).unwrap();
+    session.publish(draft.prepare("Share an image").unwrap()).unwrap();
+    let original = session.read_snapshot();
+    assert_eq!(original.snapshot.resources().len(), 1);
+
+    let mut draft = session.begin_draft();
+    draft.batch(draft.source(), |commands| commands.replace_image(&id(5), blue.clone())).unwrap();
+    assert_eq!(draft.read_snapshot().unwrap().snapshot.resources().len(), 2);
+    draft.batch(draft.source(), |commands| commands.clear_image(&id(6))).unwrap();
+    session.publish(draft.prepare("Replace and clear").unwrap()).unwrap();
+    assert!(session.snapshot().resources().image(red.key()).is_none());
+    assert!(session.snapshot().resources().image(blue.key()).is_some());
+    assert!(original.snapshot.resources().image(red.key()).is_some());
+    session.undo(session.version()).unwrap();
+    assert!(session.snapshot().resources().shares_image_table(original.snapshot.resources()));
 }
 
 #[test]

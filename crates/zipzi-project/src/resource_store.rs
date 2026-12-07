@@ -127,11 +127,20 @@ impl ResourceView {
     /// Batch resource delta. Existing views and their resources remain unchanged.
     pub fn with_images(&self, images: impl IntoIterator<Item = ImageResource>) -> Self {
         let mut result = self.clone();
-        let entries = Arc::make_mut(&mut result.images);
+        result.extend_images(images);
+        result
+    }
+
+    /// Extend a staging view, copying its table only when another view holds it.
+    pub fn extend_images(&mut self, images: impl IntoIterator<Item = ImageResource>) {
+        let entries = Arc::make_mut(&mut self.images);
         for image in images {
             entries.insert(image.key(), image);
         }
-        result
+    }
+
+    pub fn shares_image_table(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.images, &other.images)
     }
 
     /// Validate every resolved reference, then retain exactly this state's
