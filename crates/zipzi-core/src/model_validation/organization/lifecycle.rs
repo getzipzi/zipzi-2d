@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::masks::MaskRecord;
 use crate::{BindingAxis, SceneTrack};
 impl Model<'_> {
     pub(super) fn plan_organization_copy(
@@ -276,9 +277,7 @@ impl Model<'_> {
                 if let Some(parent) = &mut m.parent_id {
                     parent.remap(map);
                 }
-                for mask in &mut m.masks {
-                    *mask = mapped(map, mask);
-                }
+                m.remap_mask_targets(map);
                 if let Some(owner) = self.hierarchy_order().mesh_bone_owners.get(id) {
                     if self.bone_part(owner) == Some(m.part_id.as_str()) {
                         hierarchy
@@ -318,9 +317,7 @@ impl Model<'_> {
                 } else {
                     mapped(map, &o.part_id)
                 };
-                for mask in &mut o.masks {
-                    *mask = mapped(map, mask);
-                }
+                o.remap_mask_targets(map);
                 plan.delta.offscreens.push(o);
             }
         }

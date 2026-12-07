@@ -338,23 +338,12 @@ pub fn expression_target(target: &ExpressionTarget) -> Option<DependencyNode> {
 
 /// Enumerate masks in scene order, including Offscreen masks.
 pub fn visit_mask_dependencies(doc: &DocumentState, mut visit: impl FnMut(DependencyEdge)) {
-    for (object, masks) in doc
-        .mesh_order()
-        .iter()
-        .map(|id| (node(K::Mesh, id), &doc.mesh(id).unwrap().masks))
-        .chain(
-            doc.offscreen_order()
-                .iter()
-                .map(|id| (node(K::Offscreen, id), &doc.offscreen(id).unwrap().masks)),
-        )
-    {
-        for mask in masks.iter().filter(|id| !id.is_empty()) {
-            visit(DependencyEdge {
-                source: object.clone(),
-                relation: R::Mask,
-                target: node(K::Mesh, mask),
-            });
-        }
+    for reference in doc.mask_references().filter(|r| !r.mask_id.is_empty()) {
+        visit(DependencyEdge {
+            source: node(reference.owner_kind, reference.owner_id),
+            relation: R::Mask,
+            target: node(K::Mesh, reference.mask_id),
+        });
     }
 }
 

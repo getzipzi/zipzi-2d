@@ -58,20 +58,13 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 ### 由模型声明对象之间的关系
 
-以“网格 M 被用作遮罩”为例。消费方可以是另一个网格，也可以是离屏合成对象。下面四条路径都要认出这两种对象的 `masks` 字段，各自真正需要回答的问题却不同。
+Core 统一定义 Mesh、Offscreen 的遮罩字段和遍历顺序。每条引用携带持有者类型、持有者 ID、列表位置和目标网格 ID，其中位置只在来源快照内有效。Core 引用查询、删除索引和 SDK 依赖展示共用这份定义。Part 复制将新旧 ID 映射交给同一处逻辑，按列表顺序重映射范围内的目标。现有文档记录可直接使用这套遍历。[Core 遮罩关系](../../crates/zipzi-core/src/state/masks.rs) · [Core 引用查询](../../crates/zipzi-core/src/model_validation/references.rs) · [Part 复制](../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs)
 
-| 入口 | 它需要决定什么 | 它今天还需要知道什么 |
-| --- | --- | --- |
-| Core 引用查询 | 向调用者报告哪些对象引用 M | 遍历 Mesh、Offscreen，分别匹配它们的遮罩 ID。[引用查询](../../crates/zipzi-core/src/model_validation/references.rs#L87) |
-| 删除预检 | 删除 M 会改写哪些字段，能否提交 | 再遍历两类对象，把每个命中转成带数组位置的删除报告项。[删除索引](../../crates/zipzi-core/src/state/deletion/index.rs#L292) |
-| 复制 Part | 复制范围内的遮罩指向副本，范围外的继续指向原对象 | 在两类对象各自的复制代码中寻找并改写遮罩 ID。[网格复制](../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs#L279) · [离屏对象复制](../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs#L321) |
-| Editor 对象关系视图 | 按场景顺序展示“使用／被用作遮罩” | Editor 已调用 SDK，其下的 SDK 又遍历同一对字段。[Editor 投影](../../crates/zipzi-editor-core/src/objects/masks.rs#L30) · [SDK 遍历](../../crates/zipzi-sdk/src/dependencies.rs#L339) |
+删除索引按原预算逐持有者和逐引用检查，将列表位置投影到现有报告字段。删除最后一个 Mesh 遮罩时会清除反转标志。Editor 经 SDK 读取遮罩边，可单独刷新遮罩投影。[删除索引](../../crates/zipzi-core/src/state/deletion/index.rs) · [Editor 遮罩投影](../../crates/zipzi-editor-core/src/objects/masks.rs)
 
-**值得收回到模型里的知识是“引用存在哪里、指向哪类对象”。** 删除最后一个遮罩时如何处理反转标志、复制多大范围、界面如何排序，各自有独立的业务含义。仓库里已有可借鉴的设计。提交 `bb357df3` 给骨架加了类型化的关系遍历，如今 Core 引用查询和 SDK 依赖展示都调用它。遮罩还需要识别可改写的具体字段，现有 `DeletionIndex` 已经能表达持有者、字段位置和目标。[骨架关系](../../crates/zipzi-contract/src/skeleton/relations.rs#L71) · [Core 调用](../../crates/zipzi-core/src/model_validation/references.rs#L32) · [SDK 调用](../../crates/zipzi-sdk/src/dependencies.rs#L373) · [删除策略](../../crates/zipzi-core/src/state/deletion/index.rs#L452)
+**验收覆盖。** 同一 Part 中的 Mesh 和 Offscreen 按不同顺序引用内部、外部遮罩。复制后对照两种持有者的目标与顺序，再删除原内部遮罩，核对 Core 引用查询、SDK 与 Editor 的关系、删除预检槽位和提交结果。Undo 恢复原关系和列表顺序。[场景验收](../../crates/zipzi-editor-core/tests/cases/scene_lifecycle.rs#L336) · [反转标志回归](../../crates/zipzi-sdk/tests/deletion.rs#L352)
 
-**第一个 PR 只迁移遮罩。** 在 Core 为持有遮罩的记录提供按顺序枚举和按 ID 映射改写的操作，两者共用同一处字段定位。每条引用带持有者、遮罩位置、目标网格。位置只在读取它的快照内有效。先让查询、SDK 展示和删除索引消费同一份定义，再让 Part 复制传入自己的新旧 ID 映射。删除仍按现有预算建立索引并生成变更报告，Editor 仍能单独刷新遮罩。整个改动可以在现有文档记录和文件格式上完成。[删除索引预算与作用域](../../crates/zipzi-core/src/state/deletion/mod.rs#L23) · [复制时的 ID 映射](../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs#L842)
-
-**用一个场景决定是否推广。** 让一个 Part 内的网格和离屏对象都引用 M，其中一个还引用范围外的 N。复制带 M 的 Part，两个副本应指向 M 的副本，N 仍指向原对象。再删除原 M，对照引用查询、Editor 展示、删除预检和提交后的文档，Undo 后应恢复原关系与顺序。评审时假设第三种对象也支持遮罩且沿用相同规则。把它接入模型的遮罩关系后，还得改哪一个入口才能发现它？如果四个入口仍需逐一适配，就把试点停在这里。[复制用例](../../crates/zipzi-sdk/tests/organization_authoring.rs#L757) · [删除与 Undo 用例](../../crates/zipzi-sdk/tests/deletion.rs#L242)
+如果新增遮罩持有者，模型注册后 Core 查询和 SDK／Editor 依赖展示即可读取。它还需要在自己的复制路径调用重映射，并为删除预检和提交接入相应的字段地址与改写规则。
 
 ### 将可编辑的来源数据建模为显式字段
 

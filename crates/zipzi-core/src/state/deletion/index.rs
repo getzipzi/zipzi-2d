@@ -2,6 +2,7 @@
 //! are traversed backward. Scope graphs remain separate from dependency edges.
 use super::*;
 use crate::BindingAxis;
+use zipzi_contract::authoring::ObjectKind;
 mod business;
 #[derive(Debug, Default)]
 pub(crate) struct DeletionIndex {
@@ -286,26 +287,24 @@ impl IndexBuilder {
                 index.axes(binding, &b.axes, control)?;
             }
         }
-        for id in d.mesh_order() {
+        // Check cancellation and budget even for owners with empty mask lists.
+        for owner in d.mask_owners() {
             index.checkpoint(control)?;
-            let m = d.get_mesh(id).unwrap();
-            for (slot, mask) in m.masks.iter().enumerate() {
+            for reference in owner.references() {
                 index.checkpoint(control)?;
+                let slot = reference.position;
+                let (kind, field) = match reference.owner_kind {
+                    ObjectKind::Mesh => (DeletionKind::Mesh, DeletionField::MeshMask { slot }),
+                    ObjectKind::Offscreen => (
+                        DeletionKind::Offscreen,
+                        DeletionField::OffscreenMask { slot },
+                    ),
+                    _ => unreachable!("mask owner without a deletion field"),
+                };
                 index.edge(
-                    object(DeletionKind::Mesh, id),
-                    DeletionField::MeshMask { slot },
-                    object(DeletionKind::Mesh, mask),
-                );
-            }
-        }
-        for id in d.offscreen_order() {
-            index.checkpoint(control)?;
-            for (slot, mask) in d.get_offscreen(id).unwrap().masks.iter().enumerate() {
-                index.checkpoint(control)?;
-                index.edge(
-                    object(DeletionKind::Offscreen, id),
-                    DeletionField::OffscreenMask { slot },
-                    object(DeletionKind::Mesh, mask),
+                    object(kind, reference.owner_id),
+                    field,
+                    object(DeletionKind::Mesh, reference.mask_id),
                 );
             }
         }
@@ -457,16 +456,17 @@ impl Model<'_> {
             .collect();
         for id in masks {
             let m = self.get_mesh(&id).unwrap();
+            let targets = m.mask_targets();
             if m.inverted_mask
-                && !m.masks.is_empty()
-                && m.masks
+                && !targets.is_empty()
+                && targets
                     .iter()
                     .all(|mask| removed.contains_key(&object(DeletionKind::Mesh, mask)))
             {
                 report.rewritten.push(DeletionRelation {
                     owner: object(DeletionKind::Mesh, &id),
                     field: DeletionField::MeshInvertedMask,
-                    target: object(DeletionKind::Mesh, &m.masks[0]),
+                    target: object(DeletionKind::Mesh, &targets[0]),
                 });
             }
         }

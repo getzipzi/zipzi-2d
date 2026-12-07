@@ -84,7 +84,6 @@ impl Model<'_> {
         for (key, m) in &self.content.meshes {
             if m.part_id == id
                 || m.parent() == id
-                || m.masks.iter().any(|mask| mask == id)
                 || (is_bone
                     && m.skinning
                         .as_ref()
@@ -139,7 +138,6 @@ impl Model<'_> {
         }
         for (key, os) in &self.content.offscreens {
             if os.part_id == id
-                || os.masks.iter().any(|mask| mask == id)
                 || (!os.part_keyform_indices.is_empty()
                     && self
                         .get_scene_binding(id)
@@ -148,6 +146,12 @@ impl Model<'_> {
                 refs.push(key.clone());
             }
         }
+        refs.extend(self.mask_owners().filter_map(|owner| {
+            owner
+                .references()
+                .find(|reference| reference.mask_id == id)
+                .map(|reference| reference.owner_id.to_owned())
+        }));
         if let Some(groups) = &self.content.display_info.parameter_groups {
             for group in groups {
                 if group.parent_id.as_deref() == Some(id) {

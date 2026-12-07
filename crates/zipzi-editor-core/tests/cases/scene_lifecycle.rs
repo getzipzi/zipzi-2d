@@ -333,6 +333,187 @@ fn tree_deletion_reviews_locked_descendants_and_cleans_external_references() -> 
 }
 
 #[test]
+fn part_copy_and_tree_deletion_share_ordered_mask_relations() -> anyhow::Result<()> {
+    use zipzi_contract::authoring::{DeletionRow, DeletionSection};
+    use zipzi_contract::document::{DeletionField, DeletionKind};
+    use zipzi_editor_core::{PaletteProjection, RelationKind, SceneObjectType as T};
+    use zipzi_sdk::{
+        OrganizationCollection, OrganizationEdit, dependencies::visit_mask_dependencies,
+    };
+
+    let mut d = Document::new_blank()?;
+    let mut add = |kind, name: &str, selection: &[ObjectRef]| -> anyhow::Result<_> {
+        let plan = d.plan_scene_object_creation(kind, name.into(), selection)?;
+        Ok(d.execute_scene_object_creation(&plan)?
+            .suggested_selection
+            .remove(0))
+    };
+    let part = add(T::Part, "Masked Part", &[])?;
+    let owner = std::slice::from_ref(&part);
+    let internal = add(T::Mesh, "Internal mask", owner)?;
+    let external = add(T::Mesh, "External mask", &[])?;
+    let mesh = add(T::Mesh, "Masked mesh", owner)?;
+    let offscreen = add(T::Offscreen, "Masked composite", owner)?;
+    let unmasked = d.object_index();
+    let address = d.scene_field_address(&mesh.id, F::Masks)?;
+    let plan = d.plan_scene_field_patch(
+        &address,
+        V::Masks(vec![internal.id.clone(), external.id.clone()]),
+        false,
+    )?;
+    d.execute_scene_authoring(&plan)?;
+    assert_eq!(
+        unmasked
+            .incoming(&internal)
+            .filter(|r| r.kind == RelationKind::Mask)
+            .count(),
+        0
+    );
+    assert_eq!(
+        d.object_index()
+            .incoming(&internal)
+            .filter(|r| r.kind == RelationKind::Mask)
+            .count(),
+        1
+    );
+    let address = d.scene_field_address(&offscreen.id, F::Masks)?;
+    let plan = d.plan_scene_field_patch(
+        &address,
+        V::Masks(vec![external.id.clone(), internal.id.clone()]),
+        false,
+    )?;
+    d.execute_scene_authoring(&plan)?;
+
+    let copy = d.plan_organization_authoring(OrganizationEdit::Duplicate {
+        ids: vec![part.id],
+        destination: OrganizationCollection::PartMembers { part_id: None },
+        before: None,
+    })?;
+    let copied = |original: &ObjectRef| {
+        ObjectRef::new(original.kind, &copy.outcome.copied_ids[&original.id])
+    };
+    let (internal_copy, mesh_copy, offscreen_copy) =
+        (copied(&internal), copied(&mesh), copied(&offscreen));
+    assert!(!copy.outcome.copied_ids.contains_key(&external.id));
+    d.execute_organization_authoring(&copy)?;
+
+    let check_masks = |document: &Document, expected: &[(&ObjectRef, &[&ObjectRef])]| {
+        let model = document.skeletal_document();
+        let index = document.object_index();
+        let expected_edges: Vec<_> = expected
+            .iter()
+            .flat_map(|&(owner, targets)| {
+                targets
+                    .iter()
+                    .map(move |&target| (owner.clone(), target.clone()))
+            })
+            .collect();
+        let mut sdk = Vec::new();
+        visit_mask_dependencies(&model, |edge| {
+            sdk.push((ObjectRef::from(edge.source), ObjectRef::from(edge.target)));
+        });
+        let editor: Vec<_> = index
+            .relations()
+            .filter(|r| r.kind == RelationKind::Mask)
+            .map(|r| (r.source.clone(), r.target.clone()))
+            .collect();
+        assert_eq!(sdk, expected_edges);
+        assert_eq!(editor, expected_edges);
+        for &(owner, targets) in expected {
+            let core: Vec<_> = model
+                .mask_references()
+                .filter(|r| r.owner_id == owner.id)
+                .map(|r| (r.position, r.mask_id))
+                .collect();
+            assert_eq!(
+                core,
+                targets
+                    .iter()
+                    .map(|r| r.id.as_str())
+                    .enumerate()
+                    .collect::<Vec<_>>()
+            );
+        }
+    };
+    let mesh_masks = [&internal, &external];
+    let offscreen_masks = [&external, &internal];
+    let copied_mesh_masks = [&internal_copy, &external];
+    let copied_offscreen_masks = [&external, &internal_copy];
+    let before: [(&ObjectRef, &[_]); 4] = [
+        (&mesh, &mesh_masks),
+        (&mesh_copy, &copied_mesh_masks),
+        (&offscreen, &offscreen_masks),
+        (&offscreen_copy, &copied_offscreen_masks),
+    ];
+    check_masks(&d, &before);
+    let mut owners = vec![mesh.id.clone(), offscreen.id.clone()];
+    owners.sort();
+    assert_eq!(d.skeletal_document().references_to(&internal.id), owners);
+
+    let deletion = d.plan_tree_deletion(
+        PaletteProjection::Organization,
+        std::slice::from_ref(&internal),
+    )?;
+    let page = deletion.page(DeletionSection::Rewritten, 0, 16)?;
+    let mask_rewrites: Vec<_> = page
+        .rows
+        .into_iter()
+        .filter_map(|row| match row {
+            DeletionRow::Relation { relation }
+                if matches!(
+                    relation.field,
+                    DeletionField::MeshMask { .. } | DeletionField::OffscreenMask { .. }
+                ) =>
+            {
+                Some(relation)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mask_rewrites.len(), 2);
+    for (owner, kind, field) in [
+        (
+            &mesh,
+            DeletionKind::Mesh,
+            DeletionField::MeshMask { slot: 0 },
+        ),
+        (
+            &offscreen,
+            DeletionKind::Offscreen,
+            DeletionField::OffscreenMask { slot: 1 },
+        ),
+    ] {
+        assert!(
+            mask_rewrites
+                .iter()
+                .any(|relation| relation.owner.id == owner.id
+                    && relation.owner.kind == kind
+                    && relation.field == field
+                    && relation.target.kind == DeletionKind::Mesh
+                    && relation.target.id == internal.id)
+        );
+    }
+    check_masks(&d, &before);
+    d.execute_tree_deletion(&deletion)?;
+    assert!(d.skeletal_document().references_to(&internal.id).is_empty());
+    assert!(d.object_index().get(&internal).is_none());
+    check_masks(
+        &d,
+        &[
+            (&mesh, &[&external]),
+            before[1],
+            (&offscreen, &[&external]),
+            before[3],
+        ],
+    );
+
+    d.undo()?;
+    assert_eq!(d.skeletal_document().references_to(&internal.id), owners);
+    check_masks(&d, &before);
+    Ok(())
+}
+
+#[test]
 fn tree_deletion_scope_is_projection_independent_and_preview_context_expires() -> anyhow::Result<()>
 {
     use zipzi_editor_core::{NewParameter, PaletteProjection as P, SceneObjectType as T};

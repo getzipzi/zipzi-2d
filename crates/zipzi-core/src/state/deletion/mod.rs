@@ -3,6 +3,7 @@ use super::*;
 use crate::draw_order::DrawOrderGroup;
 use crate::model_validation::organization;
 use crate::model_validation::Model;
+use crate::state::masks::MaskRecord;
 mod bones;
 mod business;
 mod dependents;
@@ -386,12 +387,14 @@ impl DocumentBuilder {
             for owner in mask_owners {
                 control.check()?;
                 if let Some(mesh) = candidate.meshes_mut(&owner.id) {
-                    mesh.masks.retain(|mask| !ids.contains(mask.as_str()));
-                    if mesh.masks.is_empty() {
+                    mesh.mask_targets_mut()
+                        .retain(|mask| !ids.contains(mask.as_str()));
+                    if mesh.mask_targets().is_empty() {
                         mesh.inverted_mask = false;
                     }
                 } else if let Some(os) = candidate.offscreens_mut(&owner.id) {
-                    os.masks.retain(|mask| !ids.contains(mask.as_str()));
+                    os.mask_targets_mut()
+                        .retain(|mask| !ids.contains(mask.as_str()));
                 }
             }
             if report

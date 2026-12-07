@@ -4,6 +4,8 @@ mod capabilities;
 mod collections;
 mod inspection;
 mod mesh_placement;
+pub(crate) mod masks;
+pub use masks::MaskReference;
 mod property;
 pub use property::PropertyPatch;
 mod document_edit;
