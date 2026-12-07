@@ -561,10 +561,18 @@ impl Runtime {
         budget: TaskBudget,
         run: impl FnOnce(&mut Commands<'_>, &Cancellation) -> Result<()> + Send + 'static,
     ) -> Result<JobId> {
+        self.queue_batch(client, expected, budget, Batch::Commands(Box::new(run)))
+    }
+    fn queue_batch(
+        &mut self,
+        client: ClientId,
+        expected: DraftSource,
+        budget: TaskBudget,
+        run: Batch,
+    ) -> Result<JobId> {
         self.admit_draft(client, expected.draft)?;
         let leases = self.admit_job(budget)?;
         let draft = self.take_draft(client, expected)?;
-        let run: Batch = Box::new(run);
         let job = self.enqueue(
             client,
             QuerySource::Draft(expected),
@@ -960,7 +968,7 @@ impl Runtime {
         }
         self.source(identity.client, identity.base())?;
         match output {
-            Output::Draft(draft) => {
+            Output::Draft { draft, reparent } => {
                 let QuerySource::Draft(source) = identity.source else {
                     unreachable!()
                 };
@@ -980,7 +988,7 @@ impl Runtime {
                         state: DraftState::Ready(draft),
                     },
                 );
-                Ok(JobValue::DraftUpdated(source))
+                Ok(reparent.map_or(JobValue::DraftUpdated(source), JobValue::Reparented))
             }
             Output::Publish(prepared) => {
                 if identity.source != QuerySource::Draft(prepared.source()) {

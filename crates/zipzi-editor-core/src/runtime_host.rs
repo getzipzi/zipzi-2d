@@ -576,6 +576,41 @@ impl HostedDraft {
                 return Err(error);
             }
         };
+        match self.run_conversion(work)? {
+            zipzi_runtime::JobValue::DraftUpdated(source) => self.source = source,
+            _ => return Err(Status::error("JOB_RESULT", "Expected a Draft update")),
+        }
+        output
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .ok_or_else(|| Status::error("JOB_RESULT", "Conversion returned no outcome"))
+    }
+
+    pub(crate) fn worker_reparent(
+        &mut self,
+        edit: zipzi_core::document::ReparentEdit,
+        limits: zipzi_core::state::ConversionLimits,
+        control: zipzi_core::state::ConversionControl,
+    ) -> Result<zipzi_runtime::ReparentResult, Status> {
+        let work =
+            self.host
+                .write()
+                .start_reparent(self.client, self.source, edit, limits, control)?;
+        match self.run_conversion(work)? {
+            zipzi_runtime::JobValue::Reparented(result) => {
+                self.source = result.source;
+                Ok(result)
+            }
+            _ => Err(Status::error("JOB_RESULT", "Expected a reparent result")),
+        }
+    }
+
+    fn run_conversion(
+        &mut self,
+        work: zipzi_runtime::Work,
+    ) -> Result<zipzi_runtime::JobValue, Status> {
+        let job = work.job_id();
         let completion = work.run_with_stack("editor-conversion", 8 * 1024 * 1024);
         let result = {
             let mut runtime = self.host.write();
@@ -593,20 +628,11 @@ impl HostedDraft {
             runtime.release_job(self.client, job)?;
             result
         };
-        match result {
-            Ok(zipzi_runtime::JobValue::DraftUpdated(source)) => self.source = source,
-            Ok(_) => return Err(Status::error("JOB_RESULT", "Expected a Draft update")),
-            Err(error) => {
-                self.ended = true;
-                self.interaction.take();
-                return Err(error);
-            }
+        if result.is_err() {
+            self.ended = true;
+            self.interaction.take();
         }
-        output
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-            .ok_or_else(|| Status::error("JOB_RESULT", "Conversion returned no outcome"))
+        result
     }
     pub(crate) fn read_snapshot(&self) -> zipzi_runtime::Result<SourcedSnapshot> {
         self.host.read().read_draft(self.client, self.source)

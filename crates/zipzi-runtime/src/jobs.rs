@@ -7,6 +7,10 @@ use std::{
         Arc,
     },
 };
+use zipzi_core::{
+    document::{ReparentEdit, SceneEdit},
+    state::{ConversionControl, ConversionLimits},
+};
 use zipzi_project::{ProjectIo, TransferReservation};
 use zipzi_sdk::{Commands, CompletedSave, Draft, PreparedChange, PreparedProject, PreparedSave};
 
@@ -34,7 +38,16 @@ pub trait Executor {
     /// A rejected dispatch returns the exact unentered work for retry.
     fn submit(&mut self, work: Work) -> std::result::Result<(), Box<Work>>;
 }
-pub(crate) type Batch = Box<dyn FnOnce(&mut Commands<'_>, &Cancellation) -> Result<()> + Send>;
+type CommandsBatch = Box<dyn FnOnce(&mut Commands<'_>, &Cancellation) -> Result<()> + Send>;
+pub(crate) enum Batch {
+    Commands(CommandsBatch),
+    Reparent {
+        edit: ReparentEdit,
+        limits: ConversionLimits,
+        control: ConversionControl,
+        max_result_bytes: usize,
+    },
+}
 pub(crate) type Read = Box<dyn FnOnce(SourcedSnapshot, &Cancellation) -> Result<Vec<u8>> + Send>;
 /// Cooperative reads retain their frozen input and reservations between quanta.
 /// Each invocation must do bounded work and check cancellation within long loops.
@@ -136,7 +149,10 @@ impl std::fmt::Debug for Work {
 #[derive(Debug)]
 pub(crate) enum Output {
     Yield(Box<Work>),
-    Draft(Draft),
+    Draft {
+        draft: Draft,
+        reparent: Option<ReparentResult>,
+    },
     Publish(PreparedChange),
     Read(ReadResult),
     Open(PreparedProject),
@@ -212,9 +228,36 @@ impl Work {
                     let QuerySource::Draft(source) = identity.source else {
                         unreachable!()
                     };
-                    draft.batch(source, |commands| run(commands, &cancel))?;
+                    let report = draft.batch(source, |commands| match run {
+                        Batch::Commands(run) => run(commands, &cancel).map(|()| None),
+                        Batch::Reparent {
+                            edit,
+                            limits,
+                            control,
+                            max_result_bytes,
+                        } => {
+                            let control = control.linked(&cancel.conversion_control());
+                            let outcome = commands.edit_scene(
+                                SceneEdit::Reparent { edit },
+                                limits,
+                                &control,
+                            )?;
+                            let bytes = outcome.retained_result_bytes();
+                            if bytes > max_result_bytes {
+                                return Err(error(
+                                    "RESOURCE_LIMIT",
+                                    "Reparent result exceeds its admitted bound",
+                                ));
+                            }
+                            result_lease.ensure_at_least(bytes)?;
+                            control.check()?;
+                            Ok(Some(outcome))
+                        }
+                    })?;
                     cancel.check()?;
-                    Ok(Output::Draft(draft))
+                    let reparent = report
+                        .map(|outcome| ReparentResult::new(draft.source(), outcome, result_lease));
+                    Ok(Output::Draft { draft, reparent })
                 }
                 Task::Publish { draft, description } => {
                     if identity.source != QuerySource::Draft(draft.source()) {

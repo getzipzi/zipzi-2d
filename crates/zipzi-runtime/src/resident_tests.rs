@@ -240,6 +240,148 @@ fn run(r: &mut Runtime) {
     r.complete(completion).unwrap();
 }
 
+fn reparent_fixture(
+    result_bytes: usize,
+) -> (
+    Runtime,
+    ClientId,
+    SessionKey,
+    zipzi_core::document::ReparentEdit,
+) {
+    use zipzi_core::document::{ReparentEdit, ReparentStrategy, SceneCreate, SceneEdit};
+    let mut runtime = Runtime::new(RuntimeLimits {
+        result_bytes,
+        ..Default::default()
+    });
+    let client = runtime.register_client().unwrap();
+    let session = runtime
+        .create_session(client, &id(1), ModelSetup::default())
+        .unwrap();
+    let source = draft(&mut runtime, client, session);
+    let (source, _) = runtime
+        .batch(client, source, |commands| {
+            for n in [2, 3] {
+                commands.edit_scene(
+                    SceneEdit::Create {
+                        id: id(n),
+                        name: format!("Rotation {n}"),
+                        object: SceneCreate::Rotation { origin: None },
+                        part_id: None,
+                        parent_id: None,
+                        before: None,
+                        deformation_before: None,
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    runtime.publish(client, source, "Create deformers").unwrap();
+    let mut edit = ReparentEdit::keep_local(vec![id(2)], id(3));
+    edit.strategy = ReparentStrategy::PreserveEditState;
+    edit.context = Some(Default::default());
+    (runtime, client, session, edit)
+}
+
+#[test]
+fn native_reparent_delivers_one_candidate_and_keeps_the_report_charged() {
+    let (mut runtime, client, session, edit) = reparent_fixture(1 << 20);
+    let before = runtime.resources().budget().usage().transfer_bytes;
+    let source = draft(&mut runtime, client, session);
+    let work = runtime
+        .start_reparent(client, source, edit, Default::default(), Default::default())
+        .unwrap();
+    let job = work.job_id();
+    runtime.complete(work.run()).unwrap();
+    let Ok(JobValue::Reparented(result)) = result(&runtime, client, job).clone() else {
+        panic!("expected reparented candidate and conversion report")
+    };
+    assert_eq!(Some(result.source), source.next_sequence());
+    assert!(result
+        .conversion
+        .as_ref()
+        .unwrap()
+        .report
+        .reparent_guarantee
+        .is_some());
+    let charged = runtime.resources().budget().usage().transfer_bytes;
+    assert_eq!(charged - before, result.retained_result_bytes());
+    assert_eq!(
+        runtime
+            .capture(client, QuerySource::Draft(result.source))
+            .unwrap()
+            .snapshot
+            .document()
+            .scene_deformer_parent(&id(2)),
+        Some(id(3).as_str())
+    );
+    assert_eq!(
+        runtime
+            .read_snapshot(client, session)
+            .unwrap()
+            .snapshot
+            .document()
+            .scene_deformer_parent(&id(2)),
+        Some("")
+    );
+    runtime.release_job(client, job).unwrap();
+    assert_eq!(runtime.resources().budget().usage().transfer_bytes, charged);
+    drop(result);
+    assert_eq!(runtime.resources().budget().usage().transfer_bytes, before);
+}
+
+#[test]
+fn native_reparent_discards_both_report_and_candidate_when_not_admissible() {
+    for (result_bytes, error) in [
+        (1, "RESOURCE_LIMIT"),
+        (1 << 20, "CANCELLED"),
+        (1 << 20, "STALE_SOURCE"),
+    ] {
+        let (mut runtime, client, session, edit) = reparent_fixture(result_bytes);
+        let baseline = runtime.read_snapshot(client, session).unwrap();
+        let before = runtime.resources().budget().usage().transfer_bytes;
+        let source = draft(&mut runtime, client, session);
+        let work = runtime
+            .start_reparent(client, source, edit, Default::default(), Default::default())
+            .unwrap();
+        let job = work.job_id();
+        let completed = work.run();
+        if error == "CANCELLED" {
+            runtime.cancel_job(client, job).unwrap();
+        }
+        let expected_published = if error == "STALE_SOURCE" {
+            let other = runtime.register_client().unwrap();
+            runtime.attach(other, session).unwrap();
+            let edit = draft(&mut runtime, other, session);
+            let (edit, _) = runtime
+                .batch(other, edit, |commands| {
+                    commands.create_parameter(parameter(4))
+                })
+                .unwrap();
+            let publication = runtime.publish(other, edit, "Concurrent edit").unwrap();
+            QuerySource::Published(publication.version)
+        } else {
+            baseline.source
+        };
+        runtime.complete(completed).unwrap();
+        assert_eq!(
+            result(&runtime, client, job).as_ref().unwrap_err().code,
+            error
+        );
+        assert!(runtime
+            .capture(client, QuerySource::Draft(source.next_sequence().unwrap()))
+            .is_err());
+        assert_eq!(
+            runtime.read_snapshot(client, session).unwrap().source,
+            expected_published
+        );
+        runtime.release_job(client, job).unwrap();
+        assert_eq!(runtime.resources().budget().usage().transfer_bytes, before);
+    }
+}
+
 #[test]
 fn worker_updates_only_its_draft_and_session_remains_resident() {
     let (mut r, c, s) = setup();

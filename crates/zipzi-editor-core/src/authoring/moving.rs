@@ -61,8 +61,8 @@ pub(super) enum MovePlan {
     Organization(crate::EditPreview<zipzi_core::state::OrganizationOutcome>),
     Scene(crate::EditPreview<zipzi_core::state::SceneOutcome>),
     Reparent {
-        plan: crate::EditPreview<zipzi_core::state::SceneOutcome>,
-        preview_revision: u64,
+        plan: crate::EditPreview<zipzi_runtime::ReparentResult>,
+        preview_revision: Option<u64>,
     },
     BoneParent(crate::BoneReparentPlan),
     PaletteEdit(crate::EditPreview<()>),
@@ -70,7 +70,8 @@ pub(super) enum MovePlan {
 impl PaletteMovePlan {
     pub(crate) fn source_version(&self) -> zipzi_sdk::Version {
         match &self.0 {
-            MovePlan::Scene(plan) | MovePlan::Reparent { plan, .. } => plan.version(),
+            MovePlan::Scene(plan) => plan.version(),
+            MovePlan::Reparent { plan, .. } => plan.version(),
             MovePlan::Organization(plan) => plan.version(),
             MovePlan::BoneParent(plan) => plan.version(),
             MovePlan::PaletteEdit(plan) => plan.version(),
@@ -416,15 +417,18 @@ impl Document {
                     .palette_deformation_reparent(&request)?
                     .ok_or_else(|| anyhow!("Select meshes or deformers"))?;
                 edit.placement = Some(ReparentPlacement { before });
-                let frozen = edit.strategy == ReparentStrategy::PreserveEditState;
-                let plan = self.plan_scene_authoring(SceneEdit::Reparent { edit })?;
-                return Ok(PaletteMovePlan(if frozen {
-                    MovePlan::Reparent {
-                        plan,
-                        preview_revision: self.preview_revision(),
-                    }
-                } else {
-                    MovePlan::Scene(plan)
+                let preview_revision = (edit.strategy == ReparentStrategy::PreserveEditState)
+                    .then(|| self.preview_revision());
+                let source = self.session.capture_authoring();
+                let plan = super::reparenting::plan_reparent_preview(
+                    &source,
+                    edit,
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                return Ok(PaletteMovePlan(MovePlan::Reparent {
+                    plan,
+                    preview_revision,
                 }));
             }
             return Ok(PaletteMovePlan(MovePlan::Scene(
@@ -533,10 +537,10 @@ impl Document {
                 preview_revision,
             } => {
                 ensure!(
-                    *preview_revision == self.preview_revision(),
+                    preview_revision.is_none_or(|revision| revision == self.preview_revision()),
                     AuthoringPlanningError::new("STALE_PLAN")
                 );
-                self.execute_scene_authoring(plan)
+                self.execute_scene_preview(plan)
             }
             MovePlan::BoneParent(plan) => self.execute_bone_reparent(plan),
             MovePlan::PaletteEdit(plan) => self.execute_palette_edit(plan),

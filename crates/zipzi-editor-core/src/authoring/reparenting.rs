@@ -7,7 +7,6 @@ use zipzi_contract::document::ReparentEdit;
 use zipzi_contract::document::ReparentPlacement;
 use zipzi_contract::document::ReparentStrategy;
 use zipzi_contract::document::SceneCollection;
-use zipzi_contract::document::SceneEdit;
 use zipzi_core::document::{ConversionDomain, ReparentContext};
 use zipzi_core::state::{ConversionControl, ConversionLimits};
 
@@ -26,11 +25,11 @@ pub struct PaletteReparentCapture {
 }
 #[derive(Clone, Debug)]
 pub struct PaletteReparentPlan {
-    scene: crate::EditPreview<zipzi_core::state::SceneOutcome>,
+    scene: crate::EditPreview<zipzi_runtime::ReparentResult>,
     preview_revision: u64,
 }
 impl PaletteReparentPlan {
-    pub fn scene(&self) -> &crate::EditPreview<zipzi_core::state::SceneOutcome> {
+    pub fn scene(&self) -> &crate::EditPreview<zipzi_runtime::ReparentResult> {
         &self.scene
     }
 }
@@ -58,6 +57,7 @@ impl PaletteReparentCapture {
         relative_tolerance: f64,
         control: &ConversionControl,
     ) -> Result<PaletteReparentPlan> {
+        control.check()?;
         let mut edit = reparent_edit(
             self.source.captured.snapshot.document(),
             &request,
@@ -67,21 +67,25 @@ impl PaletteReparentCapture {
         edit.tolerance = tolerance;
         edit.relative_tolerance = relative_tolerance;
         Ok(PaletteReparentPlan {
-            scene: {
-                let limits = self.limits;
-                crate::EditPreview::convert(
-                    &self.source,
-                    "Reparent scene",
-                    limits,
-                    control,
-                    move |commands, control| {
-                        commands.edit_scene(SceneEdit::Reparent { edit }, limits, control)
-                    },
-                )?
-            },
+            scene: plan_reparent_preview(&self.source, edit, self.limits, control)?,
             preview_revision: self.preview_revision,
         })
     }
+}
+
+pub(super) fn plan_reparent_preview(
+    source: &crate::runtime_host::HostedSource,
+    edit: ReparentEdit,
+    limits: ConversionLimits,
+    control: &ConversionControl,
+) -> Result<crate::EditPreview<zipzi_runtime::ReparentResult>> {
+    let mut candidate = source.begin_draft("Reparent scene")?;
+    let outcome = candidate.worker_reparent(edit, limits, control.clone())?;
+    Ok(crate::EditPreview::from_candidate(
+        candidate,
+        source.captured.snapshot.clone(),
+        outcome,
+    )?)
 }
 
 pub(super) fn deformation_destination(
@@ -223,7 +227,7 @@ impl Document {
             self.preview_revision() == plan.preview_revision,
             "Frozen parameter values changed; reopen the move dialog"
         );
-        self.execute_scene_authoring(&plan.scene)
+        self.execute_scene_preview(&plan.scene)
     }
 }
 impl crate::Editor {

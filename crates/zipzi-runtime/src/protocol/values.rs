@@ -52,6 +52,7 @@ pub(super) fn job(info: &JobInfo) -> Value {
         Err(e) => status(e.clone()),
         Ok(value) => success(match value {
             JobValue::DraftUpdated(source) => json!({"kind":"draft_updated","source":source}),
+            JobValue::Reparented(result) => json!({"kind":"draft_updated","source":result.source}),
             JobValue::Published(p) => json!({"kind":"published","receipt":publication(p)}),
             JobValue::Opened(p) => json!({"kind":"opened","receipt":publication(&p.publication),"diagnostics":p.diagnostics.iter().map(|d| json!({"asset_id":d.asset_id,"code":d.code,"message":d.message})).collect::<Vec<_>>()}),
             JobValue::Imported(p) => json!({"kind":"imported","receipt":publication(&p.publication),"name":p.name,"warnings":p.warnings,"diagnostics":p.diagnostics.iter().map(|d| json!({"asset_id":d.asset_id,"code":d.code,"message":d.message})).collect::<Vec<_>>()}),

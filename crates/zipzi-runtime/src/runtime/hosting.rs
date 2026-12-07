@@ -270,6 +270,37 @@ impl Runtime {
         Ok(work)
     }
 
+    /// Admit and dispatch a native reparent preview in one owner call.
+    pub fn start_reparent(
+        &mut self,
+        client: ClientId,
+        expected: DraftSource,
+        edit: zipzi_core::document::ReparentEdit,
+        limits: zipzi_core::state::ConversionLimits,
+        control: zipzi_core::state::ConversionControl,
+    ) -> Result<Work> {
+        control.check()?;
+        self.admit_draft(client, expected.draft)?;
+        self.admit_immediate_worker()?;
+        let job = self.queue_batch(
+            client,
+            expected,
+            TaskBudget {
+                workspace_bytes: limits.max_workspace_bytes,
+                result_bytes: 0,
+            },
+            Batch::Reparent {
+                edit,
+                limits,
+                control,
+                max_result_bytes: self.limits.result_bytes,
+            },
+        )?;
+        Ok(self
+            .take_work(job)
+            .expect("new reparent is queued and concurrency was admitted"))
+    }
+
     /// Admit and dispatch a native save in one owner call. A full executor must
     /// not leave a save permit or queued job behind when the caller has no task
     /// handle to retry later. The returned Work still runs outside the owner.

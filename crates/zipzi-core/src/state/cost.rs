@@ -143,7 +143,55 @@ impl Retained for MotionMetadata {
         }
     }
 }
+impl Retained for ConversionElement {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Axis(id) | Self::Sample(id) => id.retained(cost),
+            Self::Keyform(ids) | Self::OffscreenMapping(ids) => ids.retained(cost),
+            Self::Object | Self::Base | Self::ParameterRange | Self::OffscreenSlot(_) => {}
+        }
+    }
+}
+impl Retained for GridGuarantee {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::InterpolantPreserved { parameter_id, .. }
+            | Self::DimensionRemoved { parameter_id, .. }
+            | Self::SamplesRemoved { parameter_id, .. } => parameter_id.retained(cost),
+            Self::BaseShape | Self::PreservedOnDomain | Self::ParameterPlacementChanged => {}
+        }
+    }
+}
+impl Retained for (ConversionAddress, f32) {
+    fn retained(&self, cost: &mut Footprint) {
+        self.0.retained(cost);
+    }
+}
+impl SceneOutcome {
+    /// Memory retained by a native job result, including its conversion report.
+    pub fn retained_result_bytes(&self) -> usize {
+        let mut cost = Footprint::default();
+        cost.add(size_of::<Self>() + 2 * size_of::<usize>());
+        self.retained(&mut cost);
+        cost.owned
+    }
+}
 fields! {
+
+    SceneOutcome => [affected, copied_ids, effects, conversion];
+    OrganizationEffects => [external_drawing_members];
+    ConversionOutcome => [report];
+    ConversionReport => [preserved, rewritten, generated, deleted, remapped, affected, domain,
+        result_domain, reconstructed, grid_guarantee, reparent_guarantee, parameter_range, guarantee, losses];
+    ConversionAddress => [owner, element];
+    ConversionLocation => [parameter_id, parent_id];
+    ConversionRemapping => [address, before, after];
+    ConversionOwnerDomain => [owner, interval];
+    ConversionDomain => [parameter_id];
+    ConversionReconstruction => [destination, sources];
+    ReparentGuarantee => [context];
+    ReparentContext => [parameter_values, parameter_domain];
+    ParameterRangeConversion => [parameter_id];
 
     crate::skeleton::BoneDisplay => [icon];
     crate::skeleton::SkinRecord => [skin,bones,constraints];

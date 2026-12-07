@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use zipzi_core::state::SceneOutcome;
 use zipzi_project::TransferReservation;
 use zipzi_sdk::{DraftSource, OpenReceipt, Publication, QuerySource, SaveReceipt, Status};
 
@@ -144,12 +145,39 @@ impl std::fmt::Debug for ReadResult {
 #[derive(Debug, Clone)]
 pub enum JobValue {
     DraftUpdated(DraftSource),
+    Reparented(ReparentResult),
     Published(Publication),
     Opened(OpenReceipt),
     Imported(ImportReceipt),
     Saved(SaveReceipt),
     Read(ReadResult),
     Exported(ExportReceipt),
+}
+/// The accepted reparent candidate and its report share one job and result lease.
+#[derive(Debug, Clone)]
+pub struct ReparentResult {
+    pub source: DraftSource,
+    outcome: Arc<SceneOutcome>,
+    _lease: Arc<TransferReservation>,
+}
+impl ReparentResult {
+    pub(crate) fn new(
+        source: DraftSource,
+        outcome: SceneOutcome,
+        lease: Arc<TransferReservation>,
+    ) -> Self {
+        Self {
+            source,
+            outcome: Arc::new(outcome),
+            _lease: lease,
+        }
+    }
+}
+impl std::ops::Deref for ReparentResult {
+    type Target = SceneOutcome;
+    fn deref(&self) -> &Self::Target {
+        &self.outcome
+    }
 }
 #[derive(Debug, Clone)]
 pub struct ImportReceipt {

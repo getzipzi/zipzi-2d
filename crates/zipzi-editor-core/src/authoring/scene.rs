@@ -112,6 +112,12 @@ impl Document {
         &mut self,
         plan: &crate::EditPreview<zipzi_core::state::SceneOutcome>,
     ) -> Result<OperationResult> {
+        self.execute_scene_preview(plan)
+    }
+    pub(super) fn execute_scene_preview<T>(
+        &mut self,
+        plan: &crate::EditPreview<T>,
+    ) -> Result<OperationResult> {
         let receipt = self.publish_preview(plan)?;
         if receipt.kind != zipzi_sdk::PublicationKind::Unchanged {
             self.context.reconcile(&self.object_index());

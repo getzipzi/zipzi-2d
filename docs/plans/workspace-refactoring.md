@@ -1,6 +1,6 @@
 # 项目级架构重构方案
 
-**Runtime、时间轴和旧骨架动作迁移已实施。** Runtime 统一报告草稿状态，Editor 在工作区现有宿主创建空白会话，SDK 执行时间轴事件编辑。Project 在解码时将旧骨架归入当前骨架记录与动作。SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史。Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
+**主线已实施。** Runtime 统一报告草稿状态并交付改父级候选与报告，Editor 在工作区现有宿主创建空白会话，SDK 执行时间轴事件编辑。Project 迁移旧骨架记录并为 Spine 文件和 Draft 导入提供同一套图集转换。模型统一遮罩关系，类型化表情来源场景和动作来源时间范围。SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史，Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
 
 ## Editor、Runtime 与 SDK 的职责
 
@@ -17,7 +17,7 @@
 - **新建标签页。** `Editor::new_document` 直接用工作区 Runtime 创建会话并初始化视图。运行时锁覆盖会话创建、空白标记和初始化失败时的清理。新标签页打开时视为干净，重新附着时按原始版本识别空白状态。独立调用 `Document::new_blank` 时创建自己的宿主。[工作区新建](../../crates/zipzi-editor-core/src/workspace.rs#L156) · [空白文档初始化](../../crates/zipzi-editor-core/src/document.rs#L451)
 - **编辑失败后的草稿状态。** 原生批处理、预览、发布和对应的协议入口共用 Runtime 的 `DraftOperationError`。状态在同一次宿主访问内采集，按调用者权限披露。Editor 在 `ready` 或 `working` 时保留手势，在草稿结束或调用者失去访问权限时释放手势。协议把状态编码进原响应，重试时直接重放。[结果类型](../../crates/zipzi-runtime/src/types.rs#L14) · [协议编码](../../crates/zipzi-runtime/src/protocol/mod.rs#L397) · [Editor 手势状态](../../crates/zipzi-editor-core/src/runtime_host.rs#L656)
 
-这种混用在后台操作上也有成本。改父级的预览要同时得到更新后的草稿和一份供用户确认的转换报告。Runtime 的批处理任务只返回新的草稿来源，于是 Editor 的 `worker_batch` 自己取出 Work、接回 Completion、释放 Job，另用共享变量把报告带回来。将来迁移这条路径时，桌面宿主可以继续选择执行器，Runtime 的原生接口应将报告和草稿更新作为同一次任务结果交付，并把报告计入结果预算。[改父级预览](../../crates/zipzi-editor-core/src/authoring/reparenting.rs#L72) · [Editor 取回报告](../../crates/zipzi-editor-core/src/runtime_host.rs#L549) · [Runtime 批处理结果](../../crates/zipzi-runtime/src/runtime.rs#L940)
+直接拖动和确认对话框的改父级预览都使用 Runtime 的原生任务。任务在同一次完成中交付候选草稿来源和转换报告。报告按保留内存计入结果预算，Job 释放后仍由持有报告的预览负责这笔预算。超预算、取消或来源失效时，Runtime 一并丢弃候选和报告。桌面宿主继续选择执行器，确认时发布已经预览的候选。[改父级预览](../../crates/zipzi-editor-core/src/authoring/reparenting.rs) · [Runtime 任务准入](../../crates/zipzi-runtime/src/runtime/hosting.rs) · [结果预算与取消用例](../../crates/zipzi-runtime/src/resident_tests.rs)
 
 **验收覆盖。** 两个客户端操作同一会话，覆盖准入拒绝、已受理命令失败、无效预览、外部发布和无权访问。原生与协议路径对照草稿状态，协议用例还检查原响应重放。工作区用例检查宿主的容量限制、空白标签页的重新附着，以及第二个客户端在同一 SessionKey 上发布和 Undo 后的内容与历史。[协议重放](../../crates/zipzi-runtime/src/protocol/tests.rs#L35) · [原生与协议对照](../../crates/zipzi-runtime/src/protocol/tests.rs#L83) · [工作区新建与历史](../../crates/zipzi-editor-core/tests/cases/runtime.rs#L681)
 
@@ -42,7 +42,7 @@ Cargo 的编译依赖是 Core → Contract、Project → Core、SDK → Core 和
 
 **旧骨架迁移已移到 Project。** v25–v27 的旧轨道归入已有动作或新建独立动作。唯一匹配的事件沿用普通时间轴 ID，歧义事件保留原交付路径并产生定位到动作的诊断。旧骨架的根约束和退役 ID 冲突由 Project 检查，骨骼、插槽和皮肤到当前记录的转换与 Spine 导入共用。加载预算涵盖解码时的迁移和保留的诊断。兼容性用例覆盖保存重开，以及不支持的旧附件记录。[骨架记录转换](../../crates/zipzi-core/src/state/bones.rs#L7) · [v27 端到端用例](../../crates/zipzi-project/tests/native_compatibility.rs#L685) · [迁移内存用例](../../crates/zipzi-project/src/archive/decode_workspace/tests.rs)
 
-**第二步选一个确实要改变内存结构的类型。** 下文的表情来源场景就是候选。由 Core 持有类型化场景，在 SDK 命令入口把 Contract 表情转换为原生记录，在公开读取出口做反向投影。稳定的 ID、枚举等值类型继续共享，Contract 仍能独立生成 Python schema。验收时，一次内部表示调整应能让现有 Python 命令、查询结果和当前文件形状逐项保持兼容，Core 的编辑与校验则直接使用新结构。只搬 Rust 文件不能达到这个目标。[SDK 的命令分派](../../crates/zipzi-sdk/src/authoring/commands/dispatch.rs#L261) · [Contract 的独立生成约定](../../crates/zipzi-contract/README.md#L20)
+表情来源场景由 Core 的类型化记录持有，SDK 的命令入口和 Runtime 查询出口适配原有 Contract 载荷。对象 ID 和枚举等值类型继续共用，Contract 可独立生成 Python schema。下面的往返测试覆盖现有命令、查询结果和当前原生文件形状。[SDK 的命令分派](../../crates/zipzi-sdk/src/authoring/commands/dispatch.rs#L261) · [Contract 的独立生成约定](../../crates/zipzi-contract/README.md#L20)
 
 ### 让文件导入和 Draft 导入共用格式转换流程
 
@@ -72,11 +72,11 @@ Project 根据文档版本解析 `extensions["ZipziSourceScene"]` 的轨道布�
 
 **验收覆盖。** v42 工程以当前格式保存并重开后，来源轨道和关键帧 ID、Part 引用约束以及 CAN3 导出结果一致。测试还用旧算法生成不透明来源哈希，验证重开后仍可导出第三方字段。Python 测试通过 Local 与 Connected 执行创建、替换和查询，并检查无效场景被拒绝。[v42 保存重开与导出](../../crates/zipzi-project/tests/motion_tests.rs#L91) · [Python 往返](../../crates/zipzi-python/tests/test_kernel.py#L1301)
 
-动作的来源时间范围仍由 `ZipziSourceKeyRange` 保存，缩放时间会改写它，播放和验证也会读取它。它符合可编辑来源字段的迁移判据，可独立验证时间缩放、历史工程和 motion3 导出后再迁移。[SDK 缩放时间](../../crates/zipzi-sdk/src/motion_curve.rs#L1038)
+动作元数据将来源时间范围保存为类型化区间，Core 校验和 SDK 缩放直接使用区间。文件和公开载荷仍通过 `meta_extensions["ZipziSourceKeyRange"]` 传递，解码保留旧值的表示以兼容不透明内容哈希。Contract 用例逐字节对照原 JSON 和二进制映射，包括未知字段。v42 保存重开和 motion3 导出用例对照范围与裁剪结果，Python Local 和 Connected 对照写入、缩放、撤销和非法范围拒绝。[类型化元数据](../../crates/zipzi-contract/src/document/motion_metadata.rs) · [原生往返与裁剪](../../crates/zipzi-project/tests/motion_tests/curve_authoring.rs) · [Python 往返](../../crates/zipzi-python/tests/test_kernel.py)
 
-## 已记录的局部工程改进
+## 独立排期的局部工程改进
 
-以下七项保留前两轮在 `0ddf8215` 附近记录的实现路径与测量结果，编号仅用于查阅。它们可以按具体故障、性能需求和交付计划独立排期。
+以下七项保留前两轮在 `0ddf8215` 附近记录的候选实现路径与测量基线，可按具体故障、性能需求和交付计划独立排期。
 
 | 编号 | 重构目标 | 首批改动 | 决定是否继续的依据 |
 | --- | --- | --- | --- |
