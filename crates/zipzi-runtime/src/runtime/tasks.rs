@@ -336,16 +336,27 @@ impl Runtime {
                     }
                     frame
                 };
-                let spatial = zipzi_sdk::query_spatial_frame_with_pose(
+                let sampled = clip_preview.as_ref().map(|p| p.snapshot());
+                let pose = animation.as_ref().map(|p| p.snapshot()).or(sampled);
+                let model_opacity = pose.map_or(1., |pose| pose.model_opacity);
+                let spatial = zipzi_sdk::query_spatial_frame_with_opacity(
                     snapshot.snapshot.document(),
                     &frame,
                     rig_pose.as_ref(),
+                    model_opacity,
                     &request.queries,
                     &cancel.conversion_control(),
                 )?;
                 let quality = reference
                     .as_ref()
-                    .map(|r| zipzi_sdk::mesh_quality(&frame, r, &cancel.conversion_control()))
+                    .map(|r| {
+                        zipzi_sdk::mesh_quality_with_opacity(
+                            &frame,
+                            r,
+                            model_opacity,
+                            &cancel.conversion_control(),
+                        )
+                    })
                     .transpose()?;
                 if index > 0 {
                     output.raw(b",")?;
@@ -383,8 +394,7 @@ impl Runtime {
                 output.raw(b",\"quality\":")?;
                 output.json(&quality)?;
                 output.raw(b",\"animation\":")?;
-                let sampled = clip_preview.as_ref().map(|p| p.snapshot());
-                output.json(&animation.as_ref().map(|p| p.snapshot()).or(sampled))?;
+                output.json(&pose)?;
                 if let (Some(pose), SampleInput::Clip { clip, .. }) = (sampled, &request.input) {
                     output.raw(b",\"slots\":")?;
                     output.json(&sampled_slots(

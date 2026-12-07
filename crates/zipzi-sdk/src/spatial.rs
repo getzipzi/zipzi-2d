@@ -75,6 +75,18 @@ pub fn query_spatial_frame_with_pose(
     queries: &[SpatialQuery],
     control: &ConversionControl,
 ) -> Result<Vec<SpatialResult>, Status> {
+    query_spatial_frame_with_opacity(document, frame, pose, 1., queries, control)
+}
+
+/// Query authored geometry using the model opacity of the captured animation pose.
+pub fn query_spatial_frame_with_opacity(
+    document: &zipzi_core::state::DocumentState,
+    frame: &DrawableFrame,
+    pose: Option<&zipzi_core::evaluation::EvaluatedRigPose>,
+    model_opacity: f32,
+    queries: &[SpatialQuery],
+    control: &ConversionControl,
+) -> Result<Vec<SpatialResult>, Status> {
     cancelled(control).map_err(spatial_error)?;
     let meshes = document
         .mesh_order()
@@ -128,6 +140,7 @@ pub fn query_spatial_frame_with_pose(
                     parts.clone(),
                     targets,
                     *include_hidden,
+                    model_opacity,
                     control,
                 )
                 .map(SpatialResult::Bounds),
@@ -144,6 +157,7 @@ pub fn query_spatial_frame_with_pose(
                     *include_hidden,
                     *details,
                     *max_candidates,
+                    model_opacity,
                     control,
                 )
                 .map(SpatialResult::Hits),
@@ -242,8 +256,8 @@ fn cancelled(control: &ConversionControl) -> Result<(), SpatialError> {
     control.check().map_err(|_| SpatialError::Cancelled)
 }
 
-fn draws(drawable: &zipzi_core::Drawable) -> bool {
-    drawable.enabled && drawable.visible && drawable.opacity > 0.0
+pub(crate) fn draws(drawable: &zipzi_core::Drawable, model_opacity: f32) -> bool {
+    drawable.enabled && drawable.visible && drawable.opacity * model_opacity > 0.0
 }
 
 /// Union the evaluated positions of the selected meshes in model units.
@@ -264,6 +278,7 @@ pub fn object_bounds(
         parts.iter(),
         targets,
         include_hidden,
+        1.,
         &ConversionControl::default(),
     )
 }
@@ -274,6 +289,7 @@ fn object_bounds_from<'a>(
     parts: impl Iterator<Item = &'a Part> + Clone,
     targets: &[ObjectTarget],
     include_hidden: bool,
+    model_opacity: f32,
     control: &ConversionControl,
 ) -> Result<ObjectBounds, SpatialError> {
     let mesh_ids = resolve_mesh_ids_from(meshes, parts, targets, control)?;
@@ -285,7 +301,7 @@ fn object_bounds_from<'a>(
         if !selected.contains(drawable.id.as_str()) {
             continue;
         }
-        if include_hidden || draws(drawable) {
+        if include_hidden || draws(drawable, model_opacity) {
             for (slot, position) in drawable.positions.iter().enumerate() {
                 if slot % 1024 == 0 {
                     cancelled(control)?;
@@ -393,6 +409,7 @@ pub fn hit_test_geometry(
         include_hidden,
         details,
         max_candidates,
+        1.,
         &ConversionControl::default(),
     )
 }
@@ -405,6 +422,7 @@ fn hit_test_geometry_from<'a>(
     include_hidden: bool,
     details: bool,
     max_candidates: usize,
+    model_opacity: f32,
     control: &ConversionControl,
 ) -> Result<GeometryQuery, SpatialError> {
     if !point.into_iter().all(f64::is_finite) {
@@ -421,7 +439,7 @@ fn hit_test_geometry_from<'a>(
     let mut found = Vec::new();
     for (sequence, drawable) in frame.drawables.iter().enumerate() {
         cancelled(control)?;
-        if !include_hidden && !draws(drawable) {
+        if !include_hidden && !draws(drawable, model_opacity) {
             continue;
         }
         let mesh = mesh_by_id.get(drawable.id.as_str()).copied();
@@ -486,7 +504,7 @@ fn hit_test_geometry_from<'a>(
                     part_names,
                     enabled: drawable.enabled,
                     visible: drawable.visible,
-                    opacity: drawable.opacity,
+                    opacity: drawable.opacity * model_opacity,
                     render_order: drawable.render_order,
                     triangles,
                 })

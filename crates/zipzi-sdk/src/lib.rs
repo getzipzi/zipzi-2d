@@ -40,9 +40,9 @@ pub use motion_curve::{
 
 mod spatial;
 pub use spatial::{
-    hit_test_geometry, object_bounds, query_spatial_frame, query_spatial_frame_with_pose,
-    validate_spatial_queries, GeometryHit, GeometryQuery, ObjectBounds, SpatialError, SpatialQuery,
-    SpatialResult, TriangleHit,
+    hit_test_geometry, object_bounds, query_spatial_frame, query_spatial_frame_with_opacity,
+    query_spatial_frame_with_pose, validate_spatial_queries, GeometryHit, GeometryQuery,
+    ObjectBounds, SpatialError, SpatialQuery, SpatialResult, TriangleHit,
 };
 
 #[cfg(test)]

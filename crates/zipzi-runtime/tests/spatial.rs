@@ -62,6 +62,122 @@ fn queries() -> Vec<Q> {
         },
     ]
 }
+
+#[test]
+fn clip_and_playback_use_effective_opacity_without_changing_geometry() {
+    use zipzi_contract::kernel_tasks::MotionTimeUnit;
+    use zipzi_core::document::{SceneCreate, SceneEdit, SceneFieldValue};
+    let (mut rt, client, before) = fixture();
+    let source = rt.read_snapshot(client, before.session).unwrap();
+    let clip = id(5);
+    let motion = serde_json::json!({
+        "Version": 3,
+        "Meta": {"Duration":1,"Fps":30,"Loop":false,"AreBeziersRestricted":true,
+            "CurveCount":2,"TotalSegmentCount":4,"TotalPointCount":6,"UserDataCount":0,
+            "TotalUserDataSize":0,"FadeInTime":0,"FadeOutTime":0},
+        "Curves": [
+            {"Target":"Model","Id":"Opacity","Segments":[0,1,0,0.5,0.5,0,0.75,0,0,1,0]},
+            {"Target":"PartOpacity","Id":id(4),"Segments":[0,0.5,0,1,0.5]}
+        ]
+    });
+    let imported = zipzi_project::import_motion3(
+        source.snapshot.document(),
+        &clip,
+        "Opacity",
+        &motion.to_string(),
+    )
+    .unwrap();
+    let draft = rt.begin_draft(client, before).unwrap();
+    let (draft, _) = rt
+        .batch(client, draft, |commands| {
+            let group = id(6);
+            commands.edit_scene(
+                SceneEdit::Create {
+                    id: group.clone(),
+                    name: "Masked group".into(),
+                    object: SceneCreate::Offscreen,
+                    part_id: Some(id(4)),
+                    parent_id: None,
+                    before: None,
+                    deformation_before: None,
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            commands.edit_scene(
+                SceneEdit::Patch {
+                    id: group,
+                    expected: SceneFieldValue::Masks(vec![]),
+                    value: SceneFieldValue::Masks(vec![id(3)]),
+                    clear_glue_pairs: false,
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            commands.create_motion(imported.candidate.motion(&clip).unwrap().clone())
+        })
+        .unwrap();
+    let source = QuerySource::Published(
+        rt.publish(client, draft, "Animate opacity")
+            .unwrap()
+            .version,
+    );
+    for input in [
+        SampleInput::Clip {
+            clip: clip.clone(),
+            times: vec![0.5, 0.9],
+            unit: MotionTimeUnit::Seconds,
+        },
+        SampleInput::Animation {
+            times: vec![31. / 60., 0.9],
+            motions: vec![(clip.clone(), 0.)],
+            expressions: vec![],
+            inputs: vec![],
+            physics: false,
+            stabilized_start: false,
+        },
+    ] {
+        let mut queries = queries();
+        queries.push(Q::Hits {
+            point: [0.25, 0.25],
+            include_hidden: true,
+            details: false,
+            max_candidates: 2,
+        });
+        let mut sample = request(input, queries);
+        sample.quality = true;
+        let job = rt.request_samples(client, source, sample).unwrap();
+        let response = finish(&mut rt, client, job).unwrap();
+        let result: serde_json::Value = serde_json::from_slice(response.bytes()).unwrap();
+        let frames = result["frames"].as_array().unwrap();
+        let opacity = frames[0]["spatial"][1]["value"]["hits"][0]["opacity"]
+            .as_f64()
+            .unwrap();
+        let model = frames[0]["animation"]["model_opacity"].as_f64().unwrap();
+        let drawable = frames[0]["geometry"]["drawables"][0]["opacity"]
+            .as_f64()
+            .unwrap();
+        assert_eq!(frames[0]["geometry"]["offscreens"][0]["masks"][0], id(3));
+        assert!((model - 0.5).abs() < 0.03, "model opacity {model}");
+        assert!(
+            (opacity - drawable * model).abs() < 0.00001,
+            "hit {opacity}, mesh {drawable}, model {model}"
+        );
+        assert!(
+            frames[1]["geometry"]["drawables"][0]["opacity"]
+                .as_f64()
+                .unwrap()
+                > 0.
+        );
+        assert_eq!(
+            frames[1]["spatial"][0]["value"]["empty_reason"],
+            "filtered_out"
+        );
+        assert_eq!(frames[1]["spatial"][1]["value"]["total"], 0);
+        assert_eq!(frames[1]["spatial"][2]["value"]["total"], 2);
+        assert_eq!(frames[1]["quality"][0]["visible"], false);
+    }
+}
 fn finish(rt: &mut Runtime, c: ClientId, job: JobId) -> Result<ReadResult> {
     while !rt.job(c, job).unwrap().state.is_terminal() {
         let work = rt.take_work(job).unwrap();

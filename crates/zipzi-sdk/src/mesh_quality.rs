@@ -105,6 +105,26 @@ pub fn mesh_quality_selected(
     control: &ConversionControl,
     selected: impl Fn(&str) -> bool,
 ) -> Result<Vec<MeshQuality>, Status> {
+    mesh_quality_selected_with_opacity(frame, reference, 1., control, selected)
+}
+
+/// Compare topology while reporting visibility at the sampled Model opacity.
+pub fn mesh_quality_with_opacity(
+    frame: &DrawableFrame,
+    reference: &DrawableFrame,
+    model_opacity: f32,
+    control: &ConversionControl,
+) -> Result<Vec<MeshQuality>, Status> {
+    mesh_quality_selected_with_opacity(frame, reference, model_opacity, control, |_| true)
+}
+
+fn mesh_quality_selected_with_opacity(
+    frame: &DrawableFrame,
+    reference: &DrawableFrame,
+    model_opacity: f32,
+    control: &ConversionControl,
+    selected: impl Fn(&str) -> bool,
+) -> Result<Vec<MeshQuality>, Status> {
     control.check()?;
     let fail = || {
         Status::error(
@@ -188,7 +208,7 @@ pub fn mesh_quality_selected(
         let Some(triangles) = triangles else { continue };
         reports.push(MeshQuality {
             mesh_id: d.id.clone(),
-            visible: d.enabled && d.visible && d.opacity > 0.,
+            visible: crate::spatial::draws(d, model_opacity),
             vertex_count: d.positions.len(),
             min_angle_degrees: triangles
                 .iter()
