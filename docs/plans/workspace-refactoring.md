@@ -1,6 +1,6 @@
 # 项目级架构重构方案
 
-**首批已实施。Runtime 统一报告草稿状态，Editor 在工作区现有宿主创建空白会话。** SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史。Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
+**Runtime 和时间轴两批已实施。** Runtime 统一报告草稿状态，Editor 在工作区现有宿主创建空白会话，SDK 执行时间轴事件编辑。SDK 的 `AuthoringSession` 持有正式内容和 Undo/Redo 历史。Runtime 持有驻留会话并检查客户端权限，Editor 可以直接读取不可变的 SDK 快照。[依赖声明](../../crates/zipzi-editor-core/Cargo.toml) · [Runtime 持有会话](../../crates/zipzi-runtime/src/runtime.rs#L21) · [SDK 发布与历史](../../crates/zipzi-sdk/src/authoring/session.rs#L137)
 
 ## Editor、Runtime 与 SDK 的职责
 
@@ -21,15 +21,13 @@
 
 **验收覆盖。** 两个客户端操作同一会话，覆盖准入拒绝、已受理命令失败、无效预览、外部发布和无权访问。原生与协议路径对照草稿状态，协议用例还检查原响应重放。工作区用例检查宿主的容量限制、空白标签页的重新附着，以及第二个客户端在同一 SessionKey 上发布和 Undo 后的内容与历史。[协议重放](../../crates/zipzi-runtime/src/protocol/tests.rs#L35) · [原生与协议对照](../../crates/zipzi-runtime/src/protocol/tests.rs#L83) · [工作区新建与历史](../../crates/zipzi-editor-core/tests/cases/runtime.rs#L681)
 
-### 由 SDK 执行时间轴事件编辑（后续）
+### 由 SDK 执行时间轴事件编辑
 
-这项迁移需要明确公开操作的语义。现有 `SetEvent` 支持插入并按时间排序。Editor 修改已有事件时允许保留原顺序和亚帧时间，需先为这组行为建立 Rust、协议和时间轴的对照用例。
+时间轴将当前 clip 的事件 ID 交给 SDK 的 `DeleteEvents`，与 `DeleteKeys` 一起在同一个基线候选中执行。Editor 在准备命令时验证目标属于当前 clip，提交时只发布一次。[时间轴命令准备](../../crates/zipzi-editor-core/src/timeline/editing.rs)
 
-**时间轴的一次删除暴露了第二条边界。** 同一次选择里可以既有关键帧又有事件。Editor 为关键帧生成 `DeleteKeys`，为事件却自行过滤 `clip.events`，随后把整个 `MotionClip` 交给 SDK 替换。改事件时间或文本也走整片替换。与此同时，脚本可以通过 Runtime 调用 SDK 的 `edit_motion`，它已支持 `DeleteEvents` 和 `SetEvent`。两条路径最终共享校验和历史，但“改哪个事件、怎么改”在校验之前已经各实现了一次。类似分叉也出现在普通通道写入第一个关键帧时，Editor 直接构造完整的 `MotionTrack`。[混合选择删除](../../crates/zipzi-editor-core/src/timeline/editing.rs#L379) · [事件编辑](../../crates/zipzi-editor-core/src/timeline/editing.rs#L459) · [整片替换](../../crates/zipzi-editor-core/src/timeline/editing.rs#L1255) · [SDK 命令分派](../../crates/zipzi-sdk/src/authoring/commands/dispatch.rs#L329) · [首个关键帧](../../crates/zipzi-editor-core/src/timeline/editing.rs#L785)
+原生 SDK 和协议使用 `MotionEdit::PatchEvent` 修改指定 clip 中的现有事件。时间和文本均可独立更新。Core 以单个 clip 执行校验和写入，保留事件 ID、原有顺序与剩余载荷。`SetEvent` 继续提供插入、整条替换和按时间排序。Editor 计算吸附位置，文本编辑沿用已存储的亚帧时间。[公开操作](../../crates/zipzi-contract/src/document/pose_motion_edits.rs) · [Core 写入](../../crates/zipzi-core/src/state/motions.rs)
 
-**先迁移事件删除。** Editor 提供当前 clip、选中的事件和关键帧 ID，在同一个基线预览里组合现有 SDK 操作，仅在松手时发布一次。该路径要保留“目标属于当前 clip”的约束。再迁移事件修改。现有 `SetEvent` 同时支持新增、替换和按时间排序，而 UI 只允许修改已存在的事件，并且只改文本时要保留亚帧时间。由 SDK 提供符合这项语义的操作，保留原事件的其余载荷和既有顺序约定。吸附、选区、最后一次合法预览和重绘仍由 Editor 控制，Runtime 负责来源、准入与发布路由。[现有事件操作](../../crates/zipzi-core/src/model_validation/motion_authoring.rs#L514) · [SDK 预览机制](../../crates/zipzi-sdk/src/authoring/draft.rs#L126) · [亚帧用例](../../crates/zipzi-editor-core/tests/cases/timeline/clips_keys.rs#L442)
-
-**验收。** 用同一初始快照分别走时间轴、Rust SDK 和协议入口。对同一组目标比较提交后的事件 ID、时间、载荷、顺序和 Undo 结果。混合删除只有一次历史记录，拖动中的非法输入仍显示上一次合法候选，取消不发布。此后改一条事件编辑规则，应只需改 SDK 所调用的领域实现，各入口仅更新各自的交互或编码。[时间轴候选用例](../../crates/zipzi-editor-core/tests/cases/timeline/playback_clipboard.rs#L223) · [SDK 事件与历史用例](../../crates/zipzi-sdk/tests/motion_library.rs#L1073)
+**验收覆盖。** 同一初始快照分别经时间轴、Rust SDK 和协议执行文本修改、时间修改与混合删除，对照事件 ID、亚帧时间、骨架事件载荷、存储顺序和 Undo。混合删除只写入一条历史记录，取消保留已发布内容，非法预览保留上一次合法候选。SDK 用例还检查跨 clip 修改、事件锁和未知扩展载荷。[时间轴候选用例](../../crates/zipzi-editor-core/tests/cases/timeline/playback_clipboard.rs#L223) · [三入口对照](../../crates/zipzi-editor-core/tests/cases/timeline/playback_clipboard.rs#L281) · [SDK 事件约束](../../crates/zipzi-sdk/tests/motion_library.rs#L1230)
 
 ## 已记录的模型与格式边界
 

@@ -13140,6 +13140,58 @@
           "form": "record",
           "name": "move_events",
           "rust_name": "MoveEvents"
+        },
+        {
+          "doc": "Change an existing timed event while preserving its position and other payload.",
+          "fields": [
+            {
+              "doc": "Stable ID of the clip owning the event.",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Stable ID of the existing event within the clip.",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Replacement time in seconds. Omit to keep the stored time.",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Replacement string payload. Omit to keep the stored value.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "patch_event",
+          "rust_name": "PatchEvent"
         }
       ]
     },

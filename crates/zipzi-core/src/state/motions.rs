@@ -550,6 +550,40 @@ impl DocumentBuilder {
         })
     }
     pub fn edit_motion(&mut self, edit: MotionEdit) -> Result<(), Status> {
+        // A timeline event drag only needs to read and validate its own clip.
+        if let MotionEdit::PatchEvent {
+            clip,
+            id,
+            time,
+            value,
+        } = edit
+        {
+            return self.write(|this| {
+                let mut clip = this
+                    .motion(&clip)
+                    .cloned()
+                    .ok_or_else(|| Status::error("MISSING_MOTION", &clip))?;
+                let index = clip
+                    .events
+                    .iter()
+                    .position(|event| event.id == id)
+                    .ok_or_else(|| Status::error("MISSING_MOTION_EVENT", &id))?;
+                let previous = &clip.events[index];
+                if time.is_none_or(|time| time == previous.time)
+                    && value.as_ref().is_none_or(|value| *value == previous.value)
+                {
+                    return Ok(());
+                }
+                let event = &mut clip.events[index];
+                if let Some(time) = time {
+                    event.time = time;
+                }
+                if let Some(value) = value {
+                    event.value = value;
+                }
+                this.replace_authored_motion(clip)
+            });
+        }
         self.write(|this| {
             match &edit {
                 MotionEdit::PatchRegistration {

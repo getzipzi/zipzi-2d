@@ -1225,6 +1225,54 @@ fn event_time_order_transfer_and_key_cut_use_one_atomic_history() {
     );
     assert_eq!(s.version(), version);
 }
+
+#[test]
+fn patch_event_preserves_opaque_fields_and_checks_membership_and_locks() {
+    use zipzi_core::document::MotionEvent;
+    let mut s = session();
+    create(&mut s, 10);
+    create(&mut s, 20);
+    let original = MotionEvent {
+        id: id(60),
+        time: 0.1137,
+        value: "Original".into(),
+        extensions: [("Future".into(), serde_json::json!({"source": true}))].into(),
+        skeletal: None,
+    };
+    apply(
+        &mut s,
+        E::SetEvent {
+            clip: id(10),
+            event: original.clone(),
+        },
+    );
+    let patch = |clip| E::PatchEvent {
+        clip: id(clip),
+        id: id(60),
+        time: None,
+        value: Some("Updated".into()),
+    };
+    let Err(missing) = crate::support::prepared(&s, |commands| commands.edit_motion(patch(20)))
+    else {
+        panic!("event patch accepted a foreign clip");
+    };
+    assert_eq!(missing.code, "MISSING_MOTION_EVENT");
+    apply(&mut s, patch(10));
+    let mut expected = original;
+    expected.value = "Updated".into();
+    assert_eq!(
+        s.snapshot().document().motion(&id(10)).unwrap().events[0],
+        expected
+    );
+    s.undo(s.version()).unwrap();
+    lock(&mut s, 60);
+    let Err(locked) = crate::support::prepared(&s, |commands| commands.edit_motion(patch(10)))
+    else {
+        panic!("event patch accepted a locked event");
+    };
+    assert_eq!(locked.code, "OBJECT_LOCKED");
+}
+
 #[test]
 fn available_export_lists_omissions_and_rejects_stale_acceptance() {
     let mut s = session();

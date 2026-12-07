@@ -2,7 +2,7 @@ use super::*;
 use crate::{AnimationSource, DocumentId, DocumentSession, Editor, MotionSelection};
 use anyhow::{Result, ensure};
 use std::borrow::Cow;
-use zipzi_core::document::{MotionKey, MotionPoint, MotionTrack};
+use zipzi_core::document::{MotionClip, MotionEdit, MotionKey, MotionPoint, MotionTrack};
 use zipzi_sdk::{MotionBezierHandle, MotionCurveEdit, MotionInterpolation, MotionKeyMove, Version};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -194,15 +194,16 @@ pub struct TimelineEdit {
     first_command: Option<TimelineCommand>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
 }
+
+#[derive(Default)]
+struct TimelineChanges {
+    replacement: Option<MotionClip>,
+    curves: Vec<MotionCurveEdit>,
+    motion: Option<MotionEdit>,
+}
+
 impl TimelineEdit {
-    fn prepare(
-        &mut self,
-        command: &TimelineCommand,
-        snap: bool,
-    ) -> Result<(
-        Option<zipzi_core::document::MotionClip>,
-        Vec<MotionCurveEdit>,
-    )> {
+    fn prepare(&mut self, command: &TimelineCommand, snap: bool) -> Result<TimelineChanges> {
         if let TimelineCommand::WriteSelection(writes) = command {
             ensure!(!writes.is_empty(), "Select at least one field or vertex");
             for write in writes {
@@ -221,19 +222,19 @@ impl TimelineEdit {
             self.register_channel_ids(command);
         }
         let mut clip = Cow::Borrowed(&self.original_candidate);
-        let mut curves = Vec::new();
+        let mut changes = TimelineChanges::default();
         if let TimelineCommand::WriteSelection(writes) = command {
             for write in writes {
-                self.prepare_command(write, snap, &mut clip, &mut curves)?;
+                self.prepare_command(write, snap, &mut clip, &mut changes)?;
             }
         } else {
-            self.prepare_command(command, snap, &mut clip, &mut curves)?;
+            self.prepare_command(command, snap, &mut clip, &mut changes)?;
         }
-        let replacement = match clip {
+        changes.replacement = match clip {
             Cow::Owned(clip) if clip != self.original_candidate => Some(clip),
             _ => None,
         };
-        Ok((replacement, curves))
+        Ok(changes)
     }
 
     fn register_channel_ids(&mut self, command: &TimelineCommand) {
@@ -272,9 +273,10 @@ impl TimelineEdit {
         &self,
         command: &TimelineCommand,
         snap: bool,
-        clip: &mut Cow<'_, zipzi_core::document::MotionClip>,
-        curves: &mut Vec<MotionCurveEdit>,
+        clip: &mut Cow<'_, MotionClip>,
+        changes: &mut TimelineChanges,
     ) -> Result<()> {
+        let TimelineChanges { curves, motion, .. } = changes;
         let projection = &self.original_projection;
         let validate_key = |key: &TimelineKeyRef| -> Result<()> {
             ensure!(
@@ -377,22 +379,24 @@ impl TimelineEdit {
                 }]));
             }
             TimelineCommand::Delete { keys, events } => {
-                for key in keys {
-                    validate_key(key)?;
+                if !keys.is_empty() {
+                    for key in keys {
+                        validate_key(key)?;
+                    }
+                    curves.push(MotionCurveEdit::DeleteKeys(
+                        keys.iter().map(TimelineKeyRef::sdk).collect(),
+                    ));
                 }
-                curves.push(MotionCurveEdit::DeleteKeys(
-                    keys.iter().map(TimelineKeyRef::sdk).collect(),
-                ));
                 for id in events {
                     ensure!(
-                        clip.events.iter().any(|event| &event.id == id),
+                        projection.events.iter().any(|event| &event.id == id),
                         "Event no longer exists"
                     );
                 }
                 if !events.is_empty() {
-                    clip.to_mut()
-                        .events
-                        .retain(|event| !events.contains(&event.id));
+                    *motion = Some(MotionEdit::DeleteEvents {
+                        ids: events.clone(),
+                    });
                 }
             }
             TimelineCommand::Interpolation { keys, kind } => {
@@ -457,16 +461,20 @@ impl TimelineEdit {
                 );
             }
             TimelineCommand::Event { id, time, value } => {
-                let event = clip
-                    .to_mut()
+                let event = projection
                     .events
-                    .iter_mut()
+                    .iter()
                     .find(|event| &event.id == id)
                     .ok_or_else(|| anyhow::anyhow!("Event no longer exists"))?;
-                if *time != f64::from(event.time) {
-                    event.time = timeline_time(*time, projection.fps, snap)?;
-                }
-                event.value = value.clone();
+                let time = (*time != f64::from(event.time))
+                    .then(|| timeline_time(*time, projection.fps, snap))
+                    .transpose()?;
+                *motion = Some(MotionEdit::PatchEvent {
+                    clip: self.original_candidate.id.clone(),
+                    id: id.clone(),
+                    time,
+                    value: (value != &event.value).then(|| value.clone()),
+                });
             }
             TimelineCommand::ScaleTime(duration) => {
                 ensure!(duration.is_finite(), "Invalid duration");
@@ -1252,10 +1260,17 @@ impl Editor {
             "Gesture target changed"
         );
         let clip_id = edit.original_candidate.id.clone();
-        let (clip, curves) = edit.prepare(&command, snap)?;
+        let TimelineChanges {
+            replacement,
+            curves,
+            motion,
+        } = edit.prepare(&command, snap)?;
         edit.draft.preview_from_baseline(|commands| {
-            if let Some(clip) = clip {
+            if let Some(clip) = replacement {
                 commands.replace_motion(clip)?;
+            }
+            if let Some(motion) = motion {
+                commands.edit_motion(motion)?;
             }
             commands.edit_motion_curves(&clip_id, curves)?;
             Ok(())

@@ -270,7 +270,232 @@ fn event_order_is_stable_and_invalid_edit_keeps_last_legal_candidate() -> anyhow
         .is_err()
     );
     assert_eq!(e.timeline_edit().unwrap().candidate, legal);
+    let history = e.document().unwrap().history_lengths();
     e.cancel_timeline_edit();
+    assert_eq!(e.document().unwrap().history_lengths(), history);
+    assert_eq!(e.timeline_projection().unwrap().events[0].value, "B");
+    Ok(())
+}
+
+#[test]
+fn timeline_sdk_and_protocol_share_event_edits_and_mixed_delete_history() -> anyhow::Result<()> {
+    use serde_json::json;
+    use zipzi_contract::kernel_commands::{Command, MotionCurveEdit};
+    use zipzi_core::{document::MotionEdit, skeleton::SkeletalEventPayload};
+    use zipzi_runtime::Runtime;
+    use zipzi_runtime::protocol::{Operation, Protocol};
+    use zipzi_sdk::AuthoringSession;
+
+    let (mut editor, _temp) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    let host = editor.runtime_host();
+    let client = host.client_id();
+    let session = editor.runtime_session_id(document).unwrap();
+    let clip_id = id(4);
+    let mut clip = editor
+        .document()
+        .unwrap()
+        .motion_definition(&clip_id)
+        .unwrap()
+        .as_ref()
+        .clone();
+    clip.events[0].time = 0.1137;
+    clip.events[0].skeletal = Some(SkeletalEventPayload {
+        int: 7,
+        float: 0.25,
+        string: "payload".into(),
+        audio: Some("sound.wav".into()),
+        volume: Some(0.5),
+        balance: Some(0.),
+        legacy_direct_only: false,
+        legacy_order: None,
+    });
+    let mut foreign = clip.clone();
+    foreign.id = id(90);
+    foreign.name = "Other clip".into();
+    foreign.tracks.clear();
+    foreign.track_order.clear();
+    foreign.events.truncate(1);
+    foreign.events[0].id = id(91);
+    crate::support::publish_host(&host, client, session, "Seed events", |commands| {
+        commands.replace_motion(clip)?;
+        commands.create_motion(foreign)
+    })?;
+    editor.sync_runtime()?;
+    editor.update_timeline_view(document, |view| view.snap = true)?;
+    let base = host.read().read_snapshot(client, session)?.snapshot;
+    let original = base.document().motion(&clip_id).unwrap();
+    let baseline_history = editor.document().unwrap().history_lengths().0;
+    let mut sdk = AuthoringSession::new(base.clone());
+    let mut wire = Runtime::default();
+    let wire_client = wire.register_client()?;
+    let wire_session = wire.insert_session(wire_client, base.clone())?;
+    let mut protocol = Protocol::default();
+
+    let key = key(11);
+    assert!(
+        editor
+            .execute_timeline(
+                document,
+                TimelineCommand::Delete {
+                    keys: vec![key.clone()],
+                    events: vec![id(40), id(91)],
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(
+        editor.document().unwrap().history_lengths(),
+        (baseline_history, 0)
+    );
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .motion_definition(&clip_id)
+            .as_deref(),
+        Some(original)
+    );
+
+    let rename = MotionEdit::PatchEvent {
+        clip: clip_id.clone(),
+        id: id(40),
+        time: None,
+        value: Some("Renamed".into()),
+    };
+    let retime = MotionEdit::PatchEvent {
+        clip: clip_id.clone(),
+        id: id(40),
+        time: Some(0.7),
+        value: None,
+    };
+    let mut renamed = original.events[0].clone();
+    renamed.value = "Renamed".into();
+    let mut retimed = renamed.clone();
+    retimed.time = 0.7;
+    let second = original.events[1].clone();
+    let undo_delete = [retimed.clone(), second.clone()];
+    let steps = [
+        (
+            TimelineCommand::Event {
+                id: id(40),
+                time: f64::from(renamed.time),
+                value: renamed.value.clone(),
+            },
+            rename,
+            None,
+            vec![renamed, second.clone()],
+        ),
+        (
+            TimelineCommand::Event {
+                id: id(40),
+                time: 0.71,
+                value: retimed.value.clone(),
+            },
+            retime,
+            None,
+            vec![retimed, second.clone()],
+        ),
+        (
+            TimelineCommand::Delete {
+                keys: vec![key.clone()],
+                events: vec![id(40)],
+            },
+            MotionEdit::DeleteEvents { ids: vec![id(40)] },
+            Some(MotionCurveEdit::DeleteKeys(vec![key.sdk()])),
+            vec![second],
+        ),
+    ];
+    for (i, (timeline, motion, curve, events)) in steps.into_iter().enumerate() {
+        editor.execute_timeline(document, timeline)?;
+        let mut draft = sdk.begin_draft();
+        draft.batch(draft.source(), |commands| {
+            commands.edit_motion(motion.clone())?;
+            if let Some(curve) = curve.clone() {
+                commands.edit_motion_curve(&clip_id, curve)?;
+            }
+            Ok(())
+        })?;
+        sdk.publish(draft.prepare("Timeline edit")?)?;
+
+        let expected = wire.session_read(wire_client, wire_session)?.version();
+        let source = wire.begin_draft(wire_client, expected)?;
+        let mut commands = vec![Command::Motion { edit: motion }];
+        if let Some(edit) = curve {
+            commands.push(Command::MotionCurve {
+                clip: clip_id.clone(),
+                edit,
+            });
+        }
+        let preview = protocol.execute_response(
+            &mut wire,
+            wire_client,
+            serde_json::from_value(json!({
+                "op": "preview", "expected": source, "commands": commands,
+            }))?,
+        );
+        assert!(preview.get("ok").is_some(), "{preview}");
+        let published = protocol.execute_response(
+            &mut wire,
+            wire_client,
+            Operation::Publish {
+                expected: serde_json::from_value(preview["ok"]["source"].clone())?,
+                description: "Timeline edit".into(),
+            },
+        );
+        assert!(published.get("ok").is_some(), "{published}");
+
+        let view = editor.document().unwrap();
+        let current = view.motion_definition(&clip_id).unwrap();
+        let connected = wire.session_read(wire_client, wire_session)?;
+        assert_eq!(&current.events[..], &events);
+        assert_eq!(
+            Some(current.as_ref()),
+            sdk.snapshot().document().motion(&clip_id)
+        );
+        assert_eq!(
+            Some(current.as_ref()),
+            connected.snapshot().document().motion(&clip_id)
+        );
+        assert_eq!(view.history_lengths(), (baseline_history + i + 1, 0));
+        assert_eq!(sdk.history_state().undo_steps, i + 1);
+        assert_eq!(connected.history_state().undo_steps, i + 1);
+    }
+    let current = editor
+        .document()
+        .unwrap()
+        .motion_definition(&clip_id)
+        .unwrap();
+    assert!(
+        current.tracks[0]
+            .keys()
+            .all(|stored| stored.id != key.key_id)
+    );
+    editor.execute(EditorCommand::Undo)?;
+    sdk.undo(sdk.version())?;
+    let expected = wire.session_read(wire_client, wire_session)?.version();
+    let undone = protocol.execute_response(&mut wire, wire_client, Operation::Undo { expected });
+    assert!(undone.get("ok").is_some(), "{undone}");
+    let view = editor.document().unwrap();
+    let restored = view.motion_definition(&clip_id).unwrap();
+    assert_eq!(&restored.events[..], &undo_delete);
+    assert!(
+        restored.tracks[0]
+            .keys()
+            .any(|stored| stored.id == key.key_id)
+    );
+    assert_eq!(
+        Some(restored.as_ref()),
+        sdk.snapshot().document().motion(&clip_id)
+    );
+    let connected = wire.session_read(wire_client, wire_session)?;
+    assert_eq!(
+        Some(restored.as_ref()),
+        connected.snapshot().document().motion(&clip_id)
+    );
+    assert_eq!(view.history_lengths(), (baseline_history + 2, 1));
+    assert_eq!(sdk.history_state().redo_steps, 1);
+    assert_eq!(connected.history_state().redo_steps, 1);
     Ok(())
 }
 

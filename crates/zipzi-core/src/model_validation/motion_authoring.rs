@@ -588,6 +588,7 @@ impl Model<'_> {
                 a.events.extend(events);
                 a.events.sort_by(|a, b| a.time.total_cmp(&b.time));
             }
+            MotionEdit::PatchEvent { .. } => unreachable!("Builder handles single-clip patches"),
         }
         let affected = self.validate_motion_candidate(&c.model(), sources)?;
         Ok(MotionChanges {

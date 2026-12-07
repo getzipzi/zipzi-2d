@@ -856,6 +856,22 @@ class MotionEditMoveEvents(MotionEdit):
     copy: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MotionEditPatchEvent(MotionEdit):
+    """Change an existing timed event while preserving its position and other payload.
+
+    Fields:
+    clip: Stable ID of the clip owning the event.
+    id: Stable ID of the existing event within the clip.
+    time: Replacement time in seconds. Omit to keep the stored time.
+    value: Replacement string payload. Omit to keep the stored value.
+    """
+    _variant = 'patch_event'
+    clip: str
+    id: str
+    time: float | None = None
+    value: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MotionEvent(Value):
     """Timed string event owned by a motion clip.
 
@@ -1337,16 +1353,16 @@ __all__ = [
     'MotionEditDeleteGroup', 'MotionEditDuplicateGroup', 'MotionEditDuplicateClip', 'MotionEditDeleteClip',
     'MotionEditReorderTracks', 'MotionEditCreateTrack', 'MotionEditSetTrackTarget', 'MotionEditMoveTracks',
     'MotionEditDeleteTracks', 'MotionEditTransferKeys', 'MotionEditSetEvent', 'MotionEditDeleteEvents',
-    'MotionEditMoveEvents', 'MotionEvent', 'MotionFrameStep', 'MotionFrameStepOff',
-    'MotionFrameStepEveryFrames', 'MotionInterpolation', 'MotionIntervalAction', 'MotionIntervalActionInterpolation',
-    'MotionIntervalActionEasingPreset', 'MotionIntervalActionFrameStep', 'MotionIntervalReport', 'MotionIntervalRow',
-    'MotionKey', 'MotionKeyMove', 'MotionKeyRef', 'MotionPasteKey',
-    'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd', 'MotionSegment',
-    'MotionSummary', 'MotionTimeUnit', 'MotionTrack', 'MotionTrackKind',
-    'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified', 'MotionTrackTargetModel',
-    'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved', 'PhysicsResetKey',
-    'ScalarCurve', 'ScalarSegment', 'ScalarTrack', 'SequenceKey',
-    'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload', 'SkeletalKeyTrackDeformKey',
-    'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey', 'SkeletalMotion',
-    'ConstraintChannel',
+    'MotionEditMoveEvents', 'MotionEditPatchEvent', 'MotionEvent', 'MotionFrameStep',
+    'MotionFrameStepOff', 'MotionFrameStepEveryFrames', 'MotionInterpolation', 'MotionIntervalAction',
+    'MotionIntervalActionInterpolation', 'MotionIntervalActionEasingPreset', 'MotionIntervalActionFrameStep', 'MotionIntervalReport',
+    'MotionIntervalRow', 'MotionKey', 'MotionKeyMove', 'MotionKeyRef',
+    'MotionPasteKey', 'MotionPoint', 'MotionRegistration', 'MotionRetimeFixedEnd',
+    'MotionSegment', 'MotionSummary', 'MotionTimeUnit', 'MotionTrack',
+    'MotionTrackKind', 'MotionTrackSummary', 'MotionTrackTarget', 'MotionTrackTargetUnspecified',
+    'MotionTrackTargetModel', 'MotionTrackTargetParameter', 'MotionTrackTargetPartOpacity', 'MotionTrackTargetUnresolved',
+    'PhysicsResetKey', 'ScalarCurve', 'ScalarSegment', 'ScalarTrack',
+    'SequenceKey', 'SequenceMode', 'SkeletalChannels', 'SkeletalEventPayload',
+    'SkeletalKeyTrackDeformKey', 'SkeletalKeyTrackDrawOrderKey', 'SkeletalKeyTrackPhysicsResetKey', 'SkeletalKeyTrackSequenceKey',
+    'SkeletalMotion', 'ConstraintChannel',
 ]

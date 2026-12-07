@@ -85,6 +85,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionEditSetEvent](values-motion.md#zipzi-values-motioneditsetevent)
 - [zipzi.values.MotionEditDeleteEvents](values-motion.md#zipzi-values-motioneditdeleteevents)
 - [zipzi.values.MotionEditMoveEvents](values-motion.md#zipzi-values-motioneditmoveevents)
+- [zipzi.values.MotionEditPatchEvent](values-motion.md#zipzi-values-motioneditpatchevent)
 - [zipzi.values.MotionEvent](values-motion.md#zipzi-values-motionevent)
 - [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep)
 - [zipzi.values.MotionFrameStepOff](values-motion.md#zipzi-values-motionframestepoff)
@@ -1064,7 +1065,7 @@ class MotionEdit(Value)
 
 Edit motion clips, registrations, tracks, keys and events independently of playback.
 
-Variants: [MotionEditCreate](values-motion.md#zipzi-values-motioneditcreate), [MotionEditCreateGroup](values-motion.md#zipzi-values-motioneditcreategroup), [MotionEditRenameGroup](values-motion.md#zipzi-values-motioneditrenamegroup), [MotionEditReorderGroups](values-motion.md#zipzi-values-motioneditreordergroups), [MotionEditRegister](values-motion.md#zipzi-values-motioneditregister), [MotionEditPatchRegistration](values-motion.md#zipzi-values-motioneditpatchregistration), [MotionEditMoveRegistrations](values-motion.md#zipzi-values-motioneditmoveregistrations), [MotionEditDuplicateRegistrations](values-motion.md#zipzi-values-motioneditduplicateregistrations), [MotionEditDeleteRegistrations](values-motion.md#zipzi-values-motioneditdeleteregistrations), [MotionEditDissolveGroup](values-motion.md#zipzi-values-motioneditdissolvegroup), [MotionEditDeleteGroup](values-motion.md#zipzi-values-motioneditdeletegroup), [MotionEditDuplicateGroup](values-motion.md#zipzi-values-motioneditduplicategroup), [MotionEditDuplicateClip](values-motion.md#zipzi-values-motioneditduplicateclip), [MotionEditDeleteClip](values-motion.md#zipzi-values-motioneditdeleteclip), [MotionEditReorderTracks](values-motion.md#zipzi-values-motioneditreordertracks), [MotionEditCreateTrack](values-motion.md#zipzi-values-motioneditcreatetrack), [MotionEditSetTrackTarget](values-motion.md#zipzi-values-motioneditsettracktarget), [MotionEditMoveTracks](values-motion.md#zipzi-values-motioneditmovetracks), [MotionEditDeleteTracks](values-motion.md#zipzi-values-motioneditdeletetracks), [MotionEditTransferKeys](values-motion.md#zipzi-values-motionedittransferkeys), [MotionEditSetEvent](values-motion.md#zipzi-values-motioneditsetevent), [MotionEditDeleteEvents](values-motion.md#zipzi-values-motioneditdeleteevents), [MotionEditMoveEvents](values-motion.md#zipzi-values-motioneditmoveevents)
+Variants: [MotionEditCreate](values-motion.md#zipzi-values-motioneditcreate), [MotionEditCreateGroup](values-motion.md#zipzi-values-motioneditcreategroup), [MotionEditRenameGroup](values-motion.md#zipzi-values-motioneditrenamegroup), [MotionEditReorderGroups](values-motion.md#zipzi-values-motioneditreordergroups), [MotionEditRegister](values-motion.md#zipzi-values-motioneditregister), [MotionEditPatchRegistration](values-motion.md#zipzi-values-motioneditpatchregistration), [MotionEditMoveRegistrations](values-motion.md#zipzi-values-motioneditmoveregistrations), [MotionEditDuplicateRegistrations](values-motion.md#zipzi-values-motioneditduplicateregistrations), [MotionEditDeleteRegistrations](values-motion.md#zipzi-values-motioneditdeleteregistrations), [MotionEditDissolveGroup](values-motion.md#zipzi-values-motioneditdissolvegroup), [MotionEditDeleteGroup](values-motion.md#zipzi-values-motioneditdeletegroup), [MotionEditDuplicateGroup](values-motion.md#zipzi-values-motioneditduplicategroup), [MotionEditDuplicateClip](values-motion.md#zipzi-values-motioneditduplicateclip), [MotionEditDeleteClip](values-motion.md#zipzi-values-motioneditdeleteclip), [MotionEditReorderTracks](values-motion.md#zipzi-values-motioneditreordertracks), [MotionEditCreateTrack](values-motion.md#zipzi-values-motioneditcreatetrack), [MotionEditSetTrackTarget](values-motion.md#zipzi-values-motioneditsettracktarget), [MotionEditMoveTracks](values-motion.md#zipzi-values-motioneditmovetracks), [MotionEditDeleteTracks](values-motion.md#zipzi-values-motioneditdeletetracks), [MotionEditTransferKeys](values-motion.md#zipzi-values-motionedittransferkeys), [MotionEditSetEvent](values-motion.md#zipzi-values-motioneditsetevent), [MotionEditDeleteEvents](values-motion.md#zipzi-values-motioneditdeleteevents), [MotionEditMoveEvents](values-motion.md#zipzi-values-motioneditmoveevents), [MotionEditPatchEvent](values-motion.md#zipzi-values-motioneditpatchevent)
 
 <a id="zipzi-values-motioneditcreate"></a>
 
@@ -1465,6 +1466,25 @@ Move or copy timed events with a time offset.
 | `destination` | `str` | Required | Stable ID of the clip receiving the selected events. |
 | `time_offset` | `float` | Required | Offset in seconds added when moving or copying keys/events. |
 | `copy` | `bool` | Required | True allocates copied identities; false transfers the existing identities. |
+
+Related: [zipzi.values.MotionEdit](values-motion.md#zipzi-values-motionedit)
+
+<a id="zipzi-values-motioneditpatchevent"></a>
+
+## zipzi.values.MotionEditPatchEvent
+
+```python
+class MotionEditPatchEvent(MotionEdit)
+```
+
+Change an existing timed event while preserving its position and other payload.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required | Stable ID of the clip owning the event. |
+| `id` | `str` | Required | Stable ID of the existing event within the clip. |
+| `time` | `float \| None` | `null` (`None`) | Replacement time in seconds. Omit to keep the stored time. |
+| `value` | `str \| None` | `null` (`None`) | Replacement string payload. Omit to keep the stored value. |
 
 Related: [zipzi.values.MotionEdit](values-motion.md#zipzi-values-motionedit)
 

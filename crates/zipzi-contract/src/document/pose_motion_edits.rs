@@ -325,6 +325,19 @@ pub enum MotionEdit {
         /// True allocates copied identities; false transfers the existing identities.
         copy: bool,
     },
+    /// Change an existing timed event while preserving its position and other payload.
+    PatchEvent {
+        /// Stable ID of the clip owning the event.
+        clip: String,
+        /// Stable ID of the existing event within the clip.
+        id: String,
+        /// Replacement time in seconds. Omit to keep the stored time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<f32>,
+        /// Replacement string payload. Omit to keep the stored value.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+    },
 }
 
 #[derive(
