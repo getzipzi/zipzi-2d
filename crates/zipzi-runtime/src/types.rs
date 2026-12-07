@@ -10,6 +10,20 @@ pub(crate) fn error(code: &str, message: &str) -> Status {
     Status::error(code, message)
 }
 
+/// Frozen export content associated with the client and host that admitted its capture.
+pub struct ExportCapture {
+    pub(crate) client: ClientId,
+    pub(crate) instance: RuntimeInstanceId,
+    pub(crate) source: QuerySource,
+    pub(crate) snapshot: Arc<zipzi_project::TransferSnapshot>,
+}
+
+impl ExportCapture {
+    pub fn snapshot(&self) -> &zipzi_project::TransferSnapshot {
+        &self.snapshot
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DraftLifecycle {

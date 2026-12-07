@@ -52,6 +52,30 @@ impl Runtime {
         )
     }
 
+    pub fn capture_export(&self, client: ClientId, source: QuerySource) -> Result<ExportCapture> {
+        Ok(ExportCapture {
+            client,
+            instance: self.instance,
+            source,
+            snapshot: Arc::new(self.transfer_snapshot(client, source)?),
+        })
+    }
+
+    pub fn start_captured_export(
+        &mut self,
+        client: ClientId,
+        capture: ExportCapture,
+        path: &Path,
+        format: zipzi_project::TransferFormat,
+        allow_loss: bool,
+    ) -> Result<Work> {
+        self.admit_immediate_worker()?;
+        let job = self.request_captured_export(client, capture, path, format, allow_loss)?;
+        Ok(self
+            .take_work(job)
+            .expect("new export is queued and concurrency was admitted"))
+    }
+
     pub fn saving_job(&self, client: ClientId, session: SessionKey) -> Result<Option<JobId>> {
         Ok(self.session(client, session)?.saving)
     }

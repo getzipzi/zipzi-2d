@@ -88,9 +88,9 @@ pub(crate) enum Task {
     },
     Save(PreparedSave),
     Export {
-        snapshot: zipzi_project::TransferSnapshot,
+        snapshot: Arc<zipzi_project::TransferSnapshot>,
         path: PathBuf,
-        format: zipzi_contract::kernel_tasks::ExportFormat,
+        format: zipzi_project::TransferFormat,
         allow_loss: bool,
     },
 }
@@ -345,17 +345,6 @@ impl Work {
                     format,
                     allow_loss,
                 } => {
-                    let format = match format {
-                        zipzi_contract::kernel_tasks::ExportFormat::Runtime => {
-                            zipzi_project::TransferFormat::Runtime
-                        }
-                        zipzi_contract::kernel_tasks::ExportFormat::Spine => {
-                            zipzi_project::TransferFormat::Spine
-                        }
-                        zipzi_contract::kernel_tasks::ExportFormat::Cubism => {
-                            zipzi_project::TransferFormat::Cubism
-                        }
-                    };
                     let receipt = snapshot.publish_with_options(
                         format,
                         &path,

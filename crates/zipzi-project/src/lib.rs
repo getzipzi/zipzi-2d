@@ -27,6 +27,7 @@ pub use resource_budget::{
 };
 pub mod store;
 pub mod transfer;
+pub use zipzi_spine::export::SpineIssue;
 
 pub use cdi::{export_cdi3, import_cdi3, CdiImport, CdiProjectDiagnostic, CdiProjectError};
 pub use cmo3::{encode_document_cmo3, encode_project_cmo3, publish_cmo3};

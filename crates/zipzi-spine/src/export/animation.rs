@@ -423,6 +423,7 @@ fn clip(
     clip: &MotionClip,
     events: &mut Value,
     timing_bone: &str,
+    check: &impl Fn() -> Result<(), Status>,
 ) -> Result<Value, Status> {
     let mut out = json!({});
     let mut last = 0f32;
@@ -432,6 +433,7 @@ fn clip(
         let mut constraints = BTreeMap::<_, Vec<_>>::new();
         let mut slots = BTreeMap::<_, Vec<_>>::new();
         for t in &ch.scalars {
+            check()?;
             match t.channel {
                 Channel::Bone(ch) => {
                     let key = match ch {
@@ -488,6 +490,7 @@ fn clip(
         }
         let mut orders = Vec::new();
         for k in &ch.draw_order.keys {
+            check()?;
             let order = map.order(Some(k))?;
             let ranks: HashMap<_, _> = order
                 .iter()
@@ -524,6 +527,7 @@ fn clip(
             }
         }
         for id in deform_targets {
+            check()?;
             deforms(map, id, ch, &mut out)?;
         }
         for t in ch.sequences.values() {
@@ -534,6 +538,7 @@ fn clip(
     }
     let mut keys = Vec::new();
     for event in &clip.events {
+        check()?;
         let mut key = json!({"time":event.time,"name":event.value});
         let mut def = json!({});
         if let Some(p) = &event.skeletal {
@@ -589,7 +594,8 @@ pub(super) fn encode(
     map: &Mapping<'_>,
     data: &mut Value,
     issues: &mut Vec<SpineIssue>,
-) -> Vec<Value> {
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<Vec<Value>, Status> {
     let mut playback = Vec::new();
     let mut events = json!({});
     let mut timing_bone = format!("timing-{}", map.doc.id());
@@ -600,8 +606,9 @@ pub(super) fn encode(
     }
     let mut needs_timing_bone = false;
     for id in map.doc.motion_order() {
+        check()?;
         let c = map.doc.motion(id).unwrap();
-        match clip(map, c, &mut events, &timing_bone) {
+        match clip(map, c, &mut events, &timing_bone, check) {
             Ok(encoded) => {
                 needs_timing_bone |= encoded["bones"].get(&timing_bone).is_some();
                 data["animations"][&c.name] = encoded;
@@ -611,6 +618,7 @@ pub(super) fn encode(
                 }));
             }
             Err(status) => {
+                check()?;
                 let mut issue = SpineIssue::encoding(id, status);
                 issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
                 issues.push(issue);
@@ -622,5 +630,5 @@ pub(super) fn encode(
         data["bones"].as_array_mut().unwrap().push(bone);
     }
     data["events"] = events;
-    playback
+    Ok(playback)
 }

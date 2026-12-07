@@ -1,10 +1,26 @@
 //! Per-format settings followed by the native save panel.
 use super::*;
 use gpui_kit::component::WindowExt;
-use std::path::PathBuf;
-use zipzi_editor_core::{
-    Command, CommandId, DocumentId, TransferFormat, TransferPublishOptions, TransferSnapshot,
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
+use zipzi_editor_core::{
+    Command, CommandId, DocumentId, HostedExport, TransferFormat, TransferPublishOptions,
+};
+
+#[derive(Default)]
+pub(super) struct SpinePreparation(Arc<AtomicBool>);
+
+impl Drop for SpinePreparation {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 impl EditorView {
     pub(super) fn open_export(
         &mut self,
@@ -24,9 +40,42 @@ impl EditorView {
             return;
         }
         self.presentation.animation_anchor = None;
+        self.spine_preparation = None;
         if command.id == CommandId::ExportSpine {
-            match self.editor.document().unwrap().transfer_snapshot() {
-                Ok(snapshot) => self.review_spine_export(id, snapshot, window, cx),
+            match self.editor.document().unwrap().capture_export() {
+                Ok(snapshot) => {
+                    let preparation = SpinePreparation::default();
+                    let cancel = preparation.0.clone();
+                    let control = zipzi_sdk::ConversionControl::from_cancel_flag(cancel.clone());
+                    self.spine_preparation = Some(preparation);
+                    cx.spawn_in(window, async move |this, cx| {
+                        let prepared = cx
+                            .background_executor()
+                            .spawn(async move { snapshot.prepare_spine(&control) })
+                            .await;
+                        let _ = this.update_in(cx, |view, window, cx| {
+                            if !view
+                                .spine_preparation
+                                .as_ref()
+                                .is_some_and(|current| Arc::ptr_eq(&current.0, &cancel))
+                            {
+                                return;
+                            }
+                            view.spine_preparation = None;
+                            if view.editor.active_id() == Some(id) {
+                                match prepared {
+                                    Ok(snapshot) => {
+                                        view.review_spine_export(id, snapshot, window, cx)
+                                    }
+                                    Err(error) => {
+                                        view.set_operation_error(Some(id), error.to_string(), cx)
+                                    }
+                                }
+                            }
+                        });
+                    })
+                    .detach();
+                }
                 Err(error) => self.set_edit_error(error.to_string(), cx),
             }
             return;
@@ -50,7 +99,7 @@ impl EditorView {
     fn review_spine_export(
         &mut self,
         document: DocumentId,
-        snapshot: TransferSnapshot,
+        snapshot: HostedExport,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -149,7 +198,7 @@ impl EditorView {
         &mut self,
         id: DocumentId,
         format: TransferFormat,
-        snapshot: TransferSnapshot,
+        snapshot: HostedExport,
         publish_options: TransferPublishOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -204,21 +253,7 @@ impl EditorView {
             let output = destination.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move {
-                    std::thread::Builder::new()
-                        .name("zipzi-export".into())
-                        .stack_size(8 * 1024 * 1024)
-                        .spawn(move || {
-                            snapshot.publish_with_options(format, &destination, &publish_options)
-                        })
-                        .map_err(anyhow::Error::from)
-                        .and_then(|worker| {
-                            worker
-                                .join()
-                                .map_err(|_| anyhow::anyhow!("Export worker panicked"))?
-                                .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))
-                        })
-                })
+                .spawn(async move { snapshot.publish(format, &destination, publish_options) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(activity) = activity {

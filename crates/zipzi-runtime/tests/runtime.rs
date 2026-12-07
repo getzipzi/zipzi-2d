@@ -256,6 +256,120 @@ fn spine_export_job_publishes_the_requested_snapshot() {
 }
 
 #[test]
+fn hosted_export_freezes_the_source_and_shares_connected_reservations() {
+    use zipzi_project::TransferFormat;
+
+    let (mut rt, editor, base) = setup();
+    let connected = rt.register_client().unwrap();
+    let other = create(&mut rt, connected, 2);
+    let source = QuerySource::Published(base);
+    let other = QuerySource::Published(other);
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("spine");
+
+    let dismissed = rt.capture_export(editor, source).unwrap();
+    drop(dismissed);
+    assert_eq!(rt.task_bytes(), 0);
+    let connected_job = rt
+        .request_export(connected, other, &destination, ExportFormat::Spine, false)
+        .unwrap();
+    let capture = rt.capture_export(editor, source).unwrap();
+    assert_eq!(
+        rt.start_captured_export(editor, capture, &destination, TransferFormat::Spine, false)
+            .err()
+            .unwrap()
+            .code,
+        "PROJECT_BUSY"
+    );
+    rt.cancel_job(connected, connected_job).unwrap();
+    assert_eq!(
+        finish(&mut rt, connected, connected_job).unwrap_err().code,
+        "CANCELLED"
+    );
+
+    let capture = rt.capture_export(editor, source).unwrap();
+    assert_eq!(
+        capture.snapshot().prepare_spine(|| false).unwrap_err().code,
+        "CANCELLED"
+    );
+    capture.snapshot().prepare_spine(|| true).unwrap();
+    // Publishing a newer version makes the wire source stale, but the hosted
+    // export owns the exact snapshot confirmed before the picker opened.
+    let draft = rt.begin_draft(editor, base).unwrap();
+    let (draft, ()) = rt
+        .batch(editor, draft, |commands| {
+            commands.create_motion(zipzi_core::document::MotionClip {
+                id: id(3),
+                name: "After picker".into(),
+                duration: 1.,
+                fps: 30.,
+                looping: false,
+                restricted_beziers: false,
+                fade_in: None,
+                fade_out: None,
+                track_order: vec![],
+                tracks: Default::default(),
+                events: Default::default(),
+                extensions: Default::default(),
+                meta_extensions: Default::default(),
+                opaque_source_ids: None,
+                opaque_source_content_hash: None,
+                skeletal: None,
+            })
+        })
+        .unwrap();
+    let edited = rt.publish(editor, draft, "Edit after picker").unwrap();
+    let work = rt
+        .start_captured_export(editor, capture, &destination, TransferFormat::Spine, false)
+        .unwrap();
+    let job = work.job_id();
+    for path in [&destination, &destination.join("nested")] {
+        assert_eq!(
+            rt.request_export(connected, other, path, ExportFormat::Spine, false)
+                .unwrap_err()
+                .code,
+            "PROJECT_BUSY"
+        );
+    }
+    let completion = work.run();
+    rt.cancel_job(editor, job).unwrap();
+    rt.complete(completion).unwrap();
+    assert!(
+        matches!(rt.job(editor, job).unwrap().result.as_ref(), Some(Ok(JobValue::Exported(receipt))) if receipt.source == source)
+    );
+    assert_eq!(
+        rt.subscribe(editor, base.session).unwrap().cursor,
+        edited.version
+    );
+    let exported: serde_json::Value =
+        serde_json::from_slice(&fs::read(destination.join("skeleton.json")).unwrap()).unwrap();
+    assert!(exported["animations"].get("After picker").is_none());
+    assert_eq!(rt.task_bytes(), 0);
+
+    let blocked = root.path().join("regular-file");
+    fs::write(&blocked, b"keep").unwrap();
+    let capture = rt
+        .capture_export(editor, QuerySource::Published(edited.version))
+        .unwrap();
+    let work = rt
+        .start_captured_export(editor, capture, &blocked, TransferFormat::Spine, false)
+        .unwrap();
+    let failed = work.job_id();
+    rt.complete(work.run()).unwrap();
+    assert_eq!(rt.job(editor, failed).unwrap().state, JobState::Failed);
+    assert_eq!(fs::read(&blocked).unwrap(), b"keep");
+    fs::remove_file(&blocked).unwrap();
+    let retry = rt
+        .request_export(connected, other, &blocked, ExportFormat::Spine, false)
+        .unwrap();
+    assert!(matches!(
+        finish(&mut rt, connected, retry).unwrap(),
+        JobValue::Exported(_)
+    ));
+    assert_eq!(rt.task_bytes(), 0);
+}
+
+#[test]
 fn failed_open_releases_the_destination_for_a_different_session() {
     let (mut rt, a, base) = setup();
     let b = rt.register_client().unwrap();

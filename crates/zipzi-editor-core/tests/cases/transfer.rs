@@ -494,6 +494,22 @@ fn export_settings_are_project_data_and_continue_keeps_them_without_output() -> 
     Ok(())
 }
 #[test]
+fn editor_hosted_export_publishes_through_runtime_and_releases_its_job() -> anyhow::Result<()> {
+    let editor = Editor::new()?;
+    let document = editor.document().unwrap();
+    let host = document.runtime_host();
+    let temp = tempfile::tempdir()?;
+    let output = temp.path().join("spine");
+    let captured = document.capture_export()?.prepare_spine(&Default::default())?;
+    let receipt = captured.publish(TransferFormat::Spine, &output, Default::default())?;
+    assert!(receipt.published);
+    assert!(output.join("skeleton.json").is_file());
+    assert!(host.read().client_jobs(host.client_id())?.is_empty());
+    assert_eq!(host.read().task_bytes(), 0);
+    Ok(())
+}
+
+#[test]
 fn invalid_export_canvas_is_rejected_before_settings_change() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
     let id = editor.active_id().unwrap();
@@ -533,57 +549,51 @@ fn model_only_cubism_group_has_no_empty_can3_and_rejects_unmanaged_output() -> a
 }
 #[test]
 fn cubism_export_with_allow_loss_handles_display_metadata() -> anyhow::Result<()> {
-    use zipzi_editor_core::{EditorCommand, NewParameter};
-
     for animated in [false, true] {
         let mut editor = Editor::new()?;
         let id = editor.active_id().unwrap();
-
-        editor.execute(EditorCommand::CreateParameter(NewParameter {
-            name: "ParamA".into(),
-            runtime_id: "ParamA".into(),
-            ..Default::default()
-        }))?;
-        editor.execute(EditorCommand::CreateParameter(NewParameter {
-            name: "ParamB".into(),
-            runtime_id: "ParamB".into(),
-            ..Default::default()
-        }))?;
-
-        let p0 = editor.document().unwrap().parameters()[0].id.clone();
-        editor.execute(EditorCommand::ToggleParameterLink { parameter_id: p0 })?;
-        assert!(!editor.document().unwrap().parameter_links().is_empty());
-
+        let document = editor.document().unwrap();
+        let host = document.runtime_host();
+        let session = document.runtime_session_id();
+        let client = host.client_id();
+        {
+            let mut runtime = host.write();
+            let version = runtime.subscribe(client, session)?.cursor;
+            let draft = runtime.begin_draft(client, version)?;
+            let (draft, ()) = runtime.batch(client, draft, |commands| {
+                commands.replace_display_info(zipzi_core::document::DisplayInfo {
+                    extensions: [("CustomDisplayMetadata".into(), serde_json::json!(true))].into(),
+                    ..Default::default()
+                })
+            })?;
+            runtime.publish(client, draft, "Add opaque CDI metadata")?;
+        }
+        editor.sync_runtime()?;
         if animated {
             editor.set_editing_context(zipzi_editor_core::EditingContext::Animation)?;
             editor.create_timeline_motion(id)?;
         }
         let revision = editor.document().unwrap().model_generation();
         let canvas = editor.export_canvas(id)?;
-        let snapshot = editor.prepare_export(id, revision, canvas)?;
+        let snapshot = editor.prepare_hosted_export(id, revision, canvas)?;
 
         let temp = tempfile::tempdir()?;
         let path = temp.path().join("model");
 
         let strict_err = snapshot
-            .publish_with_options(
-                TransferFormat::Cubism,
-                &path,
-                &TransferPublishOptions { allow_loss: false },
-            )
-            .unwrap_err();
+            .publish(TransferFormat::Cubism, &path, TransferPublishOptions { allow_loss: false })
+            .unwrap_err()
+            .downcast::<zipzi_sdk::Status>()?;
         assert_eq!(strict_err.code, "CUBISM_TRANSFER");
         assert!(strict_err.message.contains("DISPLAY_METADATA"));
         assert!(!path.exists(), "Rejected export must not publish output");
 
-        let snapshot = editor.prepare_export(id, revision, canvas)?;
-        let publication = snapshot
-            .publish_with_options(
-                TransferFormat::Cubism,
-                &path,
-                &TransferPublishOptions { allow_loss: true },
-            )
-            .map_err(|s| anyhow::anyhow!("{}: {}", s.code, s.message))?;
+        let snapshot = editor.prepare_hosted_export(id, revision, canvas)?;
+        let publication = snapshot.publish(
+            TransferFormat::Cubism,
+            &path,
+            TransferPublishOptions { allow_loss: true },
+        )?;
 
         assert!(path.join("model.cmo3").is_file());
         assert_eq!(path.join("model.can3").is_file(), animated);

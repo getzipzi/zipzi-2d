@@ -226,6 +226,11 @@ impl Deref for ModelRead {
 }
 
 impl HostedSession {
+    pub(crate) fn capture_export(&self) -> Result<zipzi_runtime::ExportCapture, Status> {
+        let runtime = self.host.read();
+        let version = runtime.session_read(self.client, self.id)?.version();
+        runtime.capture_export(self.client, QuerySource::Published(version))
+    }
     pub(crate) fn capture_authoring(&self) -> HostedSource {
         HostedSource {
             host: self.host.clone(),

@@ -13,6 +13,7 @@ mod timeline;
 pub use animation_resources::*;
 pub use timeline::*;
 mod document;
+pub use document::HostedExport;
 mod draw_order;
 mod transfer;
 pub use animation::*;

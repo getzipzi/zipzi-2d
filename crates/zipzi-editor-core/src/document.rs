@@ -275,6 +275,7 @@ pub use projection::ParameterKeyformAvailability;
 mod properties;
 mod textures;
 mod transfer;
+pub use transfer::HostedExport;
 mod view;
 pub use view::DocumentView;
 

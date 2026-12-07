@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::BTreeSet;
-pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
+pub(super) fn collect(
+    doc: &DocumentState,
+    check: &impl Fn() -> Result<(), Status>,
+) -> Result<Vec<SpineIssue>, Status> {
     let mut issues = Vec::new();
     let mut add = |id: &str, code, reason: String, suggestion| {
         issues.push(SpineIssue {
@@ -14,6 +17,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
     let rename = "Give each object in this namespace a unique, nonempty name.";
     let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
     for id in doc.mesh_order() {
+        check()?;
         let mesh = doc.mesh(id).unwrap();
         dependencies.insert(id);
         let mut parent = mesh.parent();
@@ -33,6 +37,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
     }
     let mut consumers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for id in doc.glue_order() {
+        check()?;
         let g = doc.glue(id).unwrap();
         for axis in g.binding.iter().flat_map(|b| &b.axes) {
             consumers.entry(&axis.parameter_id).or_default().insert(id);
@@ -50,6 +55,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         );
     }
     for id in doc.offscreen_order() {
+        check()?;
         let o = doc.offscreen(id).unwrap();
         if dependencies.contains(o.part_id.as_str()) {
             add(
@@ -61,6 +67,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
     }
     for id in doc.binding_order() {
+        check()?;
         let b = doc.binding(id).unwrap();
         for axis in &b.axes {
             consumers.entry(&axis.parameter_id).or_default().insert(id);
@@ -73,6 +80,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         );
     }
     for id in doc.blend_binding_order() {
+        check()?;
         let b = doc.blend_binding(id).unwrap();
         if dependencies.contains(b.target_id.as_str()) {
             if let Some(table) = doc.blend_key_table(&b.key_table_id) {
@@ -87,6 +95,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
     }
     for id in doc.scene_binding_order() {
+        check()?;
         let b = doc.scene_binding(id).unwrap();
         if dependencies.contains(b.track.target_id()) {
             for axis in &b.axes {
@@ -102,6 +111,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
     }
     for id in doc.expression_order() {
+        check()?;
         for entry in &doc.expression(id).unwrap().entries {
             if let zipzi_core::document::ExpressionTarget::Resolved { parameter_id } = &entry.target
             {
@@ -135,6 +145,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
     }
     for id in doc.mesh_order() {
+        check()?;
         let m = doc.mesh(id).unwrap();
         if let Some(t) = doc.transform(m.parent()) {
             add(
@@ -222,6 +233,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
     }
     let mut names = HashMap::new();
     for id in doc.slot_order() {
+        check()?;
         let s = doc.slot(id).unwrap();
         if let Some(other) = names.insert(s.name.clone(), id) {
             add(
@@ -260,6 +272,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         .iter()
         .filter(|id| doc.slot_member(id).is_none())
     {
+        check()?;
         let m = doc.mesh(id).unwrap();
         let name = if m.name.is_empty() {
             format!("mesh-{id}")
@@ -321,6 +334,7 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
         }
     }
     for id in doc.motion_order() {
+        check()?;
         let clip = doc.motion(id).unwrap();
         for event in &clip.events {
             if event
@@ -428,5 +442,5 @@ pub(super) fn collect(doc: &DocumentState) -> Vec<SpineIssue> {
             .collect(),
         "Motion",
     );
-    issues
+    Ok(issues)
 }

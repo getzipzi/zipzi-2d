@@ -139,6 +139,17 @@ impl TransferSnapshot {
     pub fn spine_issues(&self) -> &[zipzi_spine::export::SpineIssue] {
         self.spine_plan().as_ref().err().map_or(&[], Vec::as_slice)
     }
+    pub fn spine_preparation_workspace(&self) -> usize {
+        zipzi_spine::export::estimate_workspace(&self.document).saturating_add(1 << 20)
+    }
+
+    pub fn prepare_spine(&self, keep_running: impl Fn() -> bool) -> Result<(), Status> {
+        if self.spine.get().is_none() {
+            let plan = zipzi_spine::export::plan_with_control(&self.document, keep_running)?;
+            let _ = self.spine.set(plan);
+        }
+        Ok(())
+    }
     pub fn with_export_settings(
         mut self,
         settings: zipzi_core::ExportSettings,
@@ -164,7 +175,11 @@ impl TransferSnapshot {
     }
     /// Estimate Spine job storage without materializing geometry or animation JSON.
     pub fn spine_job_workspace(&self) -> Result<usize, Status> {
-        let mut bytes = zipzi_spine::export::preflight_workspace(&self.document)?;
+        let mut bytes = match self.spine.get() {
+            Some(Ok(_)) => zipzi_spine::export::estimate_workspace(&self.document),
+            Some(Err(issues)) => return Err(zipzi_spine::export::SpineIssue::status(issues)),
+            None => zipzi_spine::export::preflight_workspace(&self.document)?,
+        };
         let mut pages = std::collections::HashSet::new();
         for id in self.document.mesh_order() {
             let mesh = self.document.mesh(id).unwrap();
@@ -207,7 +222,7 @@ impl TransferSnapshot {
         self.publish_with_options(format, destination, &TransferPublishOptions::default())
     }
     pub fn publish_with_options(
-        self,
+        &self,
         format: TransferFormat,
         destination: &Path,
         publish_options: &TransferPublishOptions,

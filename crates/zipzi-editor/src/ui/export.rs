@@ -242,9 +242,9 @@ impl FormDialogView for ExportForm {
             t!("transfer.review_export")
         );
         let snapshot = owner.update(cx, |view, cx| {
-            let snapshot = view
-                .editor
-                .prepare_export(self.document, self.revision, canvas)?;
+            let snapshot =
+                view.editor
+                    .prepare_hosted_export(self.document, self.revision, canvas)?;
             view.redraw(cx);
             Ok::<_, anyhow::Error>(snapshot)
         })?;

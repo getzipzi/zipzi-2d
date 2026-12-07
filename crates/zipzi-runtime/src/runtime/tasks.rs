@@ -620,19 +620,40 @@ impl Runtime {
         format: ExportFormat,
         allow_loss: bool,
     ) -> Result<JobId> {
-        let snapshot = self.transfer_snapshot(client, source)?;
-        if !path.is_absolute() {
-            return Err(error("INVALID_DESTINATION", "Export path must be absolute"));
+        let capture = self.capture_export(client, source)?;
+        let format = match format {
+            ExportFormat::Runtime => zipzi_project::TransferFormat::Runtime,
+            ExportFormat::Cubism => zipzi_project::TransferFormat::Cubism,
+            ExportFormat::Spine => zipzi_project::TransferFormat::Spine,
+        };
+        self.request_captured_export(client, capture, path, format, allow_loss)
+    }
+
+    pub fn request_captured_export(
+        &mut self,
+        client: ClientId,
+        capture: ExportCapture,
+        path: &Path,
+        format: zipzi_project::TransferFormat,
+        allow_loss: bool,
+    ) -> Result<JobId> {
+        if capture.instance != self.instance || capture.client != client {
+            return Err(error(
+                "NOT_OWNER",
+                "Export capture belongs to another client or host",
+            ));
         }
-        let path = std::fs::canonicalize(
-            path.parent()
-                .ok_or_else(|| error("INVALID_DESTINATION", "Export parent is missing"))?,
-        )
-        .map_err(|e| error("INVALID_DESTINATION", &e.to_string()))?
-        .join(
-            path.file_name()
-                .ok_or_else(|| error("INVALID_DESTINATION", "Export name is missing"))?,
-        );
+        self.session(client, capture.source.session())?;
+        let ExportCapture {
+            snapshot, source, ..
+        } = capture;
+        if path.file_name().is_none() {
+            return Err(error("INVALID_DESTINATION", "Export name is missing"));
+        }
+        let path = self
+            .project_io
+            .normalize_path(path)
+            .map_err(|e| error("INVALID_DESTINATION", &e.message))?;
         // Directory exports must not contain any resident project or overlap
         // another pending output (including another client's save/export).
         if self
@@ -646,19 +667,17 @@ impl Runtime {
                 "Export overlaps a resident project or pending output",
             ));
         }
+        if !path.parent().is_some_and(Path::is_dir) {
+            return Err(error("INVALID_DESTINATION", "Export parent is missing"));
+        }
         const EXPORT_WORKSPACE: usize = 256 << 20;
         let leases = self.admit_job(TaskBudget {
             workspace_bytes: EXPORT_WORKSPACE,
             result_bytes: 1 << 20,
         })?;
         let additional = match format {
-            ExportFormat::Runtime => {
-                snapshot.check_export(zipzi_project::TransferFormat::Runtime, allow_loss)?
-            }
-            ExportFormat::Cubism => {
-                snapshot.check_export(zipzi_project::TransferFormat::Cubism, allow_loss)?
-            }
-            ExportFormat::Spine => snapshot.spine_job_workspace()?,
+            zipzi_project::TransferFormat::Spine => snapshot.spine_job_workspace()?,
+            format => snapshot.check_export(format, allow_loss)?,
         };
         leases.0.ensure_at_least(
             EXPORT_WORKSPACE

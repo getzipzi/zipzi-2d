@@ -12,6 +12,24 @@ impl Editor {
         revision: u64,
         canvas: crate::ExportCanvas,
     ) -> Result<crate::TransferSnapshot> {
+        self.configure_export(id, revision, canvas)?
+            .transfer_snapshot()
+    }
+    pub fn prepare_hosted_export(
+        &mut self,
+        id: DocumentId,
+        revision: u64,
+        canvas: crate::ExportCanvas,
+    ) -> Result<crate::HostedExport> {
+        self.configure_export(id, revision, canvas)?
+            .capture_export()
+    }
+    fn configure_export(
+        &mut self,
+        id: DocumentId,
+        revision: u64,
+        canvas: crate::ExportCanvas,
+    ) -> Result<&crate::Document> {
         ensure!(
             self.active_id() == Some(id) && !self.exiting(),
             "Document changed"
@@ -26,6 +44,6 @@ impl Editor {
             "Document changed while configuring export"
         );
         document.remember_export_settings(canvas.validated()?)?;
-        document.transfer_snapshot()
+        Ok(document)
     }
 }

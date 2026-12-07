@@ -5,7 +5,7 @@ mod geometry;
 mod inspect;
 mod workspace;
 
-pub use workspace::preflight_workspace;
+pub use workspace::{estimate_workspace, preflight_workspace};
 
 use geometry::Layout;
 use serde_json::{json, Value};
@@ -134,9 +134,26 @@ pub fn build(doc: &DocumentState) -> Result<SpineExport, Status> {
 
 /// Validate every native dependency before resolving pixels or publishing.
 pub fn plan(doc: &DocumentState) -> Result<SpineExport, Vec<SpineIssue>> {
-    let mut issues = inspect::collect(doc);
+    plan_with_control(doc, || true).expect("unrestricted Spine preparation")
+}
+
+/// Prepare reusable Spine data and diagnostics. Cancellation is separate from a format issue.
+pub fn plan_with_control(
+    doc: &DocumentState,
+    keep_running: impl Fn() -> bool,
+) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
+    let check = || {
+        if keep_running() {
+            Ok(())
+        } else {
+            Err(Status::error("CANCELLED", "Spine preparation cancelled"))
+        }
+    };
+    check()?;
+    let mut issues = inspect::collect(doc, &check)?;
     let mut layouts = HashMap::new();
     for id in doc.mesh_order() {
+        check()?;
         match Layout::new(doc.mesh(id).unwrap()) {
             Ok(layout) => {
                 layouts.insert(id.clone(), layout);
@@ -144,21 +161,24 @@ pub fn plan(doc: &DocumentState) -> Result<SpineExport, Vec<SpineIssue>> {
             Err(err) => issues.push(SpineIssue::encoding(id, err)),
         }
     }
+    check()?;
     // A missing image or vertex mapping makes attachment encoding impossible.
     // Other scene blockers still permit checking all clips for encoding errors.
     if layouts.len() != doc.mesh_order().len()
         || issues.iter().any(|i| i.code == "SPINE_MISSING_IMAGE")
     {
-        return Err(issues);
+        return Ok(Err(issues));
     }
-    match encode(doc, layouts, &mut issues) {
+    let result = encode(doc, layouts, &mut issues, &check);
+    check()?;
+    Ok(match result {
         Ok(package) if issues.is_empty() => Ok(package),
         Ok(_) => Err(issues),
         Err(e) => {
             issues.push(SpineIssue::encoding(doc.id(), e));
             Err(issues)
         }
-    }
+    })
 }
 
 impl SpineIssue {
@@ -180,6 +200,7 @@ fn encode(
     doc: &DocumentState,
     layouts: HashMap<String, Layout>,
     issues: &mut Vec<SpineIssue>,
+    check: &impl Fn() -> Result<(), Status>,
 ) -> Result<SpineExport, Status> {
     let empty = Skeleton::default();
     let rig = doc.rig().unwrap_or(&empty);
@@ -205,6 +226,7 @@ fn encode(
     let mut indices = HashMap::new();
     if let Some(prepared) = doc.prepared_rig().map_err(Clone::clone)? {
         for &i in prepared.bone_tree().preorder() {
+            check()?;
             let b = &rig.bones[i];
             if synthetic && b.name == root {
                 return Err(problem(&b.id, "Bone name conflicts with the export root"));
@@ -250,6 +272,7 @@ fn encode(
     map.setup = map.order(None)?;
     let mut slot_defs = HashMap::new();
     for s in &rig.slots {
+        check()?;
         let mode = s
             .members
             .iter()
@@ -268,6 +291,7 @@ fn encode(
     let mut pages = BTreeMap::new();
     let mut skins = BTreeMap::new();
     for id in doc.mesh_order() {
+        check()?;
         let m = doc.mesh(id).unwrap();
         let asset_id = m.texture_asset_id.resolved_id().unwrap();
         let repeat = m.texture_repeat.unwrap_or(true);
@@ -308,6 +332,7 @@ fn encode(
         attachments.insert(id.clone(), v);
     }
     for skin in &rig.skins {
+        check()?;
         let name = if rig.default_skin_id.as_ref() == Some(&skin.id) {
             "default"
         } else {
@@ -363,7 +388,9 @@ fn encode(
     };
     let mut data = json!({"skeleton":{"spine":version,"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
-    let playback = animation::encode(&map, &mut data, issues);
+    check()?;
+    let playback = animation::encode(&map, &mut data, issues, check)?;
+    check()?;
     let skeleton = if legacy {
         constraints::encode_legacy_42(rig, data)?
     } else {
@@ -372,6 +399,7 @@ fn encode(
     let mut atlas = String::new();
     let mut images = BTreeMap::new();
     for (path, (id, repeat)) in pages {
+        check()?;
         let AssetContent::Image { width, height, .. } = doc.asset(id).unwrap().content else {
             return Err(problem(id, "Missing image"));
         };

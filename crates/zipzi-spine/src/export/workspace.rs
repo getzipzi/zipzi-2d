@@ -13,10 +13,14 @@ fn text_bytes(text: &str) -> Size<usize> {
 /// Count serialized coordinates, scratch arrays and simultaneous JSON copies,
 /// including the expansion of sparse deform keys for every skin destination.
 pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
-    let issues = inspect::collect(doc);
+    let issues = inspect::collect(doc, &|| Ok(()))?;
     if !issues.is_empty() {
         return Err(SpineIssue::status(&issues));
     }
+    Ok(estimate_workspace(doc))
+}
+
+pub fn estimate_workspace(doc: &DocumentState) -> usize {
     let mut copies = HashMap::<&str, usize>::new();
     for skin in doc.rig().into_iter().flat_map(|rig| &rig.skins) {
         for entry in &skin.entries {
@@ -108,7 +112,10 @@ pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
             }
             // The key grid is the union of both tracks. One extra key covers a held tail.
             bytes += (keys + Size(1))
-                * (KEY_BYTES + points[id.as_str()] * Size(2) * NUMBER_BYTES)
+                * (KEY_BYTES
+                    + points.get(id.as_str()).copied().unwrap_or_default()
+                        * Size(2)
+                        * NUMBER_BYTES)
                 * (destinations(id)
                     + deform_destinations
                         .get(id.as_str())
@@ -116,7 +123,7 @@ pub fn preflight_workspace(doc: &DocumentState) -> Result<usize, Status> {
                         .unwrap_or_default());
         }
     }
-    Ok(bytes.0)
+    bytes.0
 }
 
 fn curve_samples(segments: &[ScalarSegment]) -> Size<usize> {
