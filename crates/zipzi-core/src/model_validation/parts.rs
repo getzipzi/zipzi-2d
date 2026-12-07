@@ -1,8 +1,9 @@
 use super::*;
 impl Model<'_> {
     pub(crate) fn validate_part(&self, p: &Part) -> Status {
-        if !valid_uuid(&p.id) || p.runtime_id.is_empty() {
-            return Status::error("INVALID_ID", &p.id);
+        let status = self.validate_part_record(p);
+        if !status.is_ok() {
+            return status;
         }
         for (id, other) in &self.content.parts {
             if id != &p.id && other.runtime_id == p.runtime_id {
@@ -13,6 +14,13 @@ impl Model<'_> {
             matches!(entry, CdiPartEntry::Unresolved { runtime_id, .. } if runtime_id == &p.runtime_id)
         })) {
             return Status::error("DUPLICATE_RUNTIME_ID", format!("{}.runtime_id collides with unresolved CDI part", p.id));
+        }
+        Status::ok()
+    }
+
+    pub(crate) fn validate_part_record(&self, p: &Part) -> Status {
+        if !valid_uuid(&p.id) || p.runtime_id.is_empty() {
+            return Status::error("INVALID_ID", &p.id);
         }
         let mut seen = HashSet::new();
         seen.insert(p.id.clone());

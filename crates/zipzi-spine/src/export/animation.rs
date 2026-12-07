@@ -568,10 +568,7 @@ fn clip(
     }
     let duration = if clip.looping {
         clip.duration + 1. / clip.fps
-    } else if last == 0.
-        && clip.duration == 1. / clip.fps
-        && clip.meta_extensions.get(crate::ZERO_SOURCE_DURATION) == Some(&Value::Bool(true))
-    {
+    } else if last == 0. && clip.duration == 1. / clip.fps && clip.spine_zero_source_duration() {
         0.
     } else {
         clip.duration

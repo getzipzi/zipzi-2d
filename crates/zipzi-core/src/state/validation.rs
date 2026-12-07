@@ -1,5 +1,6 @@
 use super::*;
 use crate::model_validation::{AssetIds, ImageAvailability, Model, ModelContent, RecordView};
+use std::collections::HashSet;
 impl Content {
     pub(super) fn model(&self) -> Model<'_> {
         Model::new(ModelContent {
@@ -215,12 +216,37 @@ impl Content {
                 return Err(Status::error("INVALID_ATTACHMENT_PATH", path));
             }
         }
+        let reserved_parts: HashSet<_> = self
+            .display_info
+            .parts
+            .iter()
+            .flatten()
+            .filter_map(|entry| match entry {
+                CdiPartEntry::Unresolved { runtime_id, .. } => Some(runtime_id.as_str()),
+                CdiPartEntry::Resolved { .. } => None,
+            })
+            .collect();
+        let mut part_ids = HashSet::with_capacity(self.parts.order().len());
         for value in self.parts.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_part(value))?;
+            checked(model.validate_part_record(value))?;
+            if !part_ids.insert(value.runtime_id.as_str()) {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
+            }
+            if reserved_parts.contains(value.runtime_id.as_str()) {
+                return Err(Status::error(
+                    "DUPLICATE_RUNTIME_ID",
+                    format!("{}.runtime_id collides with unresolved CDI part", value.id),
+                ));
+            }
         }
+        let mut transform_ids = HashSet::with_capacity(self.transforms.order().len());
         for value in self.transforms.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_transform(value))?;
+            checked(model.validate_transform_record(value))?;
+            if !transform_ids.insert(value.runtime_id.as_str()) {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
+            }
         }
+        let mut mesh_ids = HashSet::with_capacity(self.meshes.order().len());
         for (id, value) in self.meshes.shared_map() {
             // Geometry depends only on the immutable mesh record. References
             // and properties still need validation against the candidate.
@@ -229,10 +255,35 @@ impl Content {
                 .shared_map()
                 .get(id)
                 .is_some_and(|previous| Arc::ptr_eq(previous, value));
-            checked(model.validate_mesh_snapshot(value, geometry_validated))?;
+            checked(model.validate_mesh_record(value, geometry_validated))?;
+            if !mesh_ids.insert(value.runtime_id.as_str()) {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", id));
+            }
         }
+        let reserved_parameters: HashSet<_> = self
+            .display_info
+            .parameters
+            .iter()
+            .flatten()
+            .filter_map(|entry| match entry {
+                CdiParameterEntry::Unresolved { runtime_id, .. } => Some(runtime_id.as_str()),
+                CdiParameterEntry::Resolved { .. } => None,
+            })
+            .collect();
+        let mut parameter_ids = HashSet::with_capacity(self.parameters.order().len());
         for value in self.parameters.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_parameter(value))?;
+            checked(Model::validate_parameter_record(value))?;
+            #[cfg(feature = "bench-instrumentation")]
+            crate::benchmark::count("core.validate_runtime_id.parameter_visits", 1);
+            if !parameter_ids.insert(value.runtime_id.as_str()) {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
+            }
+            if reserved_parameters.contains(value.runtime_id.as_str()) {
+                return Err(Status::error(
+                    "DUPLICATE_RUNTIME_ID",
+                    "runtime_id collides with unresolved CDI parameter",
+                ));
+            }
         }
         for value in self.bindings.shared_map().values().map(Arc::as_ref) {
             // Admitted keyform payloads are immutable. Revalidate them only if

@@ -209,10 +209,30 @@ fn psd_capture_can_edit_save_and_export_after_source_and_session_are_gone() {
     let captured = s.snapshot().clone();
     drop(s);
     fs::remove_file(path).unwrap();
+    assert_eq!(
+        captured.document().mesh(&mesh).unwrap().texture_repeat,
+        Some(false)
+    );
+    let strict = TransferSnapshot::new(
+        captured.document().clone(),
+        captured.resources().clone(),
+        vec![],
+    )
+    .unwrap();
+    let blocked = root.path().join("strict-runtime");
+    assert_eq!(
+        strict
+            .publish(TransferFormat::Runtime, &blocked)
+            .unwrap_err()
+            .code,
+        "TEXTURE_SAMPLING_NOT_REPRESENTABLE",
+    );
+    assert!(!blocked.exists());
+    let model_sampling = crate::support::psd_with_model_sampling(&captured);
     for format in [TransferFormat::Runtime, TransferFormat::Cubism] {
         let transfer = TransferSnapshot::new(
-            captured.document().clone(),
-            captured.resources().clone(),
+            model_sampling.document().clone(),
+            model_sampling.resources().clone(),
             vec![],
         )
         .unwrap();

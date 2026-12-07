@@ -1,6 +1,9 @@
 use super::{id, image, session};
 use zipzi_animation::{skeletal::SkeletalClip, MotionEditingPreview, MotionPreview};
-use zipzi_core::document::{MotionContainer, MotionEdit};
+use zipzi_core::document::{
+    MotionContainer, MotionEdit, SceneContentEdit, ShapeTarget, VertexContentPatch,
+};
+use zipzi_core::state::RecordDomain;
 use zipzi_core::{
     BindingAxis, BindingAxisEditing, DrawableFrame, FrameEvaluator, MeshBinding, MeshKeyform,
     Parameter, RotationPose, RotationTransform, Transform, TransformData, Vec2,
@@ -27,6 +30,296 @@ fn vertex(frame: &DrawableFrame, index: usize) -> Vec2 {
         .find(|drawable| drawable.id == id(3))
         .unwrap()
         .positions[index]
+}
+
+fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
+    use zipzi_core::skeleton::{
+        AttachmentSequence, Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex,
+        MeshSkinning, Placeholder, SequenceFrame, Skin, SkinEntry, Slot,
+    };
+
+    let mut session = session();
+    image(&mut session, &ResourceStore::default(), [255; 4]);
+    let snapshot = session.snapshot();
+    let mut b = snapshot.document().builder();
+    b.create_bone(
+        id(2).into(),
+        Bone {
+            id: id(5),
+            name: "Bind".into(),
+            parent_id: None,
+            length: 1.,
+            inherit: Default::default(),
+            setup: BoneLocal {
+                scale_x,
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    let mut mesh = b.mesh(&id(3)).unwrap().clone();
+    let mut vertices: Vec<_> = mesh
+        .vertex_ids
+        .iter()
+        .zip(&mesh.base_positions)
+        .map(|(&vertex_id, p)| MeshSkinVertex {
+            vertex_id,
+            influences: vec![
+                MeshSkinInfluence {
+                    id: 1,
+                    bind: BoneInfluence {
+                        bone_id: id(5),
+                        local: Vec2::new(if scale_x == 0. { p.x } else { p.x / scale_x }, p.y),
+                        weight: 1.,
+                    },
+                },
+                MeshSkinInfluence {
+                    id: 2,
+                    bind: BoneInfluence {
+                        bone_id: id(5),
+                        local: Vec2::new(9., 9.),
+                        weight: 0.,
+                    },
+                },
+            ],
+        })
+        .collect();
+    if reversed {
+        vertices.reverse();
+    }
+    mesh.skinning = Some(
+        MeshSkinning {
+            vertices: vertices.into(),
+        }
+        .into(),
+    );
+    b.replace_mesh(mesh.clone()).unwrap();
+    b.create_slot(Slot {
+        id: id(6),
+        name: "Slot".into(),
+        bone_id: id(5),
+        draw_order: 0,
+        legacy_attachment_ties: false,
+        members: Default::default(),
+        color: [1.; 4],
+        placeholders: vec![Placeholder {
+            id: id(7),
+            name: "Image".into(),
+        }],
+        setup_placeholder_id: Some(id(7)),
+    })
+    .unwrap();
+    b.add_mesh_member(&id(6), &mesh.id).unwrap();
+    b.create_skin(Skin {
+        id: id(8),
+        name: "Default".into(),
+        entries: vec![SkinEntry {
+            slot_id: id(6),
+            placeholder_id: id(7),
+            target_id: mesh.id.clone(),
+        }],
+    })
+    .unwrap();
+    b.replace_member_sequence(
+        &mesh.id,
+        AttachmentSequence {
+            setup: 0,
+            frames: [Some(mesh.base_positions.clone()), None]
+                .into_iter()
+                .map(|positions| SequenceFrame {
+                    asset: id(4),
+                    uvs: mesh.uvs.clone(),
+                    positions,
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+    AuthoringSession::new(
+        zipzi_sdk::Snapshot::new(b.freeze().unwrap().state, snapshot.resources().clone()).unwrap(),
+    )
+}
+
+fn base_vertices(updates: Vec<VertexContentPatch>) -> SceneContentEdit {
+    SceneContentEdit::MeshVertices {
+        mesh_id: id(3),
+        target: ShapeTarget::Base,
+        updates,
+    }
+}
+
+#[test]
+fn base_vertex_entrypoints_share_skinning_sequence_and_history() {
+    for (scale, reversed) in [(1., false), (2., true)] {
+        let mut direct = skinned_sequence(scale, reversed);
+        let baseline = direct.snapshot().clone();
+        let mut content = AuthoringSession::new(baseline.clone());
+        let position = Vec2::new(0.5, 0.);
+        for (s, scene) in [(&mut direct, false), (&mut content, true)] {
+            let ((), prepared) = crate::support::prepared(s, |c| {
+                if scene {
+                    let outcome = c.edit_scene_content(
+                        base_vertices(vec![VertexContentPatch {
+                            vertex_id: 1,
+                            position: Some(position),
+                            uv: None,
+                        }]),
+                        Default::default(),
+                        &Default::default(),
+                    )?;
+                    assert_eq!(outcome.affected, [id(3)]);
+                } else {
+                    c.set_vertex_positions(&id(3), &[(1, position)])?;
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert!(prepared
+                .writes()
+                .records()
+                .iter()
+                .any(|r| r.domain == RecordDomain::Slot && r.id == id(6)));
+            s.publish(prepared).unwrap();
+            assert_eq!(s.history_state().undo_steps, 1);
+        }
+        let doc = direct.snapshot().document();
+        let mesh = doc.mesh(&id(3)).unwrap();
+        let slot = doc.slot(&id(6)).unwrap();
+        assert_eq!(content.snapshot().document().mesh(&id(3)), Some(mesh));
+        assert_eq!(content.snapshot().document().slot(&id(6)), Some(slot));
+        assert_eq!(mesh.base_positions[0].x, 0.5);
+        let influences = &mesh
+            .skinning
+            .as_ref()
+            .unwrap()
+            .vertex(1)
+            .unwrap()
+            .influences;
+        assert_eq!(influences[0].bind.local.x, 0.5 / scale);
+        assert_eq!(influences[1].bind.local, Vec2::new(9., 9.));
+        let frames = &slot.members[0].sequence().unwrap().frames;
+        assert_eq!(frames[0].positions.as_ref().unwrap()[0].x, 0.5);
+        assert!(frames[1].positions.is_none());
+        let frame = |s: &AuthoringSession| {
+            crate::support::frame(s.snapshot(), &Default::default()).unwrap()
+        };
+        assert_eq!(frame(&direct), frame(&content));
+        assert_eq!(vertex(&frame(&direct), 0).x, 0.5);
+
+        let unchanged = direct.snapshot().content_id();
+        edit(&mut direct, |c| {
+            c.set_vertex_positions(&id(3), &[(1, position)])
+        });
+        assert_eq!(direct.snapshot().content_id(), unchanged);
+        assert_eq!(direct.history_state().undo_steps, 1);
+        for s in [&mut direct, &mut content] {
+            s.undo(s.version()).unwrap();
+            assert_eq!(s.snapshot().content_id(), baseline.content_id());
+            assert_eq!(vertex(&frame(s), 0).x, 0.);
+        }
+    }
+}
+
+#[test]
+fn base_vertex_uv_and_failed_linked_edits_preserve_bind_points_and_redo() {
+    let mut s = skinned_sequence(2., true);
+    let baseline = s.snapshot().clone();
+    let uv = VertexContentPatch {
+        vertex_id: 1,
+        position: None,
+        uv: Some(Vec2::new(0.25, 0.)),
+    };
+    let (outcome, prepared) = crate::support::prepared(&s, |c| {
+        c.edit_scene_content(
+            base_vertices(vec![uv.clone()]),
+            Default::default(),
+            &Default::default(),
+        )
+    })
+    .unwrap();
+    let work_limit = outcome.work.workspace_bytes;
+    assert!(prepared
+        .writes()
+        .records()
+        .iter()
+        .all(|r| r.domain == RecordDomain::Mesh));
+    s.publish(prepared).unwrap();
+    assert_eq!(
+        s.snapshot().document().slot(&id(6)),
+        baseline.document().slot(&id(6))
+    );
+    assert_eq!(
+        s.snapshot().document().mesh(&id(3)).unwrap().skinning,
+        baseline.document().mesh(&id(3)).unwrap().skinning
+    );
+    s.undo(s.version()).unwrap();
+    let history = s.history_state();
+    let version = s.version();
+    let position = Vec2::new(0.5, 0.);
+    let movement = VertexContentPatch {
+        vertex_id: 1,
+        position: Some(position),
+        uv: None,
+    };
+    let direct =
+        crate::support::prepared(&s, |c| c.set_vertex_positions(&id(3), &[(1, position); 2]));
+    assert_eq!(direct.unwrap_err().code, "DUPLICATE_VERTEX");
+    let cancel = zipzi_sdk::ConversionControl::with_progress(|n| n < 3);
+    for (updates, limits, control, code) in [
+        (
+            vec![movement.clone(); 2],
+            Default::default(),
+            Default::default(),
+            "DUPLICATE_SELECTION",
+        ),
+        (
+            vec![movement.clone()],
+            zipzi_sdk::ConversionLimits {
+                max_workspace_bytes: work_limit,
+                ..Default::default()
+            },
+            Default::default(),
+            "AUTHORING_MEMORY_LIMIT",
+        ),
+        (
+            vec![movement.clone()],
+            Default::default(),
+            cancel.clone(),
+            "AUTHORING_CANCELLED",
+        ),
+    ] {
+        let result = crate::support::prepared(&s, |c| {
+            c.edit_scene_content(base_vertices(updates), limits, &control)
+        });
+        assert_eq!(result.unwrap_err().code, code);
+        assert_eq!(s.snapshot().content_id(), baseline.content_id());
+        assert_eq!(s.version(), version);
+        assert_eq!(s.history_state(), history);
+    }
+    assert_eq!(cancel.checkpoints(), 3);
+
+    let mut singular = skinned_sequence(0., false);
+    super::rename(&mut singular, "Redo");
+    singular.undo(singular.version()).unwrap();
+    let baseline = singular.snapshot().content_id();
+    let history = singular.history_state();
+    for scene in [false, true] {
+        let result = crate::support::prepared(&singular, |c| {
+            if scene {
+                c.edit_scene_content(
+                    base_vertices(vec![movement.clone()]),
+                    Default::default(),
+                    &Default::default(),
+                )?;
+            } else {
+                c.set_vertex_positions(&id(3), &[(1, position)])?;
+            }
+            Ok(())
+        });
+        assert_eq!(result.unwrap_err().code, "SINGULAR_BIND_BASIS");
+        assert_eq!(singular.snapshot().content_id(), baseline);
+        assert_eq!(singular.history_state(), history);
+    }
 }
 
 #[test]

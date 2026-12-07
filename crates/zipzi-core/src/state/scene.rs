@@ -89,6 +89,50 @@ impl DocumentBuilder {
                 .content
                 .model()
                 .plan_deformer_group(create, sources, limits, control)?;
+            let evaluate = |candidate: &Self| {
+                control.checkpoint()?;
+                let mut frame = crate::DrawableFrame::default();
+                let status = crate::evaluation::evaluate_frame_including_hidden(
+                    &candidate.content.model(),
+                    &Default::default(),
+                    &mut frame,
+                );
+                if status.is_ok() {
+                    Ok(frame)
+                } else {
+                    Err(status)
+                }
+            };
+            let before = evaluate(this)?;
+            this.install_scene_delta(changes.domain.delta)?;
+            let after = evaluate(this)?;
+            let after: HashMap<_, _> = after
+                .drawables
+                .iter()
+                .map(|drawable| (drawable.id.as_str(), &drawable.positions))
+                .collect();
+            if before.drawables.len() != after.len() {
+                return Err(Status::error(
+                    "REPARENT_TOLERANCE_EXCEEDED",
+                    "Drawable set changed",
+                ));
+            }
+            for drawable in &before.drawables {
+                control.checkpoint()?;
+                let preserved = after.get(drawable.id.as_str()).is_some_and(|positions| {
+                    drawable.positions.len() == positions.len()
+                        && drawable.positions.iter().zip(*positions).all(|(a, b)| {
+                            let error = (f64::from(a.x) - f64::from(b.x))
+                                .hypot(f64::from(a.y) - f64::from(b.y));
+                            let scale = f64::from(a.x).hypot(f64::from(a.y)).max(1.);
+                            error.is_finite() && error <= 0.01 + 1e-6 * scale
+                        })
+                });
+                if !preserved {
+                    return Err(Status::error("REPARENT_TOLERANCE_EXCEEDED", &drawable.id));
+                }
+            }
+            control.check()?;
             outcome = Some(SceneOutcome {
                 affected: changes.domain.affected.clone(),
                 copied_ids: changes.domain.copied.clone(),
@@ -96,8 +140,7 @@ impl DocumentBuilder {
                 conversion: None,
                 work: changes.cost,
             });
-            this.install_scene_delta(changes.domain.delta)?;
-            control.check()
+            Ok(())
         })?;
         Ok(outcome.unwrap())
     }

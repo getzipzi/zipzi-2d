@@ -391,38 +391,6 @@ impl Model<'_> {
         plan.domain.affected.dedup();
         plan.domain.no_op = false;
         plan.cost = Some(cost);
-        let mut validation = SceneWorkspace::new(self);
-        validation.apply(&plan.domain.delta);
-        let validation = validation.model();
-        control.checkpoint()?;
-        let mut before = crate::DrawableFrame::default();
-        let mut after = crate::DrawableFrame::default();
-        let values = Default::default();
-        for (document, frame) in [(self, &mut before), (&validation, &mut after)] {
-            control.checkpoint()?;
-            let status =
-                crate::evaluation::evaluate_frame_including_hidden(document, &values, frame);
-            if !status.is_ok() {
-                return Err(status);
-            }
-        }
-        let after: std::collections::HashMap<_, _> =
-            after.drawables.iter().map(|d| (d.id.as_str(), d)).collect();
-        for before in &before.drawables {
-            control.checkpoint()?;
-            let preserved = after.get(before.id.as_str()).is_some_and(|after| {
-                before.positions.len() == after.positions.len()
-                    && before.positions.iter().zip(&after.positions).all(|(a, b)| {
-                        let error = (f64::from(a.x) - f64::from(b.x))
-                            .hypot(f64::from(a.y) - f64::from(b.y));
-                        let scale = f64::from(a.x).hypot(f64::from(a.y)).max(1.);
-                        error.is_finite() && error <= 0.01 + 1e-6 * scale
-                    })
-            });
-            if !preserved {
-                return Err(Status::error("REPARENT_TOLERANCE_EXCEEDED", &before.id));
-            }
-        }
         Ok(plan)
     }
 

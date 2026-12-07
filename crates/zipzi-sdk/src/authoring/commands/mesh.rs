@@ -2,66 +2,6 @@ use super::*;
 use crate::manual_mesh_transfer::{ManualMeshSource, MeshTransfer};
 use crate::{ManualMeshOperation, ManualMeshOutcome, MeshCreateSpec, MeshGeometry};
 impl Commands<'_> {
-    pub(super) fn move_skeletal_base_positions(
-        &mut self,
-        mesh: &mut Mesh,
-        displacements: &[(usize, [f64; 2])],
-    ) -> Result<(), Status> {
-        if let Some(skinning) = &mut mesh.skinning {
-            let worlds = self.builder.bone_bind_worlds()?;
-            let deltas: HashMap<_, _> = displacements
-                .iter()
-                .map(|&(slot, delta)| (mesh.vertex_ids[slot], delta))
-                .collect();
-            for vertex in &mut std::sync::Arc::make_mut(skinning).vertices {
-                let Some(&delta) = deltas.get(&vertex.vertex_id) else {
-                    continue;
-                };
-                for influence in vertex.influences.iter_mut().filter(|i| i.bind.weight != 0.) {
-                    let world = worlds
-                        .get(&influence.bind.bone_id)
-                        .ok_or_else(|| Status::error("MISSING_BONE", &influence.bind.bone_id))?;
-                    let [x, y] = world
-                        .inverse_vector(delta)
-                        .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", &mesh.id))?;
-                    let p = &mut influence.bind.local;
-                    p.x = (f64::from(p.x) + x) as f32;
-                    p.y = (f64::from(p.y) + y) as f32;
-                }
-            }
-        }
-        let sequence = self.builder.slot_member(&mesh.id).and_then(|(_, member)| {
-            let sequence = member.sequence()?;
-            sequence
-                .frames
-                .iter()
-                .any(|f| f.positions.is_some())
-                .then(|| (mesh.id.clone(), sequence.clone()))
-        });
-        if let Some((attachment, mut sequence)) = sequence {
-            self.unlocked(&attachment)?;
-            for positions in sequence
-                .frames
-                .iter_mut()
-                .filter_map(|f| f.positions.as_mut())
-            {
-                for &(slot, [x, y]) in displacements {
-                    let p = positions.get_mut(slot).ok_or_else(|| {
-                        Status::error(
-                            "INVALID_LENGTH",
-                            "Sequence frame does not match mesh vertex count",
-                        )
-                    })?;
-                    p.x = (f64::from(p.x) + x) as f32;
-                    p.y = (f64::from(p.y) + y) as f32;
-                }
-            }
-            self.builder
-                .replace_member_sequence(&attachment, sequence)?;
-        }
-        Ok(())
-    }
-
     fn mesh_transfer(
         &mut self,
         id: &str,

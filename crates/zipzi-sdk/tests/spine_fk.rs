@@ -80,16 +80,18 @@ fn deleting_the_last_bone_key_preserves_named_bindings_and_other_track_ids() {
 
     let animation = json!({"bones":{"root":{"rotate":[{"value":10}]}}});
     let source = json!({"skeleton":{"spine":"4.3.26"},"bones":[{"name":"root"}],
-        "animations":{"named":animation,"with_draw_order":animation}});
+        "animations":{"named":animation,"with_draw_order":animation,"last_track":animation}});
     let mut session = session();
     let mut draft = session.begin_draft();
-    let allocated = draft
+    let (allocated, last_track) = draft
         .batch(draft.source(), |edit| {
             edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
             let document = edit.read_document()?;
             let allocated = document.skeletal_motion_by_name("with_draw_order").unwrap();
+            let last_track = document.skeletal_motion_by_name("last_track").unwrap();
             for clip in [
                 allocated,
+                last_track,
                 document.skeletal_motion_by_name("named").unwrap(),
             ] {
                 let skeletal = clip.skeletal.as_ref().unwrap();
@@ -98,24 +100,33 @@ fn deleting_the_last_bone_key_preserves_named_bindings_and_other_track_ids() {
                     track_id: track.id.clone(),
                     key_id: track.initial_key_id.clone(),
                 };
-                if clip.id == allocated.id {
+                if clip.id == allocated.id || clip.id == last_track.id {
                     let mut native = clip.clone();
                     let motion = native.skeletal.as_mut().unwrap();
                     motion.binding_name = clip.id.clone();
-                    std::sync::Arc::make_mut(&mut motion.channels).draw_order.id = id(31);
+                    if clip.id == allocated.id {
+                        std::sync::Arc::make_mut(&mut motion.channels).draw_order.id = id(31);
+                    }
                     edit.replace_motion(native)?;
                 }
                 edit.edit_motion_curve(&clip.id, MotionCurveEdit::DeleteKeys(vec![key]))?;
             }
-            Ok(allocated.id.clone())
+            Ok((allocated.id.clone(), last_track.id.clone()))
         })
         .unwrap();
     session
         .publish(draft.prepare("Delete bone keys").unwrap())
         .unwrap();
-    let document = session.snapshot().document();
+    let reopened = crate::support::roundtrip(session.snapshot());
+    let document = reopened.document();
+    let empty = document.motion(&last_track).unwrap();
+    assert!(empty.skeletal.is_none());
+    assert!(empty.spine_zero_source_duration());
+    assert!(!empty.has_extensions());
     for (name, remaining) in [("named", vec![]), (allocated.as_str(), vec![id(31)])] {
         let clip = document.skeletal_motion_by_name(name).unwrap();
+        assert!(clip.spine_zero_source_duration());
+        assert!(clip.runtime_meta_extensions().is_empty());
         assert_eq!(
             clip.skeletal
                 .as_ref()

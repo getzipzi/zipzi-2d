@@ -34,7 +34,7 @@ impl Model<'_> {
         } = &edit
         {
             distinct(&updates.iter().map(|v| v.vertex_id).collect::<Vec<_>>())?;
-            if *target != ShapeTarget::Base && updates.iter().any(|u| u.uv.is_some()) {
+            if updates.iter().any(|u| u.uv.is_some()) {
                 return Err(Status::error("UV_IS_BASE_CONTENT", id));
             }
             let slots = updates
@@ -55,14 +55,7 @@ impl Model<'_> {
             }
             match target {
                 ShapeTarget::Base => {
-                    for (u, &i) in updates.iter().zip(&slots) {
-                        if let Some(p) = u.position {
-                            mesh.base_positions[i] = p;
-                        }
-                        if let Some(p) = u.uv {
-                            mesh.uvs[i] = p;
-                        }
-                    }
+                    unreachable!("base vertex edits are handled by DocumentBuilder")
                 }
                 ShapeTarget::Ordinary {
                     binding_id,

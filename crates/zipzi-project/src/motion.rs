@@ -488,7 +488,7 @@ pub(crate) fn decode_motion_clip(
         opaque_source_content_hash: None,
         skeletal: None,
     };
-    if clip.has_extensions() {
+    if clip.has_motion3_import_extensions() {
         clip.opaque_source_ids = Some(namespace(document, Some(&clip)));
         clip.opaque_source_content_hash = Some(content_hash(&clip));
     }

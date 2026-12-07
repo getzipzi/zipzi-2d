@@ -1,6 +1,22 @@
 use super::*;
 impl Model<'_> {
-    pub(crate) fn validate_mesh_snapshot(&self, mesh: &Mesh, geometry_validated: bool) -> Status {
+    pub(crate) fn validate_mesh_snapshot(&self, mesh: &Mesh) -> Status {
+        let status = self.validate_mesh_record(mesh, false);
+        if !status.is_ok() {
+            return status;
+        }
+        if self
+            .content
+            .meshes
+            .values()
+            .any(|other| other.id != mesh.id && other.runtime_id == mesh.runtime_id)
+        {
+            return Status::error("DUPLICATE_RUNTIME_ID", &mesh.id);
+        }
+        Status::ok()
+    }
+
+    pub(crate) fn validate_mesh_record(&self, mesh: &Mesh, geometry_validated: bool) -> Status {
         if !mesh.texture_asset_id.validate().is_ok() {
             return mesh.texture_asset_id.validate();
         }
@@ -15,13 +31,7 @@ impl Model<'_> {
         if !status.is_ok() {
             return status;
         }
-        if mesh.runtime_id.is_empty()
-            || self
-                .content
-                .meshes
-                .values()
-                .any(|other| other.id != mesh.id && other.runtime_id == mesh.runtime_id)
-        {
+        if mesh.runtime_id.is_empty() {
             return Status::error("DUPLICATE_RUNTIME_ID", &mesh.id);
         }
         if geometry_validated {

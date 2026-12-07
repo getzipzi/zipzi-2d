@@ -220,6 +220,35 @@ fn key_identity_is_excluded_from_opaque_content_fingerprint() {
 }
 
 #[test]
+fn motion3_preserves_metadata_named_like_the_spine_zero_duration_marker() {
+    const FIELD: &str = "ZipziSpineZeroDuration";
+    let mut source: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/animation_cpu/typed.motion3.json"
+    ))
+    .unwrap();
+    source["Meta"][FIELD] = Value::Bool(true);
+    let imported = import_motion3(&document(), MOTION, "Opaque", &source.to_string())
+        .unwrap()
+        .candidate;
+    for document in [&imported, &roundtrip(&imported)] {
+        let clip = document.motion(MOTION).unwrap();
+        assert!(!clip.spine_zero_source_duration());
+        assert!(clip.has_extensions());
+        let exported: Value =
+            serde_json::from_str(&export_motion3(document, MOTION).unwrap()).unwrap();
+        assert_eq!(exported["Meta"][FIELD], source["Meta"][FIELD]);
+
+        let mut clip = clip.clone();
+        clip.tracks[0].initial.value += 0.1;
+        let changed = prepare(document, |builder| builder.replace_motion(clip));
+        assert_eq!(
+            export_motion3(&changed, MOTION).unwrap_err().code,
+            "OPAQUE_CONTENT_CHANGED"
+        );
+    }
+}
+
+#[test]
 fn virtual_motion_targets_roundtrip_and_opaque_namespace_changes_block_export() {
     let source = include_str!("../../../fixtures/animation_cpu/minimal.motion3.json");
     let imported = import_motion3(&document(), MOTION, "Mixed", source).unwrap();

@@ -408,7 +408,7 @@ fn freeze_full(mut builder: DocumentBuilder) -> Result<DocumentState, Status> {
     builder.content.validate(&builder.base.content)?;
     builder.finish_scene_initializations()?;
     builder.content.validate(&builder.base.content)?;
-    builder.validation = CandidateValidation::ValidatedWithNewLayout;
+    builder.validation = CandidateValidation::Validated(EvaluationReuse::Rebuild);
     Ok(builder.freeze()?.state)
 }
 
@@ -470,6 +470,87 @@ fn mesh_draw_order_updates_bounds_and_reuses_layout_for_base_and_keyforms() {
                 .code,
             "INVALID_DRAW_ORDER",
         );
+    }
+}
+
+#[test]
+fn draw_order_preparation_survives_a_keyform_edit_across_batch_boundaries() {
+    for warm in [false, true] {
+        let mut b = fixture(true).builder();
+        let mut first = b.mesh(&id(6)).unwrap().clone();
+        first.draw_order = Some(0.);
+        b.replace_mesh(first.clone()).unwrap();
+        b.create_mesh(Mesh {
+            id: id(11),
+            runtime_id: "second".into(),
+            draw_order: Some(1.),
+            ..first
+        })
+        .unwrap();
+        let base = b.freeze().unwrap().state;
+        let mut evaluator = FrameEvaluator::default();
+        let old = warm.then(|| frame(&mut evaluator, &base, 1.));
+        let render_order = |frame: &DrawableFrame| {
+            frame
+                .drawables
+                .iter()
+                .map(|d| d.render_order)
+                .collect::<Vec<_>>()
+        };
+
+        for boundary in ["same candidate", "published snapshot", "preview"] {
+            let mut b = base.builder();
+            let mut form = b.binding(&id(7)).unwrap().keyforms[1].clone();
+            form.draw_order = Some(420.);
+            b.set_mesh_keyform(&id(7), form).unwrap();
+            b.validate_candidate().unwrap();
+            assert!(matches!(
+                b.validation,
+                CandidateValidation::Validated(EvaluationReuse::DrawOrder(_))
+            ));
+            match boundary {
+                "published snapshot" => b = b.freeze().unwrap().state.builder(),
+                "preview" => assert_eq!(
+                    render_order(&frame(&mut evaluator, &b.preview().unwrap(), 1.)),
+                    [1, 0]
+                ),
+                _ => {}
+            }
+            let mut form = b.binding(&id(7)).unwrap().keyforms[1].clone();
+            form.positions[0].x += 0.125;
+            b.set_mesh_keyform(&id(7), form).unwrap();
+            let expected = freeze_full(b.clone()).unwrap();
+            let actual = b.freeze().unwrap().state;
+            assert_eq!(
+                actual.binding(&id(7)),
+                expected.binding(&id(7)),
+                "{boundary}"
+            );
+            assert_eq!(
+                actual.evaluation_layout_id(),
+                base.evaluation_layout_id(),
+                "{boundary}"
+            );
+            let expected = frame(&mut FrameEvaluator::default(), &expected, 1.);
+            for _ in 0..2 {
+                let actual = frame(&mut evaluator, &actual, 1.);
+                assert_eq!(render_order(&actual), [1, 0], "{boundary}");
+                assert_eq!(
+                    actual
+                        .drawables
+                        .iter()
+                        .map(|d| d.draw_order)
+                        .collect::<Vec<_>>(),
+                    [420, 1]
+                );
+                assert_eq!(actual, expected, "{boundary}");
+            }
+        }
+        let restored = frame(&mut evaluator, &base, 1.);
+        assert_eq!(render_order(&restored), [0, 1]);
+        if let Some(old) = old {
+            assert_eq!(restored, old);
+        }
     }
 }
 
@@ -706,14 +787,13 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
             &candidate.scene_projection(),
             &base.scene_projection()
         ));
+        let CandidateValidation::Validated(EvaluationReuse::RigSetup(prepared)) =
+            &document.validation
+        else {
+            panic!("expected prepared rig setup");
+        };
         assert!(Arc::ptr_eq(
-            document
-                .prepared_evaluation
-                .as_ref()
-                .unwrap()
-                .rig
-                .as_ref()
-                .unwrap(),
+            prepared.rig.as_ref().unwrap(),
             candidate
                 .prepared_evaluation()
                 .unwrap()
@@ -764,7 +844,10 @@ fn bone_setup_edits_match_full_validation_in_constrained_and_animated_poses() {
     mixed.parent_id = None;
     document.replace_mesh(mixed).unwrap();
     document.validate_candidate().unwrap();
-    assert!(document.prepared_evaluation.is_none());
+    assert!(matches!(
+        document.validation,
+        CandidateValidation::Validated(EvaluationReuse::Rebuild)
+    ));
     assert_ne!(
         document.preview().unwrap().canvas_topology_id(),
         base.canvas_topology_id()
@@ -833,10 +916,10 @@ fn admitted_keyform_drags_match_full_validation_and_retain_old_snapshots() {
             form.keys.clear();
         }
         builder.set_mesh_keyform(&id(7), form).unwrap();
-        assert_eq!(
+        assert!(matches!(
             builder.validation,
-            CandidateValidation::ValidatedWithSharedLayout
-        );
+            CandidateValidation::Validated(EvaluationReuse::Base)
+        ));
         let actual = builder.preview().unwrap();
         let expected = freeze_full(builder.clone()).unwrap();
         assert_eq!(actual.binding(&id(7)), expected.binding(&id(7)));
@@ -882,10 +965,10 @@ fn admitted_deformer_keyform_drags_match_full_validation() {
             oracle.validation = CandidateValidation::NeedsValidation;
             oracle.set_scene_keyform(&binding, form.clone()).unwrap();
             builder.set_scene_keyform(&binding, form).unwrap();
-            assert_eq!(
+            assert!(matches!(
                 builder.validation,
-                CandidateValidation::ValidatedWithSharedLayout
-            );
+                CandidateValidation::Validated(EvaluationReuse::Base)
+            ));
         }
         let actual = builder.preview().unwrap();
         let expected = freeze_full(oracle).unwrap();
@@ -990,7 +1073,10 @@ fn keyform_drag_revalidates_after_dependency_or_draw_order_changes() {
     let mut form = builder.binding(&id(7)).unwrap().keyforms[0].clone();
     form.draw_order = Some(750.);
     builder.set_mesh_keyform(&id(7), form).unwrap();
-    assert_eq!(builder.validation, CandidateValidation::NeedsValidation);
+    assert!(matches!(
+        builder.validation,
+        CandidateValidation::NeedsValidation
+    ));
     let expected = freeze_full(builder.clone()).unwrap();
     let actual = builder.freeze().unwrap().state;
     for value in [0., 0.5, 1.] {
@@ -1009,17 +1095,17 @@ fn admitted_keyform_drag_keeps_prior_structural_changes_and_new_layout() {
     mesh.parent_id = crate::SpaceParentId::transform(id(4));
     builder.replace_mesh(mesh).unwrap();
     builder.validate_candidate().unwrap();
-    assert_eq!(
+    assert!(matches!(
         builder.validation,
-        CandidateValidation::ValidatedWithNewLayout
-    );
+        CandidateValidation::Validated(EvaluationReuse::Rebuild)
+    ));
     let mut form = builder.binding(&id(7)).unwrap().keyforms[1].clone();
     form.positions[0].x += 2.;
     builder.set_mesh_keyform(&id(7), form).unwrap();
-    assert_eq!(
+    assert!(matches!(
         builder.validation,
-        CandidateValidation::ValidatedWithNewLayout
-    );
+        CandidateValidation::Validated(EvaluationReuse::Rebuild)
+    ));
     let expected = freeze_full(builder.clone()).unwrap();
     let actual = builder.freeze().unwrap().state;
     assert_ne!(base.evaluation_layout_id(), actual.evaluation_layout_id());
@@ -1224,22 +1310,27 @@ fn validation_proofs_survive_only_validated_physics_patches() {
             b.replace_mesh(mesh).unwrap();
         }
         b.validate_candidate().unwrap();
-        let proof = b.validation;
-        assert_eq!(
-            proof,
+        let assert_proof = |b: &DocumentBuilder| {
             if structural {
-                CandidateValidation::ValidatedWithNewLayout
+                assert!(matches!(
+                    b.validation,
+                    CandidateValidation::Validated(EvaluationReuse::Rebuild)
+                ));
             } else {
-                CandidateValidation::ValidatedWithSharedLayout
+                assert!(matches!(
+                    b.validation,
+                    CandidateValidation::Validated(EvaluationReuse::Base)
+                ));
             }
-        );
+        };
+        assert_proof(&b);
         let mut patch = PhysicsPatch {
             asset_id: id(10),
             asset_changes: vec![PhysicsAssetProperty::Fps(Some(60.))],
             rig: None,
         };
         b.patch_physics(&patch).unwrap();
-        assert_eq!(b.validation, proof);
+        assert_proof(&b);
         let full = freeze_full(b.clone()).unwrap();
         let fast = b.clone().freeze().unwrap().state;
         assert_eq!(fast.physics(), full.physics());
@@ -1247,7 +1338,7 @@ fn validation_proofs_survive_only_validated_physics_patches() {
 
         patch.asset_changes = vec![PhysicsAssetProperty::Fps(Some(f32::NAN))];
         assert!(b.patch_physics(&patch).is_err());
-        assert_eq!(b.validation, CandidateValidation::NeedsValidation);
+        assert!(matches!(b.validation, CandidateValidation::NeedsValidation));
         assert!(b.validate_candidate().is_err());
         assert!(b.freeze().is_err());
     }
@@ -1328,10 +1419,10 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
             }),
         )
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         builder.validation,
-        CandidateValidation::ValidatedWithSharedLayout
-    );
+        CandidateValidation::Validated(EvaluationReuse::Base)
+    ));
     let expected = freeze_full(builder.clone()).unwrap();
     let actual = builder.freeze().unwrap().state;
     assert_eq!(base.evaluation_layout_id(), actual.evaluation_layout_id());
@@ -1351,12 +1442,15 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
     };
     keyforms[1].local.x = 7.;
     fresh.replace_scene_binding(binding).unwrap();
-    assert_eq!(fresh.validation, CandidateValidation::NeedsValidation);
-    fresh.validate_candidate().unwrap();
-    assert_eq!(
+    assert!(matches!(
         fresh.validation,
-        CandidateValidation::ValidatedWithSharedLayout
-    );
+        CandidateValidation::NeedsValidation
+    ));
+    fresh.validate_candidate().unwrap();
+    assert!(matches!(
+        fresh.validation,
+        CandidateValidation::Validated(EvaluationReuse::Base)
+    ));
     let actual = fresh.freeze().unwrap().state;
     assert_eq!(base.evaluation_layout_id(), actual.evaluation_layout_id());
     assert_eq!(base.canvas_topology_id(), actual.canvas_topology_id());
@@ -1380,10 +1474,10 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
             }),
         )
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         untouched.validation,
-        CandidateValidation::ValidatedWithSharedLayout
-    );
+        CandidateValidation::Validated(EvaluationReuse::Base)
+    ));
     let untouched_expected = freeze_full(untouched.clone()).unwrap();
     let untouched_actual = untouched.freeze().unwrap().state;
     assert_eq!(

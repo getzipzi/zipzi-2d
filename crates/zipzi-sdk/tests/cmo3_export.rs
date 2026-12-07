@@ -1,4 +1,4 @@
-use zipzi_project::{Can3Options, Cmo3Options, CubismOptions, ProjectImporter};
+use zipzi_project::{Can3Options, Cmo3Error, Cmo3Options, CubismOptions, ProjectImporter};
 use zipzi_sdk::{AuthoringSession, Snapshot};
 
 #[test]
@@ -10,17 +10,32 @@ fn unsaved_psd_draft_exports_without_publishing_or_editing_the_session() {
         AuthoringSession::new(Snapshot::new(imported.document, imported.resources).unwrap());
     let before = session.read_snapshot();
     let modified = session.is_dirty();
-    let artifact = zipzi_project::encode_document_cmo3(
+    let error = zipzi_project::encode_document_cmo3(
         session.snapshot().document(),
         session.snapshot().resources(),
+        &Cmo3Options::default(),
+    )
+    .unwrap_err();
+    let Cmo3Error::Unsupported(report) = error else {
+        panic!("expected a texture sampling diagnostic, got {error:?}");
+    };
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "TEXTURE_SAMPLING_NOT_REPRESENTABLE"));
+
+    let candidate = crate::support::psd_with_model_sampling(&before.snapshot);
+    let artifact = zipzi_project::encode_document_cmo3(
+        candidate.document(),
+        candidate.resources(),
         &Cmo3Options::default(),
     )
     .unwrap();
     assert_eq!(&artifact.bytes[..4], b"CAFF");
     assert!(!artifact.report.has_loss());
     let pair = zipzi_project::encode_document_cubism(
-        session.snapshot().document(),
-        session.snapshot().resources(),
+        candidate.document(),
+        candidate.resources(),
         &CubismOptions::default(),
     )
     .unwrap();
@@ -28,7 +43,7 @@ fn unsaved_psd_draft_exports_without_publishing_or_editing_the_session() {
     assert_eq!(&pair.can3.bytes[..4], b"CAFF");
     assert!(!pair.report.has_loss());
     let animation = zipzi_cmo3::encode_can3(
-        session.snapshot().document(),
+        candidate.document(),
         &Can3Options {
             animation_name: Cmo3Options::default().model_name,
             ..Default::default()

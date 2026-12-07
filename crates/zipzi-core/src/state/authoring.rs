@@ -41,7 +41,7 @@ impl DocumentBuilder {
     }
 
     pub fn set_mesh_keyform(&mut self, id: &str, mut form: MeshKeyform) -> Result<(), Status> {
-        let validation = self.validation;
+        let validation = std::mem::take(&mut self.validation);
         let mut preserve_validation = false;
         self.write(|this| {
             this.authoring_unlocked(id)?;
@@ -59,7 +59,7 @@ impl DocumentBuilder {
             // grids and untouched forms. Position/appearance edits cannot change
             // those facts or the prepared layout. Any intervening ordinary write
             // clears that proof, and draw-order edits require full admission.
-            preserve_validation = validation != CandidateValidation::NeedsValidation
+            preserve_validation = matches!(validation, CandidateValidation::Validated(_))
                 && existing.keys == form.keys
                 && existing.draw_order == form.draw_order;
             if preserve_validation {
@@ -86,14 +86,13 @@ impl DocumentBuilder {
     pub fn set_scene_keyform(&mut self, id: &str, mut form: SceneKeyform) -> Result<(), Status> {
         // A fresh gesture candidate starts from the admitted document. Its existing
         // sample grid and identities remain valid when only a keyform payload changes.
-        let validation = if matches!(&form, SceneKeyform::Bone(_))
-            && self.validation == CandidateValidation::NeedsValidation
+        let mut validation = std::mem::take(&mut self.validation);
+        if matches!(&form, SceneKeyform::Bone(_))
+            && matches!(validation, CandidateValidation::NeedsValidation)
             && self.is_unmodified()
         {
-            CandidateValidation::ValidatedWithSharedLayout
-        } else {
-            self.validation
-        };
+            validation = CandidateValidation::Validated(EvaluationReuse::Base);
+        }
         let mut preserve_validation = false;
         self.write(|this| {
             this.authoring_unlocked(id)?;
@@ -111,7 +110,7 @@ impl DocumentBuilder {
 
             // Coordinates resolve to an existing slot in the admitted grid.
             // Pose payload edits leave that grid and its layout intact.
-            if validation != CandidateValidation::NeedsValidation {
+            if matches!(validation, CandidateValidation::Validated(_)) {
                 let payload = match (&binding.track, &form) {
                     (SceneTrack::Warp { target_id, .. }, SceneKeyform::Warp(form)) => {
                         let target = this.transform(target_id.as_str()).unwrap();

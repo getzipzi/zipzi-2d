@@ -16,8 +16,11 @@ pub(super) fn morph_drivers(doc: &DocumentState) -> (Vec<MorphDriver<'_>>, Vec<&
     let mut duplicates = Vec::new();
     for id in doc.blend_binding_order() {
         let binding = doc.blend_binding(id).unwrap();
+        if !doc.blend_binding_active(binding) {
+            continue;
+        }
         let table = doc.blend_key_table(&binding.key_table_id).unwrap();
-        if !doc.blend_binding_active(binding) || table.keys[table.base_key_idx] != 0. {
+        if table.keys[table.base_key_idx] != 0. {
             continue;
         }
         let target = if binding.target_kind == BlendShapeTargetKind::Offscreen {

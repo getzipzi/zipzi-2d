@@ -27,14 +27,24 @@ impl Model<'_> {
         Ok(())
     }
     pub(crate) fn validate_parameter(&self, p: &Parameter) -> Status {
+        let status = Self::validate_parameter_record(p);
+        if !status.is_ok() {
+            return status;
+        }
+        self.check_parameter_runtime_id(Some(&p.id), &p.runtime_id)
+            .err()
+            .unwrap_or_else(Status::ok)
+    }
+
+    pub(crate) fn validate_parameter_record(p: &Parameter) -> Status {
         if !valid_uuid(&p.id) {
             return Status::error(
                 "INVALID_ID",
                 format!("{}: parameter requires a canonical UUID", p.id),
             );
         }
-        if let Err(reason) = self.check_parameter_runtime_id(Some(&p.id), &p.runtime_id) {
-            return reason;
+        if p.runtime_id.is_empty() {
+            return Status::error("INVALID_ID", "runtime_id is empty");
         }
         if validate_parameter_range(p.minimum, p.maximum, p.default_value).is_err() {
             return Status::error(

@@ -1,6 +1,22 @@
 use super::*;
 impl Model<'_> {
     pub(crate) fn validate_transform(&self, t: &Transform) -> Status {
+        let status = self.validate_transform_record(t);
+        if !status.is_ok() {
+            return status;
+        }
+        if self
+            .content
+            .transforms
+            .iter()
+            .any(|(id, other)| id != &t.id && other.runtime_id == t.runtime_id)
+        {
+            return Status::error("DUPLICATE_RUNTIME_ID", &t.id);
+        }
+        Status::ok()
+    }
+
+    pub(crate) fn validate_transform_record(&self, t: &Transform) -> Status {
         let (minimum, maximum) = t.rotation_scale_bounds();
         if t.rotation_scale_unit.is_some()
             && (t.rotation().is_none()
@@ -26,11 +42,6 @@ impl Model<'_> {
                 .is_some_and(|id| !valid_uuid(id.as_str()))
         {
             return Status::error("INVALID_ID", &t.id);
-        }
-        for (id, other) in &self.content.transforms {
-            if id != &t.id && other.runtime_id == t.runtime_id {
-                return Status::error("DUPLICATE_RUNTIME_ID", &t.id);
-            }
         }
         if !t.part_id.is_none() && !self.content.parts.contains_key(t.part()) {
             return Status::error("MISSING_PART", format!("{}.part_id", t.id));

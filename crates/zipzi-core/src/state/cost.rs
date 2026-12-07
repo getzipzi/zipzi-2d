@@ -728,6 +728,14 @@ pub(crate) fn scene_payload(
         .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
 }
 
+pub(super) fn slot_payload(slot: &crate::skeleton::Slot) -> usize {
+    let mut cost = Footprint::default();
+    slot.retained(&mut cost);
+    cost.shared
+        .values()
+        .fold(cost.owned, |n, bytes| n.saturating_add(*bytes))
+}
+
 /// Only records and metadata that dependency deletion can rewrite are charged.
 pub(super) fn deletion_payload(
     model: &crate::model_validation::Model<'_>,

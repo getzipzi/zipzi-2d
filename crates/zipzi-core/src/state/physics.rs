@@ -77,7 +77,7 @@ impl DocumentBuilder {
         })
     }
     pub fn patch_physics(&mut self, patch: &PhysicsPatch) -> Result<(), Status> {
-        let validation = self.validation;
+        let validation = std::mem::take(&mut self.validation);
         let result = self.write(|this| {
             let prepared = this.content.model().prepare_physics_patch(patch)?;
             if !prepared.changed() {

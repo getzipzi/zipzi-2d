@@ -407,6 +407,145 @@ fn grouping_preserves_parameter_shapes_blends_nested_selection_and_one_history_s
         assert_ne!(s.read_snapshot().source, stale.source);
     }
 }
+
+#[test]
+fn grouping_preserves_the_current_hidden_shape_and_installed_hierarchy() {
+    use zipzi_core::evaluation::evaluate_frame_including_hidden;
+    use zipzi_core::skeleton::Bone;
+    use zipzi_core::SpaceParentId;
+
+    let mut s = super::session();
+    super::image(&mut s, &zipzi_sdk::ResourceStore::default(), [255; 4]);
+    let snapshot = s.snapshot();
+    let mut b = snapshot.document().builder();
+    let (part, mesh, root, nested) = (
+        super::id(2),
+        super::id(3),
+        fixture::id(401),
+        fixture::id(402),
+    );
+    for (id, parent) in [
+        (&root, None),
+        (&nested, SpaceParentId::transform(root.clone())),
+    ] {
+        b.create_transform(Transform {
+            id: id.clone(),
+            runtime_id: id.clone(),
+            part_id: Some(part.clone().into()),
+            parent_id: parent,
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let mut hidden = b.mesh(&mesh).unwrap().clone();
+    hidden.parent_id = SpaceParentId::transform(nested.clone());
+    hidden.enabled = false;
+    b.replace_mesh(hidden).unwrap();
+    for (id, parent_id) in [
+        (fixture::id(20), None),
+        (fixture::id(21), Some(fixture::id(20))),
+    ] {
+        b.create_bone(
+            part.clone().into(),
+            Bone {
+                name: id.clone(),
+                id,
+                parent_id,
+                length: 1.,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+        )
+        .unwrap();
+    }
+    let mut hierarchy = b.hierarchy_order().clone();
+    hierarchy.skeleton = vec![fixture::id(21), fixture::id(20)];
+    b.set_hierarchy_order(hierarchy.clone()).unwrap();
+    let base =
+        zipzi_sdk::Snapshot::new(b.freeze().unwrap().state, snapshot.resources().clone()).unwrap();
+    let mut s = AuthoringSession::new(base.clone());
+
+    let observe = |snapshot: &zipzi_sdk::Snapshot| {
+        let mut frame = DrawableFrame::default();
+        let status =
+            evaluate_frame_including_hidden(snapshot.document(), &Default::default(), &mut frame);
+        assert!(status.is_ok(), "{status:?}");
+        assert_eq!(frame.drawables.len(), 1);
+        assert!(!frame.drawables[0].visible);
+        frame
+    };
+    let move_vertex = |c: &mut zipzi_sdk::Commands<'_>| {
+        c.set_vertex_positions(&mesh, &[(1, Vec2::new(0.5, 0.25))])
+    };
+    let before_edit = observe(&base);
+    let (_, edit_only) = crate::support::prepared(&s, move_vertex).unwrap();
+    let expected = observe(edit_only.snapshot());
+    assert_ne!(
+        before_edit.drawables[0].positions,
+        expected.drawables[0].positions
+    );
+
+    let control = zipzi_sdk::ConversionControl::default();
+    let group = |c: &mut zipzi_sdk::Commands<'_>, control: &zipzi_sdk::ConversionControl| {
+        move_vertex(c)?;
+        c.group_deformer(
+            creation(400, false),
+            vec![root.clone()],
+            Default::default(),
+            control,
+        )
+    };
+    let (_, prepared) = crate::support::prepared(&s, |c| group(c, &control)).unwrap();
+    s.publish(prepared).unwrap();
+    let doc = s.snapshot().document();
+    for (parent_id, child) in [
+        (None, fixture::id(400)),
+        (Some(fixture::id(400)), root.clone()),
+        (Some(root.clone()), nested.clone()),
+        (Some(nested.clone()), mesh.clone()),
+    ] {
+        assert_eq!(
+            doc.scene_collection(&SceneCollection::Deformation { parent_id })
+                .unwrap(),
+            [child]
+        );
+    }
+    assert_eq!(doc.hierarchy_order().skeleton, hierarchy.skeleton);
+    same(&[expected], &[observe(s.snapshot())]);
+    assert_eq!(s.history_state().undo_steps, 1);
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().content_id(), base.content_id());
+    let history = s.history_state();
+    assert_eq!(history.redo_steps, 1);
+
+    let last_checkpoint = control.checkpoints();
+    let cancel = zipzi_sdk::ConversionControl::with_progress(move |n| n < last_checkpoint);
+    let error = crate::support::prepared(&s, |c| group(c, &cancel)).unwrap_err();
+    assert_eq!(error.code, "AUTHORING_CANCELLED");
+    assert_eq!(cancel.checkpoints(), last_checkpoint);
+    assert_eq!(s.snapshot().content_id(), base.content_id());
+    assert_eq!(s.history_state(), history);
+
+    let mut impossible = creation(400, false);
+    if let SceneEdit::Create { object, .. } = &mut impossible {
+        *object = SceneCreate::Rotation {
+            origin: Some(zipzi_core::PreciseVec2::new(1e10, 1e10)),
+        };
+    }
+    let error = crate::support::prepared(&s, |c| {
+        c.group_deformer(
+            impossible,
+            vec![mesh],
+            Default::default(),
+            &Default::default(),
+        )
+    })
+    .unwrap_err();
+    assert_eq!(error.code, "REPARENT_TOLERANCE_EXCEEDED");
+    assert_eq!(s.snapshot().content_id(), base.content_id());
+    assert_eq!(s.history_state(), history);
+}
+
 #[test]
 fn grouping_warp_under_driven_non_affine_warp_preserves_the_existing_lattice() {
     let mut s = setup();

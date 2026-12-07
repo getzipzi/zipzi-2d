@@ -151,6 +151,17 @@ impl Solver {
                 }))
     }
 
+    fn ik_mix(&self, tree: &BoneTree, values: &Values<'_>) -> Option<f64> {
+        let mix = values.get(ConstraintChannel::Mix, 1.);
+        (mix != 0.
+            && (self.bones.len() == 1
+                || self
+                    .bones
+                    .iter()
+                    .all(|&bone| tree.inherit[bone] == Inherit::Normal)))
+        .then_some(mix)
+    }
+
     fn bone_effect(
         &self,
         pose: RigPoseInput<'_>,
@@ -170,7 +181,7 @@ impl Solver {
         use ConstraintChannel as C;
         match &self.data.kind {
             ConstraintKind::Physics(_) => effect.active = mixed(C::Mix),
-            ConstraintKind::Ik { .. } if mixed(C::Mix) => {
+            ConstraintKind::Ik { .. } if self.ik_mix(rig.bone_tree(), &values).is_some() => {
                 effect.active = true;
                 // IK poses a coupled chain; keep its existing direct-manipulation guard.
                 effect.driven = u8::MAX;
@@ -343,10 +354,9 @@ impl Solver {
             }
             ConstraintKind::Ik { scale_y } => {
                 let target = s.worlds[self.target].origin;
-                let mix = values.get(ConstraintChannel::Mix, 1.);
-                if mix == 0. {
+                let Some(mix) = self.ik_mix(s.tree, &values) else {
                     return Ok(());
-                }
+                };
                 if self.bones.len() == 1 {
                     ik_one(s, self.bones[0], target, mix, &values, *scale_y);
                 } else {
@@ -760,9 +770,6 @@ fn ik_two(
     v: &Values<'_>,
     mode: ScaleYMode,
 ) {
-    if s.tree.inherit[upper] != Inherit::Normal || s.tree.inherit[lower] != Inherit::Normal {
-        return;
-    }
     let p = s.locals[upper];
     let sx = f64::from(p.scale_x.abs());
     let sy = f64::from(p.scale_y.abs());
@@ -844,7 +851,9 @@ fn ik_two(
     let mirror = if p.scale_x * p.scale_y < 0. { -1. } else { 1. };
     let offset = angle([c.x.into(), c.y.into()]) * mirror;
     let rotation = base - offset + if p.scale_x < 0. { 180. } else { 0. };
-    let flex = (elbow_angle.to_degrees() + offset - f64::from(c.shear_x)) * mirror
+    // Convert the elbow direction back into the upper bone's local basis
+    // before removing the lower bone's local X-axis shear.
+    let flex = (elbow_angle.to_degrees() + offset) * mirror - f64::from(c.shear_x)
         + if c.scale_x < 0. { 180. } else { 0. };
     s.locals[upper].rotation += (wrap(rotation - f64::from(p.rotation)) * mix) as f32;
     s.locals[lower].rotation += (wrap(flex - f64::from(c.rotation)) * mix) as f32;

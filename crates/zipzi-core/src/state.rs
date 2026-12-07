@@ -255,13 +255,21 @@ impl DocumentState {
 }
 
 /// Proof for the current candidate, always relative to the builder's base.
-/// Ordinary writes discard it. Validated Physics patches and mesh keyform
+/// Ordinary writes discard it. Validated Physics patches and keyform
 /// payload updates can retain it while preserving identities and evaluation layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 enum CandidateValidation {
+    #[default]
     NeedsValidation,
-    ValidatedWithNewLayout,
-    ValidatedWithSharedLayout,
+    Validated(EvaluationReuse),
+}
+
+#[derive(Debug, Clone)]
+enum EvaluationReuse {
+    Base,
+    DrawOrder(crate::evaluation::PreparedEvaluation),
+    RigSetup(crate::evaluation::PreparedEvaluation),
+    Rebuild,
 }
 
 /// Exclusive candidate workspace. All writes are typed and automatically tracked.
@@ -279,7 +287,6 @@ pub struct DocumentBuilder {
     scene_initializations: BTreeSet<String>,
     remapped_mesh_layouts: HashMap<String, Arc<Mesh>>,
     validation: CandidateValidation,
-    prepared_evaluation: Option<crate::evaluation::PreparedEvaluation>,
     failure: Option<Status>,
 }
 
@@ -303,7 +310,6 @@ impl DocumentBuilder {
             scene_initializations: BTreeSet::new(),
             remapped_mesh_layouts: HashMap::new(),
             validation: CandidateValidation::NeedsValidation,
-            prepared_evaluation: None,
             failure: None,
         }
     }
@@ -341,7 +347,6 @@ impl DocumentBuilder {
             return Err(failure.clone());
         }
         self.validation = CandidateValidation::NeedsValidation;
-        self.prepared_evaluation = None;
         let result = command(self);
         if let Err(failure) = &result {
             self.failure = Some(failure.clone());
@@ -524,27 +529,44 @@ impl DocumentBuilder {
             self.base
         } else {
             let content_id = ContentId::new();
-            let share_layout = self.validation == CandidateValidation::ValidatedWithSharedLayout;
+            let scene_lock_layout_changed = self.scene_lock_layout_changed(&writes);
+            let shared_layout_canvas = matches!(
+                self.validation,
+                CandidateValidation::Validated(
+                    EvaluationReuse::Base | EvaluationReuse::DrawOrder(_)
+                )
+            ) && !self.canvas_labels_changed(&writes);
+            let (share_layout, share_canvas, read_cache) = match self.validation {
+                CandidateValidation::Validated(EvaluationReuse::Base) => {
+                    (true, shared_layout_canvas, self.base.read_cache.clone())
+                }
+                CandidateValidation::Validated(EvaluationReuse::DrawOrder(prepared)) => (
+                    true,
+                    shared_layout_canvas,
+                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared)),
+                ),
+                CandidateValidation::Validated(EvaluationReuse::RigSetup(prepared)) => (
+                    false,
+                    true,
+                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared)),
+                ),
+                CandidateValidation::Validated(EvaluationReuse::Rebuild) => {
+                    (false, false, Arc::default())
+                }
+                CandidateValidation::NeedsValidation => unreachable!("candidate was validated"),
+            };
             DocumentState {
-                scene_lock_layout_id: if self.scene_lock_layout_changed(&writes) {
+                scene_lock_layout_id: if scene_lock_layout_changed {
                     content_id
                 } else {
                     self.base.scene_lock_layout_id
                 },
-                canvas_topology_id: if self.prepared_evaluation.is_some()
-                    || (share_layout && !self.canvas_labels_changed(&writes))
-                {
+                canvas_topology_id: if share_canvas {
                     self.base.canvas_topology_id
                 } else {
                     content_id
                 },
-                read_cache: if let Some(prepared) = self.prepared_evaluation {
-                    Arc::new(self.base.read_cache.with_prepared_evaluation(prepared))
-                } else if share_layout {
-                    self.base.read_cache.clone()
-                } else {
-                    Arc::default()
-                },
+                read_cache,
                 content_id,
                 timeline_input_id: if writes.timeline_inputs_changed() {
                     content_id
@@ -677,34 +699,30 @@ impl DocumentBuilder {
     /// Normalize in place and validate a completed batch, retaining generated
     /// identities for subsequent commands and queries. Failure ends the builder.
     pub fn validate_candidate(&mut self) -> Result<(), Status> {
-        if self.validation != CandidateValidation::NeedsValidation {
+        if matches!(self.validation, CandidateValidation::Validated(_)) {
             return Ok(());
         }
         self.write(|this| {
-            let mut share_layout = this.validate_metadata_payload()?
+            let mut reuse = if this.validate_metadata_payload()?
                 || this.validate_motion_payload()?
-                || this.validate_frame_payload()?;
-            if !share_layout {
-                if let Some(prepared) = this.prepare_mesh_draw_order_payload()? {
-                    this.prepared_evaluation = Some(prepared);
-                    share_layout = true;
-                } else if let Some(pose) = this.prepare_rig_setup_payload()? {
-                    this.prepared_evaluation = Some(pose);
-                } else {
-                    this.normalize_touched()?;
-                    this.validate_attachment_layouts()?;
-                    this.content.validate(&this.base.content)?;
-                }
-            }
+                || this.validate_frame_payload()?
+            {
+                EvaluationReuse::Base
+            } else if let Some(prepared) = this.prepare_mesh_draw_order_payload()? {
+                EvaluationReuse::DrawOrder(prepared)
+            } else if let Some(prepared) = this.prepare_rig_setup_payload()? {
+                EvaluationReuse::RigSetup(prepared)
+            } else {
+                this.normalize_touched()?;
+                this.validate_attachment_layouts()?;
+                this.content.validate(&this.base.content)?;
+                EvaluationReuse::Rebuild
+            };
             if this.finish_scene_initializations()? {
                 this.content.validate(&this.base.content)?;
-                share_layout = false;
+                reuse = EvaluationReuse::Rebuild;
             }
-            this.validation = if share_layout {
-                CandidateValidation::ValidatedWithSharedLayout
-            } else {
-                CandidateValidation::ValidatedWithNewLayout
-            };
+            this.validation = CandidateValidation::Validated(reuse);
             Ok(())
         })
     }

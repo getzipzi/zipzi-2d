@@ -33,6 +33,19 @@ fn pending_blend_constraint_entries_pair_weights_by_id_and_export_explicitly() {
     roundtrip(&s);
     let projection = s.snapshot().document().available_binding_export().unwrap();
     assert!(projection.blend_binding(&b).is_none());
+    let strict = zipzi_project::encode_document_cmo3(
+        s.snapshot().document(),
+        s.snapshot().resources(),
+        &zipzi_project::Cmo3Options::default(),
+    )
+    .unwrap_err();
+    let zipzi_project::Cmo3Error::Unsupported(report) = strict else {
+        panic!("expected a pending binding diagnostic, got {strict:?}");
+    };
+    assert!(report
+        .diagnostics
+        .iter()
+        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
     let out = zipzi_project::encode_document_cmo3(
         s.snapshot().document(),
         s.snapshot().resources(),
@@ -42,7 +55,12 @@ fn pending_blend_constraint_entries_pair_weights_by_id_and_export_explicitly() {
         },
     )
     .unwrap();
-    assert!(out.report.diagnostics.iter().any(|d| d.object_id == b));
+    assert!(out
+        .report
+        .diagnostics
+        .iter()
+        .any(|d| d.object_id == b && d.code == "NEEDS_CONFIGURATION"));
+    assert!(s.snapshot().document().blend_binding(&b).is_some());
     apply(
         &mut s,
         E::Blend(B::CreateConstraint {

@@ -6,8 +6,8 @@ use zipzi_core::state::{DocumentState, RootDomain};
 
 use serde_json::json;
 use zipzi_core::document::{
-    CdiCombinedSet, CdiParameterEntry, CdiParameterGroup, CdiParameterRef, DisplayInfo,
-    ReferenceEntry, ReferenceEntryAllocation,
+    CdiCombinedSet, CdiParameterEntry, CdiParameterGroup, CdiParameterRef, CdiPartEntry,
+    DisplayInfo, ReferenceEntry, ReferenceEntryAllocation,
 };
 use zipzi_core::preview::PreviewState;
 use zipzi_core::{Canvas, Parameter, Part, Vec2};
@@ -192,6 +192,53 @@ fn display_metadata_keeps_geometry_results_equal_across_frozen_snapshots() {
     ));
     assert_eq!(first, preview.frame(&old, 1).unwrap());
     assert_eq!(old.parameter(PARAM).unwrap().name, "old");
+}
+
+#[test]
+fn unresolved_display_ids_reserve_only_their_own_domain() {
+    let base = fixture_document();
+    let info = DisplayInfo {
+        parameters: Some(vec![CdiParameterEntry::Unresolved {
+            runtime_id: "PartA".into(),
+            name: "Reserved parameter".into(),
+            group_id: None,
+            extensions: Default::default(),
+        }]),
+        parts: Some(vec![CdiPartEntry::Unresolved {
+            runtime_id: "ParamA".into(),
+            name: "Reserved part".into(),
+            extensions: Default::default(),
+        }]),
+        ..Default::default()
+    };
+    let doc = prepare(&base, |b| b.set_display_info(info)).unwrap().state;
+    assert_eq!(
+        doc.check_parameter_runtime_id(Some(PARAM), "PartA")
+            .unwrap_err()
+            .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+    for (id, runtime_id, replace) in [(PARAM, "PartA", true), (PART, "ParamA", false)] {
+        assert_eq!(
+            prepare(&doc, |b| {
+                let mut setup = b.setup();
+                setup.export.padding_pixels += 1.;
+                b.set_setup(setup)?;
+                if replace {
+                    let mut parameter = b.parameter(id).unwrap().clone();
+                    parameter.runtime_id = runtime_id.into();
+                    b.replace_parameter(parameter)
+                } else {
+                    let mut part = b.part(id).unwrap().clone();
+                    part.runtime_id = runtime_id.into();
+                    b.replace_part(part)
+                }
+            })
+            .unwrap_err()
+            .code,
+            "DUPLICATE_RUNTIME_ID"
+        );
+    }
 }
 
 #[test]

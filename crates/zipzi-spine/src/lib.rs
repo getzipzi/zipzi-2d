@@ -18,7 +18,6 @@ mod properties;
 mod regions;
 pub use regions::{import_mesh_setup, import_mesh_setup as import_region_setup, ResolvedRegion};
 
-const ZERO_SOURCE_DURATION: &str = "ZipziSpineZeroDuration";
 // Spine screen blending of premultiplied colors is screen with source-over alpha.
 const SCREEN_BLEND: u32 = 10;
 

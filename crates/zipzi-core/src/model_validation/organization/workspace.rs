@@ -26,6 +26,8 @@ pub(crate) struct SceneWorkspace<'a> {
 }
 impl<'a> SceneWorkspace<'a> {
     pub fn new(model: &Model<'a>) -> Self {
+        #[cfg(feature = "bench-instrumentation")]
+        crate::benchmark::count("core.scene_workspace.build", 1);
         Self {
             source: model.content.clone(),
             parameters: model.content.parameters.shared_clones(),

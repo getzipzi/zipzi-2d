@@ -127,55 +127,7 @@ impl<'a> Commands<'a> {
         mesh_id: &str,
         updates: &[(u32, Vec2)],
     ) -> Result<(), Status> {
-        self.run(|this| {
-            this.unlocked(mesh_id)?;
-            let mut mesh = this
-                .builder
-                .mesh(mesh_id)
-                .cloned()
-                .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;
-            if mesh.vertex_ids.len() != mesh.base_positions.len() {
-                return Err(error(
-                    "INVALID_LENGTH",
-                    "Vertex IDs and positions must match",
-                ));
-            }
-            let slots: HashMap<_, _> = mesh
-                .vertex_ids
-                .iter()
-                .enumerate()
-                .map(|(i, id)| (*id, i))
-                .collect();
-            let mut seen = HashSet::new();
-            let skeletal = this.builder.rig().is_some();
-            let mut displacements = Vec::new();
-            for (id, position) in updates {
-                if !seen.insert(*id) {
-                    return Err(error("DUPLICATE_VERTEX", "Duplicate vertex update"));
-                }
-                if !position.x.is_finite() || !position.y.is_finite() {
-                    return Err(error("INVALID_POSITION", "Vertex position must be finite"));
-                }
-                let slot = slots
-                    .get(id)
-                    .ok_or_else(|| error("MISSING_VERTEX", "Unknown vertex ID"))?;
-                let base = mesh.base_positions[*slot];
-                if skeletal && base != *position {
-                    displacements.push((
-                        *slot,
-                        [
-                            f64::from(position.x) - f64::from(base.x),
-                            f64::from(position.y) - f64::from(base.y),
-                        ],
-                    ));
-                }
-                mesh.base_positions[*slot] = *position;
-            }
-            if !displacements.is_empty() {
-                this.move_skeletal_base_positions(&mut mesh, &displacements)?;
-            }
-            this.builder.replace_mesh(mesh)
-        })
+        self.run(|this| this.builder.set_vertex_positions(mesh_id, updates))
     }
     pub fn create_part(&mut self, part: Part) -> Result<(), Status> {
         self.run(|this| {

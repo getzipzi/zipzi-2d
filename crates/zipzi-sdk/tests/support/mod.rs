@@ -31,6 +31,25 @@ pub fn roundtrip(snapshot: &Snapshot) -> Snapshot {
     Snapshot::new(loaded.document, loaded.resources).unwrap()
 }
 
+/// Model sampling is an explicit export choice for PSD cutouts.
+pub fn psd_with_model_sampling(snapshot: &Snapshot) -> Snapshot {
+    let doc = snapshot.document();
+    let mut builder = doc.builder();
+    for id in doc.mesh_order() {
+        let mesh = doc.mesh(id).unwrap();
+        if mesh.texture_repeat == Some(false) {
+            let mut mesh = mesh.clone();
+            mesh.texture_repeat = None;
+            builder.replace_mesh(mesh).unwrap();
+        }
+    }
+    Snapshot::new(
+        builder.freeze().unwrap().state,
+        snapshot.resources().clone(),
+    )
+    .unwrap()
+}
+
 #[path = "../../../zipzi-project/tests/support/mod.rs"]
 pub mod archive;
 pub fn frame(

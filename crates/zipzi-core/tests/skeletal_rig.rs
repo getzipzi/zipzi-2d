@@ -24,6 +24,123 @@ fn bone(n: u32, parent: Option<u32>, x: f32) -> Bone {
         },
     }
 }
+
+fn two_bone_ik(
+    upper: Bone,
+    lower: Bone,
+    target: [f64; 2],
+    mix: f32,
+    bend_positive: bool,
+) -> DocumentState {
+    use zipzi_core::skeleton::{BoneRecord, ConstraintChannel, ConstraintKind, RigConstraint};
+
+    let mut target_bone = bone(42, None, target[0] as f32);
+    target_bone.setup.y = target[1] as f32;
+    DocumentState::from_owned(OwnedDocument {
+        id: id(1),
+        parts: vec![Part {
+            id: id(2),
+            runtime_id: "rig".into(),
+            ..Default::default()
+        }],
+        skeletal: zipzi_core::skeleton::SkeletalRecords {
+            bones: [upper, lower, target_bone]
+                .into_iter()
+                .map(|bone| BoneRecord {
+                    part_id: id(2).into(),
+                    bone,
+                    display: None,
+                    skin_required: false,
+                })
+                .collect(),
+            skeletal_constraints: vec![RigConstraint {
+                id: id(50),
+                name: "aim".into(),
+                target: id(42),
+                bones: vec![id(40), id(41)],
+                kind: ConstraintKind::Ik {
+                    scale_y: Default::default(),
+                },
+                globals: vec![],
+                setup: [
+                    (ConstraintChannel::Mix, mix),
+                    (
+                        ConstraintChannel::BendPositive,
+                        if bend_positive { 1. } else { 0. },
+                    ),
+                ]
+                .into(),
+                skin_required: false,
+                legacy_spine_42: false,
+            }],
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+#[test]
+fn two_bone_ik_only_drives_bones_when_it_can_solve_the_chain() {
+    use zipzi_core::skeleton::TransformProperty;
+    for (inherit, mix, drives) in [
+        (Inherit::Normal, 1., true),
+        (Inherit::Normal, 0., false),
+        (Inherit::OnlyTranslation, 1., false),
+    ] {
+        let upper = bone(40, None, 0.);
+        let mut lower = bone(41, Some(40), 5.);
+        lower.inherit = inherit;
+        let doc = two_bone_ik(upper.clone(), lower.clone(), [6., 4.], mix, true);
+        let disabled = two_bone_ik(upper, lower, [6., 4.], 0., true);
+        let rig = doc.prepared_rig().unwrap().unwrap();
+        let effects = rig.bone_constraint_effects(Default::default()).unwrap();
+        for effect in &effects[..2] {
+            assert_eq!(effect.active, drives);
+            for property in [
+                TransformProperty::X,
+                TransformProperty::Y,
+                TransformProperty::Rotate,
+                TransformProperty::ScaleX,
+                TransformProperty::ScaleY,
+            ] {
+                assert_eq!(effect.drives(property), drives);
+            }
+        }
+        let before = disabled.prepared_rig().unwrap().unwrap().setup_worlds();
+        assert_eq!(rig.setup_worlds() == before, !drives);
+        if drives {
+            let [x, y] = rig.setup_worlds()[1].point([5., 0.]);
+            assert!((x - 6.).hypot(y - 4.) < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn two_bone_ik_preserves_a_forward_evaluated_tip_with_mirror_and_shear() {
+    for scale_x in [-1., 1.] {
+        for axis_angle in [-60., 60.] {
+            let mut upper = bone(40, None, 0.);
+            upper.setup.scale_x = scale_x;
+            let mut lower = bone(41, Some(40), 5.);
+            lower.setup.shear_x = 20.;
+            lower.setup.rotation = axis_angle - lower.setup.shear_x;
+            let baseline = two_bone_ik(upper.clone(), lower.clone(), [0., 0.], 0., true);
+            let expected =
+                baseline.prepared_rig().unwrap().unwrap().setup_worlds()[1].point([5., 0.]);
+            assert!((expected[0] - 7.5 * f64::from(scale_x)).abs() < 1e-5);
+            let bend_positive = axis_angle * scale_x > 0.;
+            let doc = two_bone_ik(upper, lower, expected, 1., bend_positive);
+            let rig = doc.prepared_rig().unwrap().unwrap();
+            let [x, y] = rig.setup_worlds()[1].point([5., 0.]);
+            assert!(
+                (x - expected[0]).hypot(y - expected[1]) < 1e-5,
+                "{scale_x}, {axis_angle}: {x}, {y} vs {expected:?}"
+            );
+        }
+    }
+}
+
 fn mesh(n: u32) -> Mesh {
     Mesh {
         id: id(n),

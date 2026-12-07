@@ -654,6 +654,79 @@ fn modeling_bone_icons_use_authored_transforms_and_pick_the_top_ik_control() -> 
 }
 
 #[test]
+fn modeling_edits_bone_handles_when_two_bone_ik_cannot_solve() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("actor.json");
+    std::fs::write(
+        tmp.path().join("page.png"),
+        include_bytes!("../fixtures/accent.png"),
+    )?;
+    std::fs::write(
+        tmp.path().join("actor.atlas"),
+        "page.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+    )?;
+    std::fs::write(
+        &path,
+        r#"{
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[
+            {"name":"root"},
+            {"name":"upper","parent":"root","length":50},
+            {"name":"lower","parent":"upper","x":50,"length":50,"inherit":"onlyTranslation","icon":"arrowUpDown"},
+            {"name":"goal","parent":"root","x":80,"y":25}
+        ],
+        "constraints":[{"type":"ik","name":"reach","bones":["upper","lower"],"target":"goal"}],
+        "slots":[{"name":"image","bone":"upper","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"image":{"tile":{"width":2,"height":2}}}}]
+    }"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let state = document.skeletal_document();
+    let bone = state
+        .rig()
+        .unwrap()
+        .bones
+        .iter()
+        .find(|bone| bone.name == "lower")
+        .unwrap();
+    assert_eq!(bone.inherit, zipzi_core::skeleton::Inherit::OnlyTranslation);
+    let mut editor = Editor::from_document(document);
+    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.execute(EditorCommand::SelectObject(ObjectRef::new(
+        ObjectKind::Bone,
+        &bone.id,
+    )))?;
+    let frame = editor.preview_for(view)?.canvas.unwrap();
+    assert!(editor.present_frame(frame));
+    let overlay = editor.overlay_for_viewport(view);
+    let shown = overlay.bones.iter().find(|bone| bone.selected).unwrap();
+    assert!(!shown.constrained);
+    let restrictions = &overlay.feedback.bone_handle_restrictions;
+    assert!(restrictions.rotate.is_none() && restrictions.translate.is_none());
+    let origin = shown.origin;
+    let press = ViewportPoint {
+        x: origin.x + 24.,
+        y: origin.y,
+    };
+    let token = editor
+        .begin_canvas_gesture(view, press, false, false, false)?
+        .capture
+        .unwrap();
+    let release = ViewportPoint {
+        x: origin.x,
+        y: origin.y - 24.,
+    };
+    assert!(
+        editor
+            .update_canvas_gesture(token, CanvasInput::Up { point: release })?
+            .model_changed
+    );
+    let edited = editor.document().unwrap().skeletal_document();
+    assert!((edited.bone(&bone.id).unwrap().setup.rotation - 90.).abs() < 0.001);
+    Ok(())
+}
+
+#[test]
 fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("actor.json");

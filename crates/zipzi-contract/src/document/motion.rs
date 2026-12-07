@@ -290,11 +290,13 @@ pub struct MotionSourceRange {
 }
 
 const SOURCE_RANGE: &str = "ZipziSourceKeyRange";
+const SPINE_ZERO_DURATION: &str = "ZipziSpineZeroDuration";
+
 impl MotionClip {
     pub fn runtime_meta_extensions(&self) -> BTreeMap<String, Value> {
         self.meta_extensions
             .iter()
-            .filter(|(key, _)| key.as_str() != SOURCE_RANGE)
+            .filter(|(key, _)| !self.is_source_meta_extension(key))
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect()
     }
@@ -303,9 +305,30 @@ impl MotionClip {
             .get(SOURCE_RANGE)
             .and_then(|v| serde_json::from_value(v.clone()).ok())
     }
+    /// Preserve a zero-duration Spine source when the authoring clip needs a positive duration.
+    pub fn preserve_spine_zero_source_duration(&mut self) {
+        self.meta_extensions
+            .insert(SPINE_ZERO_DURATION.into(), Value::Bool(true));
+    }
+    /// Opaque motion3 provenance identifies a user field with the same name.
+    pub fn spine_zero_source_duration(&self) -> bool {
+        self.opaque_source_ids.is_none()
+            && self.opaque_source_content_hash.is_none()
+            && self.meta_extensions.get(SPINE_ZERO_DURATION) == Some(&Value::Bool(true))
+    }
+    fn is_source_meta_extension(&self, key: &str) -> bool {
+        key == SOURCE_RANGE || (key == SPINE_ZERO_DURATION && self.spine_zero_source_duration())
+    }
+    /// Check a freshly decoded motion3 clip before recording its opaque source provenance.
+    pub fn has_motion3_import_extensions(&self) -> bool {
+        self.meta_extensions.contains_key(SPINE_ZERO_DURATION) || self.has_extensions()
+    }
     pub fn has_extensions(&self) -> bool {
         !self.extensions.is_empty()
-            || self.meta_extensions.keys().any(|key| key != SOURCE_RANGE)
+            || self
+                .meta_extensions
+                .keys()
+                .any(|key| !self.is_source_meta_extension(key))
             || self.tracks.iter().any(|track| !track.extensions.is_empty())
             || self.events.iter().any(|event| !event.extensions.is_empty())
     }

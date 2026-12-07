@@ -5,7 +5,7 @@ use zipzi_core::{
     document::{SceneContentEdit, ShapeTarget, VertexContentPatch},
     evaluation::EvaluationModel,
     state::{DocumentBuilder, DocumentState, RecordChange, RecordDomain, RecordWrite, RootDomain},
-    Canvas, Mesh, ModelSetup, Status, Vec2,
+    Canvas, Mesh, ModelSetup, Parameter, Part, Status, Transform, Vec2,
 };
 
 const DOC: &str = "11111111-1111-4111-8111-111111111111";
@@ -137,6 +137,118 @@ fn mesh_runtime_ids_remain_unique_in_each_frozen_snapshot() {
         .unwrap()
         .state;
     assert_eq!(reinserted.mesh(SECOND), Some(&second));
+}
+
+#[test]
+fn runtime_ids_are_unique_per_record_domain_and_allow_self_renames() {
+    let parameter = Parameter {
+        id: DOC.replacen("11", "ab", 1),
+        runtime_id: "shared".into(),
+        ..Default::default()
+    };
+    let part = Part {
+        id: DOC.replacen("11", "ac", 1),
+        runtime_id: "shared".into(),
+        ..Default::default()
+    };
+    let transform = Transform {
+        id: DOC.replacen("11", "ad", 1),
+        runtime_id: "shared".into(),
+        ..Default::default()
+    };
+    let mut mesh = sample();
+    mesh.runtime_id = "shared".into();
+    let doc = prepare(&textured_model(), |b| {
+        b.create_parameter(parameter.clone())?;
+        b.create_part(part.clone())?;
+        b.create_transform(transform.clone())?;
+        b.create_mesh(mesh.clone())
+    })
+    .unwrap()
+    .state;
+    doc.check_parameter_runtime_id(Some(&parameter.id), "shared")
+        .unwrap();
+    assert_eq!(
+        doc.check_parameter_runtime_id(None, "shared")
+            .unwrap_err()
+            .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+
+    let unchanged = prepare(&doc, |b| {
+        b.replace_parameter(parameter.clone())?;
+        b.replace_part(part.clone())?;
+        b.replace_transform(transform.clone())?;
+        b.replace_mesh(mesh.clone())
+    })
+    .unwrap();
+    assert!(unchanged.writes.is_empty());
+    assert_eq!(unchanged.state.content_id(), doc.content_id());
+
+    assert_eq!(
+        prepare(&doc, |b| b.create_parameter(Parameter {
+            id: SECOND.into(),
+            ..parameter.clone()
+        }))
+        .unwrap_err()
+        .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+    assert_eq!(
+        prepare(&doc, |b| b.create_part(Part {
+            id: SECOND.into(),
+            ..part.clone()
+        }))
+        .unwrap_err()
+        .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+    assert_eq!(
+        prepare(&doc, |b| b.create_transform(Transform {
+            id: SECOND.into(),
+            ..transform.clone()
+        }))
+        .unwrap_err()
+        .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
+
+    assert_eq!(
+        prepare(&doc, |b| b.replace_parameter(Parameter {
+            runtime_id: String::new(),
+            ..parameter
+        }))
+        .unwrap_err()
+        .code,
+        "INVALID_ID"
+    );
+    assert_eq!(
+        prepare(&doc, |b| b.replace_part(Part {
+            runtime_id: String::new(),
+            ..part
+        }))
+        .unwrap_err()
+        .code,
+        "INVALID_ID"
+    );
+    assert_eq!(
+        prepare(&doc, |b| b.replace_transform(Transform {
+            runtime_id: String::new(),
+            ..transform
+        }))
+        .unwrap_err()
+        .code,
+        "INVALID_ID"
+    );
+    assert_eq!(
+        prepare(&doc, |b| b.replace_mesh(Mesh {
+            runtime_id: String::new(),
+            ..mesh
+        }))
+        .unwrap_err()
+        .code,
+        "DUPLICATE_RUNTIME_ID"
+    );
 }
 
 #[test]

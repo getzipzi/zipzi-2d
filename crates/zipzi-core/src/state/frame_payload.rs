@@ -317,7 +317,7 @@ impl DocumentBuilder {
                         if layout != *old || !same_mesh_skinning_layout(old, new) {
                             return Ok(false);
                         }
-                        let status = model.validate_mesh_snapshot(new, false);
+                        let status = model.validate_mesh_snapshot(new);
                         if status.is_ok() && !mesh_bind_positions_finite(old, new) {
                             return Err(Status::error(
                                 "INVALID_SKINNING",
