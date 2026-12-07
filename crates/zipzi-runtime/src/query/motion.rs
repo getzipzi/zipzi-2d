@@ -192,7 +192,7 @@ mod tests {
             .unwrap();
         let page = |offset, time| {
             record_page(
-                keys(track, Some(time), Some(time)),
+                keys(track, Some(time), Some(time)).skip(offset),
                 ObjectKind::MotionKey,
                 offset,
                 1,

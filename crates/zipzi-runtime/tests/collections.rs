@@ -124,6 +124,93 @@ fn stale_draft_page_queries_do_not_abort_the_current_candidate() {
 }
 
 #[test]
+fn ordered_pages_and_direct_addresses_agree_at_the_end_of_a_large_snapshot() {
+    use zipzi_core::state::{DocumentState, OwnedDocument};
+    let document = DocumentState::from_owned(OwnedDocument {
+        id: id(1),
+        meshes: (2..10_002)
+            .map(|n| zipzi_core::Mesh {
+                id: id(n),
+                runtime_id: id(n),
+                name: format!("Mesh {n}"),
+                ..Default::default()
+            })
+            .collect(),
+        parameters: vec![zipzi_core::Parameter {
+            id: id(10_002),
+            runtime_id: "Driver".into(),
+            name: "Driver".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    let mut rt = Runtime::default();
+    let client = rt.register_client().unwrap();
+    let session = rt
+        .insert_session(
+            client,
+            zipzi_sdk::Snapshot::new(document, Default::default()).unwrap(),
+        )
+        .unwrap();
+    let source = rt.read_snapshot(client, session).unwrap().source;
+    let page = rt.query(client, source, page(9744, 256)).unwrap();
+    let addresses: Vec<_> = (9746..10_002)
+        .map(|n| ObjectAddress {
+            kind: ObjectKind::Mesh,
+            id: id(n),
+        })
+        .collect();
+    let objects = rt
+        .query(
+            client,
+            source,
+            Query::Objects {
+                addresses: addresses.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(objects["value"]["records"], page["value"]["records"]);
+    assert_eq!(objects["source"], page["source"]);
+    assert_eq!(objects["content"], page["content"]);
+    let parameter = ObjectAddress {
+        kind: ObjectKind::Parameter,
+        id: id(10_002),
+    };
+    let selected = rt
+        .query(
+            client,
+            source,
+            Query::Objects {
+                addresses: vec![
+                    addresses[255].clone(),
+                    parameter.clone(),
+                    addresses[255].clone(),
+                ],
+            },
+        )
+        .unwrap();
+    let records = selected["value"]["records"].as_array().unwrap();
+    assert_eq!(records[0], records[2]);
+    assert_eq!(records[1]["value"]["runtime_id"], "Driver");
+    assert_eq!(
+        rt.query(
+            client,
+            source,
+            Query::Objects {
+                addresses: vec![ObjectAddress {
+                    kind: ObjectKind::Mesh,
+                    ..parameter
+                }],
+            }
+        )
+        .unwrap_err()
+        .code,
+        "MISSING_OBJECT"
+    );
+}
+
+#[test]
 fn close_protects_other_members_and_reclaims_default_session_slots() {
     let mut rt = Runtime::default();
     let owner = rt.register_client().unwrap();

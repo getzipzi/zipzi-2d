@@ -7,7 +7,12 @@ use serde_json::{json, Value};
 use zipzi_contract::kernel::AssetRecord;
 use zipzi_contract::skeleton::{RigConstraint, SkinRecord, Slot, SlotMember};
 use zipzi_contract::{
-    authoring::ObjectKind, document::*, kernel_wire::Query, model::*, physics_document::*,
+    authoring::ObjectKind,
+    document::*,
+    kernel_commands::ObjectAddress,
+    kernel_wire::Query,
+    model::*,
+    physics_document::*,
 };
 use zipzi_core::{document::ExpressionAsset, state::DocumentState};
 use zipzi_sdk::{SourcedSnapshot, Status};
@@ -133,55 +138,53 @@ impl Record for SlotMember {
     }
 }
 
-fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = QueryRecord<'_>> + '_> {
+fn records(
+    s: &DocumentState,
+    kind: ObjectKind,
+    offset: usize,
+) -> Box<dyn Iterator<Item = QueryRecord<'_>> + '_> {
     macro_rules! iter {
         ($e:expr) => {
-            Box::new($e.map(|v| QueryRecord::Stored(v)))
+            Box::new($e.skip(offset).map(|v| QueryRecord::Stored(v)))
+        };
+    }
+    macro_rules! ordered {
+        ($order:ident, $get:ident) => {
+            Box::new(
+                s.$order()
+                    .get(offset..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|id| s.$get(id))
+                    .map(|v| QueryRecord::Stored(v)),
+            )
         };
     }
     match kind {
-        ObjectKind::Asset => iter!(s.asset_order().iter().filter_map(|id| s.asset(id))),
-        ObjectKind::Parameter => iter!(s.parameter_order().iter().filter_map(|id| s.parameter(id))),
-        ObjectKind::Part => iter!(s.part_order().iter().filter_map(|id| s.part(id))),
-        ObjectKind::Transform => iter!(s.transform_order().iter().filter_map(|id| s.transform(id))),
-        ObjectKind::Bone => iter!(s.bone_order().iter().filter_map(|id| s.bone_record(id))),
-        ObjectKind::Slot => iter!(s.slot_order().iter().filter_map(|id| s.slot(id))),
-        ObjectKind::SkeletalConstraint => iter!(s
-            .skeletal_constraint_order()
-            .iter()
-            .filter_map(|id| s.skeletal_constraint(id))),
-        ObjectKind::Skin => iter!(s.skin_order().iter().filter_map(|id| s.skin_record(id))),
+        ObjectKind::Asset => ordered!(asset_order, asset),
+        ObjectKind::Parameter => ordered!(parameter_order, parameter),
+        ObjectKind::Part => ordered!(part_order, part),
+        ObjectKind::Transform => ordered!(transform_order, transform),
+        ObjectKind::Bone => ordered!(bone_order, bone_record),
+        ObjectKind::Slot => ordered!(slot_order, slot),
+        ObjectKind::SkeletalConstraint => ordered!(skeletal_constraint_order, skeletal_constraint),
+        ObjectKind::Skin => ordered!(skin_order, skin_record),
         ObjectKind::ControlShape => iter!(s
             .slot_order()
             .iter()
             .filter_map(|id| s.slot(id))
             .flat_map(|slot| &slot.members)
             .filter(|m| matches!(m, SlotMember::Control { .. }))),
-        ObjectKind::Mesh => iter!(s.mesh_order().iter().filter_map(|id| s.mesh(id))),
-        ObjectKind::MeshBinding => iter!(s.binding_order().iter().filter_map(|id| s.binding(id))),
-        ObjectKind::SceneBinding => iter!(s
-            .scene_binding_order()
-            .iter()
-            .filter_map(|id| s.scene_binding(id))),
-        ObjectKind::BlendKeyTable => iter!(s
-            .blend_key_table_order()
-            .iter()
-            .filter_map(|id| s.blend_key_table(id))),
-        ObjectKind::BlendConstraint => iter!(s
-            .blend_constraint_order()
-            .iter()
-            .filter_map(|id| s.blend_constraint(id))),
-        ObjectKind::BlendBinding => iter!(s
-            .blend_binding_order()
-            .iter()
-            .filter_map(|id| s.blend_binding(id))),
-        ObjectKind::Glue => iter!(s.glue_order().iter().filter_map(|id| s.glue(id))),
-        ObjectKind::Offscreen => iter!(s.offscreen_order().iter().filter_map(|id| s.offscreen(id))),
-        ObjectKind::Expression => iter!(s
-            .expression_order()
-            .iter()
-            .filter_map(|id| s.expression(id))),
-        ObjectKind::Motion => iter!(s.motion_order().iter().filter_map(|id| s.motion(id))),
+        ObjectKind::Mesh => ordered!(mesh_order, mesh),
+        ObjectKind::MeshBinding => ordered!(binding_order, binding),
+        ObjectKind::SceneBinding => ordered!(scene_binding_order, scene_binding),
+        ObjectKind::BlendKeyTable => ordered!(blend_key_table_order, blend_key_table),
+        ObjectKind::BlendConstraint => ordered!(blend_constraint_order, blend_constraint),
+        ObjectKind::BlendBinding => ordered!(blend_binding_order, blend_binding),
+        ObjectKind::Glue => ordered!(glue_order, glue),
+        ObjectKind::Offscreen => ordered!(offscreen_order, offscreen),
+        ObjectKind::Expression => ordered!(expression_order, expression),
+        ObjectKind::Motion => ordered!(motion_order, motion),
         ObjectKind::BindingAxis => iter!(s
             .binding_order()
             .iter()
@@ -237,7 +240,8 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = Query
                         .filter_map(|id| s.blend_constraint(id))
                         .flat_map(|t| t.samples.iter())
                         .map(|v| QueryRecord::Stored(v)),
-                ),
+                )
+                .skip(offset),
         ),
         ObjectKind::GlueVertexPair => iter!(s
             .glue_order()
@@ -284,16 +288,21 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = Query
             .iter()
             .flat_map(|v| v.entries.iter())
             .chain(s.motion_roots().iter())),
-        ObjectKind::MotionTrack => Box::new(motion::clips(s).flat_map(|clip| {
-            clip.all_tracks().map(|track| match track {
-                MotionTrackView::Curve(curve) => QueryRecord::Stored(curve),
-                _ => QueryRecord::Track(&clip.id, track),
-            })
-        })),
+        ObjectKind::MotionTrack => Box::new(
+            motion::clips(s)
+                .flat_map(|clip| {
+                    clip.all_tracks().map(|track| match track {
+                        MotionTrackView::Curve(curve) => QueryRecord::Stored(curve),
+                        _ => QueryRecord::Track(&clip.id, track),
+                    })
+                })
+                .skip(offset),
+        ),
         ObjectKind::MotionKey => Box::new(
             motion::clips(s)
                 .flat_map(|clip| clip.all_tracks())
-                .flat_map(|t| motion::keys(t, None, None)),
+                .flat_map(|t| motion::keys(t, None, None))
+                .skip(offset),
         ),
         ObjectKind::MotionEvent => iter!(s
             .motion_order()
@@ -338,7 +347,40 @@ fn records(s: &DocumentState, kind: ObjectKind) -> Box<dyn Iterator<Item = Query
             .flat_map(|v| v.vertices.iter())),
     }
 }
+fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<QueryRecord<'a>> {
+    let id = &address.id;
+    let record: Option<&dyn Record> = match address.kind {
+        ObjectKind::Asset => s.asset(id).map(|r| r as &dyn Record),
+        ObjectKind::Parameter => s.parameter(id).map(|r| r as &dyn Record),
+        ObjectKind::Part => s.part(id).map(|r| r as &dyn Record),
+        ObjectKind::Transform => s.transform(id).map(|r| r as &dyn Record),
+        ObjectKind::Bone => s.bone_record(id).map(|r| r as &dyn Record),
+        ObjectKind::Slot => s.slot(id).map(|r| r as &dyn Record),
+        ObjectKind::SkeletalConstraint => s.skeletal_constraint(id).map(|r| r as &dyn Record),
+        ObjectKind::Skin => s.skin_record(id).map(|r| r as &dyn Record),
+        ObjectKind::Mesh => s.mesh(id).map(|r| r as &dyn Record),
+        ObjectKind::MeshBinding => s.binding(id).map(|r| r as &dyn Record),
+        ObjectKind::SceneBinding => s.scene_binding(id).map(|r| r as &dyn Record),
+        ObjectKind::BlendKeyTable => s.blend_key_table(id).map(|r| r as &dyn Record),
+        ObjectKind::BlendConstraint => s.blend_constraint(id).map(|r| r as &dyn Record),
+        ObjectKind::BlendBinding => s.blend_binding(id).map(|r| r as &dyn Record),
+        ObjectKind::Glue => s.glue(id).map(|r| r as &dyn Record),
+        ObjectKind::Offscreen => s.offscreen(id).map(|r| r as &dyn Record),
+        ObjectKind::Expression => s.expression(id).map(|r| r as &dyn Record),
+        ObjectKind::Motion => s.motion(id).map(|r| r as &dyn Record),
+        ObjectKind::ControlShape => s
+            .slot_member(id)
+            .map(|(_, member)| member)
+            .filter(|m| matches!(m, SlotMember::Control { .. }))
+            .map(|r| r as &dyn Record),
+        ObjectKind::DrawOrderGroup => s.drawing_group(id).map(|r| r as &dyn Record),
+        kind => return records(s, kind, 0).find(|record| record.id() == id),
+    };
+    record.map(QueryRecord::Stored)
+}
+
 fn record_page<'a>(
+    // The caller has positioned this iterator at offset in the selected order.
     records: impl Iterator<Item = QueryRecord<'a>>,
     kind: ObjectKind,
     offset: usize,
@@ -348,7 +390,7 @@ fn record_page<'a>(
     if !(1..=256).contains(&limit) {
         return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
     }
-    let mut iter = records.skip(offset);
+    let mut iter = records;
     let mut values = Vec::new();
     for record in iter.by_ref().take(limit) {
         values.push(
@@ -385,7 +427,7 @@ pub(crate) fn read(
                 None => Box::new(motion::clips(s)),
             };
             record_page(
-                clips.map(QueryRecord::Summary),
+                clips.skip(offset).map(QueryRecord::Summary),
                 ObjectKind::Motion,
                 offset,
                 limit,
@@ -398,7 +440,7 @@ pub(crate) fn read(
             offset,
             limit,
         } => record_page(
-            motion::tracks(motion::clip(s, &clip)?, kind),
+            motion::tracks(motion::clip(s, &clip)?, kind).skip(offset),
             ObjectKind::MotionTrack,
             offset,
             limit,
@@ -425,7 +467,7 @@ pub(crate) fn read(
                 .find(|t| t.id() == track)
                 .ok_or_else(|| error("MISSING_MOTION_TRACK", &track))?;
             record_page(
-                motion::keys(track, start, end),
+                motion::keys(track, start, end).skip(offset),
                 ObjectKind::MotionKey,
                 offset,
                 limit,
@@ -600,24 +642,7 @@ pub(crate) fn read(
             }
             let mut values = Vec::with_capacity(addresses.len());
             for address in addresses {
-                let record = match address.kind {
-                    ObjectKind::Bone => s.bone_record(&address.id).map(|r| QueryRecord::Stored(r)),
-                    ObjectKind::Slot => s.slot(&address.id).map(|r| QueryRecord::Stored(r)),
-                    ObjectKind::SkeletalConstraint => s
-                        .skeletal_constraint(&address.id)
-                        .map(|r| QueryRecord::Stored(r)),
-                    ObjectKind::Skin => s.skin_record(&address.id).map(|r| QueryRecord::Stored(r)),
-                    ObjectKind::ControlShape => s
-                        .slot_member(&address.id)
-                        .map(|(_, m)| m)
-                        .filter(|m| matches!(m, SlotMember::Control { .. }))
-                        .map(|r| QueryRecord::Stored(r)),
-                    ObjectKind::DrawOrderGroup => {
-                        s.drawing_group(&address.id).map(|r| QueryRecord::Stored(r))
-                    }
-                    kind => records(s, kind).find(|r| r.id() == address.id),
-                }
-                .ok_or_else(|| {
+                let record = object_record(s, &address).ok_or_else(|| {
                     error(
                         "MISSING_OBJECT",
                         "Object ID does not exist in the requested kind",
@@ -631,7 +656,13 @@ pub(crate) fn read(
             kind,
             offset,
             limit,
-        } => record_page(records(s, kind), kind, offset, limit, &mut remaining)?,
+        } => record_page(
+            records(s, kind, offset),
+            kind,
+            offset,
+            limit,
+            &mut remaining,
+        )?,
     };
     Ok(json!({"source":snapshot.source,"content":snapshot.snapshot.content_id(),"value":value}))
 }
