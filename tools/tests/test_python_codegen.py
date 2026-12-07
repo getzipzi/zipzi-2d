@@ -32,12 +32,22 @@ class PythonCodegen(unittest.TestCase):
 
     def test_compiled_contract_matches_all_owned_outputs(self):
         self.assertEqual(gen.write_outputs(gen.render(self.contract), check=True), [])
+        self.assertEqual(gen.sync_query_overloads(self.contract, PACKAGE, check=True), [])
         schema = json.loads((PACKAGE / 'schema/authoring.json').read_text())
         self.assertEqual(schema['roots']['protocol'], 'zipzi-runtime-v4')
         operations = schema['definitions']['Operation']['variants']
         names = {v['name'] for v in operations}
         self.assertTrue({'batch', 'preview', 'publish', 'query', 'undo', 'redo'} <= names)
         self.assertFalse({'capture_address', 'patch_address', 'begin_edit'} & names)
+
+    def test_every_query_requires_one_result_declaration(self):
+        contract = deepcopy(self.contract)
+        removed = contract['query_results'].pop()
+        with self.assertRaisesRegex(ValueError, 'every Query variant'):
+            gen.render(contract)
+        contract['query_results'].extend([removed, removed])
+        with self.assertRaisesRegex(ValueError, 'every Query variant'):
+            gen.render(contract)
 
     def test_render_is_deterministic_and_valid_python(self):
         first = gen.render(self.contract)

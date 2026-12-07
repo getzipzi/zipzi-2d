@@ -191,6 +191,56 @@ pub enum Query {
     },
 }
 
+/// Source-independent value of a Summary query. The Runtime adds source and content identity.
+#[derive(Debug, Clone, Serialize)]
+pub struct DocumentSummary<'a> {
+    pub id: &'a str,
+    pub setup: crate::model::ModelSetup,
+    pub meshes: usize,
+    pub parameters: usize,
+    pub assets: usize,
+}
+
+/// Success value shape for every v4 query. The generator checks coverage against Query.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case", tag = "shape", content = "name")]
+pub enum QueryResultType {
+    Named(&'static str),
+    Null,
+    Strings,
+    Record,
+    OptionalRecord,
+    Records,
+}
+
+pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
+    use QueryResultType::*;
+    &[
+        ("CollectionCapabilities", Named("CollectionCapabilities")),
+        ("Summary", Named("Summary")),
+        ("MotionSummaries", Named("Collection")),
+        ("MotionTracks", Named("Collection")),
+        ("MotionKeys", Named("Collection")),
+        ("MeshPlacement", Named("MeshPlacement")),
+        ("ParameterRuntimeId", Null),
+        ("BlendEditTarget", OptionalRecord),
+        ("MeshDeformSample", Record),
+        ("MotionRangeEvents", Record),
+        ("ParameterExportDiagnostics", Records),
+        ("WarpGridMetrics", Record),
+        ("MotionIntervals", Record),
+        ("ParameterInfluences", Record),
+        ("BoneReparentDependencies", Record),
+        ("AnimationDeletionImpact", Record),
+        ("AnimationDiagnostics", Named("AnimationDiagnostics")),
+        ("HierarchySiblings", Strings),
+        ("ObservationTextures", Record),
+        ("Metadata", Named("Metadata")),
+        ("Objects", Named("Objects")),
+        ("Collection", Named("Collection")),
+    ]
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {

@@ -2023,6 +2023,24 @@ class Lifecycle(ObservationCases):
                 session.query(query,source=baseline)
             self.assertEqual(failure.exception.code,'STALE_SOURCE')
 
+    def test_summary_and_runtime_id_preserve_the_wire_snapshot(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            summary = session.query(v.QuerySummary())
+            self.assertEqual(summary.source, session.source)
+            self.assertEqual(summary.value['id'], session.info()['document_id'])
+            self.assertEqual(summary.value['parameters'], 0)
+            with self.assertRaises(TypeError):
+                summary.value['setup']['label'] = 'cannot mutate'
+            with session.draft() as draft:
+                for view in (session, draft):
+                    result = view.query(v.QueryParameterRuntimeId(runtime_id='available'))
+                    self.assertIsNone(result.value)
+                    self.assertEqual(result.content, summary.content)
+                    with self.assertRaises(zipzi.SdkFailure) as error:
+                        view.query(v.QueryParameterRuntimeId(runtime_id=''))
+                    self.assertEqual(error.exception.code, 'INVALID_ID')
+
     def test_competing_drafts_history_and_exact_query_source(self):
         with self.factory() as runtime:
             session=runtime.sessions.create()

@@ -299,33 +299,7 @@ class Session:
             lambda source: Draft(self, v.DraftSource.from_wire(source), description),
         )
 
-    @overload
-    def query(
-        self, query: v.QueryObjects, *, source: v.QuerySource | None = None
-    ) -> Snapshot[r.Objects]: ...
-    @overload
-    def query(
-        self,
-        query: v.QueryCollection | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys,
-        *,
-        source: v.QuerySource | None = None,
-    ) -> Snapshot[r.Collection]: ...
-    @overload
-    def query(
-        self, query: v.QuerySummary, *, source: v.QuerySource | None = None
-    ) -> Snapshot[r.Summary]: ...
-    @overload
-    def query(
-        self, query: v.QueryMetadata, *, source: v.QuerySource | None = None
-    ) -> Snapshot[r.Metadata]: ...
-    @overload
-    def query(
-        self, query: v.QueryHierarchySiblings, *, source: v.QuerySource | None = None
-    ) -> Snapshot[tuple[str, ...]]: ...
-    @overload
-    def query(
-        self, query: v.QueryMeshPlacement, *, source: v.QuerySource | None = None
-    ) -> Snapshot[r.MeshPlacement]: ...
+    # BEGIN GENERATED Session.query overloads
     @overload
     def query(
         self,
@@ -335,8 +309,103 @@ class Session:
     ) -> Snapshot[r.CollectionCapabilities]: ...
     @overload
     def query(
-        self, query: v.Query, *, source: v.QuerySource | None = None
+        self,
+        query: v.QuerySummary,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.Summary]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryMotionSummaries
+            | v.QueryMotionTracks
+            | v.QueryMotionKeys
+            | v.QueryCollection
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.Collection]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryMeshPlacement,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.MeshPlacement]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryParameterRuntimeId,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[None]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryBlendEditTarget,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[Mapping[str, object] | None]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryParameterExportDiagnostics,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryAnimationDiagnostics,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.AnimationDiagnostics]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryHierarchySiblings,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[tuple[str, ...]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryMetadata,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.Metadata]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryObjects,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.Objects]: ...
+    @overload
+    def query(
+        self,
+        query: v.Query,
+        *,
+        source: v.QuerySource | None = None,
     ) -> Snapshot: ...
+    # END GENERATED Session.query overloads
     def query(self, query: v.Query, *, source: v.QuerySource | None = None) -> Snapshot:
         """Read a typed response without changing content or history.
 
@@ -612,26 +681,87 @@ class Draft:
             self._failure,
         )
 
-    @overload
-    def query(self, query: v.QueryObjects) -> Snapshot[r.Objects]: ...
-    @overload
-    def query(
-        self, query: v.QueryCollection | v.QueryMotionSummaries | v.QueryMotionTracks | v.QueryMotionKeys
-    ) -> Snapshot[r.Collection]: ...
-    @overload
-    def query(self, query: v.QuerySummary) -> Snapshot[r.Summary]: ...
-    @overload
-    def query(self, query: v.QueryMetadata) -> Snapshot[r.Metadata]: ...
-    @overload
-    def query(self, query: v.QueryHierarchySiblings) -> Snapshot[tuple[str, ...]]: ...
-    @overload
-    def query(self, query: v.QueryMeshPlacement) -> Snapshot[r.MeshPlacement]: ...
+    # BEGIN GENERATED Draft.query overloads
     @overload
     def query(
-        self, query: v.QueryCollectionCapabilities
+        self,
+        query: v.QueryCollectionCapabilities,
     ) -> Snapshot[r.CollectionCapabilities]: ...
     @overload
-    def query(self, query: v.Query) -> Snapshot: ...
+    def query(
+        self,
+        query: v.QuerySummary,
+    ) -> Snapshot[r.Summary]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryMotionSummaries
+            | v.QueryMotionTracks
+            | v.QueryMotionKeys
+            | v.QueryCollection
+        ),
+    ) -> Snapshot[r.Collection]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryMeshPlacement,
+    ) -> Snapshot[r.MeshPlacement]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryParameterRuntimeId,
+    ) -> Snapshot[None]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryBlendEditTarget,
+    ) -> Snapshot[Mapping[str, object] | None]: ...
+    @overload
+    def query(
+        self,
+        query: (
+            v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryParameterExportDiagnostics,
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryAnimationDiagnostics,
+    ) -> Snapshot[r.AnimationDiagnostics]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryHierarchySiblings,
+    ) -> Snapshot[tuple[str, ...]]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryMetadata,
+    ) -> Snapshot[r.Metadata]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryObjects,
+    ) -> Snapshot[r.Objects]: ...
+    @overload
+    def query(
+        self,
+        query: v.Query,
+    ) -> Snapshot: ...
+    # END GENERATED Draft.query overloads
     def query(self, query: v.Query) -> Snapshot:
         """Read this candidate at its current sequence without publishing.
 

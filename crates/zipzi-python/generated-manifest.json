@@ -24,7 +24,7 @@
     {
       "path": "client/python/zipzi/docs/reference/runtime.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "7fe1b44e58fac06be7702ef8953b1c331c446f770dbadecf07fb09e7533ce9a5"
+      "sha256": "104eed06c265c9938fd3dea0cf941eeb28d9b7e29b6228e672554c2620e9e44d"
     },
     {
       "path": "client/python/zipzi/docs/reference/value-codec.md",
@@ -239,7 +239,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ddfa6712c275202167a822fd4db058e9b15d438259fbd960b535db3a3d680de9"
+      "sha256": "4ec82f10de8fd1c29b436dcb3e99ca20eaf75d8512a0750d3fa69d3488ff34eb"
     }
   ]
 }

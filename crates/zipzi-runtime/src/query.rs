@@ -10,7 +10,7 @@ use zipzi_contract::{
     authoring::ObjectKind,
     document::*,
     kernel_commands::ObjectAddress,
-    kernel_wire::Query,
+    kernel_wire::{DocumentSummary, Query},
     model::*,
     physics_document::*,
 };
@@ -414,9 +414,16 @@ pub(crate) fn read(
         Query::CollectionCapabilities { target } => {
             bounded(&s.collection_capabilities(&target)?, &mut remaining)?
         }
-        Query::Summary => {
-            json!({"id":s.id(),"setup":s.setup(),"meshes":s.mesh_order().len(),"parameters":s.parameter_order().len(),"assets":s.asset_order().len()})
-        }
+        Query::Summary => bounded(
+            &DocumentSummary {
+                id: s.id(),
+                setup: s.setup(),
+                meshes: s.mesh_order().len(),
+                parameters: s.parameter_order().len(),
+                assets: s.asset_order().len(),
+            },
+            &mut remaining,
+        )?,
         Query::MotionSummaries {
             clip,
             offset,
@@ -491,7 +498,7 @@ pub(crate) fn read(
         }
         Query::ParameterRuntimeId { runtime_id, except } => {
             s.check_parameter_runtime_id(except.as_deref(), &runtime_id)?;
-            Value::Null
+            bounded(&(), &mut remaining)?
         }
         Query::BlendEditTarget {
             target,

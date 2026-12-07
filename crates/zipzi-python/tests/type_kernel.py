@@ -17,6 +17,7 @@ def workflow(runtime: zipzi.Runtime) -> None:
         assert_type(job, zipzi.Job[v.DraftSource])
         assert_type(job.wait(), v.DraftSource)
         assert_type(draft.query(v.QuerySummary()), zipzi.Snapshot[zipzi.results.Summary])
+        assert_type(draft.query(v.QueryParameterRuntimeId(runtime_id='value')).value, None)
         assert_type(draft.query(v.QueryMetadata()), zipzi.Snapshot[zipzi.results.Metadata])
         page = draft.query(v.QueryCollection(kind=v.ObjectKind.PARAMETER, offset=0, limit=2))
         assert_type(page.value['next_offset'], int | None)
@@ -30,4 +31,5 @@ def workflow(runtime: zipzi.Runtime) -> None:
     assert_type(session.save(Path('/tmp/test.zipzi')).wait()['published'], bool)
     assert_type(session.info()['dirty'], bool)
     assert_type(session.query(v.QuerySummary()).value['parameters'], int)
+    assert_type(session.query(v.QueryParameterRuntimeId(runtime_id='value')).value, None)
     assert_type(session.query(v.QueryMetadata()), zipzi.Snapshot[zipzi.results.Metadata])

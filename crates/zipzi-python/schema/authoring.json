@@ -29047,6 +29047,150 @@
       "kind": "ref",
       "name": "Query"
     },
+    "query_results": [
+      [
+        "CollectionCapabilities",
+        {
+          "name": "CollectionCapabilities",
+          "shape": "named"
+        }
+      ],
+      [
+        "Summary",
+        {
+          "name": "Summary",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionSummaries",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionTracks",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionKeys",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshPlacement",
+        {
+          "name": "MeshPlacement",
+          "shape": "named"
+        }
+      ],
+      [
+        "ParameterRuntimeId",
+        {
+          "shape": "null"
+        }
+      ],
+      [
+        "BlendEditTarget",
+        {
+          "shape": "optional_record"
+        }
+      ],
+      [
+        "MeshDeformSample",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "MotionRangeEvents",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "ParameterExportDiagnostics",
+        {
+          "shape": "records"
+        }
+      ],
+      [
+        "WarpGridMetrics",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "MotionIntervals",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "ParameterInfluences",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "BoneReparentDependencies",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "AnimationDeletionImpact",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "AnimationDiagnostics",
+        {
+          "name": "AnimationDiagnostics",
+          "shape": "named"
+        }
+      ],
+      [
+        "HierarchySiblings",
+        {
+          "shape": "strings"
+        }
+      ],
+      [
+        "ObservationTextures",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "Metadata",
+        {
+          "name": "Metadata",
+          "shape": "named"
+        }
+      ],
+      [
+        "Objects",
+        {
+          "name": "Objects",
+          "shape": "named"
+        }
+      ],
+      [
+        "Collection",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ]
+    ],
     "skeletal_constraint": {
       "kind": "ref",
       "name": "RigConstraint"

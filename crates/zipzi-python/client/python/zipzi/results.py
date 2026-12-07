@@ -52,6 +52,13 @@ class Summary(TypedDict):
     assets: ReadOnly[int]
 
 
+class AnimationDiagnostics(TypedDict):
+    """One page of static animation issues in document order."""
+
+    issues: ReadOnly[tuple[Mapping[str, object], ...]]
+    next_offset: ReadOnly[int | None]
+
+
 class MeshPlacement(TypedDict):
     """Mesh organization, tagged geometry parent and optional slot membership."""
 

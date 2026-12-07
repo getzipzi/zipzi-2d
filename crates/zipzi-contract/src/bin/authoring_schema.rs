@@ -9,6 +9,7 @@ fn main() {
             "operation":zipzi_contract::kernel_wire::Operation::api_shape(),
             "source":zipzi_contract::kernel::QuerySource::api_shape(),
             "query":zipzi_contract::kernel_wire::Query::api_shape(),
+            "query_results":zipzi_contract::kernel_wire::QUERY_RESULTS,
             "transform":zipzi_contract::model::Transform::api_shape(),
             "observation_texture_planning":zipzi_contract::observation::ObservationTexturePlanning::api_shape(),
             "AnimationRangeEvents":zipzi_contract::authoring::reports::AnimationRangeEvents::api_shape(),
