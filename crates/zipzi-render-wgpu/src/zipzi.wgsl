@@ -7,6 +7,7 @@ struct Uniform {
     base_color: vec4<f32>,
     multiply_color: vec4<f32>,
     screen_color: vec4<f32>,
+    dark_color: vec4<f32>,
     opacity: vec4<f32>,
     flags: vec4<u32>,
     blend_mode: vec4<u32>,
@@ -185,7 +186,7 @@ fn composite_blend(source: vec4<f32>, destination: vec4<f32>, color_mode: u32, a
 @fragment
 fn fs_draw(in: VertexOut) -> @location(0) vec4<f32> {
     let sampled = textureSample(source_tex, source_sampler, in.uv);
-    let multiplied = sampled.rgb * u.multiply_color.rgb;
+    let multiplied = sampled.rgb * u.multiply_color.rgb + u.dark_color.rgb * (sampled.a - sampled.rgb);
     let base = select(multiplied, sampled.rgb, u.flags.y != 0u);
     let rgb = multiplied + u.screen_color.rgb * sampled.a - base * u.screen_color.rgb;
     let factor = u.opacity.x * mask_alpha(in);
@@ -214,7 +215,10 @@ fn fs_extended_draw(in: VertexOut) -> @location(0) vec4<f32> {
         source = to_straight(composited);
     } else {
         source = to_straight(raw_sample);
-        source = vec4<f32>(source.rgb * u.multiply_color.rgb, source.a);
+        source = vec4<f32>(
+            source.rgb * u.multiply_color.rgb + u.dark_color.rgb * (vec3<f32>(1.0) - source.rgb),
+            source.a,
+        );
         source = vec4<f32>(
             source.rgb + u.screen_color.rgb - source.rgb * u.screen_color.rgb,
             source.a,

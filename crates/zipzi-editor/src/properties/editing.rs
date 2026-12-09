@@ -108,6 +108,17 @@ impl InspectorTarget {
         let (&key, value) = changes
             .first_key_value()
             .ok_or_else(|| anyhow::anyhow!("No property change"))?;
+        if self.object.kind == ObjectKind::Slot
+            && key == zipzi_editor_core::property::SLOT_PLACEHOLDER.key
+        {
+            let PropertyValue::Text(id) = value else {
+                anyhow::bail!("Invalid slot placeholder value");
+            };
+            return Ok(zipzi_editor_core::TimelineCommand::WriteSlotAttachment {
+                slot: self.object.id.clone(),
+                placeholder_id: (!id.is_empty()).then(|| id.clone()),
+            });
+        }
         let id = editor
             .motion_field_channel(&self.object, key)
             .ok_or_else(|| anyhow::anyhow!("Model definition is read only in Animation"))?;
@@ -214,7 +225,15 @@ impl InspectorTarget {
             form.navigation = None;
             for field in &mut form.fields {
                 field.binding.keyframed = false;
-                if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key) {
+                if self.object.kind == ObjectKind::Slot
+                    && field.binding.key == zipzi_editor_core::property::SLOT_PLACEHOLDER.key
+                {
+                    let locked = editor
+                        .document()
+                        .is_none_or(|d| d.object_state(&self.object).locked());
+                    field.binding.readonly = !editor.motion_head_editable() || locked;
+                } else if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key)
+                {
                     field.binding = field.binding.timeline_preview();
                     field.binding.readonly = !editor.motion_head_editable()
                         || editor.selection_field_command(&id, None).is_err();
@@ -271,6 +290,14 @@ impl InspectorTarget {
             None => {
                 let mut values = provider(self.object.kind).values(self, editor)?;
                 if self.motion_object() {
+                    if self.object.kind == ObjectKind::Slot
+                        && let Some(placeholder) = editor.motion_slot_placeholder(&self.object.id)
+                    {
+                        values.insert(
+                            zipzi_editor_core::property::SLOT_PLACEHOLDER.key,
+                            PropertyValue::Text(placeholder.unwrap_or_default()),
+                        );
+                    }
                     for field in definition.fields().map(|field| field.binding) {
                         if let Some(id) = editor.motion_field_channel(&self.object, field.key)
                             && let Some(value) = editor.motion_field_value(&id)

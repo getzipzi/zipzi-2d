@@ -42,6 +42,7 @@ pub struct RigPoseChannels {
     pub sequences: HashMap<String, usize>,
     pub constraints: HashMap<String, std::collections::BTreeMap<super::ConstraintChannel, f32>>,
     pub colors: HashMap<String, [f32; 4]>,
+    pub dark_colors: HashMap<String, [f32; 3]>,
     pub draw_order: std::collections::BTreeMap<String, i32>,
     pub mesh_draw_order: std::collections::BTreeMap<String, i32>,
     pub source_deforms: HashMap<String, Vec<f32>>,
@@ -66,6 +67,7 @@ struct SlotPlan {
 struct SlotSetup {
     draw_order: i32,
     color: [f32; 4],
+    dark_color: [f32; 3],
     placeholder: Option<usize>,
 }
 
@@ -108,6 +110,13 @@ impl SlotSetup {
                 format!("Invalid slot color: {}", slot.id),
             ));
         }
+        let dark_color = slot.dark_color.unwrap_or([0.0; 3]);
+        if !dark_color.iter().all(|v| (0.0..=1.0).contains(v)) {
+            return Err(Status::error(
+                "INVALID_RIG",
+                format!("Invalid slot dark color: {}", slot.id),
+            ));
+        }
         let placeholder = slot
             .setup_placeholder_id
             .as_ref()
@@ -124,6 +133,7 @@ impl SlotSetup {
         Ok(Self {
             draw_order: slot.draw_order,
             color: slot.color,
+            dark_color,
             placeholder,
         })
     }
@@ -1334,6 +1344,10 @@ impl PreparedRig {
                 for (out, factor) in d.multiply_color[..3].iter_mut().zip(color) {
                     *out *= factor;
                 }
+                d.dark_color = channels
+                    .and_then(|ch| ch.dark_colors.get(&slot.id))
+                    .copied()
+                    .unwrap_or(self.slot_setup[slot_index].dark_color);
                 if d.enabled || include_hidden {
                     if let Some(f) = plan.frame(channels) {
                         d.texture_asset_id.clone_from(&f.asset);

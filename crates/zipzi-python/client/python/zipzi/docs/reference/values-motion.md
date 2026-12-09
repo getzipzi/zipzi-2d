@@ -26,6 +26,9 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen)
 - [zipzi.values.ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue)
 - [zipzi.values.ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha)
+- [zipzi.values.ChannelSlotDarkRed](values-motion.md#zipzi-values-channelslotdarkred)
+- [zipzi.values.ChannelSlotDarkGreen](values-motion.md#zipzi-values-channelslotdarkgreen)
+- [zipzi.values.ChannelSlotDarkBlue](values-motion.md#zipzi-values-channelslotdarkblue)
 - [zipzi.values.DeformKey](values-motion.md#zipzi-values-deformkey)
 - [zipzi.values.DrawOrderKey](values-motion.md#zipzi-values-draworderkey)
 - [zipzi.values.MeshInfluenceOffset](values-motion.md#zipzi-values-meshinfluenceoffset)
@@ -47,6 +50,7 @@ Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey)
 - [zipzi.values.MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey)
 - [zipzi.values.MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment)
+- [zipzi.values.MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey)
 - [zipzi.values.MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey)
 - [zipzi.values.MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey)
 - [zipzi.values.MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys)
@@ -344,7 +348,7 @@ class Channel(Value)
 
 Channel variants; inspect subclasses for constructors.
 
-Variants: [ChannelBone](values-motion.md#zipzi-values-channelbone), [ChannelConstraint](values-motion.md#zipzi-values-channelconstraint), [ChannelSlotRed](values-motion.md#zipzi-values-channelslotred), [ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen), [ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue), [ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha)
+Variants: [ChannelBone](values-motion.md#zipzi-values-channelbone), [ChannelConstraint](values-motion.md#zipzi-values-channelconstraint), [ChannelSlotRed](values-motion.md#zipzi-values-channelslotred), [ChannelSlotGreen](values-motion.md#zipzi-values-channelslotgreen), [ChannelSlotBlue](values-motion.md#zipzi-values-channelslotblue), [ChannelSlotAlpha](values-motion.md#zipzi-values-channelslotalpha), [ChannelSlotDarkRed](values-motion.md#zipzi-values-channelslotdarkred), [ChannelSlotDarkGreen](values-motion.md#zipzi-values-channelslotdarkgreen), [ChannelSlotDarkBlue](values-motion.md#zipzi-values-channelslotdarkblue)
 
 <a id="zipzi-values-channelbone"></a>
 
@@ -423,6 +427,42 @@ class ChannelSlotAlpha(Channel)
 ```
 
 SlotAlpha variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotdarkred"></a>
+
+## zipzi.values.ChannelSlotDarkRed
+
+```python
+class ChannelSlotDarkRed(Channel)
+```
+
+SlotDarkRed variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotdarkgreen"></a>
+
+## zipzi.values.ChannelSlotDarkGreen
+
+```python
+class ChannelSlotDarkGreen(Channel)
+```
+
+SlotDarkGreen variant of Channel.
+
+Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
+
+<a id="zipzi-values-channelslotdarkblue"></a>
+
+## zipzi.values.ChannelSlotDarkBlue
+
+```python
+class ChannelSlotDarkBlue(Channel)
+```
+
+SlotDarkBlue variant of Channel.
 
 Related: [zipzi.values.Channel](values-motion.md#zipzi-values-channel)
 
@@ -675,7 +715,7 @@ class MotionCurveEdit(Value)
 
 Key time order and Bezier roles use dedicated curve operations, never row sorting.
 
-Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
+Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveeditmovekeys), [MotionCurveEditPasteKeys](values-motion.md#zipzi-values-motioncurveeditpastekeys), [MotionCurveEditInsertKey](values-motion.md#zipzi-values-motioncurveeditinsertkey), [MotionCurveEditWriteBoneKey](values-motion.md#zipzi-values-motioncurveeditwritebonekey), [MotionCurveEditWriteSlotAttachment](values-motion.md#zipzi-values-motioncurveeditwriteslotattachment), [MotionCurveEditWriteSlotColorKey](values-motion.md#zipzi-values-motioncurveeditwriteslotcolorkey), [MotionCurveEditWriteMeshDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshdeformkey), [MotionCurveEditWriteMeshInfluenceDeformKey](values-motion.md#zipzi-values-motioncurveeditwritemeshinfluencedeformkey), [MotionCurveEditDeleteKeys](values-motion.md#zipzi-values-motioncurveeditdeletekeys), [MotionCurveEditInterpolation](values-motion.md#zipzi-values-motioncurveeditinterpolation), [MotionCurveEditEasingPreset](values-motion.md#zipzi-values-motioncurveediteasingpreset), [MotionCurveEditFrameStep](values-motion.md#zipzi-values-motioncurveeditframestep), [MotionCurveEditBezierHandle](values-motion.md#zipzi-values-motioncurveeditbezierhandle), [MotionCurveEditBezierHandleAligned](values-motion.md#zipzi-values-motioncurveeditbezierhandlealigned), [MotionCurveEditTidyHandles](values-motion.md#zipzi-values-motioncurveedittidyhandles), [MotionCurveEditScaleTime](values-motion.md#zipzi-values-motioncurveeditscaletime), [MotionCurveEditRetimeSelection](values-motion.md#zipzi-values-motioncurveeditretimeselection), [MotionCurveEditWriteConstraintKey](values-motion.md#zipzi-values-motioncurveeditwriteconstraintkey), [MotionCurveEditInsertPhysicsReset](values-motion.md#zipzi-values-motioncurveeditinsertphysicsreset)
 
 <a id="zipzi-values-motioncurveeditmovekeys"></a>
 
@@ -776,6 +816,27 @@ An existing key at this time keeps its ID. Omitted IDs are allocated on creation
 | `key_id` | `str \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
+
+<a id="zipzi-values-motioncurveeditwriteslotcolorkey"></a>
+
+## zipzi.values.MotionCurveEditWriteSlotColorKey
+
+```python
+class MotionCurveEditWriteSlotColorKey(MotionCurveEdit)
+```
+
+Insert or update one absolute Slot color or dark-tint channel at clip-local seconds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `slot` | `str` | Required |  |
+| `channel` | `common.SlotColorChannel` | Required |  |
+| `track_id` | `str` | Required |  |
+| `key_id` | `str` | Required |  |
+| `time` | `float` | Required |  |
+| `value` | `float \| None` | `null` (`None`) | Value in 0..=1. Omit to sample the existing curve or setup value. |
+
+Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
 
 <a id="zipzi-values-motioncurveeditwritemeshdeformkey"></a>
 

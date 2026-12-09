@@ -185,16 +185,27 @@ impl PropertiesPanel {
             rows.push(Row::GlueActions(target.object.clone()));
             rows.push(Row::GlueFollow(target.object.clone()));
         }
-        if target.context == zipzi_editor_core::EditingContext::Modeling {
+        if target.timeline().is_none()
+            && matches!(
+                target.context,
+                zipzi_editor_core::EditingContext::Modeling
+                    | zipzi_editor_core::EditingContext::Animation
+            )
+        {
             use super::slot_skin::RigRow;
             match role {
-                R::Slot => rows.push(Row::Rig(RigRow::Color(inspected.id.clone()))),
-                R::Skin => rows.extend(RigRow::skin_rows(
-                    &doc.skeletal_document(),
-                    &inspected.id,
-                    self.collapsed
-                        .contains(super::slot_skin::OTHER_PLACEHOLDERS),
-                )),
+                R::Slot => {
+                    rows.push(Row::Rig(RigRow::Color(inspected.id.clone())));
+                    rows.push(Row::Rig(RigRow::DarkColor(inspected.id.clone())));
+                }
+                R::Skin if target.context == zipzi_editor_core::EditingContext::Modeling => {
+                    rows.extend(RigRow::skin_rows(
+                        &doc.skeletal_document(),
+                        &inspected.id,
+                        self.collapsed
+                            .contains(super::slot_skin::OTHER_PLACEHOLDERS),
+                    ));
+                }
                 _ => {}
             }
         }

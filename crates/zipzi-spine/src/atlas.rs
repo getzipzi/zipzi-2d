@@ -10,11 +10,7 @@ use zipzi_core::{
 type Fields<'a> = HashMap<&'a str, &'a str>;
 
 fn atlas_lines(atlas: &str) -> impl Iterator<Item = &str> {
-    atlas
-        .strip_prefix('\u{feff}')
-        .unwrap_or(atlas)
-        .lines()
-        .map(str::trim)
+    atlas.strip_prefix('\u{feff}').unwrap_or(atlas).lines()
 }
 
 /// Texture workflow for atlas pages without an explicit `pma` field.
@@ -35,8 +31,9 @@ pub fn atlas_pages<'a>(
 ) -> Result<Vec<(&'a str, bool)>, Status> {
     let mut pages = Vec::new();
     let mut lines = atlas_lines(atlas);
-    while let Some(name) = lines.find(|line| !line.is_empty()) {
-        let mut section = lines.by_ref().take_while(|line| !line.is_empty());
+    while let Some(name) = lines.find(|line| !line.trim().is_empty()) {
+        let name = name.trim();
+        let mut section = lines.by_ref().take_while(|line| !line.trim().is_empty());
         let mut pma = None;
         for (key, value) in section.by_ref().map_while(|line| line.split_once(':')) {
             if key.trim() == "pma" {
@@ -168,7 +165,7 @@ pub fn resolve_atlas_regions(
     let mut page = None;
     let mut lines = atlas_lines(atlas).peekable();
     while let Some(name) = lines.next() {
-        if name.is_empty() {
+        if name.trim().is_empty() {
             page = None;
             continue;
         }
@@ -185,23 +182,24 @@ pub fn resolve_atlas_regions(
                 return Err(invalid(name, "ambiguous atlas region name"));
             }
         } else {
+            let page_name = name.trim();
             let id = pages
-                .get(name)
-                .ok_or_else(|| invalid(name, "unresolved atlas page"))?;
+                .get(page_name)
+                .ok_or_else(|| invalid(page_name, "unresolved atlas page"))?;
             let Some(AssetContent::Image { width, height, .. }) =
                 draft.asset(id).map(|a| &a.content)
             else {
-                return Err(invalid(name, "atlas page requires an image asset"));
+                return Err(invalid(page_name, "atlas page requires an image asset"));
             };
             // Some game packages downsample pages after packing. Region coordinates
             // still refer to the atlas's declared dimensions on each axis.
             let size = fields
                 .get("size")
-                .map(|v| numbers(name, v))
+                .map(|v| numbers(page_name, v))
                 .transpose()?
                 .unwrap_or([*width, *height]);
             if size.contains(&0) {
-                return Err(invalid(name, "zero atlas dimension"));
+                return Err(invalid(page_name, "zero atlas dimension"));
             }
             page = Some((id.as_str(), size, fields.get("repeat") == Some(&"xy")));
         }
@@ -238,5 +236,34 @@ mod tests {
                 ],
             );
         }
+    }
+
+    #[test]
+    fn resolve_atlas_regions_preserves_trailing_space_in_region_names() {
+        use zipzi_core::state::{AssetContent, AssetRecord, DocumentState, OwnedDocument, ResourceKey};
+
+        let asset_id = "00000000-0000-4000-8000-000000000001";
+        let doc = DocumentState::from_owned(OwnedDocument {
+            id: "00000000-0000-4000-8000-000000000000".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let mut draft = doc.builder();
+        draft
+            .create_asset(AssetRecord {
+                id: asset_id.into(),
+                name: "page.png".into(),
+                content: AssetContent::Image {
+                    resource: ResourceKey::new(),
+                    width: 64,
+                    height: 64,
+                },
+            })
+            .unwrap();
+        let atlas = "\npage.png\nsize: 64,64\nregion_with_space \n  rotate: false\n  xy: 0, 0\n  size: 16, 16\n  orig: 16, 16\n  offset: 0, 0\n";
+        let pages = HashMap::from([("page.png".into(), asset_id.into())]);
+        let regions = resolve_atlas_regions(&draft, atlas, &pages).unwrap();
+        assert!(regions.contains_key("region_with_space "));
+        assert!(!regions.contains_key("region_with_space"));
     }
 }

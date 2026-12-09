@@ -1581,7 +1581,7 @@ fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
     );
 
     let mut mislabeled = project_json(&saved);
-    assert_eq!(mislabeled["format_version"], 47);
+    assert_eq!(mislabeled["format_version"], 48);
     mislabeled["format_version"] = 46.into();
     assert_eq!(
         load_native(&replace_project_json(&saved, &mislabeled))
@@ -1589,6 +1589,42 @@ fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
             .code,
         "INVALID_EDITOR_STATE",
     );
+}
+
+#[test]
+fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
+    for (fixture, expect_setup_dark) in [
+        ("setup-dark.json", Some([1., 1., 1.])),
+        ("animated-dark.json", None),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/spine_compat/dating")
+            .join(fixture);
+        let imported = zipzi_project::ProjectImporter::default()
+            .import_spine(&path)
+            .unwrap();
+        let saved = native_bytes_with_resources(&imported.document, &imported.resources);
+        let reopened = load_native(&saved).unwrap();
+        assert_eq!(reopened.rig().unwrap().slots[0].dark_color, expect_setup_dark);
+        if fixture == "animated-dark.json" {
+            let clip = zipzi_animation::skeletal::SkeletalClip::bind(&reopened, "tint").unwrap();
+            let sample = clip.sample(0.0).unwrap();
+            let slot_id = &reopened.rig().unwrap().slots[0].id;
+            let dark = sample.channels.dark_colors[slot_id];
+            assert!((dark[0] - 0x6a as f32 / 255.).abs() < 1e-4);
+        }
+
+        let mut mislabeled = project_json(&saved);
+        assert_eq!(mislabeled["format_version"], 48);
+        mislabeled["format_version"] = 47.into();
+        assert_eq!(
+            load_native(&replace_project_json(&saved, &mislabeled))
+                .unwrap_err()
+                .code,
+            "INVALID_RIG",
+            "{fixture}",
+        );
+    }
 }
 
 #[test]

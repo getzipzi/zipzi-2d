@@ -55,8 +55,15 @@ struct Component<'a> {
     setup: f32,
     discrete: bool,
 }
+#[derive(Clone, Copy)]
+enum GroupKind {
+    Fields,
+    Rgba,
+    Rgba2,
+}
+
 /// Spine stores one key grid for all components of a constraint or color.
-fn grouped(id: &str, components: &[Component<'_>], tint: bool) -> Result<Value, Status> {
+fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Value, Status> {
     let grid = times(
         components
             .iter()
@@ -79,20 +86,29 @@ fn grouped(id: &str, components: &[Component<'_>], tint: bool) -> Result<Value, 
         let mut moving = false;
         let mut bezier = false;
         let mut rgba = [1.; 4];
+        let mut dark = [0.; 3];
         for (axis, c) in components.iter().enumerate() {
             let sample = |at| {
                 c.track
                     .map_or(c.setup, |t| sample_scalar_curve(&t.curve, at, c.setup))
             };
             let value = sample(time);
-            if tint {
-                rgba[axis] = value;
-            } else {
-                key[c.name] = if c.discrete {
-                    json!(value != 0.)
-                } else {
-                    json!(value)
-                };
+            match kind {
+                GroupKind::Rgba => rgba[axis] = value,
+                GroupKind::Rgba2 => {
+                    if axis < 4 {
+                        rgba[axis] = value;
+                    } else {
+                        dark[axis - 4] = value;
+                    }
+                }
+                GroupKind::Fields => {
+                    key[c.name] = if c.discrete {
+                        json!(value != 0.)
+                    } else {
+                        json!(value)
+                    };
+                }
             }
             let Some(&end) = grid.get(i + 1) else {
                 continue;
@@ -137,8 +153,15 @@ fn grouped(id: &str, components: &[Component<'_>], tint: bool) -> Result<Value, 
                 to - (to - value) / 3.,
             ]);
         }
-        if tint {
-            key["color"] = json!(color(rgba, id)?);
+        match kind {
+            GroupKind::Rgba => {
+                key["color"] = json!(color(rgba, id)?);
+            }
+            GroupKind::Rgba2 => {
+                key["light"] = json!(color(rgba, id)?);
+                key["dark"] = json!(color_rgb(dark, id)?);
+            }
+            GroupKind::Fields => {}
         }
         if step && moving {
             return Err(problem(
@@ -182,7 +205,7 @@ fn constraint_tracks(
                 .collect();
             if fields.iter().any(|c| c.track.is_some()) {
                 let dest = &mut out[kind][&c.name];
-                let keys = grouped(&c.id, &fields, false)?;
+                let keys = grouped(&c.id, &fields, GroupKind::Fields)?;
                 if key.is_empty() {
                     *dest = keys;
                 } else {
@@ -460,7 +483,14 @@ fn clip(
                 out["slots"][&s.name]["alpha"] = scalar(tracks[0])?;
                 continue;
             }
-            let fields: Vec<_> = [
+            let has_dark = s.dark_color.is_some()
+                || tracks.iter().any(|t| {
+                    matches!(
+                        t.channel,
+                        Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue
+                    )
+                });
+            let mut fields: Vec<_> = [
                 Channel::SlotRed,
                 Channel::SlotGreen,
                 Channel::SlotBlue,
@@ -475,7 +505,27 @@ fn clip(
                 track: tracks.iter().copied().find(|t| t.channel == *c),
             })
             .collect();
-            out["slots"][&s.name]["rgba"] = grouped(id, &fields, true)?;
+            if has_dark {
+                let dark_setup = s.dark_color.unwrap_or([0.; 3]);
+                fields.extend(
+                    [
+                        Channel::SlotDarkRed,
+                        Channel::SlotDarkGreen,
+                        Channel::SlotDarkBlue,
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| Component {
+                        name: "",
+                        discrete: false,
+                        setup: dark_setup[i],
+                        track: tracks.iter().copied().find(|t| t.channel == *c),
+                    }),
+                );
+                out["slots"][&s.name]["rgba2"] = grouped(id, &fields, GroupKind::Rgba2)?;
+            } else {
+                out["slots"][&s.name]["rgba"] = grouped(id, &fields, GroupKind::Rgba)?;
+            }
         }
         for t in ch.attachments.iter().filter(|t| !t.keys.is_empty()) {
             let s = map.doc.slot(&t.slot).unwrap();

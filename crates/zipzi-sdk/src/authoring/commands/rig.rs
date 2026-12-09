@@ -124,6 +124,7 @@ impl Commands<'_> {
                     }],
                     setup_placeholder_id: Some(placeholder),
                     color: [1.; 4],
+                    dark_color: None,
                 })
             }
             RigEdit::CreatePlaceholder { id, slot, name } => {
@@ -150,6 +151,11 @@ impl Commands<'_> {
             RigEdit::SetSlotColor { slot, color } => {
                 let mut slot = find_slot(this.builder, &slot)?.clone();
                 slot.color = color;
+                this.builder.replace_slot(slot)
+            }
+            RigEdit::SetSlotDarkColor { slot, color } => {
+                let mut slot = find_slot(this.builder, &slot)?.clone();
+                slot.dark_color = color;
                 this.builder.replace_slot(slot)
             }
             RigEdit::SetSlotDrawOrder { slot, value } => {

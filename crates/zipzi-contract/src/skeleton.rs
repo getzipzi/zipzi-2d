@@ -169,6 +169,9 @@ pub struct Slot {
     pub setup_placeholder_id: Option<String>,
     /// Setup tint as red, green, blue and alpha multipliers.
     pub color: [f32; 4],
+    /// Optional setup dark tint (RGB) for Spine two-color tinting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark_color: Option<[f32; 3]>,
 }
 
 /// Slot-owned candidates. Mesh members reference an existing drawable directly.

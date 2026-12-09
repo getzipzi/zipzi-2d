@@ -53,18 +53,78 @@ fn neutral_tint_signed_length_and_unbound_attachment() {
 }
 
 #[test]
-fn non_black_tint_reports_the_authored_slot_or_track() {
+fn non_black_dark_tint_imports_evaluates_and_roundtrips() {
     for extension in ["json", "skel"] {
-        for (name, message) in [
-            ("setup-dark", "slots[0]: non-black dark tint on slot BG2"),
-            (
-                "animated-dark",
-                "animations.tint.slots.sprite.rgba2: non-black dark tint",
-            ),
+        let setup = import("setup-dark", extension).unwrap();
+        let rig = setup.document.rig().unwrap();
+        assert_eq!(rig.slots[0].dark_color, Some([1., 1., 1.]));
+        let mut frame = DrawableFrame::default();
+        let status = zipzi_core::evaluation::evaluate_frame_including_hidden(
+            &setup.document,
+            &Default::default(),
+            &mut frame,
+        );
+        assert!(status.is_ok(), "{extension}: {status:?}");
+        assert_eq!(frame.drawables[0].dark_color, [1., 1., 1.]);
+
+        let animated = import("animated-dark", extension).unwrap();
+        let clip = SkeletalClip::bind(&animated.document, "tint").unwrap();
+        let mut evaluator = FrameEvaluator::default();
+        for (time, expected) in [
+            (0.0, [0x6a as f32 / 255., 0x49 as f32 / 255., 0x49 as f32 / 255.]),
+            (0.5, [0x6a as f32 / 255., 0x49 as f32 / 255., 0x49 as f32 / 255.]),
+            (1.0, [0., 0., 0.]),
         ] {
-            let err = import(name, extension).unwrap_err();
-            assert_eq!(err.code, "UNSUPPORTED_SPINE_FEATURE", "{name}.{extension}");
-            assert_eq!(err.message, message, "{name}.{extension}");
+            clip.evaluate(time, None, &Default::default(), &mut evaluator, &mut frame)
+                .unwrap();
+            for (actual, want) in frame.drawables[0].dark_color.iter().zip(expected) {
+                assert!(
+                    (actual - want).abs() < 1e-4,
+                    "{extension} @ {time}: actual={actual} want={want}"
+                );
+            }
+        }
+
+        // Verify Spine export preserves both setup and animated dark tint and re-imports identically.
+        let exported_setup = zipzi_spine::export::build(&setup.document).unwrap();
+        let parsed_setup: serde_json::Value = serde_json::from_str(&exported_setup.skeleton).unwrap();
+        assert_eq!(parsed_setup["slots"][0]["dark"], "ffffff");
+
+        let exported = zipzi_spine::export::build(&animated.document).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+        assert_eq!(parsed["slots"][0]["dark"], "000000");
+        assert_eq!(
+            parsed["animations"]["tint"]["slots"]["sprite"]["rgba2"][0]["dark"],
+            "6a4949"
+        );
+        assert_eq!(
+            parsed["animations"]["tint"]["slots"]["sprite"]["rgba2"][1]["dark"],
+            "000000"
+        );
+
+        let reimported_dir = tempfile::tempdir().unwrap();
+        let out = reimported_dir.path().join("exported");
+        zipzi_project::TransferSnapshot::new(
+            animated.document,
+            animated.resources,
+            animated.protected_paths,
+        )
+        .unwrap()
+        .publish(zipzi_project::TransferFormat::Spine, &out)
+        .unwrap();
+        let roundtripped = ProjectImporter::default()
+            .import_spine(&out.join("skeleton.json"))
+            .unwrap();
+        let rt_clip = SkeletalClip::bind(&roundtripped.document, "tint").unwrap();
+        rt_clip
+            .evaluate(0.0, None, &Default::default(), &mut evaluator, &mut frame)
+            .unwrap();
+        for (actual, want) in frame.drawables[0]
+            .dark_color
+            .iter()
+            .zip([0x6a as f32 / 255., 0x49 as f32 / 255., 0x49 as f32 / 255.])
+        {
+            assert!((actual - want).abs() < 1e-4, "roundtrip {extension}: {actual} vs {want}");
         }
     }
 }

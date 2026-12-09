@@ -3009,6 +3009,24 @@
           "form": "unit",
           "name": "SlotAlpha",
           "rust_name": "SlotAlpha"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotDarkRed",
+          "rust_name": "SlotDarkRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotDarkGreen",
+          "rust_name": "SlotDarkGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "SlotDarkBlue",
+          "rust_name": "SlotDarkBlue"
         }
       ]
     },
@@ -11672,6 +11690,73 @@
           "form": "record",
           "name": "write_slot_attachment",
           "rust_name": "WriteSlotAttachment"
+        },
+        {
+          "doc": "Insert or update one absolute Slot color or dark-tint channel at clip-local seconds.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "channel",
+              "rust_name": "channel",
+              "shape": {
+                "kind": "ref",
+                "name": "SlotColorChannel"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "track_id",
+              "rust_name": "track_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key_id",
+              "rust_name": "key_id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "time",
+              "rust_name": "time",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Value in 0..=1. Omit to sample the existing curve or setup value.",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "write_slot_color_key",
+          "rust_name": "WriteSlotColorKey"
         },
         {
           "doc": "Write the XY contribution of a vertex in an ordinary Mesh. A key already\nat this time retains its identity and its offsets for other vertices.",
@@ -24147,6 +24232,40 @@
           "rust_name": "SetSlotColor"
         },
         {
+          "doc": "Set or clear the dark tint applied by a slot in the setup pose (Spine Tint Black).",
+          "fields": [
+            {
+              "doc": "ID of the slot to edit.",
+              "name": "slot",
+              "rust_name": "slot",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Red, green and blue dark tint multipliers, or absent to disable dark tinting.",
+              "name": "color",
+              "rust_name": "color",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "f32"
+                  },
+                  "kind": "array",
+                  "length": 3
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_slot_dark_color",
+          "rust_name": "SetSlotDarkColor"
+        },
+        {
           "doc": "Set the same numeric priority used by independent Meshes in this drawing group.",
           "fields": [
             {
@@ -28878,12 +28997,80 @@
             "length": 4
           },
           "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Optional setup dark tint (RGB) for Spine two-color tinting.",
+          "name": "dark_color",
+          "rust_name": "dark_color",
+          "shape": {
+            "item": {
+              "item": {
+                "kind": "f32"
+              },
+              "kind": "array",
+              "length": 3
+            },
+            "kind": "optional"
+          },
+          "skip": false
         }
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::skeleton::Slot",
       "transparent": false,
       "tuple": false
+    },
+    "SlotColorChannel": {
+      "content": null,
+      "doc": "Color or dark-tint channel written on a Slot.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::animation::SlotColorChannel",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Red",
+          "rust_name": "Red"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Green",
+          "rust_name": "Green"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Blue",
+          "rust_name": "Blue"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "Alpha",
+          "rust_name": "Alpha"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "DarkRed",
+          "rust_name": "DarkRed"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "DarkGreen",
+          "rust_name": "DarkGreen"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "DarkBlue",
+          "rust_name": "DarkBlue"
+        }
+      ]
     },
     "SlotMember": {
       "content": null,

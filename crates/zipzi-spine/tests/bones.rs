@@ -244,7 +244,7 @@ fn legacy_constraint_names_are_scoped_by_type_in_skins_and_animation() {
 }
 
 #[test]
-fn black_dark_tint_preserves_light_curve_and_rejects_colored_handles() {
+fn two_color_tint_preserves_light_and_dark_curves() {
     use serde_json::json;
     use zipzi_spine::import_animation;
 
@@ -272,12 +272,24 @@ fn black_dark_tint_preserves_light_curve_and_rejects_colored_handles() {
     let color = |clip: &zipzi_animation::skeletal::SkeletalClip, time| {
         clip.sample(time).unwrap().channels.colors[&clip.document().rig().unwrap().slots[0].id]
     };
+    let dark = |clip: &zipzi_animation::skeletal::SkeletalClip, time| {
+        clip.sample(time)
+            .unwrap()
+            .channels
+            .dark_colors
+            .get(&clip.document().rig().unwrap().slots[0].id)
+            .copied()
+            .unwrap_or([0.; 3])
+    };
     assert_eq!(color(clip, 0.5), [0.5; 4]);
+    assert_eq!(dark(clip, 0.5), [0.; 3]);
 
+    // A Bézier handle can lift dark tint above black between two black keys.
     source["animations"]["fade"]["slots"]["s"]["rgba2"][0]["curve"][17] = json!(0.5);
-    let error = import(&source).unwrap_err();
-    assert_eq!(error.code, "UNSUPPORTED_SPINE_FEATURE");
-    assert!(error.message.ends_with("non-black dark tint between keys"));
+    let curved = &import(&source).unwrap()["fade"];
+    assert!(dark(curved, 0.5)[0] > 0.15);
+    assert_eq!(dark(curved, 0.5)[1], 0.);
+    assert_eq!(dark(curved, 0.5)[2], 0.);
 
     source["skeleton"]["spine"] = json!("3.8.99");
     source["animations"]["fade"]["slots"]["s"] = json!({"twoColor":keys});
@@ -286,6 +298,7 @@ fn black_dark_tint_preserves_light_curve_and_rejects_colored_handles() {
     let legacy = &import(&source).unwrap()["fade"];
     for time in [0., 0.25, 0.5, 0.875, 1.] {
         assert_eq!(color(legacy, time), color(clip, time));
+        assert_eq!(dark(legacy, time), dark(clip, time));
     }
 }
 

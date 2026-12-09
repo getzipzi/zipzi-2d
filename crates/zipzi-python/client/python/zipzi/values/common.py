@@ -252,6 +252,17 @@ class QuerySourceDraft(QuerySource):
     _variant = 'draft'
     value: DraftSource
 
+class SlotColorChannel(StrEnum):
+    """Color or dark-tint channel written on a Slot.
+    """
+    RED = 'Red'
+    GREEN = 'Green'
+    BLUE = 'Blue'
+    ALPHA = 'Alpha'
+    DARK_RED = 'DarkRed'
+    DARK_GREEN = 'DarkGreen'
+    DARK_BLUE = 'DarkBlue'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Status(Value):
     """Status contract value.
@@ -300,8 +311,8 @@ __all__ = [
     'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource', 'InfluencePath',
     'InfluenceReport', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
     'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'Status', 'Vec2',
-    'Version', 'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath',
-    'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'QuerySourcePublished', 'QuerySourceDraft', 'SlotColorChannel', 'Status',
+    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
+    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation',
+    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
 ]

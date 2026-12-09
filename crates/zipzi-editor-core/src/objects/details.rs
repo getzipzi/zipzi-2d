@@ -139,6 +139,7 @@ impl ObjectIndex {
                     "draw_order": slot.draw_order,
                     "setup_placeholder": slot.setup_placeholder_id,
                     "color": slot.color,
+                    "dark_color": slot.dark_color,
                 })
             }
             K::Placeholder => {

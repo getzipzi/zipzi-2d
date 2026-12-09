@@ -462,6 +462,20 @@ impl SkeletalClip {
                         .or_default()
                         .insert(p, v);
                 }
+                Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue => {
+                    let slot = &rig.expect("validated slot channel").slots[index];
+                    let component = match t.channel {
+                        Channel::SlotDarkRed => 0,
+                        Channel::SlotDarkGreen => 1,
+                        Channel::SlotDarkBlue => 2,
+                        _ => unreachable!(),
+                    };
+                    let base = slot.dark_color.unwrap_or([0.; 3]);
+                    channels
+                        .dark_colors
+                        .entry(slot.id.clone())
+                        .or_insert(base)[component] = v.clamp(0., 1.);
+                }
                 c => {
                     let slot = &rig.expect("validated slot channel").slots[index];
                     let component = match c {

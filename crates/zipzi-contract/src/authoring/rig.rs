@@ -63,6 +63,13 @@ pub enum RigEdit {
         /// Red, green, blue and alpha multipliers.
         color: [f32; 4],
     },
+    /// Set or clear the dark tint applied by a slot in the setup pose (Spine Tint Black).
+    SetSlotDarkColor {
+        /// ID of the slot to edit.
+        slot: String,
+        /// Red, green and blue dark tint multipliers, or absent to disable dark tinting.
+        color: Option<[f32; 3]>,
+    },
     /// Set the same numeric priority used by independent Meshes in this drawing group.
     SetSlotDrawOrder {
         /// ID of the slot to edit.

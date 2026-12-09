@@ -30,6 +30,7 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
+- [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
 - [zipzi.values.Status](values-common.md#zipzi-values-status)
 - [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 - [zipzi.values.Version](values-common.md#zipzi-values-version)
@@ -447,6 +448,26 @@ Draft variant of QuerySource.
 | `value` | `DraftSource` | Required |  |
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
+
+<a id="zipzi-values-slotcolorchannel"></a>
+
+## zipzi.values.SlotColorChannel
+
+```python
+class SlotColorChannel(StrEnum)
+```
+
+Color or dark-tint channel written on a Slot.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `RED` | `'Red'` |  |
+| `GREEN` | `'Green'` |  |
+| `BLUE` | `'Blue'` |  |
+| `ALPHA` | `'Alpha'` |  |
+| `DARK_RED` | `'DarkRed'` |  |
+| `DARK_GREEN` | `'DarkGreen'` |  |
+| `DARK_BLUE` | `'DarkBlue'` |  |
 
 <a id="zipzi-values-status"></a>
 

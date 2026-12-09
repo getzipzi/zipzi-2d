@@ -15,6 +15,7 @@ pub(super) const OTHER_PLACEHOLDERS: &str = "skin-other-placeholders";
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum RigRow {
     Color(String),
+    DarkColor(String),
     Activation(String),
     Mapping {
         skin: String,
@@ -68,6 +69,7 @@ impl RigRow {
     pub(super) fn id(&self) -> String {
         match self {
             Self::Color(id) => format!("slot-color-{id}"),
+            Self::DarkColor(id) => format!("slot-dark-color-{id}"),
             Self::Activation(id) => format!("skin-activate-{id}"),
             Self::Mapping {
                 skin, placeholder, ..
@@ -99,8 +101,23 @@ fn apply(
     });
 }
 
+fn apply_timeline(
+    owner: &WeakEntity<EditorView>,
+    doc: DocumentId,
+    command: zipzi_editor_core::TimelineCommand,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let _ = owner.update(cx, |v, cx| {
+        if v.editor.active_id() == Some(doc) && v.prepare_property_inputs(doc, window, cx) {
+            let result = v.editor.execute_timeline(doc, command);
+            v.complete_edit(result, cx);
+        }
+    });
+}
+
 pub(super) struct SlotColorControl {
-    key: (DocumentId, String, u64),
+    key: (DocumentId, String, u64, bool),
     state: Entity<ColorPickerState>,
     _subscription: Subscription,
 }
@@ -111,15 +128,19 @@ impl PropertiesPanel {
         window: &Window,
         cx: &App,
     ) -> Option<Entity<ColorPickerState>> {
-        let control = self.slot_color.as_ref()?;
-        let (doc, slot, _) = &control.key;
-        let focused = self.visible
-            && self
-                .target
-                .as_ref()
-                .is_some_and(|t| t.document == *doc && t.object.id == *slot)
-            && control.state.read(cx).owns_focus(window, cx);
-        focused.then(|| control.state.clone())
+        [self.slot_color.as_ref(), self.slot_dark_color.as_ref()]
+            .into_iter()
+            .flatten()
+            .find_map(|control| {
+                let (doc, slot, _, _) = &control.key;
+                let focused = self.visible
+                    && self
+                        .target
+                        .as_ref()
+                        .is_some_and(|t| t.document == *doc && t.object.id == *slot)
+                    && control.state.read(cx).owns_focus(window, cx);
+                focused.then(|| control.state.clone())
+            })
     }
 
     pub(super) fn slot_skin_row(
@@ -140,7 +161,7 @@ impl PropertiesPanel {
         let revision = doc.model_generation();
         let locked = |kind, id: &str| doc.object_state(&ObjectRef::new(kind, id)).locked();
         let row_locked = match row {
-            RigRow::Color(id) => locked(ObjectKind::Slot, id),
+            RigRow::Color(id) | RigRow::DarkColor(id) => locked(ObjectKind::Slot, id),
             RigRow::Activation(id) => locked(ObjectKind::Skin, id),
             RigRow::Mapping {
                 skin,
@@ -153,17 +174,30 @@ impl PropertiesPanel {
             }
         };
         let context = AuthoringContext::capture(&view.editor);
-        let disabled =
-            context.is_none() || row_locked || view.modal || view.editor.is_busy() || dialog;
+        let is_animation =
+            view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation);
+        let disabled = if is_animation {
+            !view.editor.motion_head_editable()
+                || row_locked
+                || view.modal
+                || view.editor.is_busy()
+                || dialog
+        } else {
+            context.is_none() || row_locked || view.modal || view.editor.is_busy() || dialog
+        };
         let owner = self.owner.clone();
         if let RigRow::Color(slot) = row {
             let Some(slot) = snapshot.slot(slot) else {
                 return div().into_any_element();
             };
-            let [r, g, b, a] = slot.color;
+            let [r, g, b, a] = if is_animation {
+                view.editor.motion_slot_color(&slot.id).unwrap_or(slot.color)
+            } else {
+                slot.color
+            };
             let rgba = Rgba { r, g, b, a };
             let slot_id = slot.id.clone();
-            let key = (id, slot_id.clone(), revision);
+            let key = (id, slot_id.clone(), revision, is_animation);
             if self.slot_color.as_ref().is_none_or(|c| c.key != key) {
                 let state = cx.new(|cx| ColorPickerState::new(rgba, true, window, cx));
                 let subscription =
@@ -177,22 +211,36 @@ impl PropertiesPanel {
                             return;
                         }
                         if let ColorPickerEvent::Commit(color) = event {
-                            let edit = RigEdit::SetSlotColor {
-                                slot: slot_id.clone(),
-                                color: [color.r, color.g, color.b, color.a],
-                            };
+                            let rgba = [color.r, color.g, color.b, color.a];
+                            let slot_id = slot_id.clone();
                             let owner = owner.clone();
                             window.defer(cx, move |window, cx| {
-                                apply(
-                                    &owner,
-                                    id,
-                                    EditorCommand::EditRig {
-                                        edit,
-                                        expected_revision: revision,
-                                    },
-                                    window,
-                                    cx,
-                                )
+                                if is_animation {
+                                    apply_timeline(
+                                        &owner,
+                                        id,
+                                        zipzi_editor_core::TimelineCommand::WriteSlotColor {
+                                            slot: slot_id,
+                                            color: rgba,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    apply(
+                                        &owner,
+                                        id,
+                                        EditorCommand::EditRig {
+                                            edit: RigEdit::SetSlotColor {
+                                                slot: slot_id,
+                                                color: rgba,
+                                            },
+                                            expected_revision: revision,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
                             });
                         }
                     });
@@ -204,6 +252,83 @@ impl PropertiesPanel {
             }
             let picker = self.slot_color.as_ref().unwrap().state.clone();
             let label = t!("skeletal.slot_color").into_owned();
+            picker.update(cx, |s, cx| {
+                s.sync(rgba, label.clone(), disabled, window, cx)
+            });
+            return compact::inline_property_row(label, ColorField::new(row.id(), &picker), cx)
+                .into_any_element();
+        }
+        if let RigRow::DarkColor(slot) = row {
+            let Some(slot) = snapshot.slot(slot) else {
+                return div().into_any_element();
+            };
+            let [r, g, b] = if is_animation {
+                view.editor
+                    .motion_slot_dark_color(&slot.id)
+                    .unwrap_or_else(|| slot.dark_color.unwrap_or([0.; 3]))
+            } else {
+                slot.dark_color.unwrap_or([0.; 3])
+            };
+            let rgba = Rgba { r, g, b, a: 1.0 };
+            let slot_id = slot.id.clone();
+            let key = (id, slot_id.clone(), revision, is_animation);
+            if self.slot_dark_color.as_ref().is_none_or(|c| c.key != key) {
+                let state = cx.new(|cx| ColorPickerState::new(rgba, false, window, cx));
+                let subscription =
+                    cx.subscribe_in(&state, window, move |panel, source, event, window, cx| {
+                        if panel
+                            .slot_dark_color
+                            .as_ref()
+                            .is_none_or(|c| &c.state != source)
+                            || panel
+                                .target
+                                .as_ref()
+                                .is_none_or(|t| t.document != id || t.object.id != slot_id)
+                        {
+                            return;
+                        }
+                        if let ColorPickerEvent::Commit(color) = event {
+                            let rgb = [color.r, color.g, color.b];
+                            let slot_id = slot_id.clone();
+                            let owner = owner.clone();
+                            window.defer(cx, move |window, cx| {
+                                if is_animation {
+                                    apply_timeline(
+                                        &owner,
+                                        id,
+                                        zipzi_editor_core::TimelineCommand::WriteSlotDarkColor {
+                                            slot: slot_id,
+                                            color: rgb,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    apply(
+                                        &owner,
+                                        id,
+                                        EditorCommand::EditRig {
+                                            edit: RigEdit::SetSlotDarkColor {
+                                                slot: slot_id,
+                                                color: (rgb != [0.; 3]).then_some(rgb),
+                                            },
+                                            expected_revision: revision,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            });
+                        }
+                    });
+                self.slot_dark_color = Some(SlotColorControl {
+                    key,
+                    state,
+                    _subscription: subscription,
+                });
+            }
+            let picker = self.slot_dark_color.as_ref().unwrap().state.clone();
+            let label = t!("skeletal.slot_dark_color").into_owned();
             picker.update(cx, |s, cx| {
                 s.sync(rgba, label.clone(), disabled, window, cx)
             });

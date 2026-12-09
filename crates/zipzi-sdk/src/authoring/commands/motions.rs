@@ -219,6 +219,22 @@ impl Commands<'_> {
                     track_id,
                     key_id,
                 )?,
+                E::WriteSlotColorKey {
+                    slot,
+                    channel,
+                    track_id,
+                    key_id,
+                    time,
+                    value,
+                } => workspace.write_slot_color_key(
+                    document,
+                    &slot,
+                    channel,
+                    &track_id,
+                    &key_id,
+                    time,
+                    value,
+                )?,
                 ref
                 edit @ (E::WriteMeshDeformKey { .. } | E::WriteMeshInfluenceDeformKey { .. }) => {
                     let write = MeshKeyWrite::from_edit(edit).expect("mesh deform write");

@@ -135,6 +135,30 @@ pub(super) fn decode_wire<
             .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ..Default::default()
     };
+    if version < 48 {
+        let slots = rig
+            .as_ref()
+            .map_or(&input.skeletal.slots, |rig| &rig.skeleton.slots);
+        let has_dark_slot = slots.iter().any(|slot| slot.dark_color.is_some());
+        let has_dark_track = input.motions.iter().any(|motion| {
+            motion.skeletal.as_ref().is_some_and(|skeletal| {
+                skeletal.channels.scalars.iter().any(|track| {
+                    matches!(
+                        track.channel,
+                        zipzi_core::skeleton::Channel::SlotDarkRed
+                            | zipzi_core::skeleton::Channel::SlotDarkGreen
+                            | zipzi_core::skeleton::Channel::SlotDarkBlue
+                    )
+                })
+            })
+        });
+        if has_dark_slot || has_dark_track {
+            return Err(Status::error(
+                "INVALID_RIG",
+                "Slot dark tint requires document v48",
+            ));
+        }
+    }
     if version < 47
         && input
             .editor_state

@@ -1779,6 +1779,7 @@ select_slot = "プレースホルダーのスロットを選択してくださ�
 empty_slot = "空のスロット"
 setup_placeholder = "セットアップのプレースホルダー"
 slot_color = "スロットカラー"
+slot_dark_color = "スロット暗色"
 slot_order = "セットアップの描画順"
 active_skin = "セットアップで有効"
 default_skin = "デフォルトスキン"

@@ -106,6 +106,126 @@ fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_editor_core::{
+        Document, EditorCommand, ObjectKind, ObjectRef, PanelKind, TimelineCommand,
+    };
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/animated-dark.json");
+    let (document, _) = Document::import_spine(&path).unwrap();
+    let slot_id = document.skeletal_document().rig().unwrap().slots[0]
+        .id
+        .clone();
+    let slot = ObjectRef::new(ObjectKind::Slot, &slot_id);
+    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("workspace-animation", cx);
+        h.view.update(cx, |view, cx| {
+            let doc_id = view.editor.active_id().unwrap();
+            let clip_id = view
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .motion_order()[0]
+                .clone();
+            view.editor
+                .select_motion(
+                    doc_id,
+                    zipzi_editor_core::MotionSelection {
+                        clip_id,
+                        entry: None,
+                    },
+                )
+                .unwrap();
+            view.editor
+                .select_workspace_objects(doc_id, vec![slot.clone()])
+                .unwrap();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::Properties, None, window, cx);
+        });
+        window.render_frame(cx);
+        assert!(
+            window.find(format!("slot-color-{slot_id}")).visible(),
+            "Animation Properties panel should expose Slot color"
+        );
+        assert!(
+            window.find(format!("slot-dark-color-{slot_id}")).visible(),
+            "Animation Properties panel should expose Slot dark color"
+        );
+
+        let dark_t0 = h
+            .view
+            .read(cx)
+            .editor
+            .motion_slot_dark_color(&slot_id)
+            .unwrap();
+        assert!((dark_t0[0] - 0x6a as f32 / 255.).abs() < 1e-4);
+
+        // Seek to t = 1.0 where dark tint becomes black, then write new light/dark/attachment keys.
+        h.view.update(cx, |view, _| {
+            let doc_id = view.editor.active_id().unwrap();
+            view.editor.seek_animation(doc_id, 1.0).unwrap();
+            let dark_t1 = view.editor.motion_slot_dark_color(&slot_id).unwrap();
+            assert_eq!(dark_t1, [0., 0., 0.]);
+
+            view.editor
+                .execute_timeline(
+                    doc_id,
+                    TimelineCommand::WriteSlotColor {
+                        slot: slot_id.clone(),
+                        color: [0.25, 0.5, 0.75, 0.5],
+                    },
+                )
+                .unwrap();
+            view.editor
+                .execute_timeline(
+                    doc_id,
+                    TimelineCommand::WriteSlotDarkColor {
+                        slot: slot_id.clone(),
+                        color: [0.2, 0.4, 0.8],
+                    },
+                )
+                .unwrap();
+            view.editor
+                .execute_timeline(
+                    doc_id,
+                    TimelineCommand::WriteSlotAttachment {
+                        slot: slot_id.clone(),
+                        placeholder_id: None,
+                    },
+                )
+                .unwrap();
+
+            assert_eq!(
+                view.editor.motion_slot_color(&slot_id),
+                Some([0.25, 0.5, 0.75, 0.5])
+            );
+            assert_eq!(
+                view.editor.motion_slot_dark_color(&slot_id),
+                Some([0.2, 0.4, 0.8])
+            );
+            assert_eq!(view.editor.motion_slot_placeholder(&slot_id), Some(None));
+
+            // Undo clears attachment, then dark color back to black at t=1.0.
+            view.editor.execute_for(doc_id, EditorCommand::Undo).unwrap();
+            assert!(view.editor.motion_slot_placeholder(&slot_id).unwrap().is_some());
+            view.editor.execute_for(doc_id, EditorCommand::Undo).unwrap();
+            assert_eq!(
+                view.editor.motion_slot_dark_color(&slot_id),
+                Some([0., 0., 0.])
+            );
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestAppContext) {
     use super::canvas::common::present_motion;
     use zipzi_editor_core::{

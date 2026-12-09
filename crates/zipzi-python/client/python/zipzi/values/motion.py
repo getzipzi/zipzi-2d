@@ -172,6 +172,24 @@ class ChannelSlotAlpha(Channel):
     _variant = 'SlotAlpha'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotDarkRed(Channel):
+    """SlotDarkRed variant of Channel.
+    """
+    _variant = 'SlotDarkRed'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotDarkGreen(Channel):
+    """SlotDarkGreen variant of Channel.
+    """
+    _variant = 'SlotDarkGreen'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ChannelSlotDarkBlue(Channel):
+    """SlotDarkBlue variant of Channel.
+    """
+    _variant = 'SlotDarkBlue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class DeformKey(Value):
     """DeformKey contract value.
 
@@ -393,6 +411,21 @@ class MotionCurveEditWriteSlotAttachment(MotionCurveEdit):
     time: float
     track_id: str | None = None
     key_id: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MotionCurveEditWriteSlotColorKey(MotionCurveEdit):
+    """Insert or update one absolute Slot color or dark-tint channel at clip-local seconds.
+
+    Fields:
+    value: Value in 0..=1. Omit to sample the existing curve or setup value.
+    """
+    _variant = 'write_slot_color_key'
+    slot: str
+    channel: common.SlotColorChannel
+    track_id: str
+    key_id: str
+    time: float
+    value: float | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditWriteMeshDeformKey(MotionCurveEdit):
@@ -1338,12 +1371,13 @@ __all__ = [
     'AnimationRangeProgress', 'AttachmentKey', 'AttachmentTrack', 'BoneChannel',
     'BonePoseMode', 'BonePoseSpace', 'BonePoseTarget', 'Channel',
     'ChannelBone', 'ChannelConstraint', 'ChannelSlotRed', 'ChannelSlotGreen',
-    'ChannelSlotBlue', 'ChannelSlotAlpha', 'DeformKey', 'DrawOrderKey',
-    'MeshInfluenceOffset', 'MeshVertexOffset', 'MotionBezierHandle', 'MotionClip',
-    'MotionContainer', 'MotionContainerRoot', 'MotionContainerGroup', 'MotionCurve',
-    'MotionCurveLinear', 'MotionCurveAutoSmooth', 'MotionCurveBezier', 'MotionCurveStepped',
-    'MotionCurveInverseStepped', 'MotionCurveEdit', 'MotionCurveEditMoveKeys', 'MotionCurveEditPasteKeys',
-    'MotionCurveEditInsertKey', 'MotionCurveEditWriteBoneKey', 'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteMeshDeformKey',
+    'ChannelSlotBlue', 'ChannelSlotAlpha', 'ChannelSlotDarkRed', 'ChannelSlotDarkGreen',
+    'ChannelSlotDarkBlue', 'DeformKey', 'DrawOrderKey', 'MeshInfluenceOffset',
+    'MeshVertexOffset', 'MotionBezierHandle', 'MotionClip', 'MotionContainer',
+    'MotionContainerRoot', 'MotionContainerGroup', 'MotionCurve', 'MotionCurveLinear',
+    'MotionCurveAutoSmooth', 'MotionCurveBezier', 'MotionCurveStepped', 'MotionCurveInverseStepped',
+    'MotionCurveEdit', 'MotionCurveEditMoveKeys', 'MotionCurveEditPasteKeys', 'MotionCurveEditInsertKey',
+    'MotionCurveEditWriteBoneKey', 'MotionCurveEditWriteSlotAttachment', 'MotionCurveEditWriteSlotColorKey', 'MotionCurveEditWriteMeshDeformKey',
     'MotionCurveEditWriteMeshInfluenceDeformKey', 'MotionCurveEditDeleteKeys', 'MotionCurveEditInterpolation', 'MotionCurveEditEasingPreset',
     'MotionCurveEditFrameStep', 'MotionCurveEditBezierHandle', 'MotionCurveEditBezierHandleAligned', 'MotionCurveEditTidyHandles',
     'MotionCurveEditScaleTime', 'MotionCurveEditRetimeSelection', 'MotionCurveEditWriteConstraintKey', 'MotionCurveEditInsertPhysicsReset',

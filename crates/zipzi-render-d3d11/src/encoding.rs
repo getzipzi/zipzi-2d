@@ -222,8 +222,8 @@ enum Program {
     Raw(u32),
 }
 
-type Constants = [[f32; 4]; 8];
-type ConstantKey = [[u32; 4]; 8];
+type Constants = [[f32; 4]; 9];
+type ConstantKey = [[u32; 4]; 9];
 #[derive(Default)]
 pub(crate) struct ConstantBuffers {
     buffers: Vec<ID3D11Buffer>,
@@ -320,6 +320,7 @@ impl<'a> Draw<'a> {
                 [0.; 4],
                 [1., 0., 0., legacy],
                 [0., raw_color, raw_alpha, 0.],
+                [0.; 4],
             ],
         }
     }
@@ -442,6 +443,12 @@ pub(crate) fn encode(
                 draw.data[2] = mesh.multiply_color;
                 draw.data[3] = mesh.screen_color;
                 draw.data[6][0] = mesh.opacity;
+                draw.data[8] = [
+                    mesh.dark_color[0],
+                    mesh.dark_color[1],
+                    mesh.dark_color[2],
+                    0.,
+                ];
                 draw.double_sided = mesh.double_sided;
                 draw.repeat = mesh.texture_repeat.unwrap_or(true);
                 masks.apply(

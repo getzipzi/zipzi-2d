@@ -82,6 +82,7 @@ pub(super) fn merge(
         if required.contains(slot.id.as_str())
             || required.contains(mesh_id.as_str())
             || skin_bones.contains(slot.bone_id.as_str())
+            || slot.dark_color.is_some_and(|dark| dark != [0.; 3])
             || !setup_entries.contains(&(slot.id.as_str(), setup.as_str(), mesh_id.as_str()))
         {
             continue;

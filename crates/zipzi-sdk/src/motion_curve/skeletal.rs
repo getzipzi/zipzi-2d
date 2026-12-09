@@ -211,6 +211,42 @@ fn write_bone_key_in_clip(
 
 impl CurveWorkspace {
     #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_slot_color_key(
+        &mut self,
+        document: &DocumentBuilder,
+        id: &str,
+        channel: zipzi_core::skeleton::SlotColorChannel,
+        new_track: &str,
+        new_key: &str,
+        time: f32,
+        value: Option<f32>,
+    ) -> Result<(), Status> {
+        self.apply(document, |clip| {
+            time_in_clip(clip, time)?;
+            let slot = document
+                .slot(id)
+                .ok_or_else(|| error("MISSING_SLOT", id))?;
+            if document.editor_state().get(id).locked {
+                return Err(error("OBJECT_LOCKED", id));
+            }
+            if value.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
+                return Err(error("INVALID_MOTION_VALUE", id));
+            }
+            write_scalar_key(
+                clip,
+                document,
+                id,
+                channel.into_channel(),
+                channel.setup_value(slot),
+                new_track,
+                new_key,
+                time,
+                value,
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_constraint_key(
         &mut self,
         document: &DocumentBuilder,
@@ -465,9 +501,6 @@ pub(super) fn delete_bone_keys(
         .position(|track| track.id == track_id)
         .ok_or_else(|| error("MISSING_MOTION_TRACK", track_id))?;
     let track = &mut channels.scalars[index];
-    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
-        return Err(error("READ_ONLY_MOTION_TRACK", track_id));
-    }
     let keys: Vec<_> = track.keys().collect();
     let existing: HashSet<_> = keys.iter().map(|(id, _)| *id).collect();
     if let Some(id) = removed.iter().find(|id| !existing.contains(**id)) {
@@ -548,9 +581,25 @@ pub(super) fn move_track(
                 }
             }
         }
+        if matches!(
+            track.channel,
+            Channel::SlotRed
+                | Channel::SlotGreen
+                | Channel::SlotBlue
+                | Channel::SlotAlpha
+                | Channel::SlotDarkRed
+                | Channel::SlotDarkGreen
+                | Channel::SlotDarkBlue
+        ) {
+            for (id, point) in edits {
+                if !(0.0..=1.0).contains(&point.value) {
+                    return Err(error("INVALID_MOTION_VALUE", id));
+                }
+            }
+        }
         let original = track.curve.clone();
         let mut start_id = track.initial_key_id.as_str();
-        let editable_value = matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_));
+        let editable_value = true;
         let mut start = original.initial;
         let mut new_start = point_at(start_id, start, editable_value)?;
         track.curve.initial = new_start;

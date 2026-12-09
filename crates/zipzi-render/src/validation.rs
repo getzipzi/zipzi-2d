@@ -83,6 +83,7 @@ fn validate_frame_with(
                 .multiply_color
                 .iter()
                 .chain(&drawable.screen_color)
+                .chain(&drawable.dark_color)
                 .any(|v| !v.is_finite())
             || drawable
                 .positions

@@ -713,6 +713,7 @@ fn adding_a_slot_keeps_existing_draw_order_timelines_playable() {
             name: format!("slot{n}"),
             bone_id: id(4),
             color: [1.; 4],
+            dark_color: None,
             placeholders: vec![],
             setup_placeholder_id: None,
         })
@@ -995,6 +996,33 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
     assert_record(&publish(&mut sdk, set_color()), RecordDomain::Slot, 31);
     let same = publish(&mut sdk, set_color());
     assert!(same.writes.is_empty());
+    let set_dark = |color| RigEdit::SetSlotDarkColor {
+        slot: id(31),
+        color,
+    };
+    assert_record(
+        &publish(&mut sdk, set_dark(Some([0.25, 0.5, 0.75]))),
+        RecordDomain::Slot,
+        31,
+    );
+    assert!(publish(&mut sdk, set_dark(Some([0.25, 0.5, 0.75])))
+        .writes
+        .is_empty());
+    assert_eq!(
+        sdk.snapshot().document().slot(&id(31)).unwrap().dark_color,
+        Some([0.25, 0.5, 0.75])
+    );
+    assert_eq!(
+        crate::support::prepared(&sdk, |c| c.edit_rig(set_dark(Some([1.5, 0., 0.]))))
+            .unwrap_err()
+            .code,
+        "INVALID_RIG"
+    );
+    assert_record(&publish(&mut sdk, set_dark(None)), RecordDomain::Slot, 31);
+    assert_eq!(
+        sdk.snapshot().document().slot(&id(31)).unwrap().dark_color,
+        None
+    );
     assert_record(
         &publish(
             &mut sdk,

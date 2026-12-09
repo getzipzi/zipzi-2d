@@ -26,6 +26,18 @@ pub enum TimelineCommand {
         selected_keys: [Option<TimelineKeyRef>; 2],
         values: [Option<f32>; 2],
     },
+    WriteSlotColor {
+        slot: String,
+        color: [f32; 4],
+    },
+    WriteSlotDarkColor {
+        slot: String,
+        color: [f32; 3],
+    },
+    WriteSlotAttachment {
+        slot: String,
+        placeholder_id: Option<String>,
+    },
     InsertKey {
         channel: TimelineChannelId,
         track_id: Option<String>,
@@ -104,6 +116,9 @@ enum TimelineEditTarget<'a> {
         Option<&'a TimelineKeyRef>,
     ),
     BoneTranslation(&'a str, &'a [Option<TimelineKeyRef>; 2]),
+    SlotColor(&'a str),
+    SlotDarkColor(&'a str),
+    SlotAttachment(&'a str),
     MeshDeform(
         &'a str,
         zipzi_core::VertexId,
@@ -145,6 +160,9 @@ impl TimelineCommand {
                 selected_keys,
                 ..
             } => T::BoneTranslation(bone, selected_keys),
+            Self::WriteSlotColor { slot, .. } => T::SlotColor(slot),
+            Self::WriteSlotDarkColor { slot, .. } => T::SlotDarkColor(slot),
+            Self::WriteSlotAttachment { slot, .. } => T::SlotAttachment(slot),
             Self::WriteMeshDeform {
                 mesh,
                 vertex,
@@ -325,6 +343,53 @@ impl TimelineEdit {
                         )?;
                     }
                 }
+            }
+            TimelineCommand::WriteSlotColor { slot, color } => {
+                use zipzi_core::skeleton::SlotColorChannel as C;
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                for (channel, value) in [C::Red, C::Green, C::Blue, C::Alpha]
+                    .into_iter()
+                    .zip(*color)
+                {
+                    curves.push(MotionCurveEdit::WriteSlotColorKey {
+                        slot: slot.clone(),
+                        channel,
+                        track_id: uuid::Uuid::new_v4().to_string(),
+                        key_id: uuid::Uuid::new_v4().to_string(),
+                        time,
+                        value: Some(value),
+                    });
+                }
+            }
+            TimelineCommand::WriteSlotDarkColor { slot, color } => {
+                use zipzi_core::skeleton::SlotColorChannel as C;
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                for (channel, value) in [C::DarkRed, C::DarkGreen, C::DarkBlue]
+                    .into_iter()
+                    .zip(*color)
+                {
+                    curves.push(MotionCurveEdit::WriteSlotColorKey {
+                        slot: slot.clone(),
+                        channel,
+                        track_id: uuid::Uuid::new_v4().to_string(),
+                        key_id: uuid::Uuid::new_v4().to_string(),
+                        time,
+                        value: Some(value),
+                    });
+                }
+            }
+            TimelineCommand::WriteSlotAttachment {
+                slot,
+                placeholder_id,
+            } => {
+                let time = timeline_time(self.local_time, projection.fps, snap)?;
+                curves.push(MotionCurveEdit::WriteSlotAttachment {
+                    slot: slot.clone(),
+                    placeholder_id: placeholder_id.clone(),
+                    time,
+                    track_id: None,
+                    key_id: None,
+                });
             }
             TimelineCommand::WriteMeshDeform { .. } => {
                 curves.push(self.prepare_mesh_deform(command, snap)?);
@@ -1317,6 +1382,9 @@ impl Editor {
                 TimelineCommand::WriteValue { .. }
                     | TimelineCommand::WriteSelection(_)
                     | TimelineCommand::WriteBoneTranslation { .. }
+                    | TimelineCommand::WriteSlotColor { .. }
+                    | TimelineCommand::WriteSlotDarkColor { .. }
+                    | TimelineCommand::WriteSlotAttachment { .. }
                     | TimelineCommand::InsertKey { .. }
                     | TimelineCommand::WriteMeshDeform { .. }
             );

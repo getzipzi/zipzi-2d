@@ -64,6 +64,16 @@ fn color(values: [f32; 4], id: &str) -> Result<String, Status> {
     }
     Ok(hex)
 }
+fn color_rgb(values: [f32; 3], id: &str) -> Result<String, Status> {
+    let mut hex = String::new();
+    for v in values {
+        if !(0.0..=1.0).contains(&v) {
+            return Err(problem(id, "RGB outside the Spine color range"));
+        }
+        hex.push_str(&format!("{:02x}", (v * 255.).round() as u8));
+    }
+    Ok(hex)
+}
 fn blend(mesh: &zipzi_core::Mesh) -> Option<&'static str> {
     Some(match (mesh.blend_mode, mesh.raw_blend_mode) {
         (_, Some(crate::SCREEN_BLEND)) => "screen",
@@ -270,6 +280,21 @@ fn encode(
         layouts,
     };
     map.setup = map.order(None)?;
+    let dark_animated_slots: HashSet<&str> = doc
+        .motion_order()
+        .iter()
+        .filter_map(|id| doc.motion(id)?.skeletal.as_ref())
+        .flat_map(|s| &s.channels.scalars)
+        .filter(|t| {
+            matches!(
+                t.channel,
+                zipzi_core::skeleton::Channel::SlotDarkRed
+                    | zipzi_core::skeleton::Channel::SlotDarkGreen
+                    | zipzi_core::skeleton::Channel::SlotDarkBlue
+            )
+        })
+        .map(|t| t.target.as_str())
+        .collect();
     let mut slot_defs = HashMap::new();
     for s in &rig.slots {
         check()?;
@@ -281,6 +306,12 @@ fn encode(
             .next()
             .unwrap_or("normal");
         let mut v = json!({"name":s.name,"bone":doc.bone(&s.bone_id).unwrap().name,"color":color(s.color,&s.id)?,"blend":mode});
+        if let Some(dark) = s
+            .dark_color
+            .or_else(|| dark_animated_slots.contains(s.id.as_str()).then_some([0.; 3]))
+        {
+            v["dark"] = json!(color_rgb(dark, &s.id)?);
+        }
         if let Some(id) = &s.setup_placeholder_id {
             v["attachment"] = json!(placeholder(s, id));
         }

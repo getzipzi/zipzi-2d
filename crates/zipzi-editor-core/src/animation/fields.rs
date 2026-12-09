@@ -193,6 +193,104 @@ impl Editor {
             .ok()
     }
 
+    pub fn motion_slot_color(&self, slot_id: &str) -> Option<[f32; 4]> {
+        let model = self.document()?.skeletal_document();
+        let slot = model.slot(slot_id)?;
+        let mut color = slot.color;
+        let Some((clip, time)) = self.active_slot_motion_sample(&model) else {
+            return Some(color);
+        };
+        if let Some(skeletal) = &clip.skeletal {
+            for track in &skeletal.channels.scalars {
+                if track.target != slot_id || time < track.curve.initial.time {
+                    continue;
+                }
+                let index = match track.channel {
+                    zipzi_core::skeleton::Channel::SlotRed => 0,
+                    zipzi_core::skeleton::Channel::SlotGreen => 1,
+                    zipzi_core::skeleton::Channel::SlotBlue => 2,
+                    zipzi_core::skeleton::Channel::SlotAlpha => 3,
+                    _ => continue,
+                };
+                color[index] = zipzi_animation::skeletal::sample_scalar_curve(
+                    &track.curve,
+                    time,
+                    track.curve.initial.value,
+                )
+                .clamp(0., 1.);
+            }
+        }
+        Some(color)
+    }
+
+    pub fn motion_slot_dark_color(&self, slot_id: &str) -> Option<[f32; 3]> {
+        let model = self.document()?.skeletal_document();
+        let slot = model.slot(slot_id)?;
+        let mut dark = slot.dark_color.unwrap_or([0.; 3]);
+        let Some((clip, time)) = self.active_slot_motion_sample(&model) else {
+            return Some(dark);
+        };
+        if let Some(skeletal) = &clip.skeletal {
+            for track in &skeletal.channels.scalars {
+                if track.target != slot_id || time < track.curve.initial.time {
+                    continue;
+                }
+                let index = match track.channel {
+                    zipzi_core::skeleton::Channel::SlotDarkRed => 0,
+                    zipzi_core::skeleton::Channel::SlotDarkGreen => 1,
+                    zipzi_core::skeleton::Channel::SlotDarkBlue => 2,
+                    _ => continue,
+                };
+                dark[index] = zipzi_animation::skeletal::sample_scalar_curve(
+                    &track.curve,
+                    time,
+                    track.curve.initial.value,
+                )
+                .clamp(0., 1.);
+            }
+        }
+        Some(dark)
+    }
+
+    pub fn motion_slot_placeholder(&self, slot_id: &str) -> Option<Option<String>> {
+        let model = self.document()?.skeletal_document();
+        let slot = model.slot(slot_id)?;
+        let Some((clip, time)) = self.active_slot_motion_sample(&model) else {
+            return Some(slot.setup_placeholder_id.clone());
+        };
+        if let Some(skeletal) = &clip.skeletal {
+            for track in &skeletal.channels.attachments {
+                if track.slot == slot_id {
+                    if let Some(key) = track.key_at(time) {
+                        return Some(key.placeholder_id.clone());
+                    }
+                }
+            }
+        }
+        Some(slot.setup_placeholder_id.clone())
+    }
+
+    fn active_slot_motion_sample<'a>(
+        &'a self,
+        model: &'a zipzi_core::state::DocumentState,
+    ) -> Option<(&'a zipzi_core::document::MotionClip, f32)> {
+        let a = self.animation()?;
+        let clip_id = a.motion.as_ref()?.clip_id.as_str();
+        let clip = self
+            .timeline_edit()
+            .filter(|e| e.candidate.id == clip_id)
+            .map(|e| &e.candidate)
+            .or_else(|| model.motion(clip_id))?;
+        let time = if !self.motion_head_editable() {
+            self.presented_motion_sample()
+                .map(|(_, frame)| frame.time)
+                .unwrap_or(a.edit_time)
+        } else {
+            a.edit_time
+        };
+        Some((clip, time))
+    }
+
     pub fn selection_field_command(
         &self,
         id: &TimelineChannelId,

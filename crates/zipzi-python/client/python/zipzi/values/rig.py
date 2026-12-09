@@ -434,6 +434,18 @@ class RigEditSetSlotColor(RigEdit):
     color: tuple[float, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class RigEditSetSlotDarkColor(RigEdit):
+    """Set or clear the dark tint applied by a slot in the setup pose (Spine Tint Black).
+
+    Fields:
+    slot: ID of the slot to edit.
+    color: Red, green and blue dark tint multipliers, or absent to disable dark tinting.
+    """
+    _variant = 'set_slot_dark_color'
+    slot: str
+    color: tuple[float, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditSetSlotDrawOrder(RigEdit):
     """Set the same numeric priority used by independent Meshes in this drawing group.
 
@@ -761,6 +773,7 @@ class Slot(Value):
     placeholders: Named choices addressable by setup, motion and skin mappings.
     setup_placeholder_id: Placeholder selected in the setup pose. An absent ID leaves the slot empty in setup.
     color: Setup tint as red, green, blue and alpha multipliers.
+    dark_color: Optional setup dark tint (RGB) for Spine two-color tinting.
     """
     _type = 'Slot'
     members: tuple[SlotMember, ...] = field(default_factory=lambda: _default(Slot, 'members'))
@@ -772,6 +785,7 @@ class Slot(Value):
     placeholders: tuple[Placeholder, ...]
     setup_placeholder_id: str | None = None
     color: tuple[float, ...]
+    dark_color: tuple[float, ...] | None = None
 
 class SlotMember(Value):
     """Slot-owned candidates. Mesh members reference an existing drawable directly.
@@ -853,13 +867,14 @@ __all__ = [
     'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
     'PathRotation', 'PathSpacing', 'PhysicsConfig', 'Placeholder',
     'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
-    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDrawOrder',
-    'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin', 'RigEditSetDefaultSkin',
-    'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation', 'RigEditSetSetupSkins',
-    'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape', 'RigEditSetSkinMapping',
-    'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot', 'RigEditCreateConstraint',
-    'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode', 'SequenceFrame',
-    'Skin', 'SkinEntry', 'SkinMappingTarget', 'SkinMappingTargetControl',
-    'SkinMappingTargetMesh', 'SkinRecord', 'Slot', 'SlotMember',
-    'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping', 'TransformProperty',
+    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDarkColor',
+    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
+    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
+    'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape',
+    'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
+    'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode',
+    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
+    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
+    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
+    'TransformProperty',
 ]

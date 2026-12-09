@@ -84,6 +84,60 @@ pub enum Channel {
     SlotGreen,
     SlotBlue,
     SlotAlpha,
+    SlotDarkRed,
+    SlotDarkGreen,
+    SlotDarkBlue,
+}
+
+/// Color or dark-tint channel written on a Slot.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub enum SlotColorChannel {
+    Red,
+    Green,
+    Blue,
+    Alpha,
+    DarkRed,
+    DarkGreen,
+    DarkBlue,
+}
+
+impl SlotColorChannel {
+    pub fn into_channel(self) -> Channel {
+        match self {
+            Self::Red => Channel::SlotRed,
+            Self::Green => Channel::SlotGreen,
+            Self::Blue => Channel::SlotBlue,
+            Self::Alpha => Channel::SlotAlpha,
+            Self::DarkRed => Channel::SlotDarkRed,
+            Self::DarkGreen => Channel::SlotDarkGreen,
+            Self::DarkBlue => Channel::SlotDarkBlue,
+        }
+    }
+
+    pub fn setup_value(self, slot: &super::Slot) -> f32 {
+        match self {
+            Self::Red => slot.color[0],
+            Self::Green => slot.color[1],
+            Self::Blue => slot.color[2],
+            Self::Alpha => slot.color[3],
+            Self::DarkRed => slot.dark_color.map_or(0., |c| c[0]),
+            Self::DarkGreen => slot.dark_color.map_or(0., |c| c[1]),
+            Self::DarkBlue => slot.dark_color.map_or(0., |c| c[2]),
+        }
+    }
 }
 
 #[derive(

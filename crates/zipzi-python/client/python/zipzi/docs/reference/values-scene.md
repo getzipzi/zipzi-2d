@@ -803,6 +803,7 @@ These names are also available from this module.
 - <a id="zipzi-values-rigeditsetskinactivation"></a>[RigEditSetSkinActivation](values-rig.md#zipzi-values-rigeditsetskinactivation)
 - <a id="zipzi-values-rigeditsetskinmapping"></a>[RigEditSetSkinMapping](values-rig.md#zipzi-values-rigeditsetskinmapping)
 - <a id="zipzi-values-rigeditsetslotcolor"></a>[RigEditSetSlotColor](values-rig.md#zipzi-values-rigeditsetslotcolor)
+- <a id="zipzi-values-rigeditsetslotdarkcolor"></a>[RigEditSetSlotDarkColor](values-rig.md#zipzi-values-rigeditsetslotdarkcolor)
 - <a id="zipzi-values-rigeditsetslotdraworder"></a>[RigEditSetSlotDrawOrder](values-rig.md#zipzi-values-rigeditsetslotdraworder)
 - <a id="zipzi-values-rigeditsetslotorder"></a>[RigEditSetSlotOrder](values-rig.md#zipzi-values-rigeditsetslotorder)
 - <a id="zipzi-values-rigeditsetslotplaceholder"></a>[RigEditSetSlotPlaceholder](values-rig.md#zipzi-values-rigeditsetslotplaceholder)

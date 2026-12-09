@@ -138,6 +138,15 @@ impl Harness {
         sync: bool,
         label: &str,
     ) -> WgpuRenderStats {
+        self.render_rgba(frame, view, sync, label).0
+    }
+    fn render_rgba(
+        &mut self,
+        frame: &DrawableFrame,
+        view: ViewportConfig,
+        sync: bool,
+        label: &str,
+    ) -> (WgpuRenderStats, Vec<u8>) {
         let mut wc = WgpuTextureCatalog::new(
             self.wt
                 .iter()
@@ -219,7 +228,7 @@ impl Harness {
             .sum::<u64>() as f64
             / actual.len() as f64;
         assert!(max <= 3 && mean < 0.4, "{label}: max={max} mean={mean}");
-        stats
+        (stats, actual)
     }
 }
 #[test]
@@ -330,4 +339,89 @@ fn winding_and_mask_sources_follow_metal_under_reflection() {
     mesh.render_order = 1;
     frame.drawables.push(mesh);
     h.render(&frame, view(1., 0.), true, "culled mask source");
+}
+#[test]
+fn two_color_dark_tint_matches_formula_and_metal_across_blends() {
+    use zipzi_core::BlendMode;
+
+    let mut h = Harness::new();
+    // Texture "1" is 2x1 straight RGBA8: left=(255,70,30,180), right=(40,80,240,255).
+    // Sample well inside each half (x=16 -> u=0.125 left texel, x=112 -> u=0.875 right texel).
+    let mut tinted = quad("tinted", "1", [0., 0., 128., 128.]);
+    tinted.multiply_color = [0.8, 0.4, 0.6, 1.0];
+    tinted.dark_color = [0.5, 0.9, 0.2];
+    tinted.opacity = 0.75;
+    let frame = DrawableFrame {
+        drawables: vec![tinted.clone()],
+        ..Default::default()
+    };
+    let (_, pixels) = h.render_rgba(&frame, view(1., 0.), true, "dark tint normal");
+    let at = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 128 + x) * 4;
+        [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+    };
+    let expected_premul = |tex: [u8; 4]| -> [u8; 4] {
+        let a = tex[3] as f32 / 255.0;
+        let s = [
+            tex[0] as f32 / 255.0 * a,
+            tex[1] as f32 / 255.0 * a,
+            tex[2] as f32 / 255.0 * a,
+        ];
+        let out_a = (a * tinted.opacity * 255.0).round() as u8;
+        let out_rgb = [0, 1, 2].map(|c| {
+            let rgb = s[c] * tinted.multiply_color[c] + (a - s[c]) * tinted.dark_color[c];
+            (rgb * tinted.opacity * 255.0).clamp(0.0, 255.0).round() as u8
+        });
+        [out_rgb[0], out_rgb[1], out_rgb[2], out_a]
+    };
+    for (x, tex, label) in [
+        (16, [255, 70, 30, 180], "semi-transparent left texel"),
+        (112, [40, 80, 240, 255], "opaque right texel"),
+    ] {
+        let got = at(x, 64);
+        let want = expected_premul(tex);
+        for c in 0..4 {
+            assert!(
+                got[c].abs_diff(want[c]) <= 2,
+                "{label} ch {c}: got={got:?} want={want:?}"
+            );
+        }
+    }
+
+    // Verify Additive, Multiplicative, Spine Screen (raw 10), and dark+screen composition over a base.
+    let mut base = quad("base", "0", [0., 0., 128., 128.]);
+    base.render_order = 0;
+    tinted.render_order = 1;
+    let mut composed = DrawableFrame {
+        drawables: vec![base, tinted],
+        ..Default::default()
+    };
+    for (blend, raw, screen, label) in [
+        (BlendMode::Normal, None, [0., 0., 0., 1.], "dark normal over base"),
+        (BlendMode::Additive, None, [0., 0., 0., 1.], "dark additive over base"),
+        (
+            BlendMode::Multiplicative,
+            None,
+            [0., 0., 0., 1.],
+            "dark multiplicative over base",
+        ),
+        (BlendMode::Normal, Some(10), [0., 0., 0., 1.], "dark spine screen blend"),
+        (
+            BlendMode::Normal,
+            None,
+            [0.15, 0.25, 0.1, 1.0],
+            "dark + cubism screen color",
+        ),
+        (
+            BlendMode::Normal,
+            Some(10),
+            [0.15, 0.25, 0.1, 1.0],
+            "dark + screen color in extended blend",
+        ),
+    ] {
+        composed.drawables[1].blend_mode = blend;
+        composed.drawables[1].raw_blend_mode = raw;
+        composed.drawables[1].screen_color = screen;
+        h.render(&composed, view(1., 0.), true, label);
+    }
 }

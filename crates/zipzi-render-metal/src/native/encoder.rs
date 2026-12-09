@@ -316,6 +316,12 @@ impl FrameEncoder<'_, '_> {
             drawable.screen_color,
             drawable.opacity,
         );
+        uniform.dark_color = [
+            drawable.dark_color[0],
+            drawable.dark_color[1],
+            drawable.dark_color[2],
+            0.0,
+        ];
         uniform.view(if target_id == TargetId::MAIN {
             self.viewport.transform
         } else {

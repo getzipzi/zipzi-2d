@@ -331,6 +331,7 @@ fn moving_a_chain_migrates_its_slot_mesh_and_dissolve_is_atomic(
         bone_id: branch.clone(),
         draw_order: 7,
         color: [1.; 4],
+        dark_color: None,
         placeholders: vec![],
         setup_placeholder_id: None,
         legacy_attachment_ties: false,

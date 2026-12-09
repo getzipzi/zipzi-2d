@@ -199,9 +199,13 @@ impl<'a> MotionTrackView<'a> {
             Self::Scalar(track) => visit(match track.channel {
                 Channel::Bone(_) => Bone(&track.target),
                 Channel::Constraint(_) => Constraint(&track.target),
-                Channel::SlotRed | Channel::SlotGreen | Channel::SlotBlue | Channel::SlotAlpha => {
-                    Slot(&track.target)
-                }
+                Channel::SlotRed
+                | Channel::SlotGreen
+                | Channel::SlotBlue
+                | Channel::SlotAlpha
+                | Channel::SlotDarkRed
+                | Channel::SlotDarkGreen
+                | Channel::SlotDarkBlue => Slot(&track.target),
             }),
             Self::Attachment(track) => visit(Slot(&track.slot)),
             Self::DrawOrder(track) => track.draw_order_targets().for_each(visit),

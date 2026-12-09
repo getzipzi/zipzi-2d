@@ -7,6 +7,7 @@ cbuffer DrawConstants : register(b0) {
     float4 mask_y;
     float4 options; // opacity, masked, inverted, legacy blend mode
     float4 modes; // group composite, raw color mode, raw alpha mode
+    float4 dark_color;
 };
 
 Texture2D source_texture : register(t0);
@@ -45,7 +46,7 @@ float mask_alpha(RasterVertex vertex) {
 
 float4 ps_draw(RasterVertex vertex) : SV_Target {
     float4 source = source_texture.Sample(source_sampler, vertex.uv);
-    float3 multiplied = source.rgb * multiply_color.rgb;
+    float3 multiplied = source.rgb * multiply_color.rgb + dark_color.rgb * (source.a - source.rgb);
     float3 base = modes.x != 0.0 ? source.rgb : multiplied;
     float3 rgb = multiplied + screen_color.rgb * (source.a - base);
     float factor = options.x * mask_alpha(vertex);
@@ -168,7 +169,7 @@ float4 ps_extended_draw(RasterVertex vertex) : SV_Target {
         source = to_straight(float4(rgb, sampled.a) * factor);
     } else {
         source = to_straight(sampled);
-        source.rgb *= multiply_color.rgb;
+        source.rgb = source.rgb * multiply_color.rgb + dark_color.rgb * (1.0 - source.rgb);
         source.rgb += screen_color.rgb - source.rgb * screen_color.rgb;
         source.a *= factor;
     }

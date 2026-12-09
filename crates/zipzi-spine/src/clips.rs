@@ -465,9 +465,13 @@ pub fn import_animation_with_region_visitor(
             for (kind, keys) in timelines {
                 let path = format!("{path}.slots.{}.{kind}", slot.name);
                 if kind != "attachment" {
-                    tracks
-                        .scalars
-                        .extend(color_tracks(&path, &kind, &slot.id, keys)?);
+                    tracks.scalars.extend(color_tracks(
+                        &path,
+                        &kind,
+                        &slot.id,
+                        slot.dark_color.is_some(),
+                        keys,
+                    )?);
                     continue;
                 }
                 let mut timeline = Vec::with_capacity(keys.len());
@@ -684,52 +688,63 @@ fn color_tracks(
     path: &str,
     kind: &str,
     id: &str,
+    slot_has_dark: bool,
     keys: Vec<serde_json::Value>,
 ) -> Result<Vec<ScalarTrack>, Status> {
-    let all = [
+    const RGBA: [Channel; 4] = [
         Channel::SlotRed,
         Channel::SlotGreen,
         Channel::SlotBlue,
         Channel::SlotAlpha,
     ];
-    let channels = match kind {
-        "rgba" | "rgba2" => &all[..],
-        "rgb" | "rgb2" => &all[..3],
-        "alpha" => &all[3..],
+    const RGBA2: [Channel; 7] = [
+        Channel::SlotRed,
+        Channel::SlotGreen,
+        Channel::SlotBlue,
+        Channel::SlotAlpha,
+        Channel::SlotDarkRed,
+        Channel::SlotDarkGreen,
+        Channel::SlotDarkBlue,
+    ];
+    const RGB2: [Channel; 6] = [
+        Channel::SlotRed,
+        Channel::SlotGreen,
+        Channel::SlotBlue,
+        Channel::SlotDarkRed,
+        Channel::SlotDarkGreen,
+        Channel::SlotDarkBlue,
+    ];
+    let (channels, light_axes): (&[Channel], usize) = match kind {
+        "rgba" => (&RGBA[..], 4),
+        "rgb" => (&RGBA[..3], 3),
+        "alpha" => (&RGBA[3..], 1),
+        "rgba2" => (&RGBA2[..], 4),
+        "rgb2" => (&RGB2[..], 3),
         _ => return Err(unsupported(path)),
     };
-    let mut keys = keys
+    let two_color = matches!(kind, "rgb2" | "rgba2");
+    let keys = keys
         .into_iter()
         .map(serde_json::from_value::<ColorKey>)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| invalid(path, &e.to_string()))?;
-    if matches!(kind, "rgb2" | "rgba2") {
-        for key in &mut keys {
-            if key.dark.as_deref() != Some("000000") {
-                return Err(unsupported(&format!("{path}: non-black dark tint")));
-            }
-            if let Some(Curve::Handles(handles)) = &mut key.curve {
-                let light_len = channels.len() * 4;
-                if handles.len() != light_len + 12 {
-                    return Err(invalid(path, "invalid two-color curve length"));
-                }
-                // A Bézier can leave black between two black keys.
-                if handles[light_len..]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|[_, y1, _, y2]| *y1 != 0. || *y2 != 0.)
-                {
-                    return Err(unsupported(&format!(
-                        "{path}: non-black dark tint between keys"
-                    )));
-                }
-                handles.truncate(light_len);
-            }
-            key.color = key.light.take();
-        }
-    }
-    channels
+    let emit_dark = two_color
+        && (slot_has_dark
+            || keys.iter().any(|k| {
+                k.dark.as_deref().is_some_and(|d| d != "000000")
+                    || matches!(&k.curve, Some(Curve::Handles(h)) if h.len() == channels.len() * 4
+                        && h[light_axes * 4..]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|[_, y1, _, y2]| *y1 != 0. || *y2 != 0.))
+            }));
+    let active_channels = if two_color && !emit_dark {
+        &channels[..light_axes]
+    } else {
+        channels
+    };
+    active_channels
         .iter()
         .enumerate()
         .map(|(axis, &channel)| {
@@ -739,14 +754,36 @@ fn color_tracks(
                     let v = if kind == "alpha" {
                         k.value.unwrap_or(0.)
                     } else {
-                        let color = k
-                            .color
-                            .as_deref()
-                            .ok_or_else(|| invalid(path, "missing color"))?;
-                        if !color.is_ascii() || color.len() != 2 * channels.len() {
+                        let (hex, component, expected_len) = if two_color {
+                            if axis < light_axes {
+                                let default = if light_axes == 4 {
+                                    "ffffffff"
+                                } else {
+                                    "ffffff"
+                                };
+                                (
+                                    k.light.as_deref().unwrap_or(default),
+                                    axis,
+                                    2 * light_axes,
+                                )
+                            } else {
+                                (
+                                    k.dark.as_deref().unwrap_or("000000"),
+                                    axis - light_axes,
+                                    6,
+                                )
+                            }
+                        } else {
+                            let color = k
+                                .color
+                                .as_deref()
+                                .ok_or_else(|| invalid(path, "missing color"))?;
+                            (color, axis, 2 * channels.len())
+                        };
+                        if !hex.is_ascii() || hex.len() != expected_len {
                             return Err(invalid(path, "invalid color length"));
                         }
-                        u8::from_str_radix(&color[axis * 2..axis * 2 + 2], 16)
+                        u8::from_str_radix(&hex[component * 2..component * 2 + 2], 16)
                             .map_err(|_| invalid(path, "invalid hex color"))?
                             as f32
                             / 255.

@@ -246,6 +246,19 @@ fn rgba(value: Option<&str>, path: &str) -> Result<[f32; 4], Status> {
     Ok(encoded.to_be_bytes().map(|c| f32::from(c) / 255.))
 }
 
+fn rgb(hex: Option<&str>, path: &str) -> Result<Option<[f32; 3]>, Status> {
+    let Some(hex) = hex else {
+        return Ok(None);
+    };
+    let encoded = (hex.len() == 6)
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+        .ok_or_else(|| invalid(path, "expected RRGGBB dark color"))?;
+    let [_, r, g, b] = encoded.to_be_bytes().map(|c| f32::from(c) / 255.);
+    // Neutral black dark tint is visually identical to no dark tint.
+    Ok(([r, g, b] != [0.; 3]).then_some([r, g, b]))
+}
+
 impl SourceAttachment {
     fn region_geometry(&self, location: &str, region: &ResolvedRegion) -> Result<Geometry, Status> {
         let width = self
@@ -383,12 +396,7 @@ pub(super) fn build_normalized_setup(
         if s.name.is_empty() || slot_indices.insert(s.name.clone(), i).is_some() {
             return Err(invalid(&path, "empty or duplicate slot name"));
         }
-        if s.dark.as_deref().is_some_and(|dark| dark != "000000") {
-            return Err(unsupported(
-                &path,
-                &format!("non-black dark tint on slot {}", s.name),
-            ));
-        }
+        let dark_color = rgb(s.dark.as_deref(), &path)?;
         let blend = match s.blend.as_deref().unwrap_or("normal") {
             "normal" => (BlendMode::Normal, None),
             "additive" => (BlendMode::Additive, None),
@@ -406,6 +414,7 @@ pub(super) fn build_normalized_setup(
             placeholders: vec![],
             setup_placeholder_id: None,
             color: rgba(s.color.as_deref(), &path)?,
+            dark_color,
         };
         let mut names = HashMap::new();
         if let Some(key) = s.attachment {

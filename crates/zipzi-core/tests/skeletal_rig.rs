@@ -171,6 +171,7 @@ fn slot(n: u32, key: Option<u32>) -> Slot {
             .collect(),
         setup_placeholder_id: key.map(id),
         color: [1., 0.5, 1., 0.75],
+        dark_color: None,
     }
 }
 fn mesh_member(mesh: u32) -> SlotMember {

@@ -81,7 +81,10 @@ pub fn motion_blockers(clip: &MotionClip) -> Vec<Blocker<'_>> {
                     Channel::SlotRed
                     | Channel::SlotGreen
                     | Channel::SlotBlue
-                    | Channel::SlotAlpha => "slot color",
+                    | Channel::SlotAlpha
+                    | Channel::SlotDarkRed
+                    | Channel::SlotDarkGreen
+                    | Channel::SlotDarkBlue => "slot color",
                 },
                 t.target.clone(),
             ),

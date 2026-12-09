@@ -53,6 +53,9 @@ pub struct Drawable {
     pub multiply_color: [f32; 4],
     /// Evaluated RGBA screen factors, channel order R, G, B, A.
     pub screen_color: [f32; 4],
+    /// Evaluated RGB dark tint for Spine two-color tinting, channel order R, G, B.
+    #[serde(default, skip_serializing_if = "is_zero_rgb")]
+    pub dark_color: [f32; 3],
     /// Compositing mode used when drawing this object.
     pub blend_mode: BlendMode,
     /// Whether this object participates in evaluation; editor hiding is a separate state.
@@ -86,6 +89,7 @@ impl Default for Drawable {
             opacity: 1.0,
             multiply_color: [1.0, 1.0, 1.0, 1.0],
             screen_color: [0.0, 0.0, 0.0, 1.0],
+            dark_color: [0.0, 0.0, 0.0],
             blend_mode: BlendMode::Normal,
             enabled: true,
             visible: true,
@@ -283,6 +287,10 @@ pub struct EvaluatedDeformer {
 
 fn renderable_default() -> bool {
     true
+}
+
+fn is_zero_rgb(color: &[f32; 3]) -> bool {
+    *color == [0.0; 3]
 }
 
 impl Default for OffscreenFrame {

@@ -102,6 +102,7 @@ fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
         legacy_attachment_ties: false,
         members: Default::default(),
         color: [1.; 4],
+        dark_color: None,
         placeholders: vec![Placeholder {
             id: id(7),
             name: "Image".into(),

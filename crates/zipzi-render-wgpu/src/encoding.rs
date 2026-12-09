@@ -589,6 +589,7 @@ impl FrameEncoder<'_, '_> {
                         d.screen_color,
                         d.opacity,
                     );
+                    u.dark_color = [d.dark_color[0], d.dark_color[1], d.dark_color[2], 0.0];
                     if let Some(mask) = self.masks.get(&d.id) {
                         u.mask(mask, Affine2::IDENTITY, d.inverted_mask);
                     }

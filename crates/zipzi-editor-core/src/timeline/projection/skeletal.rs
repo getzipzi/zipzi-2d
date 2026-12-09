@@ -489,5 +489,8 @@ fn skeletal_channel_label(channel: zipzi_core::skeleton::Channel) -> String {
         Channel::SlotGreen => "Green".into(),
         Channel::SlotBlue => "Blue".into(),
         Channel::SlotAlpha => "Opacity".into(),
+        Channel::SlotDarkRed => "Dark Red".into(),
+        Channel::SlotDarkGreen => "Dark Green".into(),
+        Channel::SlotDarkBlue => "Dark Blue".into(),
     }
 }

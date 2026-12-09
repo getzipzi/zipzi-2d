@@ -288,6 +288,16 @@ pub enum MotionCurveEdit {
         track_id: Option<String>,
         key_id: Option<String>,
     },
+    /// Insert or update one absolute Slot color or dark-tint channel at clip-local seconds.
+    WriteSlotColorKey {
+        slot: String,
+        channel: crate::skeleton::SlotColorChannel,
+        track_id: String,
+        key_id: String,
+        time: f32,
+        /// Value in 0..=1. Omit to sample the existing curve or setup value.
+        value: Option<f32>,
+    },
     /// Write the XY contribution of a vertex in an ordinary Mesh. A key already
     /// at this time retains its identity and its offsets for other vertices.
     WriteMeshDeformKey {

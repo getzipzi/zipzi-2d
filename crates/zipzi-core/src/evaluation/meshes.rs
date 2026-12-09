@@ -34,6 +34,7 @@ pub(super) fn evaluate(
         d.masks.clone_from(&mesh.masks);
         d.multiply_color[3] = 1.0;
         d.screen_color[3] = 1.0;
+        d.dark_color = [0.0; 3];
         d.positions.clear();
         d.uvs = layout.geometry[mesh_index].uvs.clone();
         d.indices = layout.geometry[mesh_index].indices.clone();
