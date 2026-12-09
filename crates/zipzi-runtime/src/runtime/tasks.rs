@@ -647,29 +647,7 @@ impl Runtime {
         let ExportCapture {
             snapshot, source, ..
         } = capture;
-        if path.file_name().is_none() {
-            return Err(error("INVALID_DESTINATION", "Export name is missing"));
-        }
-        let path = self
-            .project_io
-            .normalize_path(path)
-            .map_err(|e| error("INVALID_DESTINATION", &e.message))?;
-        // Directory exports must not contain any resident project or overlap
-        // another pending output (including another client's save/export).
-        if self
-            .paths
-            .keys()
-            .chain(self.reservations.keys())
-            .any(|p| p.starts_with(&path) || path.starts_with(p))
-        {
-            return Err(error(
-                "PROJECT_BUSY",
-                "Export overlaps a resident project or pending output",
-            ));
-        }
-        if !path.parent().is_some_and(Path::is_dir) {
-            return Err(error("INVALID_DESTINATION", "Export parent is missing"));
-        }
+        let path = self.export_destination(path)?;
         const EXPORT_WORKSPACE: usize = 256 << 20;
         let leases = self.admit_job(TaskBudget {
             workspace_bytes: EXPORT_WORKSPACE,

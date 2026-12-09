@@ -107,45 +107,16 @@ impl Runtime {
         overwrite: bool,
     ) -> Result<JobId> {
         self.session(client, source.session())?;
-        let name = destination
-            .file_name()
-            .ok_or_else(|| error("INVALID_DESTINATION", "Output name is missing"))?;
-        let parent = destination
-            .parent()
-            .ok_or_else(|| error("INVALID_DESTINATION", "Output parent is missing"))?;
-        // Resolve the parent only. Check the final entry itself, including symlinks.
-        let parent = self
-            .project_io
-            .normalize_path(parent)
-            .map_err(|e| error("INVALID_DESTINATION", &e.message))?;
-        let path = parent.join(name);
-        if !parent.is_dir() {
-            return Err(error("INVALID_DESTINATION", "Output parent must exist"));
+        let path = self.export_destination(destination)?;
+        let exists = path
+            .try_exists()
+            .map_err(|e| error("INVALID_DESTINATION", &e.to_string()))?;
+        if exists && !overwrite {
+            return Err(error("DESTINATION_EXISTS", "Output already exists"));
         }
-        if self
-            .paths
-            .keys()
-            .chain(self.reservations.keys())
-            .any(|p| overlaps(p, &path))
-            || self
-                .sessions
-                .values()
-                .flat_map(|session| &session.protected_paths)
-                .any(|p| overlaps(p, &path))
-        {
-            return Err(error(
-                "PROJECT_BUSY",
-                "Output overlaps a source project or pending job",
-            ));
-        }
-        if let Ok(info) = std::fs::symlink_metadata(&path) {
-            if info.file_type().is_symlink() {
-                return Err(error("INVALID_DESTINATION", "Output is a symlink"));
-            }
-            if !overwrite {
-                return Err(error("DESTINATION_EXISTS", "Output already exists"));
-            }
-        }
+        // A previously absent entry can become a project or another job's
+        // output while the worker renders. Publish new outputs exclusively.
+        let overwrite = exists && overwrite;
         self.request_render(
             client,
             source,
@@ -306,10 +277,6 @@ impl Runtime {
             target,
         ))
     }
-}
-
-fn overlaps(left: &Path, right: &Path) -> bool {
-    left.starts_with(right) || right.starts_with(left)
 }
 
 fn issue(plan: &mut RenderPlan, code: &str, message: impl Into<String>, blocking: bool) {
@@ -495,6 +462,7 @@ impl RenderJob {
         snapshot: &SourcedSnapshot,
         workspace: &zipzi_project::TransferReservation,
         observer: &mut zipzi_observe::Observer,
+        evaluator: &mut scene::Evaluator<'_>,
         cancel: &Cancellation,
     ) -> Result<(
         zipzi_observe::RenderRequest,
@@ -508,7 +476,7 @@ impl RenderJob {
                 source: self.plan.source,
                 content: self.plan.content,
                 clip: clip.clone(),
-                start: self.plan.time.start_seconds,
+                start: self.schedule.bounds_cache_origin(),
                 fps: self.plan.time.fps,
                 frame_count: self.plan.time.frame_count,
                 textures: self.settings.textures.clone(),
@@ -541,8 +509,7 @@ impl RenderJob {
         );
         self.reserve_frame_workspace(&probe, workspace)?;
         let textures = self.textures(snapshot, cancel)?;
-        let player = scene::Evaluator::new(snapshot, &self.plan.scene)?;
-        let bounds = scene::content_bounds(player, &self.schedule, observer, &textures, cancel)?;
+        let bounds = scene::content_bounds(evaluator, &self.schedule, observer, &textures, cancel)?;
         cancel.check()?;
         if let Some(key) = key {
             *self.clip_bounds.lock().unwrap() = Some((key, bounds));
@@ -553,19 +520,21 @@ impl RenderJob {
         ))
     }
 
-    fn prepare(
+    fn prepare<'s>(
         &mut self,
-        snapshot: &SourcedSnapshot,
+        snapshot: &'s SourcedSnapshot,
         workspace: &zipzi_project::TransferReservation,
         cancel: &Cancellation,
-    ) -> Result<Prepared> {
+    ) -> Result<Prepared<'s>> {
         use zipzi_observe::{Observer, ObserverConfig};
+        let mut evaluator = scene::Evaluator::new(snapshot, &self.plan.scene)?;
         let mut observer = Observer::for_export(ObserverConfig {
             width: 1,
             height: 1,
         })
         .map_err(tasks::observation_error)?;
-        let (request, textures) = self.resolve_view(snapshot, workspace, &mut observer, cancel)?;
+        let (request, textures) =
+            self.resolve_view(snapshot, workspace, &mut observer, &mut evaluator, cancel)?;
         self.record_view(&request)?;
         self.reserve_frame_workspace(&request, workspace)
             .map_err(|e| {
@@ -585,7 +554,6 @@ impl RenderJob {
             .ok_or_else(|| error("RESOURCE_LIMIT", "Sequence size overflow"))?;
         cancel.check()?;
         if observer.needs_tiles(request.width, request.height) {
-            let mut evaluator = scene::Evaluator::new(snapshot, &self.plan.scene)?;
             for frame in 0..self.plan.time.frame_count {
                 let pose = evaluator.capture(self.schedule.sample_seconds(frame), cancel)?;
                 observer
@@ -650,6 +618,7 @@ impl RenderJob {
             }
         }
         Ok(Prepared {
+            evaluator,
             request,
             observer,
             textures,
@@ -695,13 +664,14 @@ impl RenderJob {
         cancel: &Cancellation,
     ) -> Result<Output> {
         use zipzi_observe::{Observer, ObserverConfig};
+        let mut evaluator = scene::Evaluator::new(snapshot, &self.plan.scene)?;
         let mut observer = Observer::for_export(ObserverConfig {
             width: 1,
             height: 1,
         })
         .map_err(tasks::observation_error)?;
         let (mut request, textures) =
-            self.resolve_view(snapshot, workspace, &mut observer, cancel)?;
+            self.resolve_view(snapshot, workspace, &mut observer, &mut evaluator, cancel)?;
         let region = match view {
             RenderPreviewView::Fit { width, height } => {
                 if width == 0 || height == 0 {
@@ -743,8 +713,7 @@ impl RenderJob {
             Some(textures) => textures,
             None => self.textures(snapshot, cancel)?,
         };
-        let mut player = scene::Evaluator::new(snapshot, &self.plan.scene)?;
-        let pose = player.capture(self.schedule.sample_seconds(frame), cancel)?;
+        let pose = evaluator.capture(self.schedule.sample_seconds(frame), cancel)?;
         let rgba = observer
             .render_scene(&pose, &textures, &request, &cancel.conversion_control())
             .map_err(tasks::observation_error)?;
@@ -781,11 +750,12 @@ impl RenderJob {
         snapshot: &SourcedSnapshot,
         destination: Destination,
         Prepared {
+            mut evaluator,
             request,
             mut observer,
             textures,
             movie,
-        }: Prepared,
+        }: Prepared<'_>,
         result_lease: Arc<zipzi_project::TransferReservation>,
         cancel: &Cancellation,
     ) -> Result<Output> {
@@ -806,13 +776,13 @@ impl RenderJob {
             }
         }
         self.report(RenderPhase::Preparing, 0, 0);
-        let mut evaluator = scene::Evaluator::new(snapshot, &self.plan.scene)?;
         let control = cancel.conversion_control();
         let textures = match textures {
             Some(textures) => textures,
             None => self.textures(snapshot, cancel)?,
         };
-        let mut sink = FrameSink::new(&destination.path, &self.plan.output, movie)?;
+        let stage = zipzi_project::StagedExport::new(&destination.path, || cancel.check())?;
+        let mut sink = FrameSink::new(stage, &self.plan.output, movie)?;
         self.report(RenderPhase::Rendering, 0, 0);
         for index in 0..count {
             cancel.check()?;
@@ -861,7 +831,8 @@ impl RenderJob {
 }
 
 #[cfg(feature = "gpu-observation")]
-struct Prepared {
+struct Prepared<'s> {
+    evaluator: scene::Evaluator<'s>,
     request: zipzi_observe::RenderRequest,
     observer: zipzi_observe::Observer,
     textures: Option<zipzi_observe::PreparedObservationTextures>,
@@ -890,15 +861,18 @@ enum RenderStaging {
 
 #[cfg(feature = "gpu-observation")]
 impl FrameSink {
-    fn new(destination: &Path, output: &RenderOutput, spec: Option<movie::Spec>) -> Result<Self> {
+    fn new(
+        stage: zipzi_project::StagedExport,
+        output: &RenderOutput,
+        spec: Option<movie::Spec>,
+    ) -> Result<Self> {
         match output {
             RenderOutput::Frames { background } => Ok(Self::Png {
-                sequence: frames::Sequence::new(destination)?,
+                sequence: frames::Sequence::new(stage)?,
                 background: *background,
             }),
             RenderOutput::Movie { .. } => {
                 let spec = spec.expect("admitted movie configuration");
-                let stage = zipzi_project::StagedExport::new(destination)?;
                 let writer = movie::Writer::new(&stage.payload(), spec)?;
                 let pixels = pixels::MoviePixels::new(spec)?;
                 Ok(Self::Movie {

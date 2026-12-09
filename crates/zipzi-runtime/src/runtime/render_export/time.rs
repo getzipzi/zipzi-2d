@@ -6,6 +6,50 @@ use zipzi_core::document::MotionClip;
 pub(super) struct Schedule {
     pub time: RenderTime,
     pub issues: Vec<RenderIssue>,
+    #[cfg_attr(not(any(feature = "gpu-observation", test)), allow(dead_code))]
+    cycle: Option<ClipCycle>,
+}
+
+// Keep the cycle in author-frame units until a pose is requested. Converting
+// the absolute timestamp to f32 before wrapping can select the previous tail.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(any(feature = "gpu-observation", test)), allow(dead_code))]
+struct ClipCycle {
+    author_fps: f64,
+    last_frame: f64,
+    start_frame: f64,
+}
+
+impl ClipCycle {
+    fn new(clip: &MotionClip, range: RenderRange) -> Self {
+        let author_fps = f64::from(clip.fps);
+        let duration = f64::from(clip.duration);
+        let last_frame =
+            represented_timeline_frame(duration, clip.fps).unwrap_or(duration * author_fps);
+        let start_frame = match range {
+            RenderRange::AuthorFrames { start, .. } => start as f64,
+            RenderRange::Seconds { start, .. } => start * author_fps,
+            RenderRange::FullClip { .. } => 0.,
+        } % (last_frame + 1.);
+        Self {
+            author_fps,
+            last_frame,
+            start_frame,
+        }
+    }
+
+    fn duration(self, cycles: u32) -> f64 {
+        (self.last_frame + 1.) * f64::from(cycles) / self.author_fps
+    }
+
+    #[cfg(any(feature = "gpu-observation", test))]
+    fn pose_seconds(self, frame: u32, fps: RenderRate) -> f64 {
+        let length = self.last_frame + 1.;
+        let ticks = u64::from(frame) * u64::from(fps.den);
+        let elapsed_frames = ticks as f64 * self.author_fps / f64::from(fps.num);
+        let local = (self.start_frame + elapsed_frames % length) % length;
+        local.min(self.last_frame) / self.author_fps
+    }
 }
 
 fn invalid(message: &str) -> zipzi_sdk::Status {
@@ -20,7 +64,10 @@ impl Schedule {
         exact_loop: bool,
     ) -> Result<Self> {
         let fps = normalized(rate)?;
-        let (start, end, include_last, period) = match range {
+        let cycle = clip
+            .filter(|clip| clip.looping)
+            .map(|clip| ClipCycle::new(clip, range));
+        let (start, end, include_last, author_span) = match range {
             RenderRange::Seconds { start, end } => (start, end, false, None),
             RenderRange::AuthorFrames { start, end } => {
                 let clip = clip.ok_or_else(|| invalid("Author frames require a direct clip"))?;
@@ -32,7 +79,7 @@ impl Schedule {
                     start as f64 / author_fps,
                     end as f64 / author_fps,
                     false,
-                    None,
+                    Some((end - start) as f64 / author_fps),
                 )
             }
             RenderRange::FullClip { cycles } => {
@@ -43,20 +90,14 @@ impl Schedule {
                         "A full clip needs a positive cycle count; one-shot clips use one cycle",
                     ));
                 }
-                let author_fps = f64::from(clip.fps);
-                let stored_duration = f64::from(clip.duration);
-                let frame = represented_timeline_frame(stored_duration, clip.fps);
-                let duration = frame.map_or(stored_duration, |frame| frame / author_fps);
-                if clip.looping {
-                    let period = frame.map_or(duration + 1. / author_fps, |frame| {
-                        (frame + 1.) / author_fps
-                    });
-                    let end = frame.map_or(period * f64::from(cycles), |frame| {
-                        (frame + 1.) * f64::from(cycles) / author_fps
-                    });
-                    (0., end, false, Some((period, clip.fps)))
+                if let Some(cycle) = cycle {
+                    let end = cycle.duration(cycles);
+                    (0., end, false, None)
                 } else {
-                    (0., duration, true, None)
+                    let duration = f64::from(clip.duration);
+                    let end = represented_timeline_frame(duration, clip.fps)
+                        .map_or(duration, |frame| frame / f64::from(clip.fps));
+                    (0., end, true, None)
                 }
             }
         };
@@ -71,13 +112,18 @@ impl Schedule {
                 "Expected a finite, nonnegative source time range representable by the evaluator",
             ));
         }
-        let covered = first_frame_at_or_after(start, end, fps)?;
+        // Author frame indices are exact. Subtract them before converting the
+        // span to seconds so a nonzero origin cannot add a presentation frame.
+        let (grid_start, grid_end) = author_span.map_or((start, end), |span| (0., span));
+        let covered = first_frame_at_or_after(grid_start, grid_end, fps)?;
         let frame_count = covered
             .checked_add(u32::from(include_last))
             .ok_or_else(|| invalid("Frame count exceeds the representable range"))?;
         let display_seconds = offset(frame_count, fps);
         let mut issues = Vec::new();
-        if let Some((period, author_fps)) = period {
+        if let Some(cycle) = cycle.filter(|_| matches!(range, RenderRange::FullClip { .. })) {
+            let author_fps = cycle.author_fps;
+            let period = cycle.duration(1);
             let frames = (period * f64::from(fps.num) / f64::from(fps.den)).round();
             let nearest_period = frames * f64::from(fps.den) / f64::from(fps.num);
             if period != nearest_period {
@@ -93,12 +139,12 @@ impl Schedule {
         } else if exact_loop {
             return Err(invalid("An exact loop requires a full looping clip"));
         }
-        if !include_last && start + display_seconds != end {
+        if !include_last && grid_start + display_seconds != grid_end {
             issues.push(RenderIssue {
                 code: "FRAME_ROUNDING".into(),
                 message: format!(
                     "The source range is {:.9} seconds; {} frames display for {:.9} seconds.",
-                    end - start,
+                    grid_end - grid_start,
                     frame_count,
                     display_seconds,
                 ),
@@ -114,12 +160,24 @@ impl Schedule {
                 display_seconds,
             },
             issues,
+            cycle,
         })
     }
 
     #[cfg(any(feature = "gpu-observation", test))]
     pub fn sample_seconds(&self, frame: u32) -> f64 {
-        self.time.start_seconds + offset(frame, self.time.fps)
+        match self.cycle {
+            Some(cycle) => cycle.pose_seconds(frame, self.time.fps),
+            None => self.time.start_seconds + offset(frame, self.time.fps),
+        }
+    }
+
+    /// Compared only for the same clip and content. Keep the original phase
+    /// within a held tail, since it affects when subsequent frames wrap.
+    #[cfg(feature = "gpu-observation")]
+    pub fn bounds_cache_origin(&self) -> f64 {
+        self.cycle
+            .map_or(self.time.start_seconds, |cycle| cycle.start_frame)
     }
 }
 
@@ -196,6 +254,38 @@ mod tests {
     }
 
     #[test]
+    fn author_frame_ranges_count_the_span_independently_of_the_origin() {
+        let clip = clip(1., false);
+        for (start, end) in [(5, 6), (1, 6), (2, 13)] {
+            let schedule = Schedule::new(
+                rate(30, 1),
+                RenderRange::AuthorFrames { start, end },
+                Some(&clip),
+                false,
+            )
+            .unwrap();
+            assert_eq!(u64::from(schedule.time.frame_count), end - start);
+            assert!(schedule.issues.is_empty());
+        }
+    }
+
+    #[test]
+    fn exact_loop_samples_repeat_the_first_pose_at_each_boundary() {
+        let clip = clip(2. / 30., true);
+        let schedule = Schedule::new(
+            rate(30, 1),
+            RenderRange::FullClip { cycles: 3 },
+            Some(&clip),
+            true,
+        )
+        .unwrap();
+        assert_eq!(schedule.time.frame_count, 9);
+        for frame in 0..9 {
+            assert_eq!(schedule.sample_seconds(frame), f64::from(frame % 3) / 30.);
+        }
+    }
+
+    #[test]
     fn native_loop_holds_tail_and_compares_adjacent_float_values() {
         let duration: f32 = 239. / 30.;
         for (duration, expected) in [
@@ -224,7 +314,7 @@ mod tests {
         assert_eq!(plan.time.fps, rate(30, 1));
         assert_eq!(plan.time.frame_count, 480);
         assert_eq!(plan.sample_seconds(239), 239. / 30.);
-        assert_eq!(plan.sample_seconds(240), 8.);
+        assert_eq!(plan.sample_seconds(240), 0.);
         assert!(plan.issues.is_empty());
     }
 

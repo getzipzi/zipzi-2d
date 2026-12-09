@@ -711,6 +711,67 @@ fn dispatch_rejection_preserves_work_then_pool_delivers_on_a_worker_thread() {
 }
 
 #[test]
+fn animation_export_allows_saving_another_path_and_protects_the_saved_project() {
+    use zipzi_contract::render_export::*;
+
+    let (mut rt, client, session) = setup();
+    let root = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(root.path().join("cache"), ResourceStore::default());
+    let project = root.path().join("Model.zipzi");
+    let output = root.path().join("Frames");
+    let expected = version(&rt, client, session);
+    let export = rt
+        .request_render_animation(
+            client,
+            QuerySource::Published(expected),
+            RenderScene::Playback {
+                motions: vec![],
+                expressions: vec![],
+                inputs: vec![],
+                physics: false,
+                stabilized_start: false,
+            },
+            RenderSettings {
+                fps: RenderRate { num: 30, den: 1 },
+                range: RenderRange::Seconds { start: 0., end: 1. },
+                size: RenderSize::Pixels {
+                    width: 32,
+                    height: 32,
+                },
+                framing: RenderFraming::FixedRoi {
+                    rect: [0., 0., 1., 1.],
+                },
+                textures: Default::default(),
+                exact_loop: false,
+            },
+            RenderOutput::Frames { background: None },
+            &output,
+            false,
+        )
+        .unwrap();
+    let rendering = rt.take_work(export).unwrap();
+    assert_eq!(
+        code(rt.request_save_as(client, expected, &io, &output, None, TaskBudget::default())),
+        "PROJECT_BUSY"
+    );
+    let saved = rt
+        .request_save_as(client, expected, &io, &project, None, TaskBudget::default())
+        .unwrap();
+    let saving = rt.take_work(saved).unwrap();
+    rt.complete(saving.run()).unwrap();
+    assert!(matches!(result(&rt, client, saved), Ok(JobValue::Saved(_))));
+    assert_eq!(code(rt.export_destination(&project)), "PROJECT_BUSY");
+    let alias = root.path().join("model.zipzi");
+    if alias.exists() {
+        assert_eq!(code(rt.export_destination(&alias)), "PROJECT_BUSY");
+    }
+    rt.cancel_job(client, export).unwrap();
+    rt.complete(rendering.run()).unwrap();
+    assert_eq!(error_code(&rt, client, export), "CANCELLED");
+    assert!(!output.exists());
+}
+
+#[test]
 fn save_is_exclusive_but_readable_and_late_cancel_installs_the_actual_marker() {
     let (mut r, c, s) = setup();
     let root = tempfile::tempdir().unwrap();

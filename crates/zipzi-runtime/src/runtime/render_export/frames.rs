@@ -48,8 +48,7 @@ pub(super) struct Sequence {
 }
 
 impl Sequence {
-    pub fn new(path: &Path) -> Result<Self> {
-        let stage = StagedExport::new(path)?;
+    pub fn new(stage: StagedExport) -> Result<Self> {
         let directory = stage.payload();
         fs::create_dir(&directory).map_err(io_error)?;
         Ok(Self {

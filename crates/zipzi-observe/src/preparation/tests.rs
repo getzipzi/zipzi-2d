@@ -163,7 +163,9 @@ fn render_export_tiles_match_full_frame_at_boundaries() {
         RenderCommand::DrawMesh {
             mesh_id: mask_mesh.clone(),
         },
-        RenderCommand::DrawMesh { mesh_id: mesh.clone() },
+        RenderCommand::DrawMesh {
+            mesh_id: mesh.clone(),
+        },
     ];
     let (masked, tiled) = render_both(&mut observer, &captured);
     assert_ne!(unclipped, masked);

@@ -113,6 +113,22 @@ pub(crate) enum TaskKind {
     Export,
     MeshGenerate,
 }
+impl TaskKind {
+    pub(crate) fn blocks_save(self) -> bool {
+        // Snapshot readers and exports retain their inputs. The destination
+        // reservation independently protects external output from Save As.
+        match self {
+            Self::Read | Self::Export => false,
+            Self::Batch
+            | Self::Publish
+            | Self::Open
+            | Self::Import
+            | Self::Save
+            | Self::MeshGenerate => true,
+        }
+    }
+}
+
 impl Task {
     pub(crate) fn kind(&self) -> TaskKind {
         match self {

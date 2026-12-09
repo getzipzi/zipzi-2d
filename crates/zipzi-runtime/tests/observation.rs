@@ -119,6 +119,50 @@ fn frames(result: &ReadResult) -> Vec<(Value, [u8; 4])> {
 
 #[test]
 #[ignore = "requires a GPU"]
+fn render_plan_rejects_invalid_playback_with_fixed_framing() {
+    use zipzi_contract::render_export::*;
+    let (mut rt, client, version) = fixture(Default::default());
+    let job = rt
+        .request_render_plan(
+            client,
+            QuerySource::Published(version),
+            RenderScene::Playback {
+                motions: vec![(id(99), 0.)],
+                expressions: vec![],
+                inputs: vec![],
+                physics: false,
+                stabilized_start: false,
+            },
+            RenderSettings {
+                fps: RenderRate { num: 30, den: 1 },
+                range: RenderRange::Seconds { start: 0., end: 1. },
+                framing: RenderFraming::FixedRoi {
+                    rect: [0., 0., 1., 1.],
+                },
+                size: RenderSize::Pixels {
+                    width: 32,
+                    height: 32,
+                },
+                textures: Default::default(),
+                exact_loop: false,
+            },
+            RenderOutput::Frames { background: None },
+        )
+        .unwrap();
+    let work = rt.take_work(job).unwrap();
+    rt.complete(work.run()).unwrap();
+    let Some(Ok(JobValue::RenderPlan(plan))) = &rt.job(client, job).unwrap().result else {
+        panic!("expected a render plan");
+    };
+    assert!(!plan.supported);
+    assert!(plan
+        .issues
+        .iter()
+        .any(|issue| issue.blocking && issue.code == "ANIMATION_SAMPLE"));
+}
+
+#[test]
+#[ignore = "requires a GPU"]
 fn render_sequence_retains_frozen_draws_and_protects_managed_destination() {
     use zipzi_contract::render_export::*;
     use zipzi_core::document::{MotionContainer, MotionEdit};
@@ -200,6 +244,13 @@ fn render_sequence_retains_frozen_draws_and_protects_managed_destination() {
             overwrite,
         )
     };
+    let job = enqueue(&mut rt, source, true).unwrap();
+    std::fs::create_dir(&destination).unwrap();
+    assert_eq!(
+        complete(&mut rt, job).unwrap_err().code,
+        "DESTINATION_EXISTS"
+    );
+    std::fs::remove_dir(&destination).unwrap();
     let job = enqueue(&mut rt, source, false).unwrap();
     assert_eq!(
         enqueue(&mut rt, source, false).unwrap_err().code,
@@ -271,7 +322,11 @@ fn animation_export_auto_fit_excludes_transparent_texture_margins() {
             vec![
                 Command::ReplaceImage {
                     id: id(2),
-                    input: ImageInput::Rgba { width: 16, height: 16, bytes },
+                    input: ImageInput::Rgba {
+                        width: 16,
+                        height: 16,
+                        bytes,
+                    },
                 },
                 Command::Motion {
                     edit: MotionEdit::Create {
@@ -295,7 +350,9 @@ fn animation_export_auto_fit_excludes_transparent_texture_margins() {
                 fps: RenderRate { num: 30, den: 1 },
                 range: RenderRange::AuthorFrames { start: 0, end: 2 },
                 framing: RenderFraming::AutoFit { padding_model: 0. },
-                size: RenderSize::Density { pixels_per_unit: 201. },
+                size: RenderSize::Density {
+                    pixels_per_unit: 201.,
+                },
                 textures: Default::default(),
                 exact_loop: false,
             },
@@ -306,13 +363,22 @@ fn animation_export_auto_fit_excludes_transparent_texture_margins() {
         .unwrap();
     let work = rt.take_work(job).unwrap();
     rt.complete(work.run()).unwrap();
-    let result = rt.job(client, job).unwrap().result.clone().unwrap().unwrap();
+    let result = rt
+        .job(client, job)
+        .unwrap()
+        .result
+        .clone()
+        .unwrap()
+        .unwrap();
     let JobValue::RenderFinished(receipt) = result else {
         panic!("expected render receipt");
     };
     let view = receipt.plan.view.unwrap();
     let [left, bottom, right, top] = view.roi;
-    assert!(left > 0.5 && right < 0.9 && bottom > 0.55 && top < 0.95, "{view:?}");
+    assert!(
+        left > 0.5 && right < 0.9 && bottom > 0.55 && top < 0.95,
+        "{view:?}"
+    );
     assert!(view.width < 70 && view.height < 70, "{view:?}");
     assert!((view.pixels_per_unit - 201.).abs() < 0.001);
     let png = std::fs::read(destination.join("frame-000000.png")).unwrap();

@@ -106,7 +106,17 @@ pub(crate) fn local_path(path: &Path) -> Result<PathBuf, Status> {
 const DIRECTORY_LOCK: &str = ".zipzi.lock";
 
 pub(crate) fn lock(directory: &Path) -> Result<File, Status> {
+    try_directory_lock(directory)?.ok_or_else(|| {
+        Status::error(
+            "PROJECT_BUSY",
+            format!("Publication lock is held in {}", directory.display()),
+        )
+    })
+}
+
+fn try_directory_lock(directory: &Path) -> Result<Option<File>, Status> {
     let path = directory.join(DIRECTORY_LOCK);
+    #[cfg(not(windows))]
     reject_symlink(&path)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -114,16 +124,53 @@ pub(crate) fn lock(directory: &Path) -> Result<File, Status> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(0);
+        // Inspect the entry on the acquired handle. A separate metadata open
+        // could itself hit the sharing violation while another publisher owns it.
+        options
+            .share_mode(0)
+            .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let file = options
-        .open(path)
-        .map_err(|e| Status::error("PROJECT_BUSY", e.to_string()))?;
+    let file = match options.open(&path) {
+        Ok(file) => file,
+        #[cfg(windows)]
+        Err(e)
+            if e.raw_os_error()
+                == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32) =>
+        {
+            return Ok(None)
+        }
+        Err(e) => return Err(Status::error("PROJECT_BUSY", e.to_string())),
+    };
+    #[cfg(windows)]
+    if file.metadata().map_err(io_error)?.is_symlink() {
+        return Err(Status::error(
+            "INVALID_PATH",
+            format!("Symlink is not allowed: {}", path.display()),
+        ));
+    }
     #[cfg(not(windows))]
-    file.try_lock()
-        .map_err(|e| Status::error("PROJECT_BUSY", e.to_string()))?;
+    match file.try_lock() {
+        Ok(()) => (),
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => {
+            return Err(Status::error("PROJECT_BUSY", e.to_string()))
+        }
+    }
     // Never unlink: all writers must continue locking the same inode.
-    Ok(file)
+    Ok(Some(file))
+}
+
+fn wait_for_export_lock(
+    parent: &Path,
+    mut check_cancel: impl FnMut() -> Result<(), Status>,
+) -> Result<File, Status> {
+    loop {
+        check_cancel()?;
+        if let Some(lock) = try_directory_lock(parent)? {
+            return Ok(lock);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 pub(crate) fn unique_name() -> String {
@@ -167,7 +214,10 @@ pub struct StagedExport {
 const RENDER_OWNER: &str = "owner";
 
 impl StagedExport {
-    pub fn new(destination: &Path) -> Result<Self, Status> {
+    pub fn new(
+        destination: &Path,
+        check_cancel: impl FnMut() -> Result<(), Status>,
+    ) -> Result<Self, Status> {
         reject_symlink(destination)?;
         let destination = local_path(destination)?;
         if destination
@@ -183,7 +233,7 @@ impl StagedExport {
             .parent()
             .filter(|_| destination.file_name().is_some())
             .ok_or_else(|| Status::error("INVALID_DESTINATION", "Expected an output name"))?;
-        let _lock = lock(parent)?;
+        let _lock = wait_for_export_lock(parent, check_cancel)?;
         let identity = destination.as_os_str().as_encoded_bytes();
         let prefix = format!(
             ".zipzi-render-v1-{}-",
@@ -217,17 +267,18 @@ impl StagedExport {
     }
 
     /// The caller checks ownership of any previous output while the publication
-    /// lock is held. Cancellation is checked before the first publishing rename.
+    /// lock is held. Check cancellation while waiting and after validation,
+    /// immediately before the first publishing rename.
     pub fn publish(
         self,
         overwrite: bool,
         check_previous: impl FnOnce(&Path, &fs::Metadata) -> Result<(), Status>,
-        before_commit: impl FnOnce() -> Result<(), Status>,
+        mut check_cancel: impl FnMut() -> Result<(), Status>,
     ) -> Result<Publication, Status> {
         let payload = self.payload();
         let files = NativeFileSystem;
         let parent = self.destination.parent().expect("staging has a parent");
-        let _lock = lock(parent)?;
+        let _lock = wait_for_export_lock(parent, &mut check_cancel)?;
         let previous = match fs::symlink_metadata(&self.destination) {
             Ok(metadata) => {
                 if !overwrite {
@@ -242,7 +293,7 @@ impl StagedExport {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(io_error(error)),
         };
-        before_commit()?;
+        check_cancel()?;
         if let Some(metadata) = previous {
             if metadata.is_dir() {
                 replace_directory(&self.stage, &payload, &self.destination)?;
@@ -455,9 +506,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let destination = temp.path().canonicalize().unwrap().join("movie.mp4");
         fs::write(&destination, b"old").unwrap();
-        let stage = StagedExport::new(&destination).unwrap();
+        let stage = StagedExport::new(&destination, || Ok(())).unwrap();
         let live = stage.stage.path().to_owned();
-        let abandoned = StagedExport::new(&destination).unwrap();
+        let abandoned = StagedExport::new(&destination, || Ok(())).unwrap();
         let StagedExport {
             _owner,
             stage: abandoned,
@@ -467,20 +518,69 @@ mod tests {
         drop(_owner);
         let unrelated = temp.path().join(".zipzi-render-v1-unrelated");
         fs::create_dir(&unrelated).unwrap();
-        let retry = StagedExport::new(&destination).unwrap();
+        let retry = StagedExport::new(&destination, || Ok(())).unwrap();
         assert!(live.is_dir());
         assert!(!abandoned.exists());
         assert!(unrelated.is_dir());
         let payload = retry.payload();
         fs::write(&payload, b"new").unwrap();
+        let validated = std::cell::Cell::new(false);
         let result = retry.publish(
             true,
-            |_, _| Ok(()),
-            || Err(Status::error("CANCELLED", "test cancellation")),
+            |_, _| {
+                validated.set(true);
+                Ok(())
+            },
+            || {
+                if validated.get() {
+                    Err(Status::error("CANCELLED", "cancelled before rename"))
+                } else {
+                    Ok(())
+                }
+            },
         );
         assert_eq!(result.unwrap_err().code, "CANCELLED");
         assert_eq!(fs::read(&destination).unwrap(), b"old");
         assert!(!payload.exists());
+    }
+
+    #[test]
+    fn streaming_export_waits_for_the_publication_lock_and_can_cancel_while_waiting() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("frames");
+        let stage = StagedExport::new(&path, || Ok(())).unwrap();
+        fs::write(stage.payload(), b"finished render").unwrap();
+        let mut other_publication = Some(lock(temp.path()).unwrap());
+
+        let mut attempts = 0;
+        let error = StagedExport::new(&temp.path().join("other"), || {
+            attempts += 1;
+            if attempts == 1 {
+                Ok(())
+            } else {
+                Err(Status::error("CANCELLED", "cancelled while waiting"))
+            }
+        })
+        .err()
+        .expect("staging should stop on cancellation");
+        assert_eq!(error.code, "CANCELLED");
+
+        let mut attempts = 0;
+        stage
+            .publish(
+                false,
+                |_, _| unreachable!(),
+                || {
+                    attempts += 1;
+                    if attempts == 2 {
+                        drop(other_publication.take());
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(other_publication.is_none());
+        assert_eq!(fs::read(path).unwrap(), b"finished render");
     }
 
     #[test]
@@ -490,7 +590,7 @@ mod tests {
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("frame.png"), b"previous").unwrap();
 
-        let failed = StagedExport::new(&destination).unwrap();
+        let failed = StagedExport::new(&destination, || Ok(())).unwrap();
         let stage_path = failed.stage.path().to_owned();
         let error = replace_directory_with_backup(&failed.stage, &failed.payload(), &destination)
             .unwrap_err();
@@ -502,7 +602,7 @@ mod tests {
         drop(failed);
         assert!(!stage_path.exists());
 
-        let retry = StagedExport::new(&destination).unwrap();
+        let retry = StagedExport::new(&destination, || Ok(())).unwrap();
         let payload = retry.payload();
         fs::create_dir(&payload).unwrap();
         fs::write(payload.join("frame.png"), b"updated").unwrap();

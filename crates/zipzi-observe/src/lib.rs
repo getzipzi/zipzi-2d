@@ -538,11 +538,17 @@ fn playback_frame(
         .map_err(animation_error)
 }
 
+enum ClipTime {
+    Elapsed(f32),
+    #[cfg(feature = "gpu")]
+    Pose(f32),
+}
+
 fn clip_frame(
     snapshot: &SourcedSnapshot,
     preview: &mut zipzi_animation::MotionEditingPreview,
     clip: &str,
-    time: f32,
+    time: ClipTime,
     rig_pose: Option<&mut EvaluatedRigPose>,
 ) -> Result<DrawableFrame, ObservationError> {
     if !preview.matches_document(snapshot.snapshot.document()) {
@@ -552,9 +558,12 @@ fn clip_frame(
             asset_id: None,
         });
     }
-    preview
-        .sample_elapsed(clip, time)
-        .map_err(animation_error)?;
+    match time {
+        ClipTime::Elapsed(seconds) => preview.sample_elapsed(clip, seconds),
+        #[cfg(feature = "gpu")]
+        ClipTime::Pose(local) => preview.sample(Some(clip), local),
+    }
+    .map_err(animation_error)?;
     preview
         .evaluate_observation(rig_pose, None)
         .map_err(animation_error)
@@ -577,13 +586,14 @@ pub struct SceneFrame<'a> {
 
 #[cfg(feature = "gpu")]
 impl<'a> SceneFrame<'a> {
-    pub fn capture_clip(
+    /// Render an already resolved local pose, including a held last frame.
+    pub fn capture_clip_pose(
         snapshot: &'a SourcedSnapshot,
         preview: &mut zipzi_animation::MotionEditingPreview,
         clip: &str,
         time: f32,
     ) -> Result<Self, ObservationError> {
-        let mut frame = clip_frame(snapshot, preview, clip, time, None)?;
+        let mut frame = clip_frame(snapshot, preview, clip, ClipTime::Pose(time), None)?;
         apply_opacity(&mut frame, preview.snapshot().model_opacity)?;
         Ok(Self { snapshot, frame })
     }
@@ -710,7 +720,13 @@ impl ObservationInput {
         bones: bool,
     ) -> Result<Self, ObservationError> {
         let mut rig_pose = bones.then(EvaluatedRigPose::default);
-        let frame = clip_frame(snapshot, preview, clip, time, rig_pose.as_mut())?;
+        let frame = clip_frame(
+            snapshot,
+            preview,
+            clip,
+            ClipTime::Elapsed(time),
+            rig_pose.as_mut(),
+        )?;
         Self::capture_animation_frame(snapshot, frame, preview.snapshot(), quality, rig_pose)
     }
 

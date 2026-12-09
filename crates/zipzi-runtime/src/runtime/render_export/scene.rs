@@ -5,7 +5,7 @@ use zipzi_observe::{ModelRoi, Observer, PreparedObservationTextures, RenderReque
 
 enum Player<'a> {
     Clip {
-        id: &'a str,
+        clip: &'a zipzi_core::document::MotionClip,
         preview: Box<MotionEditingPreview>,
     },
     Playback(Box<MotionPreview>),
@@ -17,10 +17,14 @@ pub(super) struct Evaluator<'a> {
 }
 
 impl<'a> Evaluator<'a> {
-    pub fn new(snapshot: &'a SourcedSnapshot, scene: &'a RenderScene) -> Result<Self> {
+    pub fn new(snapshot: &'a SourcedSnapshot, scene: &RenderScene) -> Result<Self> {
         let player = match scene {
             RenderScene::Clip { clip } => Player::Clip {
-                id: clip,
+                clip: snapshot
+                    .snapshot
+                    .document()
+                    .motion(clip)
+                    .ok_or_else(|| error("MISSING_MOTION", clip))?,
                 preview: Box::new(MotionEditingPreview::new(snapshot.snapshot.document())),
             },
             RenderScene::Playback {
@@ -53,9 +57,12 @@ impl<'a> Evaluator<'a> {
         cancel.check()?;
         let seconds = seconds as f32;
         let capture = match &mut self.player {
-            Player::Clip { id, preview } => {
-                SceneFrame::capture_clip(self.snapshot, preview, id, seconds)
-            }
+            Player::Clip { clip, preview } => SceneFrame::capture_clip_pose(
+                self.snapshot,
+                preview,
+                &clip.id,
+                seconds.min(clip.duration),
+            ),
             Player::Playback(preview) => {
                 let advanced =
                     preview.advance_to_with_progress(seconds, |_, _| !cancel.is_cancelled());
@@ -78,7 +85,7 @@ const EMPTY_BOUNDS: ModelRoi = ModelRoi {
 };
 
 pub(super) fn content_bounds(
-    mut evaluator: Evaluator<'_>,
+    evaluator: &mut Evaluator<'_>,
     schedule: &Schedule,
     observer: &mut Observer,
     textures: &PreparedObservationTextures,

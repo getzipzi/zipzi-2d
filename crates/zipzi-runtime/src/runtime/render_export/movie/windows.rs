@@ -387,7 +387,7 @@ mod tests {
         let cancel = Cancellation::default();
         let directory = tempfile::tempdir().unwrap();
         let destination = directory.path().join("测试.mp4");
-        let stage = zipzi_project::StagedExport::new(&destination).unwrap();
+        let stage = zipzi_project::StagedExport::new(&destination, || Ok(())).unwrap();
         let mut writer = Writer::new(&stage.payload(), spec).unwrap();
         let mut pixels = vec![128; spec.nv12_len().unwrap()];
         let luma_size = (spec.width * spec.height) as usize;

@@ -699,6 +699,38 @@ impl Runtime {
             None,
         ))
     }
+    fn export_destination(&self, path: &Path) -> Result<PathBuf> {
+        if path.file_name().is_none() {
+            return Err(error("INVALID_DESTINATION", "Export name is missing"));
+        }
+        let path = self
+            .project_io
+            .normalize_path(path)
+            .map_err(|e| error("INVALID_DESTINATION", &e.message))?;
+        // Directory exports must not contain any resident project or overlap
+        // another pending output (including another client's save/export).
+        if self
+            .paths
+            .keys()
+            .chain(self.reservations.keys())
+            .chain(
+                self.sessions
+                    .values()
+                    .flat_map(|session| &session.protected_paths),
+            )
+            .any(|p| p.starts_with(&path) || path.starts_with(p))
+        {
+            return Err(error(
+                "PROJECT_BUSY",
+                "Export overlaps a source project or pending output",
+            ));
+        }
+        if !path.parent().is_some_and(Path::is_dir) {
+            return Err(error("INVALID_DESTINATION", "Export parent is missing"));
+        }
+        Ok(path)
+    }
+
     fn target(&self, path: &Path, session: SessionKey) -> Result<()> {
         if self.paths.get(path).is_some_and(|owner| *owner != session)
             || self
@@ -775,7 +807,7 @@ impl Runtime {
                 && j.info
                     .source
                     .is_some_and(|source| source.session() == expected.session)
-                && j.kind != TaskKind::Read
+                && j.kind.blocks_save()
         }) {
             return Err(error("PROJECT_BUSY", "Mutation work is outstanding"));
         }
