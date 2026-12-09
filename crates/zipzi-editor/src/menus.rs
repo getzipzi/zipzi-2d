@@ -418,6 +418,7 @@ impl EditorView {
                 item(CommandId::Save),
                 item(CommandId::SaveAs),
                 MenuItem::submenu(Menu::new(t!("menu.export")).items([
+                    item(CommandId::ExportAnimation),
                     item(CommandId::ExportRuntime),
                     item(CommandId::ExportCubism),
                     item(CommandId::ExportSpine),

@@ -1,6 +1,76 @@
 use super::{document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, prelude::*, test::TestWindowExt};
+use gpui_kit::{
+    AppContext as _, TestAppContext, component::WindowExt, prelude::*, test::TestWindowExt,
+};
 use zipzi_editor_core::{AnimationEvaluator, CommandId};
+
+#[gpui_kit::test]
+fn animation_export_opens_through_document_command_without_editing(cx: &mut TestAppContext) {
+    use zipzi_editor_core::WorkspaceKind;
+    let (document, assets) = document_fixture::animation_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(h.window, |_, window, cx| {
+        assert!(!window.has_active_dialog(cx));
+        h.view.update(cx, |view, cx| {
+            assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
+            let before = view.editor.document().unwrap().view().source();
+            view.run_command(CommandId::ExportAnimation, window, cx);
+            view.run_command(CommandId::ExportAnimation, window, cx);
+            view.run_command(CommandId::AnimationWorkspace, window, cx);
+            assert_eq!(view.editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(view.editor.document().unwrap().view().source(), before);
+        });
+        assert!(window.has_active_dialog(cx));
+        window.render_frame(cx);
+        assert!(window.try_find("animation-render-export").is_some());
+        assert!(window.try_find("render-size").is_some());
+        assert!(window.try_find("render-bitrate").is_none());
+        window.click("render-advanced", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("render-padding").is_some());
+    })
+    .unwrap();
+    for (id, index, visible) in [
+        ("render-quality", 2, "render-bitrate"),
+        ("render-format", 2, "render-transparent"),
+        ("render-size", 2, "render-width"),
+        ("render-range", 1, "render-end"),
+    ] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.click(id, cx);
+            window.render_frame(cx);
+            window.within("popup-menu").click(index, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(160));
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find(visible).is_some());
+            if id == "render-format" {
+                assert!(window.try_find("render-quality").is_none());
+                assert!(window.try_find("render-bitrate").is_none());
+            }
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, window, cx| {
+        window.click("render-advanced", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("render-padding").is_none());
+        assert!(window.try_find("render-write").is_some());
+        window.press("enter", cx);
+        assert!(window.has_active_dialog(cx));
+        window.press("escape", cx);
+        assert!(!window.has_active_dialog(cx));
+        window.render_frame(cx);
+        assert!(window.try_find("animation-render-export").is_none());
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {

@@ -1,5 +1,6 @@
 //! Per-format settings followed by the native save panel.
 use super::*;
+use crate::status::TaskOutcome;
 use gpui_kit::component::WindowExt;
 use std::{
     path::PathBuf,
@@ -245,7 +246,7 @@ impl EditorView {
                     modal.finish(view);
                     view.begin_operation_status(
                         t!("transfer.exporting").into_owned(),
-                        destination.clone(),
+                        Some(destination.clone()),
                         cx,
                     )
                 })
@@ -257,7 +258,15 @@ impl EditorView {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if let Some(activity) = activity {
-                    view.finish_load_status(activity, cx);
+                    view.finish_task_status(
+                        activity,
+                        if result.is_ok() {
+                            TaskOutcome::Completed
+                        } else {
+                            TaskOutcome::Failed
+                        },
+                        cx,
+                    );
                 }
                 match result {
                     Ok(publication) => {

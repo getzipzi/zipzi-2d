@@ -405,6 +405,14 @@ impl Editor {
             ExportRuntime | ExportCubism | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
+            ExportAnimation => {
+                target
+                    && !self.is_busy()
+                    && !self.exiting()
+                    && self
+                        .document()
+                        .is_some_and(|doc| !doc.model().motion_order().is_empty())
+            }
             GenerateMesh => {
                 modeling
                     && target
@@ -830,6 +838,7 @@ impl Editor {
             | ImportPsd
             | ImportCubism
             | ExportRuntime
+            | ExportAnimation
             | ExportSpine
             | ExportCubism
             | ExportPsd

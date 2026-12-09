@@ -31,6 +31,15 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                 .unwrap();
             let first = view.begin_load_status(source, true, task.progress(), cx);
             let second = view.begin_load_status(other_path, false, queued.progress(), cx);
+            view.record_load_warnings(
+                &PathBuf::from("/Artwork/Character/layered.psd"),
+                true,
+                vec![
+                    "A layer blend mode was approximated during import.".into(),
+                    "Physics data was not found. The model remains editable.\nYou can add physics in the editor.".into(),
+                ],
+                cx,
+            );
             view.redraw(cx);
             Ok::<_, anyhow::Error>((first, second, task, queued))
         })?;
@@ -46,6 +55,31 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             directory,
             &format!("load-status-detail-{locale}.png"),
         )?;
+        h.cx.update_window(h.window, |_, window, cx| {
+            window.click("app-status-tasks", cx)
+        })?;
+        h.cx.run_until_parked();
+        let frame = h.capture()?;
+        save(&frame, directory, &format!("background-tasks-{locale}.png"))?;
+        h.cx.update_window(h.window, |_, window, _| {
+            let panel = window.find("status-task-list").bounds();
+            let task = window.find("app-status-tasks").bounds();
+            let problems = window.find("app-status-problems").bounds();
+            let viewport = window.viewport_size();
+            anyhow::ensure!(window.try_find("app-status-task-running").is_some());
+            anyhow::ensure!(window.try_find("app-status-task-count").is_some());
+            anyhow::ensure!(task.right() <= problems.left());
+            anyhow::ensure!(panel.left() >= gpui_kit::px(0.) && panel.right() <= viewport.width);
+            anyhow::ensure!(panel.top() >= gpui_kit::px(0.) && panel.bottom() <= task.top());
+            Ok::<_, anyhow::Error>(())
+        })??;
+        let panel = h.element_image(&frame, "status-task-list")?;
+        save(
+            &panel,
+            directory,
+            &format!("background-tasks-panel-{locale}.png"),
+        )?;
+        h.cx.update_window(h.window, |_, window, cx| window.press("escape", cx))?;
         h.view.update(&mut h.cx, |view, cx| {
             view.set_status_message("A background action completed", cx);
         });
@@ -57,7 +91,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         )?;
         h.cx.update_window(h.window, |_, window, _| {
             anyhow::ensure!(window.try_find("app-status-tasks").is_some());
-            anyhow::ensure!(window.try_find("app-status-message").is_none());
+            anyhow::ensure!(window.try_find("app-status-message").is_some());
             Ok::<_, anyhow::Error>(())
         })??;
         h.cx.advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
@@ -80,23 +114,19 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             });
             window.render_frame(cx);
             anyhow::ensure!(window.try_find("app-status-tasks").is_some());
-            anyhow::ensure!(window.try_find("app-status-message").is_none());
+            anyhow::ensure!(window.try_find("app-status-message").is_some());
             Ok::<_, anyhow::Error>(())
         })??;
         // The ordinary capture helper rejects editor errors. This scene
-        // checks error reporting while tasks retain the center slot.
+        // checks error reporting while tasks remain active.
         let frame = h.cx.capture_screenshot(h.window)?;
         save(
             &frame,
             directory,
             &format!("load-status-error-{locale}.png"),
         )?;
-        h.view.update(&mut h.cx, |view, cx| {
-            view.clear_edit_error(cx);
-            view.record_load_warnings(&PathBuf::from("/Artwork/Character/layered.psd"), true,
-                vec!["A layer blend mode was approximated during import.".into(),
-                    "Physics data was not found. The model remains editable.\nYou can add physics in the editor.".into()], cx);
-        });
+        h.view
+            .update(&mut h.cx, |view, cx| view.clear_edit_error(cx));
         h.cx.update_window(h.window, |_, window, cx| {
             window.render_frame(cx);
             window.click("app-status-problems", cx);
@@ -129,8 +159,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             view.clear_edit_error(cx);
             view.editor.finish_load(completion)?;
             anyhow::ensure!(view.editor.finish_load(failed).is_err());
-            view.finish_load_status(first, cx);
-            view.finish_load_status(second, cx);
+            view.finish_task_status(first, crate::status::TaskOutcome::Completed, cx);
+            view.finish_task_status(second, crate::status::TaskOutcome::Failed, cx);
             view.redraw(cx);
             Ok::<_, anyhow::Error>(())
         })?;
@@ -144,7 +174,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let message = window.find("app-status-message").bounds();
             let bar = window.find("app-status-bar").bounds();
             anyhow::ensure!((message.center().x - bar.center().x).abs() <= gpui_kit::px(0.5));
-            anyhow::ensure!(window.try_find("app-status-tasks").is_none());
+            anyhow::ensure!(window.try_find("app-status-tasks").is_some());
             anyhow::ensure!(window.try_find("app-status-problems").is_some());
             Ok::<_, anyhow::Error>(())
         })??;

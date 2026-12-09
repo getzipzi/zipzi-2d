@@ -144,6 +144,9 @@ pub(super) fn run() -> anyhow::Result<()> {
         println!("Color theme selection screenshots passed.");
         return Ok(());
     }
+    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("animation-export") {
+        return animation_scene::export_framing(&directory);
+    }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("transfer") {
         transfer_scene::run(&directory)?;
         println!("Export settings screenshots passed.");

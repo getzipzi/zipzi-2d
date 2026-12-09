@@ -90,82 +90,89 @@ fn a_normal_status_can_cover_an_error_and_duplicates_refresh_their_lifetime(
 }
 
 #[gpui_kit::test]
-fn status_tasks_defer_only_the_latest_feedback_until_all_tasks_finish(cx: &mut TestAppContext) {
+fn status_tasks_show_concurrent_rows_and_keep_recent_results(cx: &mut TestAppContext) {
+    use crate::status::TaskOutcome;
     use gpui_kit::test::TestWindowExt;
     let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
     let (first, second) = h.view.update(cx, |view, cx| {
-        let first = view.begin_operation_status(
-            "Importing".into(),
-            h._config_dir.path().join("one.psd"),
-            cx,
-        );
-        let second = view.begin_operation_status(
-            "Saving".into(),
-            h._config_dir.path().join("two.zipzi"),
-            cx,
-        );
-        view.set_status_message("First hidden message", cx);
+        let first = view.begin_operation_status("Preparing view".into(), None, cx);
+        let second =
+            view.begin_operation_status("Exporting".into(), Some("character-walk.mp4".into()), cx);
+        view.set_edit_error("Another operation failed", cx);
+        view.set_status_message("Editing", cx);
         (first, second)
     });
-    advance(cx, 10);
-    h.view.update(cx, |view, cx| {
-        view.set_status_message("Latest hidden message", cx)
-    });
-    advance(cx, 10);
-    h.view
-        .update(cx, |view, cx| view.finish_load_status(first, cx));
-    advance(cx, 10);
+    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
+    advance(cx, 2);
+    assert_eq!(
+        bar.read_with(cx, |bar, _| bar.displayed_message().unwrap().0.to_owned()),
+        "Editing"
+    );
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("app-status-tasks").is_some());
-        assert!(window.try_find("app-status-message").is_none());
-        assert_eq!(bar.read(cx).displayed_message(), None);
-        h.view
-            .update(cx, |view, cx| view.finish_load_status(second, cx));
-        window.render_frame(cx);
-        assert!(window.try_find("app-status-tasks").is_none());
-        assert!(window.try_find("app-status-message").is_some());
+        assert!(window.try_find("app-status-task-count").is_some());
+        assert!(window.try_find("app-status-task-running").is_some());
+        window.click("app-status-tasks", cx);
     })
     .unwrap();
-    bar.read_with(cx, |bar, _| {
-        assert_eq!(
-            bar.displayed_message(),
-            Some(("Latest hidden message", false))
-        )
-    });
-    advance(cx, 3);
-    bar.read_with(cx, |bar, _| {
-        assert_eq!(
-            bar.displayed_message(),
-            Some(("Latest hidden message", false))
-        )
-    });
-    advance(cx, 1);
-    bar.read_with(cx, |bar, _| assert_eq!(bar.displayed_message(), None));
-}
-
-#[gpui_kit::test]
-fn status_starting_a_task_pauses_visible_feedback_until_completion(cx: &mut TestAppContext) {
-    let h = setup_status(cx);
-    let bar = h.view.read_with(cx, |view, _| view.feedback.bar.clone());
-    h.view
-        .update(cx, |view, cx| view.set_status_message("Saved", cx));
     advance(cx, 2);
-    let task = h.view.update(cx, |view, cx| {
-        view.begin_operation_status("Importing".into(), h._config_dir.path().join("one.psd"), cx)
-    });
-    advance(cx, 10);
-    bar.read_with(cx, |bar, _| assert_eq!(bar.displayed_message(), None));
-    h.view
-        .update(cx, |view, cx| view.finish_load_status(task, cx));
-    bar.read_with(cx, |bar, _| {
-        assert_eq!(bar.displayed_message(), Some(("Saved", false)))
-    });
-    advance(cx, 3);
-    bar.read_with(cx, |bar, _| {
-        assert_eq!(bar.displayed_message(), Some(("Saved", false)))
-    });
-    advance(cx, 1);
-    bar.read_with(cx, |bar, _| assert_eq!(bar.displayed_message(), None));
+    cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find(format!("status-task-{first}"))
+                .bounds()
+                .bottom()
+                <= window.find(format!("status-task-{second}")).bounds().top()
+        );
+        assert_eq!(bar.read(cx).displayed_message(), None);
+        window.click("status-tasks-pin", cx);
+        window.render_frame(cx);
+        window.click("app-status-bar", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("status-task-list").is_some());
+        window.click("app-status-problems", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("status-problems-content").is_some());
+        assert!(window.try_find("status-task-list").is_none());
+        window.click("app-status-tasks", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("status-problems-content").is_none());
+        assert!(window.try_find("status-task-list").is_some());
+        h.view.update(cx, |view, cx| {
+            view.finish_task_status(second, TaskOutcome::Failed, cx)
+        });
+        window.render_frame(cx);
+        assert!(window.try_find(format!("status-task-{first}")).is_some());
+        assert!(window.try_find(format!("status-task-{second}")).is_none());
+        assert!(
+            window
+                .try_find(format!("status-task-result-{second}"))
+                .is_some()
+        );
+        h.view.update(cx, |view, cx| {
+            view.finish_task_status(first, TaskOutcome::Completed, cx)
+        });
+        window.render_frame(cx);
+        assert!(
+            window
+                .find(format!("status-task-result-{first}"))
+                .bounds()
+                .bottom()
+                <= window
+                    .find(format!("status-task-result-{second}"))
+                    .bounds()
+                    .top()
+        );
+        window.click("app-status-tasks", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("status-task-list").is_none());
+        window.click("app-status-tasks", cx);
+        window.render_frame(cx);
+        window.click("status-tasks-clear", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("status-task-list").is_none());
+        assert!(window.try_find("app-status-tasks").is_none());
+    })
+    .unwrap();
 }

@@ -226,6 +226,7 @@ impl EditorView {
                 | CommandId::ExportCubism
                 | CommandId::ExportSpine
                 | CommandId::ExportPsd => self.open_export(command, window, cx),
+                CommandId::ExportAnimation => self.open_animation_export(window, cx),
                 CommandId::Save => self.save(false, window, cx),
                 CommandId::SaveAs => self.save(true, window, cx),
                 CommandId::Close => self.close_active(window, cx),

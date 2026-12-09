@@ -1,5 +1,6 @@
 //! Fast work-count regressions, using synthetic data and no wall-clock budgets.
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
+mod animation_export;
 mod animation_pose;
 mod bone_keyform;
 mod bone_weights;

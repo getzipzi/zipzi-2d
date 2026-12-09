@@ -508,3 +508,48 @@ pub(crate) fn animation_panel_review_screenshots(
     i18n::activate(Some("en"));
     Ok(())
 }
+
+pub(crate) fn export_framing(directory: &std::path::Path) -> anyhow::Result<()> {
+    use zipzi_editor_core::{CommandId, Document, WorkspaceKind};
+    let mut h = Harness::new()?;
+    let document = if let Some(path) = std::env::var_os("ZIPZI_BENCH_MODEL") {
+        Document::open(std::path::Path::new(&path))?
+    } else {
+        let (document, assets) = fixture::animation_document()?;
+        h._assets = assets;
+        document
+    };
+    i18n::activate(Some("zh-CN"));
+    h.cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.replace_editor(Editor::from_document(document), cx);
+            view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
+            let clips = view.editor.document().unwrap().motion_resources();
+            let selection = clips
+                .iter()
+                .find(|clip| clip.name == "normal")
+                .unwrap_or(&clips[0])
+                .selection
+                .clone();
+            view.editor
+                .select_motion(view.editor.active_id().unwrap(), selection)
+                .unwrap();
+            view.redraw(cx);
+            view.run_command(CommandId::ExportAnimation, window, cx);
+        });
+    })?;
+    h.cx.run_until_parked();
+    h.cx.advance_clock(Duration::from_millis(250));
+    h.cx.run_until_parked();
+    h.cx.update_window(h.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("render-frame-body").visible());
+        assert!(window.find("render-write").visible());
+    })?;
+    let image = h.cx.capture_screenshot(h.window)?;
+    save(
+        &h.dialog_image(&image)?,
+        directory,
+        "animation-export-zh-CN.png",
+    )
+}

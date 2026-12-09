@@ -353,13 +353,16 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
         view.set_edit_error("Keep this problem available", cx);
         view.begin_operation_status(
             "Importing".into(),
-            h._config_dir.path().join("character.psd"),
+            Some(h._config_dir.path().join("character.psd")),
             cx,
         )
     });
     external_status_rename(&host, session, client, &mesh, "Background update");
     cx.run_until_parked();
-    assert_eq!(external_feedback(&h, cx), None);
+    assert_eq!(
+        external_feedback(&h, cx),
+        Some(("External changes applied".into(), false))
+    );
     assert_eq!(
         h.view
             .read_with(cx, |view, _| view.feedback.message.clone()),
@@ -373,13 +376,13 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
         cx.simulate_window_resize(h.window, size(px(width), px(740.)));
         cx.update_window(h.window, |_, window, cx| {
             window.render_frame(cx);
-            assert!(window.try_find("app-status-message").is_none());
+            assert!(window.try_find("app-status-message").is_some());
             let task = window.find("app-status-tasks").bounds();
             let problems = window.find("app-status-problems").bounds();
             let center = window.find("app-status-center").bounds();
             let bar = window.find("app-status-bar").bounds();
             assert!((center.center().x - bar.center().x).abs() <= px(0.5));
-            assert!((task.center().x - bar.center().x).abs() <= px(0.5));
+            assert!(task.left() > center.right());
             assert!(task.right() <= problems.left());
             assert!(window.try_find("app-external-status").is_none());
         })
@@ -387,16 +390,17 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
     }
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
-    assert_eq!(external_feedback(&h, cx), None);
+    assert_eq!(external_feedback(&h, cx), Some(("Saved".into(), false)));
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
     cx.run_until_parked();
     assert_eq!(external_feedback(&h, cx), None);
     assert_eq!(problems.read_with(cx, |p, _| p.counts()), (1, 0));
-    h.view
-        .update(cx, |view, cx| view.finish_load_status(task, cx));
-    assert_eq!(external_feedback(&h, cx), Some(("Saved".into(), false)));
+    h.view.update(cx, |view, cx| {
+        view.finish_task_status(task, crate::status::TaskOutcome::Completed, cx)
+    });
+    assert_eq!(external_feedback(&h, cx), None);
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);

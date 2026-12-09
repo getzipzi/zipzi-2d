@@ -6,11 +6,12 @@ use uuid::Uuid;
 use zipzi_editor_core::{DocumentId, LoadProgress};
 
 mod problems;
+pub(crate) use crate::workspace::status_bar::TaskOutcome;
 pub(crate) use problems::{ProblemOrigin, ProblemReport, ProblemSeverity, Problems};
 
 pub(crate) struct Feedback {
     id: Uuid,
-    _expiration: Option<Task<()>>,
+    _expiration: Task<()>,
 }
 
 pub(super) struct FeedbackHost {
@@ -83,35 +84,9 @@ impl EditorView {
     fn show_feedback(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
         self.feedback.message = if error { String::new() } else { text.clone() };
         self.feedback.error = error.then_some(text);
-        self.feedback.transient = Some(Feedback {
-            id: Uuid::new_v4(),
-            _expiration: None,
-        });
-        self.resume_feedback(cx);
-        StatusBar::sync(&self.feedback.bar, self, cx);
-    }
-
-    fn pause_feedback(&mut self) {
-        if let Some(feedback) = &mut self.feedback.transient {
-            feedback.id = Uuid::new_v4();
-            feedback._expiration = None;
-        }
-    }
-
-    fn resume_feedback(&mut self, cx: &mut Context<Self>) {
-        if self.feedback.bar.read(cx).has_tasks() {
-            return;
-        }
-        let Some(feedback) = &mut self.feedback.transient else {
-            return;
-        };
-        if feedback._expiration.is_some() {
-            return;
-        }
         let id = Uuid::new_v4();
-        feedback.id = id;
         let timeout = cx.background_executor().timer(Self::STATUS_MESSAGE_TIMEOUT);
-        feedback._expiration = Some(cx.spawn(async move |this, cx| {
+        let expiration = cx.spawn(async move |this, cx| {
             timeout.await;
             let _ = this.update(cx, |this, cx| {
                 if this
@@ -123,7 +98,12 @@ impl EditorView {
                     this.clear_feedback(cx);
                 }
             });
-        }));
+        });
+        self.feedback.transient = Some(Feedback {
+            id,
+            _expiration: expiration,
+        });
+        StatusBar::sync(&self.feedback.bar, self, cx);
     }
 
     fn clear_feedback(&mut self, cx: &mut Context<Self>) {
@@ -159,18 +139,20 @@ impl EditorView {
         progress: LoadProgress,
         cx: &mut Context<Self>,
     ) -> Uuid {
-        let id = self.feedback.bar.update(cx, |bar, cx| {
+        self.feedback.bar.update(cx, |bar, cx| {
             bar.begin_load(source, importing, progress, cx)
-        });
-        self.pause_feedback();
-        id
+        })
     }
 
-    pub(crate) fn finish_load_status(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    pub(crate) fn finish_task_status(
+        &mut self,
+        id: Uuid,
+        outcome: TaskOutcome,
+        cx: &mut Context<Self>,
+    ) {
         self.feedback
             .bar
-            .update(cx, |bar, cx| bar.finish_task(id, cx));
-        self.resume_feedback(cx);
+            .update(cx, |bar, cx| bar.finish_task(id, outcome, cx));
     }
 
     pub(crate) fn begin_save_status(
@@ -179,26 +161,32 @@ impl EditorView {
         progress: zipzi_editor_core::ProjectSaveProgress,
         cx: &mut Context<Self>,
     ) -> Uuid {
-        let id = self
-            .feedback
+        self.feedback
             .bar
-            .update(cx, |bar, cx| bar.begin_save(source, progress, cx));
-        self.pause_feedback();
-        id
+            .update(cx, |bar, cx| bar.begin_save(source, progress, cx))
+    }
+
+    pub(crate) fn begin_render_status(
+        &mut self,
+        source: PathBuf,
+        host: zipzi_editor_core::RuntimeHost,
+        job: zipzi_runtime::JobId,
+        cx: &mut Context<Self>,
+    ) -> Uuid {
+        self.feedback
+            .bar
+            .update(cx, |bar, cx| bar.begin_render(source, host, job, cx))
     }
 
     pub(crate) fn begin_operation_status(
         &mut self,
         label: String,
-        source: PathBuf,
+        source: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Uuid {
-        let id = self
-            .feedback
+        self.feedback
             .bar
-            .update(cx, |bar, cx| bar.begin_task(label, source, cx));
-        self.pause_feedback();
-        id
+            .update(cx, |bar, cx| bar.begin_task(label, source, cx))
     }
 
     pub(crate) fn record_load_warnings(

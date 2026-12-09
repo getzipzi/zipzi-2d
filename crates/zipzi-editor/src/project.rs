@@ -1,5 +1,6 @@
 //! Native dialogs and executor adaptation. Lifecycle decisions stay in zipzi-editor-core.
 use super::*;
+use crate::status::TaskOutcome;
 use gpui_kit::component::WindowExt;
 use std::path::{Path, PathBuf};
 use zipzi_editor_core::{DocumentId, ProjectIoError, ProjectIoOutcome};
@@ -473,7 +474,18 @@ impl EditorView {
                 ProjectIoOutcome::Save { job, .. } | ProjectIoOutcome::Load { job, .. } => *job,
             };
             if let Some(activity) = self.project_io.project_io_activity.remove(&job) {
-                self.finish_load_status(activity, cx);
+                let error = match outcome.as_ref() {
+                    ProjectIoOutcome::Save { result, .. } => result.as_ref().err(),
+                    ProjectIoOutcome::Load { result, .. } => result.as_ref().err(),
+                };
+                let status = match error {
+                    None => TaskOutcome::Completed,
+                    Some(ProjectIoError::Runtime(error)) if error.code == "CANCELLED" => {
+                        TaskOutcome::Cancelled
+                    }
+                    Some(_) => TaskOutcome::Failed,
+                };
+                self.finish_task_status(activity, status, cx);
             }
             match outcome.as_ref() {
                 ProjectIoOutcome::Save {

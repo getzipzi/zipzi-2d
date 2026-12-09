@@ -266,7 +266,7 @@ fn psd_picker_opens_an_unsaved_document_and_save_asks_for_a_path(cx: &mut TestAp
     assert!(!cx.did_prompt_for_new_path());
     let imported = harness.view.read_with(cx, |view, cx| {
         assert!(!view.modal);
-        assert!(view.feedback.bar.read(cx).load_states().is_empty());
+        assert!(view.feedback.bar.read(cx).task_phases().is_empty());
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         assert_eq!(view.editor.documents().len(), 2);
         let document = view.editor.document().unwrap();
@@ -320,7 +320,7 @@ fn failed_or_cancelled_psd_picker_preserves_the_active_document(cx: &mut TestApp
         assert!(!cx.did_prompt_for_new_path());
         harness.view.read_with(cx, |view, cx| {
             assert!(!view.modal);
-            assert!(view.feedback.bar.read(cx).load_states().is_empty());
+            assert!(view.feedback.bar.read(cx).task_phases().is_empty());
             assert_eq!(view.editor.active_id(), original);
             assert_eq!(view.editor.documents().len(), 1);
             assert_eq!(view.feedback.error.is_some(), source.is_some());
@@ -332,7 +332,7 @@ fn failed_or_cancelled_psd_picker_preserves_the_active_document(cx: &mut TestApp
 fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_editor(
     cx: &mut TestAppContext,
 ) {
-    use zipzi_editor_core::{LoadRequest, LoadStage};
+    use zipzi_editor_core::LoadRequest;
 
     let harness = setup(cx);
     let first_path = harness._config_dir.path().join("first.zipzi");
@@ -373,15 +373,20 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         harness.view.update(cx, |view, cx| {
             view.set_status_message("Saved another document", cx);
         });
-        assert_eq!(bar.read(cx).displayed_message(), None);
+        assert_eq!(
+            bar.read(cx).displayed_message(),
+            Some(("Saved another document", false))
+        );
         assert_eq!(
             harness.view.read(cx).feedback.message,
             "Saved another document"
         );
         window.render_frame(cx);
-        // Tasks take the shared center slot; ordinary feedback waits.
         assert!(window.try_find("app-status-tasks").is_some());
-        assert!(window.try_find("app-status-message").is_none());
+        assert!(window.try_find("app-status-message").is_some());
+        assert!(window.try_find("app-status-task-count").is_some());
+        assert!(window.try_find("app-status-task-queued").is_some());
+        assert!(window.try_find("app-status-task-running").is_none());
     })
     .unwrap();
     cx.background_executor
@@ -389,10 +394,10 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     cx.run_until_parked();
     bar.read_with(cx, |bar, _| {
         assert_eq!(
-            bar.load_states(),
+            bar.task_phases(),
             vec![
-                (first_path, LoadStage::Queued),
-                (second_path.clone(), LoadStage::Queued),
+                (first_path, Some("project.load_queued")),
+                (second_path.clone(), Some("project.load_queued")),
             ]
         );
         assert_eq!(bar.displayed_message(), None);
@@ -401,7 +406,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         window.render_frame(cx);
         let activity = window.find("app-status-tasks").bounds();
         let status = window.find("app-status-bar").bounds();
-        assert!((activity.center().x - status.center().x).abs() <= gpui_kit::px(0.5));
+        assert!(activity.left() > status.center().x);
         assert!(activity.left() >= status.left() && activity.right() <= status.right());
         assert!(activity.top() >= status.top() && activity.bottom() <= status.bottom());
         harness
@@ -409,12 +414,12 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
             .update(cx, |view, cx| view.set_edit_error("Example failure", cx));
         window.render_frame(cx);
         assert!(window.try_find("app-status-tasks").is_some());
-        harness
-            .view
-            .update(cx, |view, cx| view.finish_load_status(first, cx));
+        harness.view.update(cx, |view, cx| {
+            view.finish_task_status(first, crate::status::TaskOutcome::Failed, cx)
+        });
     })
     .unwrap();
-    assert_eq!(bar.read_with(cx, |bar, _| bar.load_states()).len(), 1);
+    assert_eq!(bar.read_with(cx, |bar, _| bar.task_phases()).len(), 1);
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
@@ -433,16 +438,20 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         .advance_clock(Duration::from_millis(250));
     cx.run_until_parked();
     bar.read_with(cx, |bar, _| {
-        assert_eq!(bar.load_states()[0].1, LoadStage::Reading)
+        assert_eq!(bar.task_phases()[0].1, Some("project.load_importing"))
     });
     cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("app-status-task-running").is_some());
+        assert!(window.try_find("app-status-task-queued").is_none());
         harness.view.update(cx, |view, cx| {
             assert!(view.editor.finish_load(first_completion).is_err());
             assert!(view.editor.finish_load(second_completion).is_err());
-            view.finish_load_status(second, cx);
+            view.finish_task_status(second, crate::status::TaskOutcome::Failed, cx);
         });
         window.render_frame(cx);
-        assert!(window.try_find("app-status-tasks").is_none());
+        assert!(window.try_find("app-status-tasks").is_some());
+        assert!(window.try_find("app-status-task-running").is_none());
         assert_eq!(
             bar.read(cx).displayed_message(),
             Some(("Still visible after the job finishes", false))
@@ -451,7 +460,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     .unwrap();
     cx.background_executor.advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
-    assert!(bar.read_with(cx, |bar, _| bar.load_states()).is_empty());
+    assert!(bar.read_with(cx, |bar, _| bar.task_phases()).is_empty());
 }
 
 #[gpui_kit::test]
@@ -728,7 +737,7 @@ fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mu
         assert!(view.editor.document().unwrap().modified());
         assert!(!view.modal);
         assert_eq!(view.editor.pending_io_count(), 0);
-        assert!(view.feedback.bar.read(cx).load_states().is_empty());
+        assert!(view.feedback.bar.read(cx).task_phases().is_empty());
         let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
         assert_eq!(
             problems

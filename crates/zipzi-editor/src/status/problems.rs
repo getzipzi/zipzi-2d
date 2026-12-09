@@ -1,5 +1,5 @@
 //! Retained, source-attributed problems. Reading or displaying feedback never clears them.
-use crate::{t, ui::compact};
+use crate::{t, ui::compact, workspace::status_bar::StatusBar};
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Sizable,
@@ -60,8 +60,8 @@ impl ProblemReport {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Problems {
+    status: WeakEntity<StatusBar>,
     reports: Vec<ProblemReport>,
     list: Option<Entity<ProblemList>>,
     popup_open: bool,
@@ -70,8 +70,14 @@ pub(crate) struct Problems {
 }
 
 impl Problems {
-    pub fn new(cx: &mut App) -> Entity<Self> {
-        cx.new(|_| Self::default())
+    pub fn new(status: WeakEntity<StatusBar>, cx: &mut App) -> Entity<Self> {
+        cx.new(|_| Self {
+            status,
+            reports: Vec::new(),
+            list: None,
+            popup_open: false,
+            renderer_faults: Vec::new(),
+        })
     }
 
     pub fn report(&mut self, report: ProblemReport, cx: &mut Context<Self>) {
@@ -165,6 +171,7 @@ impl Render for Problems {
         )
         .into_owned();
         let source = cx.weak_entity();
+        let status = self.status.clone();
         let list = self
             .list
             .get_or_insert_with(|| cx.new(|cx| ProblemList::new(source.clone(), cx)))
@@ -173,6 +180,9 @@ impl Render for Problems {
             .anchor(Anchor::BottomRight)
             .open(self.popup_open)
             .on_open_change(move |open, _, cx| {
+                if *open {
+                    let _ = status.update(cx, |status, cx| status.close_tasks(cx));
+                }
                 let _ = source.update(cx, |problems, cx| {
                     problems.popup_open = *open;
                     cx.notify();

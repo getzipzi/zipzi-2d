@@ -3,7 +3,9 @@ use gpui_kit::component::{ActiveTheme, Icon, IconName, Sizable};
 use gpui_kit::{prelude::*, *};
 
 mod task_activity;
-use task_activity::{TaskActivity, render_task_activity};
+pub(crate) use task_activity::TaskOutcome;
+use task_activity::{FinishedTask, TaskActivity};
+mod task_list;
 
 const STATUS_LINE_HEIGHT: f32 = compact::CAPTION * 1.5;
 
@@ -18,6 +20,9 @@ pub struct StatusBar {
     owner: WeakEntity<EditorView>,
     state: Option<StatusBarState>,
     tasks: Vec<TaskActivity>,
+    recent: std::collections::VecDeque<FinishedTask>,
+    tasks_open: bool,
+    tasks_pinned: bool,
     pub(crate) problems: Entity<Problems>,
     #[cfg(any(test, feature = "test-support"))]
     renders: u64,
@@ -25,10 +30,6 @@ pub struct StatusBar {
 }
 
 impl StatusBar {
-    pub(crate) fn has_tasks(&self) -> bool {
-        !self.tasks.is_empty()
-    }
-
     pub fn new(owner: WeakEntity<EditorView>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
             let upgraded = owner.upgrade().unwrap();
@@ -40,7 +41,10 @@ impl StatusBar {
                 owner,
                 state: None,
                 tasks: Vec::new(),
-                problems: Problems::new(cx),
+                recent: Default::default(),
+                tasks_open: false,
+                tasks_pinned: false,
+                problems: Problems::new(cx.weak_entity(), cx),
                 #[cfg(any(test, feature = "test-support"))]
                 renders: 0,
             }
@@ -77,6 +81,14 @@ impl StatusBar {
         }
     }
 
+    pub(crate) fn close_tasks(&mut self, cx: &mut Context<Self>) {
+        if self.tasks_open {
+            self.tasks_open = false;
+            self.tasks_pinned = false;
+            cx.notify();
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     #[allow(dead_code)]
     pub(crate) fn renders(&self) -> u64 {
@@ -85,9 +97,6 @@ impl StatusBar {
 
     #[cfg(test)]
     pub(crate) fn displayed_message(&self) -> Option<(&str, bool)> {
-        if self.has_tasks() {
-            return None;
-        }
         let state = self.state.as_ref()?;
         (!state.message.is_empty()).then_some((state.message.as_str(), state.error.is_some()))
     }
@@ -113,7 +122,21 @@ impl Render for StatusBar {
         self.problems.update(cx, |problems, cx| {
             problems.sync_renderer(document, fault, cx)
         });
-        render_status_bar(&state, &self.tasks, self.problems.clone(), cx).into_any_element()
+        let task_space = if !self.tasks.is_empty() {
+            task_list::TASK_TRIGGER_WIDTH + 4.
+        } else if !self.recent.is_empty() {
+            24.
+        } else {
+            0.
+        };
+        render_status_bar(
+            &state,
+            self.task_trigger(cx),
+            self.problems.clone(),
+            compact::rem(80. + task_space),
+            cx,
+        )
+        .into_any_element()
     }
 }
 
@@ -196,8 +219,9 @@ fn snapshot_state(view: &EditorView) -> StatusBarState {
 
 fn render_status_bar(
     state: &StatusBarState,
-    tasks: &[TaskActivity],
+    tasks: AnyElement,
     problems: Entity<Problems>,
+    side_width: Rems,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -208,7 +232,7 @@ fn render_status_bar(
         .min_w_0()
         .flex()
         .items_center()
-        .child(if tasks.is_empty() {
+        .child(
             div()
                 .id("app-status-message")
                 .test_support()
@@ -226,11 +250,8 @@ fn render_status_bar(
                 .when(is_error, |message| {
                     message.child(Icon::new(IconName::CircleAlert).small())
                 })
-                .child(div().min_w_0().truncate().child(state.message.clone()))
-                .into_any_element()
-        } else {
-            render_task_activity(tasks, cx)
-        });
+                .child(div().min_w_0().truncate().child(state.message.clone())),
+        );
 
     div()
         .id("app-status-bar")
@@ -247,15 +268,17 @@ fn render_status_bar(
         .px(compact::chrome_inset(cx))
         .text_size(compact::rem(compact::CAPTION))
         .line_height(compact::rem(STATUS_LINE_HEIGHT))
-        // Equal side lanes center feedback and progress independently of the problem badge.
-        .child(div().flex_1().min_w(compact::rem(80.)))
+        // Equal side lanes keep editing feedback centered as the side controls change.
+        .child(div().flex_1().min_w(side_width))
         .child(content)
         .child(
             div()
                 .flex_1()
-                .min_w(compact::rem(80.))
+                .min_w(side_width)
                 .flex()
                 .justify_end()
+                .gap(compact::rem(4.))
+                .child(tasks)
                 .child(problems),
         )
 }
