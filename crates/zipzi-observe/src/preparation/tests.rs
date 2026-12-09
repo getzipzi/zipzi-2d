@@ -102,6 +102,129 @@ fn view() -> RenderRequest {
 }
 
 #[test]
+#[ignore = "requires a GPU"]
+fn render_export_tiles_match_full_frame_at_boundaries() {
+    use zipzi_core::evaluation::{OffscreenFrame, RenderCommand};
+
+    let (session, _) = fixture();
+    let snapshot = session.read_snapshot();
+    let mut captured = resolve(&snapshot, &plan(&snapshot, None), false);
+    let mut request = view();
+    request.quality = false;
+    let mut observer = Observer::new(ObserverConfig {
+        width: 64,
+        height: 64,
+    })
+    .unwrap();
+    let viewport =
+        crate::gpu::scene_viewport(request.width, request.height, request.mapping().unwrap());
+    let render_both = |observer: &mut Observer, captured: &ResolvedObservation| {
+        let full = observer.render(captured, request.clone()).unwrap().rgba;
+        let tiled = observer
+            .render_tiles(
+                &captured.input.frame,
+                viewport,
+                19,
+                &ConversionControl::default(),
+            )
+            .unwrap();
+        assert!(full.iter().any(|value| *value > 0));
+        assert_eq!(full.len(), tiled.len());
+        (full, tiled)
+    };
+    for repeat in [false, true] {
+        let drawable = &mut captured.input.frame.drawables[0];
+        if repeat {
+            drawable.texture_repeat = Some(true);
+            for uv in Arc::make_mut(&mut drawable.uvs) {
+                uv.x *= 8.;
+                uv.y *= 8.;
+            }
+        }
+        let (full, tiled) = render_both(&mut observer, &captured);
+        assert!(full
+            .iter()
+            .zip(tiled)
+            .all(|(full, tiled)| full.abs_diff(tiled) <= 1));
+    }
+    let (unclipped, _) = render_both(&mut observer, &captured);
+    let frame = &mut captured.input.frame;
+    let mesh = frame.drawables[0].id.clone();
+    let mask_mesh = id(16);
+    let mut mask = frame.drawables[0].clone();
+    mask.id = mask_mesh.clone();
+    mask.visible = false;
+    for point in &mut mask.positions {
+        point.x = 40. + (point.x - 40.) * 0.4;
+    }
+    frame.drawables[0].masks.push(mask.id.clone());
+    frame.drawables.push(mask);
+    frame.render_plan = vec![
+        RenderCommand::DrawMesh {
+            mesh_id: mask_mesh.clone(),
+        },
+        RenderCommand::DrawMesh { mesh_id: mesh.clone() },
+    ];
+    let (masked, tiled) = render_both(&mut observer, &captured);
+    assert_ne!(unclipped, masked);
+    let mask_max_error = masked
+        .iter()
+        .zip(tiled)
+        .map(|(full, tile)| full.abs_diff(tile))
+        .max()
+        .unwrap();
+
+    let frame = &mut captured.input.frame;
+    let group = id(17);
+    frame.offscreens.push(OffscreenFrame {
+        id: group.clone(),
+        owner_part_id: id(18),
+        enabled: true,
+        opacity: 0.5,
+        multiply_color: [1.; 4],
+        ..Default::default()
+    });
+    frame.drawables[0].part_id = id(18);
+    frame.render_plan = vec![
+        RenderCommand::DrawMesh { mesh_id: mask_mesh },
+        RenderCommand::BeginOffscreen {
+            offscreen_id: group.clone(),
+        },
+        RenderCommand::DrawMesh { mesh_id: mesh },
+        RenderCommand::EndOffscreen {
+            offscreen_id: group,
+        },
+    ];
+    let (grouped, tiled) = render_both(&mut observer, &captured);
+    assert_ne!(masked, grouped);
+    let group_max_error = grouped
+        .iter()
+        .zip(tiled)
+        .map(|(full, tile)| full.abs_diff(tile))
+        .max()
+        .unwrap();
+    assert!(
+        mask_max_error <= 1 && group_max_error <= 1,
+        "maximum tiled error: mask {mask_max_error}, Offscreen {group_max_error}"
+    );
+
+    request.width = u32::MAX;
+    assert_eq!(
+        observer
+            .check_scene_surface(
+                &SceneFrame {
+                    snapshot: &snapshot,
+                    frame: captured.input.frame.clone(),
+                },
+                &request
+            )
+            .unwrap_err()
+            .code,
+        "TILE_COMPOSITION_UNSUPPORTED",
+    );
+}
+
+#[test]
 fn original_reuses_source_arc_and_a_batch_shares_all_prepared_textures_and_report() {
     let (session, image) = fixture();
     let snapshot = session.read_snapshot();

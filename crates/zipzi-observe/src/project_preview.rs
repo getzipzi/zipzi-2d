@@ -17,17 +17,7 @@ pub fn render_project_preview(
         x1: f32::NEG_INFINITY,
         y1: f32::NEG_INFINITY,
     };
-    for draw in &input.frame.drawables {
-        if !draw.visible || !draw.enabled || !draw.renderable || draw.opacity <= 0. {
-            continue;
-        }
-        for position in &draw.positions {
-            roi.x0 = roi.x0.min(position.x);
-            roi.x1 = roi.x1.max(position.x);
-            roi.y0 = roi.y0.min(position.y);
-            roi.y1 = roi.y1.max(position.y);
-        }
-    }
+    extend_visible_bounds(&input.frame, &mut roi);
     if roi.x1 <= roi.x0 || roi.y1 <= roi.y0 {
         return Ok(None);
     }

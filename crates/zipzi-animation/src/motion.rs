@@ -2,6 +2,14 @@
 use zipzi_core::document::MotionCurve;
 use zipzi_core::document::{MotionPoint, MotionSegment, MotionTrack};
 
+/// Recognize exact authoring frame times and their stored f32 representation.
+pub fn represented_timeline_frame(time: f64, fps: f32) -> Option<f64> {
+    let fps = f64::from(fps);
+    let frame = (time * fps).round();
+    let grid_time = frame / fps;
+    (time == grid_time || time == f64::from(grid_time as f32)).then_some(frame)
+}
+
 /// Local seeks for canonical replay of one clip scheduled at absolute zero.
 /// Activation occurs on the first 60 Hz step; use the SDK's returned loop index.
 pub fn canonical_motion_seek_time(

@@ -36,7 +36,9 @@ mod topology;
 pub use topology::{SkinWeightReport, WeightBone};
 mod view;
 #[cfg(feature = "gpu")]
-pub use gpu::{DrawableBounds, ObservedFrame, ObservedTexture, Observer, ObserverConfig};
+pub use gpu::{
+    encode_render_png, DrawableBounds, ObservedFrame, ObservedTexture, Observer, ObserverConfig,
+};
 pub use view::{ModelRoi, RenderRequest, ViewMapping};
 pub use zipzi_contract::observation::{ObservationTextureReport, ObservationTextureReportEntry};
 
@@ -198,9 +200,18 @@ struct ObservationIdentity {
 
 impl ObservationIdentity {
     fn matches(&self, input: &ObservationInput) -> Result<(), ObservationError> {
-        if input.provenance != self.provenance
-            || input.document_id != self.document_id
-            || input.content_id != self.content_id
+        self.check(input.provenance, input.content_id, &input.document_id)
+    }
+
+    fn check(
+        &self,
+        provenance: QuerySource,
+        content_id: ContentId,
+        document_id: &str,
+    ) -> Result<(), ObservationError> {
+        if provenance != self.provenance
+            || document_id != self.document_id
+            || content_id != self.content_id
         {
             return Err(ObservationError {
                 code: "MIXED_DOCUMENT_SNAPSHOTS".into(),
@@ -340,6 +351,10 @@ impl ResolvedObservation {
 }
 
 impl PreparedObservationTextures {
+    pub fn texture_report(&self) -> &ObservationTextureReport {
+        &self.report
+    }
+
     /// Prepare the admitted texture plan once. The streaming caller owns the
     /// number of frames it resolves.
     pub fn from_snapshot(
@@ -482,6 +497,112 @@ impl std::fmt::Display for ObservationError {
 
 impl std::error::Error for ObservationError {}
 
+#[cfg(feature = "gpu")]
+fn extend_visible_bounds(frame: &DrawableFrame, roi: &mut ModelRoi) {
+    for draw in &frame.drawables {
+        if draw.visible && draw.enabled && draw.renderable && draw.opacity > 0. {
+            for position in &draw.positions {
+                roi.x0 = roi.x0.min(position.x);
+                roi.y0 = roi.y0.min(position.y);
+                roi.x1 = roi.x1.max(position.x);
+                roi.y1 = roi.y1.max(position.y);
+            }
+        }
+    }
+}
+
+fn animation_error(error: zipzi_animation::AnimationError) -> ObservationError {
+    ObservationError {
+        code: "ANIMATION_EVALUATION".into(),
+        message: error.to_string(),
+        asset_id: None,
+    }
+}
+
+fn playback_frame(
+    snapshot: &SourcedSnapshot,
+    preview: &MotionPreview,
+    rig_pose: Option<&mut EvaluatedRigPose>,
+) -> Result<DrawableFrame, ObservationError> {
+    if preview.source_identity() != Some(snapshot.source)
+        || !preview.matches_document(snapshot.snapshot.document())
+    {
+        return Err(ObservationError {
+            code: "STALE_ANIMATION_PREVIEW".into(),
+            message: "Animation preview belongs to another query source or content node".into(),
+            asset_id: None,
+        });
+    }
+    preview
+        .evaluate_observation(rig_pose, None)
+        .map_err(animation_error)
+}
+
+fn clip_frame(
+    snapshot: &SourcedSnapshot,
+    preview: &mut zipzi_animation::MotionEditingPreview,
+    clip: &str,
+    time: f32,
+    rig_pose: Option<&mut EvaluatedRigPose>,
+) -> Result<DrawableFrame, ObservationError> {
+    if !preview.matches_document(snapshot.snapshot.document()) {
+        return Err(ObservationError {
+            code: "STALE_ANIMATION_PREVIEW".into(),
+            message: "Clip preview belongs to another content node".into(),
+            asset_id: None,
+        });
+    }
+    preview
+        .sample_elapsed(clip, time)
+        .map_err(animation_error)?;
+    preview
+        .evaluate_observation(rig_pose, None)
+        .map_err(animation_error)
+}
+
+fn apply_opacity(frame: &mut DrawableFrame, opacity: f32) -> Result<(), ObservationError> {
+    zipzi_animation::apply_model_opacity(frame, opacity).map_err(|error| ObservationError {
+        code: "INVALID_MODEL_OPACITY".into(),
+        message: error.to_string(),
+        asset_id: None,
+    })
+}
+
+/// Lightweight posed scene for continuous rendering, tied to the frozen source.
+#[cfg(feature = "gpu")]
+pub struct SceneFrame<'a> {
+    snapshot: &'a SourcedSnapshot,
+    frame: DrawableFrame,
+}
+
+#[cfg(feature = "gpu")]
+impl<'a> SceneFrame<'a> {
+    pub fn capture_clip(
+        snapshot: &'a SourcedSnapshot,
+        preview: &mut zipzi_animation::MotionEditingPreview,
+        clip: &str,
+        time: f32,
+    ) -> Result<Self, ObservationError> {
+        let mut frame = clip_frame(snapshot, preview, clip, time, None)?;
+        apply_opacity(&mut frame, preview.snapshot().model_opacity)?;
+        Ok(Self { snapshot, frame })
+    }
+
+    pub fn capture_playback(
+        snapshot: &'a SourcedSnapshot,
+        preview: &MotionPreview,
+    ) -> Result<Self, ObservationError> {
+        let mut frame = playback_frame(snapshot, preview, None)?;
+        apply_opacity(&mut frame, preview.snapshot().model_opacity)?;
+        Ok(Self { snapshot, frame })
+    }
+
+    /// Accumulate the conservative model-space bounds of enabled painted drawables.
+    pub fn extend_visible_bounds(&self, roi: &mut ModelRoi) {
+        extend_visible_bounds(&self.frame, roi);
+    }
+}
+
 impl ObservationInput {
     fn selected_bones(
         &self,
@@ -575,22 +696,7 @@ impl ObservationInput {
         bones: bool,
     ) -> Result<Self, ObservationError> {
         let mut rig_pose = bones.then(EvaluatedRigPose::default);
-        if preview.source_identity() != Some(snapshot.source)
-            || !preview.matches_document(snapshot.snapshot.document())
-        {
-            return Err(ObservationError {
-                code: "STALE_ANIMATION_PREVIEW".into(),
-                message: "Animation preview belongs to another query source or content node".into(),
-                asset_id: None,
-            });
-        }
-        let frame = preview
-            .evaluate_observation(rig_pose.as_mut(), None)
-            .map_err(|error| ObservationError {
-                code: "ANIMATION_EVALUATION".into(),
-                message: error.to_string(),
-                asset_id: None,
-            })?;
+        let frame = playback_frame(snapshot, preview, rig_pose.as_mut())?;
         Self::capture_animation_frame(snapshot, frame, preview.snapshot(), quality, rig_pose)
     }
 
@@ -603,25 +709,8 @@ impl ObservationInput {
         quality: bool,
         bones: bool,
     ) -> Result<Self, ObservationError> {
-        let evaluation_error = |e: zipzi_animation::AnimationError| ObservationError {
-            code: "ANIMATION_EVALUATION".into(),
-            message: e.to_string(),
-            asset_id: None,
-        };
-        if !preview.matches_document(snapshot.snapshot.document()) {
-            return Err(ObservationError {
-                code: "STALE_ANIMATION_PREVIEW".into(),
-                message: "Clip preview belongs to another content node".into(),
-                asset_id: None,
-            });
-        }
-        preview
-            .sample_elapsed(clip, time)
-            .map_err(evaluation_error)?;
         let mut rig_pose = bones.then(EvaluatedRigPose::default);
-        let frame = preview
-            .evaluate_observation(rig_pose.as_mut(), None)
-            .map_err(evaluation_error)?;
+        let frame = clip_frame(snapshot, preview, clip, time, rig_pose.as_mut())?;
         Self::capture_animation_frame(snapshot, frame, preview.snapshot(), quality, rig_pose)
     }
 
@@ -632,13 +721,7 @@ impl ObservationInput {
         quality: bool,
         rig_pose: Option<EvaluatedRigPose>,
     ) -> Result<Self, ObservationError> {
-        zipzi_animation::apply_model_opacity(&mut frame, animation.model_opacity).map_err(
-            |error| ObservationError {
-                code: "INVALID_MODEL_OPACITY".into(),
-                message: error.to_string(),
-                asset_id: None,
-            },
-        )?;
+        apply_opacity(&mut frame, animation.model_opacity)?;
         let requested = animation
             .parameters
             .iter()

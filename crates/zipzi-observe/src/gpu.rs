@@ -28,7 +28,10 @@ use zipzi_observe_backend::wgpu::{
 };
 use zipzi_render::{texture::straight_rgba_mipmaps, Affine2, ViewportConfig};
 
-use crate::{ObservationError, RenderRequest, ResolvedObservation, ResolvedTexture, ViewMapping};
+use crate::{
+    ObservationError, PreparedObservationTextures, RenderRequest, ResolvedObservation,
+    ResolvedTexture, SceneFrame, ViewMapping,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObserverConfig {
@@ -107,6 +110,24 @@ impl std::io::Write for BoundedPng {
 }
 
 fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ObservationError> {
+    encode_png(width, height, rgba, false)
+}
+
+/// Encode top-left straight RGBA8 export pixels with their sRGB transfer metadata.
+pub fn encode_render_png(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<Vec<u8>, ObservationError> {
+    encode_png(width, height, rgba, true)
+}
+
+fn encode_png(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    srgb: bool,
+) -> Result<Vec<u8>, ObservationError> {
     let limit = zipzi_core::image::rgba_png_capacity(width, height)
         .map_err(|s| error(&s.code, s.message))?;
     let mut output = BoundedPng {
@@ -117,6 +138,9 @@ fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Obse
         let mut encoder = png::Encoder::new(&mut output, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
+        if srgb {
+            encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        }
         encoder
             .write_header()
             .and_then(|mut writer| {
@@ -187,21 +211,123 @@ fn error(code: &str, message: impl Into<String>) -> ObservationError {
 }
 
 impl Observer {
+    pub fn backend_name(&self) -> &str {
+        &self.adapter_backend
+    }
+
+    /// Render the frozen scene without observation overlays or per-frame digests.
+    /// The handoff is top-left, tightly packed premultiplied sRGB RGBA8.
+    pub fn render_scene(
+        &mut self,
+        input: &SceneFrame<'_>,
+        textures: &PreparedObservationTextures,
+        request: &RenderRequest,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<Vec<u8>, ObservationError> {
+        crate::check_capture(control)?;
+        let document = input.snapshot.snapshot.document();
+        textures
+            .source
+            .check(input.snapshot.source, document.content_id(), document.id())?;
+        self.check_scene_surface(input, request)?;
+        let view = request.mapping()?;
+        let viewport = scene_viewport(request.width, request.height, view);
+        self.upload_textures(&textures.textures)?;
+        let limit = self.max_texture_dimension();
+        let rgba = if request.width > limit || request.height > limit {
+            self.render_tiles(&input.frame, viewport, limit.min(4096), control)?
+        } else {
+            self.render_sample(&input.frame, viewport)?
+        };
+        crate::check_capture(control)?;
+        Ok(rgba)
+    }
+
+    pub fn check_scene_surface(
+        &self,
+        input: &SceneFrame<'_>,
+        request: &RenderRequest,
+    ) -> Result<(), ObservationError> {
+        if self.needs_tiles(request.width, request.height) {
+            check_tile_scene(&input.frame)?;
+        }
+        Ok(())
+    }
+
+    pub fn needs_tiles(&self, width: u32, height: u32) -> bool {
+        let limit = self.max_texture_dimension();
+        width > limit || height > limit
+    }
+
+    pub(super) fn render_tiles(
+        &mut self,
+        frame: &DrawableFrame,
+        viewport: ViewportConfig,
+        edge: u32,
+        control: &zipzi_sdk::ConversionControl,
+    ) -> Result<Vec<u8>, ObservationError> {
+        let width = viewport.target_extent.x as usize;
+        let height = viewport.target_extent.y as usize;
+        let len = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| error("RESOURCE_LIMIT", "Tiled output size overflow"))?;
+        let mut rgba = Vec::new();
+        rgba.try_reserve_exact(len)
+            .map_err(|e| error("RESOURCE_LIMIT", e.to_string()))?;
+        rgba.resize(len, 0);
+        let edge = edge as usize;
+        for top in (0..height).step_by(edge) {
+            for left in (0..width).step_by(edge) {
+                crate::check_capture(control)?;
+                let (w, h) = ((width - left).min(edge), (height - top).min(edge));
+                let mut tile = viewport;
+                tile.transform.origin.x -= left as f32;
+                tile.transform.origin.y -= top as f32;
+                tile.target_extent = Vec2::new(w as f32, h as f32);
+                let pixels = self.render_sample(frame, tile)?;
+                for (row, source) in pixels.chunks_exact(w * 4).enumerate() {
+                    let offset = ((top + row) * width + left) * 4;
+                    rgba[offset..offset + w * 4].copy_from_slice(source);
+                }
+            }
+        }
+        Ok(rgba)
+    }
+
     pub fn new(config: ObserverConfig) -> Result<Self, ObservationError> {
+        Self::build(config, false)
+    }
+
+    pub fn for_export(config: ObserverConfig) -> Result<Self, ObservationError> {
+        Self::build(config, true)
+    }
+
+    fn build(config: ObserverConfig, allow_tiles: bool) -> Result<Self, ObservationError> {
         if config.width == 0 || config.height == 0 {
             return Err(error("INVALID_VIEW", "Output dimensions must be positive"));
         }
-        #[cfg(all(target_os = "macos", not(feature = "wgpu-backend")))]
-        let (context, renderer, adapter_name) = {
-            let context =
-                MetalContext::new().map_err(|failure| error("GPU_ADAPTER", failure.to_string()))?;
-            let limit = context.max_texture_dimension();
-            if config.width > limit || config.height > limit {
+        let target = |limit: u32| {
+            if config.width <= limit && config.height <= limit {
+                return Ok(config);
+            }
+            if !allow_tiles {
                 return Err(error(
                     "OUTPUT_SIZE_LIMIT",
                     format!("Output size exceeds the device limit {limit}x{limit}"),
                 ));
             }
+            let tile = limit.min(4096);
+            Ok(ObserverConfig {
+                width: config.width.min(tile),
+                height: config.height.min(tile),
+            })
+        };
+        #[cfg(all(target_os = "macos", not(feature = "wgpu-backend")))]
+        let (context, renderer, adapter_name) = {
+            let context =
+                MetalContext::new().map_err(|failure| error("GPU_ADAPTER", failure.to_string()))?;
+            let config = target(context.max_texture_dimension())?;
             let renderer = BackendRenderer::new(
                 &context,
                 BackendTargetConfig {
@@ -221,13 +347,7 @@ impl Observer {
         let (context, renderer, adapter_name, adapter_backend) = {
             let context =
                 WgpuContext::new().map_err(|status| error(&status.code, status.message))?;
-            let limit = context.device().limits().max_texture_dimension_2d;
-            if config.width > limit || config.height > limit {
-                return Err(error(
-                    "OUTPUT_SIZE_LIMIT",
-                    format!("Output size exceeds the device limit {limit}x{limit}"),
-                ));
-            }
+            let config = target(context.device().limits().max_texture_dimension_2d)?;
             let renderer = BackendRenderer::new(
                 context.device(),
                 BackendTargetConfig {
@@ -244,13 +364,7 @@ impl Observer {
         #[cfg(all(target_os = "windows", not(feature = "wgpu-backend")))]
         let (context, renderer, adapter_name) = {
             let context = D3d11Context::new().map_err(|e| error("GPU_ADAPTER", e.to_string()))?;
-            let limit = context.max_texture_dimension();
-            if config.width > limit || config.height > limit {
-                return Err(error(
-                    "OUTPUT_SIZE_LIMIT",
-                    format!("Output size exceeds the device limit {limit}x{limit}"),
-                ));
-            }
+            target(context.max_texture_dimension())?;
             let renderer = BackendRenderer::new(context.device().clone())
                 .map_err(|e| error("GPU_DEVICE", e.to_string()))?;
             let name = context.name().to_owned();
@@ -291,6 +405,17 @@ impl Observer {
         {
             self.context.max_texture_dimension()
         }
+    }
+
+    fn check_target_dimensions(&self, width: u32, height: u32) -> Result<(), ObservationError> {
+        let limit = self.max_texture_dimension();
+        if width > limit || height > limit {
+            return Err(error(
+                "OUTPUT_SIZE_LIMIT",
+                format!("Output size exceeds the device limit {limit}x{limit}"),
+            ));
+        }
+        Ok(())
     }
 
     fn upload_textures(&mut self, resolved: &[ResolvedTexture]) -> Result<(), ObservationError> {
@@ -411,13 +536,7 @@ impl Observer {
             control,
         )?;
         let (width, height) = (request.width, request.height);
-        let limit = self.max_texture_dimension();
-        if width > limit || height > limit {
-            return Err(error(
-                "OUTPUT_SIZE_LIMIT",
-                format!("Output size exceeds the inspection or device limit {limit}x{limit}"),
-            ));
-        }
+        self.check_target_dimensions(width, height)?;
         let mut digest = Sha256::new();
         {
             let mut digest_writer = DigestWriter(&mut digest);
@@ -528,15 +647,7 @@ impl Observer {
             })
             .collect();
         let bones_only = request.bones.as_ref().is_some_and(|o| o.skeleton_only);
-        let viewport = ViewportConfig {
-            transform: Affine2 {
-                a: Vec2::new(scale, 0.0),
-                b: Vec2::new(0.0, -scale),
-                origin: Vec2::new(offset_x, offset_y),
-            },
-            target_extent: Vec2::new(width as f32, height as f32),
-            mask_scale: scale as f64,
-        };
+        let viewport = scene_viewport(width, height, view);
         let (mut rgba, diagnostics) = if let Some(diag) = &request.diagnostics {
             crate::diagnostics::render(
                 input,
@@ -618,6 +729,31 @@ impl Observer {
             adapter_name: self.adapter_name.clone(),
             adapter_backend: self.adapter_backend.clone(),
         })
+    }
+}
+
+fn check_tile_scene(frame: &DrawableFrame) -> Result<(), ObservationError> {
+    if !frame.offscreens.is_empty()
+        || !frame.polygon_clips.is_empty()
+        || frame.drawables.iter().any(|draw| !draw.masks.is_empty())
+    {
+        return Err(error(
+            "TILE_COMPOSITION_UNSUPPORTED",
+            "Masks, polygon clipping and Offscreen groups require an entire render surface at this size",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn scene_viewport(width: u32, height: u32, view: ViewMapping) -> ViewportConfig {
+    ViewportConfig {
+        transform: Affine2 {
+            a: Vec2::new(view.scale, 0.),
+            b: Vec2::new(0., -view.scale),
+            origin: Vec2::new(view.offset.0, view.offset.1),
+        },
+        target_extent: Vec2::new(width as f32, height as f32),
+        mask_scale: f64::from(view.scale),
     }
 }
 
