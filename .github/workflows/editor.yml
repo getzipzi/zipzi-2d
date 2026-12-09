@@ -57,6 +57,13 @@ jobs:
       - name: Native rendering and acceptance targets
         if: steps.metal.outputs.available == 'true'
         run: uv run --locked sh tools/test-editor.sh acceptance -- --nocapture
+      - name: Synthetic animation export
+        if: steps.metal.outputs.available == 'true'
+        run: |
+          uv run --locked sh tools/test-editor.sh ui animation_export_can_cancel_and_retry_from_editor -- --include-ignored
+          cargo test --locked -p zipzi-runtime --features gpu-observation --test observation render_sequence_retains_frozen_draws_and_protects_managed_destination -- --include-ignored
+          cargo test --locked -p zipzi-runtime --features gpu-observation --lib movie_header_and_track_use_the_fractional_output_clock -- --include-ignored
+          cargo test --locked -p zipzi-observe --lib render_export_tiles_match_full_frame_at_boundaries -- --include-ignored
       - name: Record missing Metal coverage
         if: steps.metal.outputs.available != 'true'
         shell: bash
