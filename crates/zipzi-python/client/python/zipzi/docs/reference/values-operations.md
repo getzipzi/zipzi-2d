@@ -26,6 +26,9 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.Operation](values-operations.md#zipzi-values-operation)
 - [zipzi.values.OperationSample](values-operations.md#zipzi-values-operationsample)
 - [zipzi.values.OperationObserve](values-operations.md#zipzi-values-operationobserve)
+- [zipzi.values.OperationPlanRender](values-operations.md#zipzi-values-operationplanrender)
+- [zipzi.values.OperationPreviewRender](values-operations.md#zipzi-values-operationpreviewrender)
+- [zipzi.values.OperationRenderAnimation](values-operations.md#zipzi-values-operationrenderanimation)
 - [zipzi.values.OperationExport](values-operations.md#zipzi-values-operationexport)
 - [zipzi.values.OperationCreateBlob](values-operations.md#zipzi-values-operationcreateblob)
 - [zipzi.values.OperationAppendBlobBinary](values-operations.md#zipzi-values-operationappendblobbinary)
@@ -323,7 +326,7 @@ class Operation(Value)
 
 Operation variants; inspect subclasses for constructors.
 
-Variants: [OperationSample](values-operations.md#zipzi-values-operationsample), [OperationObserve](values-operations.md#zipzi-values-operationobserve), [OperationExport](values-operations.md#zipzi-values-operationexport), [OperationCreateBlob](values-operations.md#zipzi-values-operationcreateblob), [OperationAppendBlobBinary](values-operations.md#zipzi-values-operationappendblobbinary), [OperationSealBlob](values-operations.md#zipzi-values-operationsealblob), [OperationReadBlobBinary](values-operations.md#zipzi-values-operationreadblobbinary), [OperationReleaseBlob](values-operations.md#zipzi-values-operationreleaseblob), [OperationReplaceImageBlob](values-operations.md#zipzi-values-operationreplaceimageblob), [OperationReadImageBlob](values-operations.md#zipzi-values-operationreadimageblob), [OperationReadJobBlob](values-operations.md#zipzi-values-operationreadjobblob), [OperationEditorContext](values-operations.md#zipzi-values-operationeditorcontext), [OperationRuntimeCapabilities](values-operations.md#zipzi-values-operationruntimecapabilities), [OperationRuntimeLimits](values-operations.md#zipzi-values-operationruntimelimits), [OperationListSessions](values-operations.md#zipzi-values-operationlistsessions), [OperationCreateSession](values-operations.md#zipzi-values-operationcreatesession), [OperationAttachSession](values-operations.md#zipzi-values-operationattachsession), [OperationDetachSession](values-operations.md#zipzi-values-operationdetachsession), [OperationSessionInfo](values-operations.md#zipzi-values-operationsessioninfo), [OperationCloseSession](values-operations.md#zipzi-values-operationclosesession), [OperationBeginDraft](values-operations.md#zipzi-values-operationbegindraft), [OperationBatch](values-operations.md#zipzi-values-operationbatch), [OperationPreview](values-operations.md#zipzi-values-operationpreview), [OperationBatchJob](values-operations.md#zipzi-values-operationbatchjob), [OperationPublish](values-operations.md#zipzi-values-operationpublish), [OperationPublishJob](values-operations.md#zipzi-values-operationpublishjob), [OperationCancelDraft](values-operations.md#zipzi-values-operationcanceldraft), [OperationQuery](values-operations.md#zipzi-values-operationquery), [OperationUndo](values-operations.md#zipzi-values-operationundo), [OperationRedo](values-operations.md#zipzi-values-operationredo), [OperationOpen](values-operations.md#zipzi-values-operationopen), [OperationImport](values-operations.md#zipzi-values-operationimport), [OperationSave](values-operations.md#zipzi-values-operationsave), [OperationSaveAs](values-operations.md#zipzi-values-operationsaveas), [OperationJob](values-operations.md#zipzi-values-operationjob), [OperationCancelJob](values-operations.md#zipzi-values-operationcanceljob), [OperationReleaseJob](values-operations.md#zipzi-values-operationreleasejob), [OperationSubscribe](values-operations.md#zipzi-values-operationsubscribe), [OperationEvents](values-operations.md#zipzi-values-operationevents), [OperationReleaseClient](values-operations.md#zipzi-values-operationreleaseclient), [OperationRequestStatus](values-operations.md#zipzi-values-operationrequeststatus), [OperationEditorMeshGenerate](values-operations.md#zipzi-values-operationeditormeshgenerate), [OperationEditorMeshGenerateJob](values-operations.md#zipzi-values-operationeditormeshgeneratejob), [OperationOpenProjects](values-operations.md#zipzi-values-operationopenprojects), [OperationShowWindow](values-operations.md#zipzi-values-operationshowwindow)
+Variants: [OperationSample](values-operations.md#zipzi-values-operationsample), [OperationObserve](values-operations.md#zipzi-values-operationobserve), [OperationPlanRender](values-operations.md#zipzi-values-operationplanrender), [OperationPreviewRender](values-operations.md#zipzi-values-operationpreviewrender), [OperationRenderAnimation](values-operations.md#zipzi-values-operationrenderanimation), [OperationExport](values-operations.md#zipzi-values-operationexport), [OperationCreateBlob](values-operations.md#zipzi-values-operationcreateblob), [OperationAppendBlobBinary](values-operations.md#zipzi-values-operationappendblobbinary), [OperationSealBlob](values-operations.md#zipzi-values-operationsealblob), [OperationReadBlobBinary](values-operations.md#zipzi-values-operationreadblobbinary), [OperationReleaseBlob](values-operations.md#zipzi-values-operationreleaseblob), [OperationReplaceImageBlob](values-operations.md#zipzi-values-operationreplaceimageblob), [OperationReadImageBlob](values-operations.md#zipzi-values-operationreadimageblob), [OperationReadJobBlob](values-operations.md#zipzi-values-operationreadjobblob), [OperationEditorContext](values-operations.md#zipzi-values-operationeditorcontext), [OperationRuntimeCapabilities](values-operations.md#zipzi-values-operationruntimecapabilities), [OperationRuntimeLimits](values-operations.md#zipzi-values-operationruntimelimits), [OperationListSessions](values-operations.md#zipzi-values-operationlistsessions), [OperationCreateSession](values-operations.md#zipzi-values-operationcreatesession), [OperationAttachSession](values-operations.md#zipzi-values-operationattachsession), [OperationDetachSession](values-operations.md#zipzi-values-operationdetachsession), [OperationSessionInfo](values-operations.md#zipzi-values-operationsessioninfo), [OperationCloseSession](values-operations.md#zipzi-values-operationclosesession), [OperationBeginDraft](values-operations.md#zipzi-values-operationbegindraft), [OperationBatch](values-operations.md#zipzi-values-operationbatch), [OperationPreview](values-operations.md#zipzi-values-operationpreview), [OperationBatchJob](values-operations.md#zipzi-values-operationbatchjob), [OperationPublish](values-operations.md#zipzi-values-operationpublish), [OperationPublishJob](values-operations.md#zipzi-values-operationpublishjob), [OperationCancelDraft](values-operations.md#zipzi-values-operationcanceldraft), [OperationQuery](values-operations.md#zipzi-values-operationquery), [OperationUndo](values-operations.md#zipzi-values-operationundo), [OperationRedo](values-operations.md#zipzi-values-operationredo), [OperationOpen](values-operations.md#zipzi-values-operationopen), [OperationImport](values-operations.md#zipzi-values-operationimport), [OperationSave](values-operations.md#zipzi-values-operationsave), [OperationSaveAs](values-operations.md#zipzi-values-operationsaveas), [OperationJob](values-operations.md#zipzi-values-operationjob), [OperationCancelJob](values-operations.md#zipzi-values-operationcanceljob), [OperationReleaseJob](values-operations.md#zipzi-values-operationreleasejob), [OperationSubscribe](values-operations.md#zipzi-values-operationsubscribe), [OperationEvents](values-operations.md#zipzi-values-operationevents), [OperationReleaseClient](values-operations.md#zipzi-values-operationreleaseclient), [OperationRequestStatus](values-operations.md#zipzi-values-operationrequeststatus), [OperationEditorMeshGenerate](values-operations.md#zipzi-values-operationeditormeshgenerate), [OperationEditorMeshGenerateJob](values-operations.md#zipzi-values-operationeditormeshgeneratejob), [OperationOpenProjects](values-operations.md#zipzi-values-operationopenprojects), [OperationShowWindow](values-operations.md#zipzi-values-operationshowwindow)
 
 <a id="zipzi-values-operationsample"></a>
 
@@ -359,6 +362,67 @@ Observe variant of Operation.
 | `view` | `sampling.ObservationView` | Required |  |
 
 Related: [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
+
+<a id="zipzi-values-operationplanrender"></a>
+
+## zipzi.values.OperationPlanRender
+
+```python
+class OperationPlanRender(Operation)
+```
+
+Plan a frozen clip or playback render using this host's capabilities.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `common.QuerySource` | Required |  |
+| `scene` | `sampling.RenderScene` | Required |  |
+| `render` | `sampling.RenderSettings` | Required |  |
+| `output` | `sampling.RenderOutput` | Required |  |
+
+Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
+<a id="zipzi-values-operationpreviewrender"></a>
+
+## zipzi.values.OperationPreviewRender
+
+```python
+class OperationPreviewRender(Operation)
+```
+
+Return one PNG generated from the same frozen camera and frame grid as export.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `common.QuerySource` | Required |  |
+| `scene` | `sampling.RenderScene` | Required |  |
+| `render` | `sampling.RenderSettings` | Required |  |
+| `output` | `sampling.RenderOutput` | Required |  |
+| `frame` | `int` | Required |  |
+| `view` | `sampling.RenderPreviewView` | Required |  |
+
+Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
+<a id="zipzi-values-operationrenderanimation"></a>
+
+## zipzi.values.OperationRenderAnimation
+
+```python
+class OperationRenderAnimation(Operation)
+```
+
+Render and publish to a destination on the host.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `common.QuerySource` | Required |  |
+| `scene` | `sampling.RenderScene` | Required |  |
+| `render` | `sampling.RenderSettings` | Required |  |
+| `output` | `sampling.RenderOutput` | Required |  |
+| `destination` | `str` | Required |  |
+| `overwrite` | `bool` | `false` |  |
+
+Related: [zipzi.values.Operation](values-operations.md#zipzi-values-operation), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
 <a id="zipzi-values-operationexport"></a>
 

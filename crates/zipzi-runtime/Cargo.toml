@@ -8,7 +8,18 @@ description = "UI-independent host for Zipzi authoring sessions"
 
 [features]
 wgpu-backend = ["gpu-observation", "zipzi-observe/wgpu-backend"]
-gpu-observation = ["zipzi-observe/gpu"]
+gpu-observation = [
+    "zipzi-observe/gpu",
+    "dep:tempfile",
+    "dep:block2",
+    "dep:objc2",
+    "dep:objc2-av-foundation",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-media",
+    "dep:objc2-core-video",
+    "dep:objc2-foundation",
+    "dep:windows",
+]
 test-support = []
 bench-instrumentation = ["zipzi-project/bench-instrumentation"]
 
@@ -26,12 +37,28 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 async-channel.workspace = true
+tempfile = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Pipes", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_System_Memory"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Pipes", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_LibraryLoader"] }
+windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-av-foundation = { version = "0.3.2", optional = true, default-features = false, features = [
+    "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings",
+    "block2", "objc2-core-media", "objc2-core-video", "std",
+] }
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["CFString", "std"] }
+objc2-core-media = { version = "0.3.2", optional = true, default-features = false, features = ["CMTime", "std"] }
+objc2-core-video = { version = "0.3.2", optional = true, default-features = false, features = [
+    "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn", "objc2", "std",
+] }
+objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["NSDictionary", "NSError", "NSObjCRuntime", "NSObject", "NSPathUtilities", "NSString", "NSURL", "NSValue", "objc2-core-foundation", "std"] }
 
 [dev-dependencies]
 tempfile.workspace = true

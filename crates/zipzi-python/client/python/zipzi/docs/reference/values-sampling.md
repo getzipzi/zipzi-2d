@@ -23,11 +23,45 @@ Import from `zipzi.values.sampling` or `zipzi.values`; both expose the same clas
 - [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy)
 - [zipzi.values.ObservationTexturePolicyOriginal](values-sampling.md#zipzi-values-observationtexturepolicyoriginal)
 - [zipzi.values.ObservationTexturePolicyFitBudget](values-sampling.md#zipzi-values-observationtexturepolicyfitbudget)
+- [zipzi.values.ObservationTextureReport](values-sampling.md#zipzi-values-observationtexturereport)
+- [zipzi.values.ObservationTextureReportEntry](values-sampling.md#zipzi-values-observationtexturereportentry)
 - [zipzi.values.ObservationTextureSize](values-sampling.md#zipzi-values-observationtexturesize)
 - [zipzi.values.ObservationTextureSource](values-sampling.md#zipzi-values-observationtexturesource)
 - [zipzi.values.ObservationTextureTarget](values-sampling.md#zipzi-values-observationtexturetarget)
 - [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview)
 - [zipzi.values.ParameterActivation](values-sampling.md#zipzi-values-parameteractivation)
+- [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec)
+- [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
+- [zipzi.values.RenderFramingFixedRoi](values-sampling.md#zipzi-values-renderframingfixedroi)
+- [zipzi.values.RenderFramingCropRoi](values-sampling.md#zipzi-values-renderframingcroproi)
+- [zipzi.values.RenderFramingAutoFit](values-sampling.md#zipzi-values-renderframingautofit)
+- [zipzi.values.RenderIssue](values-sampling.md#zipzi-values-renderissue)
+- [zipzi.values.RenderMovieConfig](values-sampling.md#zipzi-values-rendermovieconfig)
+- [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput)
+- [zipzi.values.RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes)
+- [zipzi.values.RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie)
+- [zipzi.values.RenderPhase](values-sampling.md#zipzi-values-renderphase)
+- [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan)
+- [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview)
+- [zipzi.values.RenderPreviewViewFit](values-sampling.md#zipzi-values-renderpreviewviewfit)
+- [zipzi.values.RenderPreviewViewOriginal](values-sampling.md#zipzi-values-renderpreviewvieworiginal)
+- [zipzi.values.RenderProgress](values-sampling.md#zipzi-values-renderprogress)
+- [zipzi.values.RenderQuality](values-sampling.md#zipzi-values-renderquality)
+- [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
+- [zipzi.values.RenderRangeFullClip](values-sampling.md#zipzi-values-renderrangefullclip)
+- [zipzi.values.RenderRangeSeconds](values-sampling.md#zipzi-values-renderrangeseconds)
+- [zipzi.values.RenderRangeAuthorFrames](values-sampling.md#zipzi-values-renderrangeauthorframes)
+- [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate)
+- [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt)
+- [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene)
+- [zipzi.values.RenderSceneClip](values-sampling.md#zipzi-values-rendersceneclip)
+- [zipzi.values.RenderScenePlayback](values-sampling.md#zipzi-values-rendersceneplayback)
+- [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+- [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
+- [zipzi.values.RenderSizePixels](values-sampling.md#zipzi-values-rendersizepixels)
+- [zipzi.values.RenderSizeDensity](values-sampling.md#zipzi-values-rendersizedensity)
+- [zipzi.values.RenderTime](values-sampling.md#zipzi-values-rendertime)
+- [zipzi.values.RenderView](values-sampling.md#zipzi-values-renderview)
 - [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
 - [zipzi.values.SampleInputClip](values-sampling.md#zipzi-values-sampleinputclip)
 - [zipzi.values.SampleInputParameters](values-sampling.md#zipzi-values-sampleinputparameters)
@@ -290,6 +324,53 @@ Deterministically downsample referenced base textures to fit a logical RGBA8 bud
 
 Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy)
 
+<a id="zipzi-values-observationtexturereport"></a>
+
+## zipzi.values.ObservationTextureReport
+
+```python
+class ObservationTextureReport(Value)
+```
+
+Texture policy and verified content used across an observation batch.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `policy` | `ObservationTexturePolicy` | Required | Requested texture policy; not part of rendering-content digests. |
+| `effective_max_rgba_bytes` | `int` | Required | Effective host or caller base RGBA bound, in logical bytes. |
+| `longest_edge_limit` | `int \| None` | `null` (`None`) | Common planned integer longest-edge bound; None for an empty set. |
+| `source_rgba_bytes` | `int` | Required | Logical RGBA source bytes of the referenced asset set. |
+| `render_rgba_bytes` | `int` | Required | Actual logical base RGBA bytes; excludes mipmaps. |
+| `estimated_mipmap_bytes` | `int` | Required | Exact logical non-base mip bytes, not driver allocation measurements. |
+| `resized_count` | `int` | Required | Number of assets whose base dimensions changed. |
+| `filter` | `str` | Required | Fixed straight RGBA alpha-weighted area-average filter name. |
+| `algorithm_version` | `int` | Required | Area filter and rounding version. |
+| `planning_version` | `int` | Required | Reference collection and integer planning version. |
+| `mipmap_version` | `int` | Required | Mipmap dimension and filtering version. |
+| `textures` | `tuple[ObservationTextureReportEntry, ...]` | Required | Verified source and derived content, in asset ID order, once per batch. |
+
+Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.ObservationTextureReportEntry](values-sampling.md#zipzi-values-observationtexturereportentry)
+
+<a id="zipzi-values-observationtexturereportentry"></a>
+
+## zipzi.values.ObservationTextureReportEntry
+
+```python
+class ObservationTextureReportEntry(Value)
+```
+
+Verified source and actual rendering content for one referenced texture.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `asset_id` | `str` | Required | Stable image asset ID; distinct IDs count separately even for equal pixels. |
+| `source_size` | `ObservationTextureSize` | Required | Verified source pixel dimensions before any observation downsampling. |
+| `render_size` | `ObservationTextureSize` | Required | Actual straight RGBA8 rendering base dimensions. |
+| `source_content_identity` | `ObservationContentIdentity` | Required | Verified PNG-byte or domain-separated source-pixel identity. |
+| `render_rgba_hash` | `str` | Required | Domain-separated hash of actual top-left row-major straight RGBA8 base pixels. |
+
+Related: [zipzi.values.ObservationContentIdentity](values-sampling.md#zipzi-values-observationcontentidentity), [zipzi.values.ObservationTextureSize](values-sampling.md#zipzi-values-observationtexturesize)
+
 <a id="zipzi-values-observationtexturesize"></a>
 
 ## zipzi.values.ObservationTextureSize
@@ -381,6 +462,540 @@ ParameterActivation contract value.
 | `id` | `str` | Required |  |
 | `time` | `float` | Required |  |
 | `value` | `float` | Required |  |
+
+<a id="zipzi-values-rendercodec"></a>
+
+## zipzi.values.RenderCodec
+
+```python
+class RenderCodec(StrEnum)
+```
+
+RenderCodec choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `H264` | `'h264'` |  |
+| `HEVC` | `'hevc'` |  |
+
+<a id="zipzi-values-renderframing"></a>
+
+## zipzi.values.RenderFraming
+
+```python
+class RenderFraming(Value)
+```
+
+RenderFraming variants; inspect subclasses for constructors.
+
+Variants: [RenderFramingFixedRoi](values-sampling.md#zipzi-values-renderframingfixedroi), [RenderFramingCropRoi](values-sampling.md#zipzi-values-renderframingcroproi), [RenderFramingAutoFit](values-sampling.md#zipzi-values-renderframingautofit)
+
+<a id="zipzi-values-renderframingfixedroi"></a>
+
+## zipzi.values.RenderFramingFixedRoi
+
+```python
+class RenderFramingFixedRoi(RenderFraming)
+```
+
+Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `rect` | `tuple[float, ...]` | Required |  |
+
+Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
+
+<a id="zipzi-values-renderframingcroproi"></a>
+
+## zipzi.values.RenderFramingCropRoi
+
+```python
+class RenderFramingCropRoi(RenderFraming)
+```
+
+Crop the model-space rect around its center to fill the output aspect ratio.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `rect` | `tuple[float, ...]` | Required |  |
+
+Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
+
+<a id="zipzi-values-renderframingautofit"></a>
+
+## zipzi.values.RenderFramingAutoFit
+
+```python
+class RenderFramingAutoFit(RenderFraming)
+```
+
+Fit a single camera to the union of the selected poses' drawable bounds.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `padding_model` | `float` | Required |  |
+
+Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
+
+<a id="zipzi-values-renderissue"></a>
+
+## zipzi.values.RenderIssue
+
+```python
+class RenderIssue(Value)
+```
+
+RenderIssue contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `code` | `str` | Required |  |
+| `message` | `str` | Required |  |
+| `blocking` | `bool` | Required |  |
+
+<a id="zipzi-values-rendermovieconfig"></a>
+
+## zipzi.values.RenderMovieConfig
+
+```python
+class RenderMovieConfig(Value)
+```
+
+RenderMovieConfig contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `codec` | `RenderCodec` | Required |  |
+| `profile` | `str` | Required |  |
+| `pixel_format` | `str` | Required |  |
+| `color` | `str` | Required |  |
+| `bitrate` | `int \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec)
+
+<a id="zipzi-values-renderoutput"></a>
+
+## zipzi.values.RenderOutput
+
+```python
+class RenderOutput(Value)
+```
+
+RenderOutput variants; inspect subclasses for constructors.
+
+Variants: [RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes), [RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie)
+
+<a id="zipzi-values-renderoutputframes"></a>
+
+## zipzi.values.RenderOutputFrames
+
+```python
+class RenderOutputFrames(RenderOutput)
+```
+
+A directory of straight RGBA8 PNGs. Omit the sRGB background for transparency.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `background` | `tuple[int, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput)
+
+<a id="zipzi-values-renderoutputmovie"></a>
+
+## zipzi.values.RenderOutputMovie
+
+```python
+class RenderOutputMovie(RenderOutput)
+```
+
+An opaque SDR BT.709 MP4 with one constant-rate video track.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `codec` | `RenderCodec` | Required |  |
+| `quality` | `RenderQuality` | Required |  |
+| `background` | `tuple[int, ...]` | Required |  |
+| `bitrate` | `int \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderQuality](values-sampling.md#zipzi-values-renderquality)
+
+<a id="zipzi-values-renderphase"></a>
+
+## zipzi.values.RenderPhase
+
+```python
+class RenderPhase(StrEnum)
+```
+
+RenderPhase choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `PLANNING` | `'planning'` |  |
+| `PREPARING` | `'preparing'` |  |
+| `RENDERING` | `'rendering'` |  |
+| `DRAINING` | `'draining'` |  |
+| `PUBLISHING` | `'publishing'` |  |
+
+<a id="zipzi-values-renderplan"></a>
+
+## zipzi.values.RenderPlan
+
+```python
+class RenderPlan(Value)
+```
+
+RenderPlan contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `version` | `int` | Required |  |
+| `source` | `common.QuerySource` | Required |  |
+| `content` | `str` | Required |  |
+| `scene` | `RenderScene` | Required |  |
+| `output` | `RenderOutput` | Required |  |
+| `time` | `RenderTime` | Required |  |
+| `view` | `RenderView \| None` | `null` (`None`) |  |
+| `textures` | `ObservationTexturePlan \| None` | `null` (`None`) |  |
+| `estimated_workspace_bytes` | `int` | Required |  |
+| `estimated_output_bytes` | `int` | Required |  |
+| `supported` | `bool` | Required |  |
+| `movie` | `RenderMovieConfig \| None` | `null` (`None`) |  |
+| `alternatives` | `tuple[RenderOutput, ...]` | Required |  |
+| `issues` | `tuple[RenderIssue, ...]` | Required |  |
+
+Related: [zipzi.values.ObservationTexturePlan](values-sampling.md#zipzi-values-observationtextureplan), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderIssue](values-sampling.md#zipzi-values-renderissue), [zipzi.values.RenderMovieConfig](values-sampling.md#zipzi-values-rendermovieconfig), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderTime](values-sampling.md#zipzi-values-rendertime), [zipzi.values.RenderView](values-sampling.md#zipzi-values-renderview)
+
+<a id="zipzi-values-renderpreviewview"></a>
+
+## zipzi.values.RenderPreviewView
+
+```python
+class RenderPreviewView(Value)
+```
+
+RenderPreviewView variants; inspect subclasses for constructors.
+
+Variants: [RenderPreviewViewFit](values-sampling.md#zipzi-values-renderpreviewviewfit), [RenderPreviewViewOriginal](values-sampling.md#zipzi-values-renderpreviewvieworiginal)
+
+<a id="zipzi-values-renderpreviewviewfit"></a>
+
+## zipzi.values.RenderPreviewViewFit
+
+```python
+class RenderPreviewViewFit(RenderPreviewView)
+```
+
+Fit into the requested preview size while preserving the planned composition.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `width` | `int` | Required |  |
+| `height` | `int` | Required |  |
+
+Related: [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview)
+
+<a id="zipzi-values-renderpreviewvieworiginal"></a>
+
+## zipzi.values.RenderPreviewViewOriginal
+
+```python
+class RenderPreviewViewOriginal(RenderPreviewView)
+```
+
+A rectangle in the full render's pixel coordinates at 100% scale.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `region` | `tuple[int, ...]` | Required |  |
+
+Related: [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview)
+
+<a id="zipzi-values-renderprogress"></a>
+
+## zipzi.values.RenderProgress
+
+```python
+class RenderProgress(Value)
+```
+
+RenderProgress contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `phase` | `RenderPhase` | Required |  |
+| `rendered` | `int` | Required |  |
+| `encoded` | `int` | Required |  |
+| `total` | `int` | Required |  |
+
+Related: [zipzi.values.RenderPhase](values-sampling.md#zipzi-values-renderphase)
+
+<a id="zipzi-values-renderquality"></a>
+
+## zipzi.values.RenderQuality
+
+```python
+class RenderQuality(StrEnum)
+```
+
+RenderQuality choices.
+
+| Member | Value | Description |
+| --- | --- | --- |
+| `STANDARD` | `'standard'` |  |
+| `HIGH` | `'high'` |  |
+
+<a id="zipzi-values-renderrange"></a>
+
+## zipzi.values.RenderRange
+
+```python
+class RenderRange(Value)
+```
+
+RenderRange variants; inspect subclasses for constructors.
+
+Variants: [RenderRangeFullClip](values-sampling.md#zipzi-values-renderrangefullclip), [RenderRangeSeconds](values-sampling.md#zipzi-values-renderrangeseconds), [RenderRangeAuthorFrames](values-sampling.md#zipzi-values-renderrangeauthorframes)
+
+<a id="zipzi-values-renderrangefullclip"></a>
+
+## zipzi.values.RenderRangeFullClip
+
+```python
+class RenderRangeFullClip(RenderRange)
+```
+
+A one-shot clip includes its last pose. A looping clip uses its native hold tail.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `cycles` | `int` | Required |  |
+
+Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
+
+<a id="zipzi-values-renderrangeseconds"></a>
+
+## zipzi.values.RenderRangeSeconds
+
+```python
+class RenderRangeSeconds(RenderRange)
+```
+
+Half-open source time interval.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `start` | `float` | Required |  |
+| `end` | `float` | Required |  |
+
+Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
+
+<a id="zipzi-values-renderrangeauthorframes"></a>
+
+## zipzi.values.RenderRangeAuthorFrames
+
+```python
+class RenderRangeAuthorFrames(RenderRange)
+```
+
+Half-open interval on the clip's authored frame grid.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `start` | `int` | Required |  |
+| `end` | `int` | Required |  |
+
+Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
+
+<a id="zipzi-values-renderrate"></a>
+
+## zipzi.values.RenderRate
+
+```python
+class RenderRate(Value)
+```
+
+Rational output frames per second. The host reduces it before planning.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `num` | `int` | Required |  |
+| `den` | `int` | Required |  |
+
+<a id="zipzi-values-renderreceipt"></a>
+
+## zipzi.values.RenderReceipt
+
+```python
+class RenderReceipt(Value)
+```
+
+RenderReceipt contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `plan` | `RenderPlan` | Required |  |
+| `destination` | `str` | Required |  |
+| `backend` | `str` | Required |  |
+| `textures` | `ObservationTextureReport` | Required |  |
+| `published` | `bool` | Required |  |
+| `durable` | `bool` | Required |  |
+| `warnings` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.ObservationTextureReport](values-sampling.md#zipzi-values-observationtexturereport), [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan)
+
+<a id="zipzi-values-renderscene"></a>
+
+## zipzi.values.RenderScene
+
+```python
+class RenderScene(Value)
+```
+
+RenderScene variants; inspect subclasses for constructors.
+
+Variants: [RenderSceneClip](values-sampling.md#zipzi-values-rendersceneclip), [RenderScenePlayback](values-sampling.md#zipzi-values-rendersceneplayback)
+
+<a id="zipzi-values-rendersceneclip"></a>
+
+## zipzi.values.RenderSceneClip
+
+```python
+class RenderSceneClip(RenderScene)
+```
+
+Direct sampling on the editing baseline, without activation fades or physics.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `clip` | `str` | Required |  |
+
+Related: [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene)
+
+<a id="zipzi-values-rendersceneplayback"></a>
+
+## zipzi.values.RenderScenePlayback
+
+```python
+class RenderScenePlayback(RenderScene)
+```
+
+Combined playback replayed on the canonical 60 Hz simulation grid.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `motions` | `tuple[tuple[str, float], ...]` | `[]` |  |
+| `expressions` | `tuple[tuple[str, float], ...]` | `[]` |  |
+| `inputs` | `tuple[ParameterActivation, ...]` | `[]` |  |
+| `physics` | `bool` | `false` |  |
+| `stabilized_start` | `bool` | `false` |  |
+
+Related: [zipzi.values.ParameterActivation](values-sampling.md#zipzi-values-parameteractivation), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene)
+
+<a id="zipzi-values-rendersettings"></a>
+
+## zipzi.values.RenderSettings
+
+```python
+class RenderSettings(Value)
+```
+
+RenderSettings contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `fps` | `RenderRate` | Required |  |
+| `range` | `RenderRange` | Required |  |
+| `size` | `RenderSize` | Required |  |
+| `framing` | `RenderFraming` | Required |  |
+| `textures` | `ObservationTexturePolicy` | `{"kind": "original"}` |  |
+| `exact_loop` | `bool` | `false` |  |
+
+Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing), [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange), [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate), [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
+
+<a id="zipzi-values-rendersize"></a>
+
+## zipzi.values.RenderSize
+
+```python
+class RenderSize(Value)
+```
+
+RenderSize variants; inspect subclasses for constructors.
+
+Variants: [RenderSizePixels](values-sampling.md#zipzi-values-rendersizepixels), [RenderSizeDensity](values-sampling.md#zipzi-values-rendersizedensity)
+
+<a id="zipzi-values-rendersizepixels"></a>
+
+## zipzi.values.RenderSizePixels
+
+```python
+class RenderSizePixels(RenderSize)
+```
+
+Pixels variant of RenderSize.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `width` | `int` | Required |  |
+| `height` | `int` | Required |  |
+
+Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
+
+<a id="zipzi-values-rendersizedensity"></a>
+
+## zipzi.values.RenderSizeDensity
+
+```python
+class RenderSizeDensity(RenderSize)
+```
+
+Density variant of RenderSize.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `pixels_per_unit` | `float` | Required |  |
+
+Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
+
+<a id="zipzi-values-rendertime"></a>
+
+## zipzi.values.RenderTime
+
+```python
+class RenderTime(Value)
+```
+
+RenderTime contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `fps` | `RenderRate` | Required |  |
+| `start_seconds` | `float` | Required |  |
+| `source_end_seconds` | `float` | Required |  |
+| `frame_count` | `int` | Required |  |
+| `display_seconds` | `float` | Required |  |
+
+Related: [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate)
+
+<a id="zipzi-values-renderview"></a>
+
+## zipzi.values.RenderView
+
+```python
+class RenderView(Value)
+```
+
+RenderView contract value.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `width` | `int` | Required |  |
+| `height` | `int` | Required |  |
+| `roi` | `tuple[float, ...]` | Required |  |
+| `pixels_per_unit` | `float` | Required |  |
 
 <a id="zipzi-values-sampleinput"></a>
 

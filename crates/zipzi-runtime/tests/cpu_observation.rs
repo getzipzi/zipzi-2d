@@ -7,6 +7,91 @@ use zipzi_contract::{
 use zipzi_runtime::{JobValue, Runtime};
 
 #[test]
+fn animation_render_plan_reports_a_missing_gpu_on_a_cpu_host() {
+    use zipzi_contract::render_export::*;
+    let mut runtime = Runtime::default();
+    let client = runtime.register_client().unwrap();
+    let session = runtime
+        .create_session(
+            client,
+            "79660000-0000-4000-8000-000000000001",
+            Default::default(),
+        )
+        .unwrap();
+    let source = runtime.read_snapshot(client, session).unwrap().source;
+    let scene = RenderScene::Playback {
+        motions: vec![],
+        expressions: vec![],
+        inputs: vec![],
+        physics: false,
+        stabilized_start: false,
+    };
+    let render = RenderSettings {
+        fps: RenderRate { num: 30, den: 1 },
+        range: RenderRange::Seconds { start: 0., end: 1. },
+        size: RenderSize::Pixels {
+            width: 16,
+            height: 16,
+        },
+        framing: RenderFraming::FixedRoi {
+            rect: [0., 0., 1., 1.],
+        },
+        textures: Default::default(),
+        exact_loop: false,
+    };
+    let job = runtime
+        .request_render_plan(
+            client,
+            source,
+            scene.clone(),
+            render.clone(),
+            RenderOutput::Frames { background: None },
+        )
+        .unwrap();
+    let completion = runtime.take_work(job).unwrap().run();
+    runtime.complete(completion).unwrap();
+    let Some(Ok(JobValue::RenderPlan(plan))) = &runtime.job(client, job).unwrap().result else {
+        panic!("expected a render plan");
+    };
+    assert_eq!(plan.time.frame_count, 30);
+    assert!(!plan.supported);
+    assert!(plan
+        .issues
+        .iter()
+        .any(|issue| issue.blocking && issue.code == "GPU_UNAVAILABLE"));
+    runtime.release_job(client, job).unwrap();
+
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("frames");
+    let job = runtime
+        .request_render_animation(
+            client,
+            source,
+            scene,
+            render,
+            RenderOutput::Frames { background: None },
+            &destination,
+            false,
+        )
+        .unwrap();
+    let completion = runtime.take_work(job).unwrap().run();
+    runtime.complete(completion).unwrap();
+    assert_eq!(
+        runtime
+            .job(client, job)
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap_err()
+            .code,
+        "GPU_UNAVAILABLE"
+    );
+    assert!(!destination.exists());
+}
+
+#[test]
 fn cpu_host_rejects_images_before_admission_and_keeps_sampling_usable() {
     let mut runtime = Runtime::default();
     let client = runtime.register_client().unwrap();

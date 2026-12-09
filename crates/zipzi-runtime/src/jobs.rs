@@ -93,6 +93,10 @@ pub(crate) enum Task {
         format: zipzi_project::TransferFormat,
         allow_loss: bool,
     },
+    Render {
+        snapshot: SourcedSnapshot,
+        job: Box<crate::runtime::render_export::RenderJob>,
+    },
     MeshGenerate {
         input: crate::protocol::mesh_generation::Input,
         max_bytes: usize,
@@ -119,6 +123,7 @@ impl Task {
             Self::Import { .. } => TaskKind::Import,
             Self::Save(_) => TaskKind::Save,
             Self::Export { .. } => TaskKind::Export,
+            Self::Render { job, .. } => job.kind(),
             Self::MeshGenerate { .. } => TaskKind::MeshGenerate,
         }
     }
@@ -165,6 +170,9 @@ pub(crate) enum Output {
     Import(crate::runtime::imports::PreparedImport),
     Save(CompletedSave),
     Export(ExportReceipt),
+    RenderPlan(RenderResult<zipzi_contract::render_export::RenderPlan>),
+    #[cfg_attr(not(feature = "gpu-observation"), allow(dead_code))]
+    RenderFinished(RenderResult<zipzi_contract::render_export::RenderReceipt>),
     MeshGenerated(MeshGenerationResult),
 }
 /// Accepted work must deliver a completion even after client detachment. In
@@ -365,6 +373,9 @@ impl Work {
                         warnings: receipt.warnings,
                         notices: receipt.notices,
                     }))
+                }
+                Task::Render { snapshot, job } => {
+                    job.run(&snapshot, &workspace, result_lease, &cancel)
                 }
                 Task::MeshGenerate { input, max_bytes } => {
                     let geometry = input.run(|| !cancel.is_cancelled())?;

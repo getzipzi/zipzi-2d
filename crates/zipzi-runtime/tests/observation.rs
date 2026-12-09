@@ -118,6 +118,210 @@ fn frames(result: &ReadResult) -> Vec<(Value, [u8; 4])> {
 }
 
 #[test]
+#[ignore = "requires a GPU"]
+fn render_sequence_retains_frozen_draws_and_protects_managed_destination() {
+    use zipzi_contract::render_export::*;
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    let (mut rt, client, version) = fixture(Default::default());
+    let draft = rt.begin_draft(client, version).unwrap();
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![Command::Motion {
+                edit: MotionEdit::Create {
+                    id: id(4),
+                    name: "Clip".into(),
+                    registration_id: id(5),
+                    destination: MotionContainer::Root,
+                },
+            }],
+        )
+        .unwrap();
+    let source = QuerySource::Draft(draft);
+    let scene = RenderScene::Clip { clip: id(4) };
+    let render = RenderSettings {
+        fps: RenderRate { num: 30, den: 1 },
+        range: RenderRange::AuthorFrames { start: 0, end: 2 },
+        framing: RenderFraming::FixedRoi {
+            rect: [0., 0., 1., 1.],
+        },
+        size: RenderSize::Pixels {
+            width: 16,
+            height: 16,
+        },
+        textures: Default::default(),
+        exact_loop: false,
+    };
+    let complete = |rt: &mut Runtime, job| {
+        let completion = rt.take_work(job).unwrap().run();
+        rt.complete(completion).unwrap();
+        let result = rt.job(client, job).unwrap().result.clone().unwrap();
+        rt.release_job(client, job).unwrap();
+        result
+    };
+    let plan = rt
+        .request_render_plan(
+            client,
+            source,
+            scene.clone(),
+            render.clone(),
+            RenderOutput::Frames { background: None },
+        )
+        .unwrap();
+    let JobValue::RenderPlan(plan) = complete(&mut rt, plan).unwrap() else {
+        panic!("expected plan");
+    };
+    assert!(plan.supported, "{:?}", plan.issues);
+    assert_eq!(plan.time.frame_count, 2);
+    let observed = rt
+        .request_observation(
+            client,
+            source,
+            SampleInput::Clip {
+                clip: id(4),
+                unit: zipzi_contract::kernel_tasks::MotionTimeUnit::Frames,
+                times: vec![0., 1.],
+            },
+            view(),
+        )
+        .unwrap();
+    let observed = frames(&finish(&mut rt, client, observed));
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("sequence");
+    let enqueue = |rt: &mut Runtime, source, overwrite| {
+        rt.request_render_animation(
+            client,
+            source,
+            scene.clone(),
+            render.clone(),
+            RenderOutput::Frames { background: None },
+            &destination,
+            overwrite,
+        )
+    };
+    let job = enqueue(&mut rt, source, false).unwrap();
+    assert_eq!(
+        enqueue(&mut rt, source, false).unwrap_err().code,
+        "PROJECT_BUSY"
+    );
+    let (next, _) = rt
+        .commands(client, draft, vec![replace([0, 255, 0, 255])])
+        .unwrap();
+    let next = QuerySource::Published(rt.publish(client, next, "Green").unwrap().version);
+    let JobValue::RenderFinished(receipt) = complete(&mut rt, job).unwrap() else {
+        panic!("expected frames");
+    };
+    assert!(receipt.published);
+    assert_eq!(receipt.plan.source, source);
+    for (index, (_, color)) in observed.iter().enumerate() {
+        let data = std::fs::read(destination.join(format!("frame-{index:06}.png"))).unwrap();
+        assert!(data.windows(4).any(|tag| tag == b"sRGB"));
+        let decoded = zipzi_core::image::decode_png(&data).unwrap();
+        assert_eq!(
+            decoded.rgba[(8 * 16 + 8) * 4..(8 * 16 + 8) * 4 + 4],
+            color[..]
+        );
+    }
+    assert_eq!(
+        enqueue(&mut rt, next, false).unwrap_err().code,
+        "DESTINATION_EXISTS"
+    );
+    let job = enqueue(&mut rt, next, true).unwrap();
+    complete(&mut rt, job).unwrap();
+    let green = std::fs::read(destination.join("frame-000000.png")).unwrap();
+    assert_eq!(
+        &zipzi_core::image::decode_png(&green).unwrap().rgba[(8 * 16 + 8) * 4..][..4],
+        &[0, 255, 0, 255]
+    );
+    std::fs::write(destination.join("unrelated.txt"), "keep me").unwrap();
+    let job = enqueue(&mut rt, next, true).unwrap();
+    assert_eq!(
+        complete(&mut rt, job).unwrap_err().code,
+        "UNMANAGED_DESTINATION"
+    );
+    assert_eq!(
+        std::fs::read(destination.join("frame-000000.png")).unwrap(),
+        green
+    );
+    assert_eq!(
+        std::fs::read_to_string(destination.join("unrelated.txt")).unwrap(),
+        "keep me"
+    );
+}
+
+#[test]
+#[ignore = "requires a GPU"]
+fn animation_export_auto_fit_excludes_transparent_texture_margins() {
+    use zipzi_contract::render_export::*;
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+
+    let (mut rt, client, version) = fixture(Default::default());
+    let draft = rt.begin_draft(client, version).unwrap();
+    let mut bytes = vec![0; 16 * 16 * 4];
+    for y in 2..6 {
+        for x in 9..13 {
+            bytes[(y * 16 + x) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]);
+        }
+    }
+    let (draft, _) = rt
+        .commands(
+            client,
+            draft,
+            vec![
+                Command::ReplaceImage {
+                    id: id(2),
+                    input: ImageInput::Rgba { width: 16, height: 16, bytes },
+                },
+                Command::Motion {
+                    edit: MotionEdit::Create {
+                        id: id(4),
+                        name: "Clip".into(),
+                        registration_id: id(5),
+                        destination: MotionContainer::Root,
+                    },
+                },
+            ],
+        )
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("frames");
+    let job = rt
+        .request_render_animation(
+            client,
+            QuerySource::Draft(draft),
+            RenderScene::Clip { clip: id(4) },
+            RenderSettings {
+                fps: RenderRate { num: 30, den: 1 },
+                range: RenderRange::AuthorFrames { start: 0, end: 2 },
+                framing: RenderFraming::AutoFit { padding_model: 0. },
+                size: RenderSize::Density { pixels_per_unit: 201. },
+                textures: Default::default(),
+                exact_loop: false,
+            },
+            RenderOutput::Frames { background: None },
+            &destination,
+            false,
+        )
+        .unwrap();
+    let work = rt.take_work(job).unwrap();
+    rt.complete(work.run()).unwrap();
+    let result = rt.job(client, job).unwrap().result.clone().unwrap().unwrap();
+    let JobValue::RenderFinished(receipt) = result else {
+        panic!("expected render receipt");
+    };
+    let view = receipt.plan.view.unwrap();
+    let [left, bottom, right, top] = view.roi;
+    assert!(left > 0.5 && right < 0.9 && bottom > 0.55 && top < 0.95, "{view:?}");
+    assert!(view.width < 70 && view.height < 70, "{view:?}");
+    assert!((view.pixels_per_unit - 201.).abs() < 0.001);
+    let png = std::fs::read(destination.join("frame-000000.png")).unwrap();
+    let decoded = zipzi_core::image::decode_png(&png).unwrap();
+    assert_eq!((decoded.width, decoded.height), (view.width, view.height));
+    assert!(decoded.rgba.chunks_exact(4).any(|pixel| pixel[3] == 255));
+}
+
+#[test]
 #[ignore = "requires GPU; run --test observation -- --include-ignored"]
 fn frozen_formal_and_candidate_images_never_mix_texture_replacements() {
     let (mut rt, client, version) = fixture(Default::default());

@@ -110,6 +110,8 @@ def main() -> None:
             elif args.observation:
                 tests = [f'{backend}.{case}' for backend in ('LocalLifecycle', 'ConnectedLifecycle')
                          for case in ('test_observation_uses_explicit_view_and_bulk_png',
+                                      'test_animation_export_keeps_frames_and_targets_on_the_host',
+                                      'test_animation_movie_uses_the_host_encoder',
                                       'test_clip_frame_sampling_resolves_exclusive_slot_switches',
                                       'test_bone_chain_pose_picking_and_png',
                                       'test_imported_ik_constraint_roundtrips_typed_query_and_edit',

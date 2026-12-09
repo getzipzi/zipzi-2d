@@ -40,6 +40,91 @@ def bind_test_triangle(session, bone):
 
 
 class ObservationCases:
+    def test_animation_export_keeps_frames_and_targets_on_the_host(self):
+        import json
+        from zipzi.docs.recipes import create_scene, read_all
+
+        with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
+            if "render_frames_v1" not in runtime.capabilities():
+                self.skipTest("Host has no GPU rendering")
+            session = runtime.sessions.create()
+            create_scene(session)
+            clip = str(uuid4())
+            with session.draft("Create clip") as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditCreate(
+                    id=clip, name="Clip", registration_id=str(uuid4()),
+                    destination=v.MotionContainerRoot(),
+                )))
+            source = session.source
+            scene = v.RenderSceneClip(clip=clip)
+            render = v.RenderSettings(
+                fps=v.RenderRate(num=24000, den=1001),
+                range=v.RenderRangeSeconds(start=0, end=0.08),
+                size=v.RenderSizePixels(width=32, height=24),
+                framing=v.RenderFramingFixedRoi(rect=(-2, -2, 2, 2)),
+            )
+            output = v.RenderOutputFrames()
+            with session.plan_render(scene, render, output, source=source) as job:
+                plan = job.wait()
+            self.assertTrue(plan.supported, plan.issues)
+            self.assertEqual(plan.time.frame_count, 2)
+            with session.preview_render(
+                scene, render, output, 1,
+                v.RenderPreviewViewOriginal(region=(1, 1, 15, 12)), source=source,
+            ) as job:
+                job.wait()
+                with job.blob() as blob:
+                    png = read_all(blob)
+            self.assertEqual(png[16:24], bytes.fromhex("0000000e0000000b"))
+            destination = Path(folder).resolve() / "frames"
+            with session.render_frames(destination, scene, render, output, source=source) as job:
+                receipt = job.wait()
+                self.assertTrue(receipt.published)
+                self.assertEqual(job.render_progress().encoded, 2)
+            self.assertEqual(receipt.plan.source, source)
+            self.assertEqual(session.source, source)
+            self.assertEqual(
+                sorted(path.name for path in destination.iterdir()),
+                ["frame-000000.png", "frame-000001.png", "manifest.json"],
+            )
+            manifest = json.loads((destination / "manifest.json").read_bytes())
+            self.assertEqual(manifest["plan"]["time"]["fps"], {"num": 24000, "den": 1001})
+
+    def test_animation_movie_uses_the_host_encoder(self):
+        from zipzi.docs.recipes import create_scene
+
+        with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
+            if "render_movie_v1" not in runtime.capabilities():
+                self.skipTest("Host has no native movie export")
+            session = runtime.sessions.create()
+            create_scene(session)
+            source = session.source
+            scene = v.RenderScenePlayback()
+            render = v.RenderSettings(
+                fps=v.RenderRate(num=24000, den=1001),
+                range=v.RenderRangeSeconds(start=0, end=0.12),
+                size=v.RenderSizePixels(width=320, height=240),
+                framing=v.RenderFramingFixedRoi(rect=(-2, -2, 2, 2)),
+            )
+            output = v.RenderOutputMovie(
+                codec=v.RenderCodec.H264, quality=v.RenderQuality.STANDARD, background=(40, 50, 60),
+            )
+            with session.plan_render(scene, render, output, source=source) as job:
+                plan = job.wait()
+            self.assertTrue(plan.supported, plan.issues)
+            self.assertEqual(plan.time.frame_count, 3)
+            destination = Path(folder).resolve() / "测试.mp4"
+            with session.render_movie(destination, scene, render, output, source=source) as job:
+                receipt = job.wait()
+                self.assertEqual(job.render_progress().encoded, 3)
+            self.assertTrue(receipt.published)
+            self.assertEqual(receipt.plan.source, source)
+            self.assertEqual(receipt.plan.time, plan.time)
+            self.assertEqual(receipt.plan.movie, plan.movie)
+            self.assertEqual(receipt.plan.movie.codec, v.RenderCodec.H264)
+            with destination.open("rb") as movie:
+                self.assertEqual(movie.read(8)[4:], b"ftyp")
+
     def assert_bound_vertex_matches_pose(self, frame, bone_id):
         bone = next(b for b in frame["bones"] if b["bone_id"] == bone_id)
         (vertex,) = frame["skin_weights"]["vertices"]
@@ -1120,6 +1205,52 @@ class ObservationCases:
                                 (round(ox + x * scale), round(oy - y * scale))
                             ),
                             (176, 176, 176, 255) if include else (0, 0, 0, 0),
+                        )
+
+                expression = str(uuid4())
+                with session.draft("Set playback fades and an expression activation") as draft:
+                    draft.apply(
+                        v.CommandPutMotion(value=replace(clip, fade_in=0.35, fade_out=0.2)),
+                        v.CommandExpression(edit=v.ExpressionEditCreate(id=expression, name="Look")),
+                    )
+                expressions = ((expression, 0.21),)
+                motions = ((clip.id, 0),)
+                roi = (-2, -2, 8, 8)
+                observed = v.SampleInputAnimation(
+                    times=(0.2, 0.45, 0.7), motions=motions,
+                    expressions=expressions, physics=True,
+                )
+                with session.observe(
+                    observed, v.ObservationView(width=72, height=72, roi=roi),
+                ) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        expected = observation_packets(read_all(blob))
+                render = v.RenderSettings(
+                    fps=v.RenderRate(num=4, den=1),
+                    range=v.RenderRangeSeconds(start=0.2, end=0.8),
+                    size=v.RenderSizePixels(width=72, height=72),
+                    framing=v.RenderFramingFixedRoi(rect=roi),
+                )
+                destination = Path(folder).resolve() / "playback-frames"
+                with session.render_frames(
+                    destination,
+                    v.RenderScenePlayback(motions=motions, expressions=expressions, physics=True),
+                    render,
+                ) as job:
+                    receipt = job.wait()
+                self.assertEqual(receipt.plan.time.frame_count, len(expected))
+                for index, (_, png) in enumerate(expected):
+                    with (
+                        Image.open(BytesIO(png)) as baseline,
+                        Image.open(destination / f"frame-{index:06d}.png") as exported,
+                    ):
+                        self.assertEqual(
+                            baseline.getchannel("A").tobytes(), exported.getchannel("A").tobytes()
+                        )
+                        self.assertEqual(
+                            [pixel for pixel in baseline.get_flattened_data() if pixel[3] == 255],
+                            [pixel for pixel in exported.get_flattened_data() if pixel[3] == 255],
                         )
 
     def test_deformer_samples_glue_and_nested_offscreen_isolation(self):

@@ -3,6 +3,7 @@ mod hosting;
 mod tasks;
 pub use bulk::BlobBytes;
 pub(crate) mod imports;
+pub(crate) mod render_export;
 mod wire;
 use crate::jobs::{Batch, Identity, Output, Read, Task, TaskKind};
 use crate::*;
@@ -61,6 +62,8 @@ pub struct Runtime {
     paths: HashMap<PathBuf, SessionKey>,
     reservations: HashMap<PathBuf, JobId>,
     blobs: HashMap<BlobId, bulk::BlobEntry>,
+    #[cfg(feature = "gpu-observation")]
+    clip_bounds: render_export::ClipBoundsCache,
 }
 impl Default for Runtime {
     fn default() -> Self {
@@ -102,6 +105,8 @@ impl Runtime {
             paths: HashMap::new(),
             reservations: HashMap::new(),
             blobs: HashMap::new(),
+            #[cfg(feature = "gpu-observation")]
+            clip_bounds: Default::default(),
         }
     }
     pub fn register_client(&mut self) -> Result<ClientId> {
@@ -523,6 +528,10 @@ impl Runtime {
         let id = JobId::new();
         let cancel = Cancellation::default();
         let kind = task.kind();
+        let render_progress = match &task {
+            Task::Render { job, .. } => Some(job.progress.clone()),
+            _ => None,
+        };
         if let Some(target) = &target {
             self.reservations.insert(target.clone(), id);
         }
@@ -535,6 +544,7 @@ impl Runtime {
                     source,
                     state: JobState::Queued,
                     result: None,
+                    render_progress,
                 },
                 cancel: cancel.clone(),
                 kind,
@@ -994,10 +1004,16 @@ impl Runtime {
         if let Output::Export(receipt) = output {
             return Ok(JobValue::Exported(receipt));
         }
+        if let Output::RenderFinished(receipt) = output {
+            return Ok(JobValue::RenderFinished(receipt));
+        }
         entry.cancel.check()?;
         self.client(identity.client)?;
         if let Output::Read(value) = output {
             return Ok(JobValue::Read(value));
+        }
+        if let Output::RenderPlan(plan) = output {
+            return Ok(JobValue::RenderPlan(plan));
         }
         self.source(identity.client, identity.base())?;
         match output {
@@ -1065,6 +1081,8 @@ impl Runtime {
             Output::Read(_)
             | Output::Save(_)
             | Output::Export(_)
+            | Output::RenderPlan(_)
+            | Output::RenderFinished(_)
             | Output::MeshGenerated(_)
             | Output::Yield(_) => {
                 unreachable!()

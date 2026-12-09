@@ -4,11 +4,13 @@
 from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from .._value_codec import Value, default as _default
 from . import common as common
 from . import expressions as expressions
 from . import motion as motion
 from . import physics as physics
+from . import scene as scene
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BoneOverlay(Value):
@@ -182,6 +184,56 @@ class ObservationTexturePolicyFitBudget(ObservationTexturePolicy):
     max_rgba_bytes: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class ObservationTextureReport(Value):
+    """Texture policy and verified content used across an observation batch.
+
+    Fields:
+    policy: Requested texture policy; not part of rendering-content digests.
+    effective_max_rgba_bytes: Effective host or caller base RGBA bound, in logical bytes.
+    longest_edge_limit: Common planned integer longest-edge bound; None for an empty set.
+    source_rgba_bytes: Logical RGBA source bytes of the referenced asset set.
+    render_rgba_bytes: Actual logical base RGBA bytes; excludes mipmaps.
+    estimated_mipmap_bytes: Exact logical non-base mip bytes, not driver allocation measurements.
+    resized_count: Number of assets whose base dimensions changed.
+    filter: Fixed straight RGBA alpha-weighted area-average filter name.
+    algorithm_version: Area filter and rounding version.
+    planning_version: Reference collection and integer planning version.
+    mipmap_version: Mipmap dimension and filtering version.
+    textures: Verified source and derived content, in asset ID order, once per batch.
+    """
+    _type = 'ObservationTextureReport'
+    policy: ObservationTexturePolicy
+    effective_max_rgba_bytes: int
+    longest_edge_limit: int | None = None
+    source_rgba_bytes: int
+    render_rgba_bytes: int
+    estimated_mipmap_bytes: int
+    resized_count: int
+    filter: str
+    algorithm_version: int
+    planning_version: int
+    mipmap_version: int
+    textures: tuple[ObservationTextureReportEntry, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ObservationTextureReportEntry(Value):
+    """Verified source and actual rendering content for one referenced texture.
+
+    Fields:
+    asset_id: Stable image asset ID; distinct IDs count separately even for equal pixels.
+    source_size: Verified source pixel dimensions before any observation downsampling.
+    render_size: Actual straight RGBA8 rendering base dimensions.
+    source_content_identity: Verified PNG-byte or domain-separated source-pixel identity.
+    render_rgba_hash: Domain-separated hash of actual top-left row-major straight RGBA8 base pixels.
+    """
+    _type = 'ObservationTextureReportEntry'
+    asset_id: str
+    source_size: ObservationTextureSize
+    render_size: ObservationTextureSize
+    source_content_identity: ObservationContentIdentity
+    render_rgba_hash: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ObservationTextureSize(Value):
     """Pixel dimensions; zero axes are invalid resource metadata.
 
@@ -256,6 +308,270 @@ class ParameterActivation(Value):
     id: str
     time: float
     value: float
+
+class RenderCodec(StrEnum):
+    """RenderCodec choices.
+    """
+    H264 = 'h264'
+    HEVC = 'hevc'
+
+class RenderFraming(Value):
+    """RenderFraming variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderFraming'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderFramingFixedRoi(RenderFraming):
+    """Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.
+    """
+    _variant = 'fixed_roi'
+    rect: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderFramingCropRoi(RenderFraming):
+    """Crop the model-space rect around its center to fill the output aspect ratio.
+    """
+    _variant = 'crop_roi'
+    rect: tuple[float, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderFramingAutoFit(RenderFraming):
+    """Fit a single camera to the union of the selected poses' drawable bounds.
+    """
+    _variant = 'auto_fit'
+    padding_model: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderIssue(Value):
+    """RenderIssue contract value.
+    """
+    _type = 'RenderIssue'
+    code: str
+    message: str
+    blocking: bool
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderMovieConfig(Value):
+    """RenderMovieConfig contract value.
+    """
+    _type = 'RenderMovieConfig'
+    codec: RenderCodec
+    profile: str
+    pixel_format: str
+    color: str
+    bitrate: int | None = None
+
+class RenderOutput(Value):
+    """RenderOutput variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderOutput'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderOutputFrames(RenderOutput):
+    """A directory of straight RGBA8 PNGs. Omit the sRGB background for transparency.
+    """
+    _variant = 'frames'
+    background: tuple[int, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderOutputMovie(RenderOutput):
+    """An opaque SDR BT.709 MP4 with one constant-rate video track.
+    """
+    _variant = 'movie'
+    codec: RenderCodec
+    quality: RenderQuality
+    background: tuple[int, ...]
+    bitrate: int | None = None
+
+class RenderPhase(StrEnum):
+    """RenderPhase choices.
+    """
+    PLANNING = 'planning'
+    PREPARING = 'preparing'
+    RENDERING = 'rendering'
+    DRAINING = 'draining'
+    PUBLISHING = 'publishing'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderPlan(Value):
+    """RenderPlan contract value.
+    """
+    _type = 'RenderPlan'
+    version: int
+    source: common.QuerySource
+    content: str
+    scene: RenderScene
+    output: RenderOutput
+    time: RenderTime
+    view: RenderView | None = None
+    textures: ObservationTexturePlan | None = None
+    estimated_workspace_bytes: int
+    estimated_output_bytes: int
+    supported: bool
+    movie: RenderMovieConfig | None = None
+    alternatives: tuple[RenderOutput, ...]
+    issues: tuple[RenderIssue, ...]
+
+class RenderPreviewView(Value):
+    """RenderPreviewView variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderPreviewView'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderPreviewViewFit(RenderPreviewView):
+    """Fit into the requested preview size while preserving the planned composition.
+    """
+    _variant = 'fit'
+    width: int
+    height: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderPreviewViewOriginal(RenderPreviewView):
+    """A rectangle in the full render's pixel coordinates at 100% scale.
+    """
+    _variant = 'original'
+    region: tuple[int, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderProgress(Value):
+    """RenderProgress contract value.
+    """
+    _type = 'RenderProgress'
+    phase: RenderPhase
+    rendered: int
+    encoded: int
+    total: int
+
+class RenderQuality(StrEnum):
+    """RenderQuality choices.
+    """
+    STANDARD = 'standard'
+    HIGH = 'high'
+
+class RenderRange(Value):
+    """RenderRange variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderRange'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderRangeFullClip(RenderRange):
+    """A one-shot clip includes its last pose. A looping clip uses its native hold tail.
+    """
+    _variant = 'full_clip'
+    cycles: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderRangeSeconds(RenderRange):
+    """Half-open source time interval.
+    """
+    _variant = 'seconds'
+    start: float
+    end: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderRangeAuthorFrames(RenderRange):
+    """Half-open interval on the clip's authored frame grid.
+    """
+    _variant = 'author_frames'
+    start: int
+    end: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderRate(Value):
+    """Rational output frames per second. The host reduces it before planning.
+    """
+    _type = 'RenderRate'
+    num: int
+    den: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderReceipt(Value):
+    """RenderReceipt contract value.
+    """
+    _type = 'RenderReceipt'
+    plan: RenderPlan
+    destination: str
+    backend: str
+    textures: ObservationTextureReport
+    published: bool
+    durable: bool
+    warnings: tuple[str, ...]
+
+class RenderScene(Value):
+    """RenderScene variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderScene'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderSceneClip(RenderScene):
+    """Direct sampling on the editing baseline, without activation fades or physics.
+    """
+    _variant = 'clip'
+    clip: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderScenePlayback(RenderScene):
+    """Combined playback replayed on the canonical 60 Hz simulation grid.
+    """
+    _variant = 'playback'
+    motions: tuple[tuple[str, float], ...] = field(default_factory=lambda: _default(RenderScenePlayback, 'motions'))
+    expressions: tuple[tuple[str, float], ...] = field(default_factory=lambda: _default(RenderScenePlayback, 'expressions'))
+    inputs: tuple[ParameterActivation, ...] = field(default_factory=lambda: _default(RenderScenePlayback, 'inputs'))
+    physics: bool = field(default_factory=lambda: _default(RenderScenePlayback, 'physics'))
+    stabilized_start: bool = field(default_factory=lambda: _default(RenderScenePlayback, 'stabilized_start'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderSettings(Value):
+    """RenderSettings contract value.
+    """
+    _type = 'RenderSettings'
+    fps: RenderRate
+    range: RenderRange
+    size: RenderSize
+    framing: RenderFraming
+    textures: ObservationTexturePolicy = field(default_factory=lambda: _default(RenderSettings, 'textures'))
+    exact_loop: bool = field(default_factory=lambda: _default(RenderSettings, 'exact_loop'))
+
+class RenderSize(Value):
+    """RenderSize variants; inspect subclasses for constructors.
+    """
+    _type = 'RenderSize'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderSizePixels(RenderSize):
+    """Pixels variant of RenderSize.
+    """
+    _variant = 'pixels'
+    width: int
+    height: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderSizeDensity(RenderSize):
+    """Density variant of RenderSize.
+    """
+    _variant = 'density'
+    pixels_per_unit: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderTime(Value):
+    """RenderTime contract value.
+    """
+    _type = 'RenderTime'
+    fps: RenderRate
+    start_seconds: float
+    source_end_seconds: float
+    frame_count: int
+    display_seconds: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class RenderView(Value):
+    """RenderView contract value.
+    """
+    _type = 'RenderView'
+    width: int
+    height: int
+    roi: tuple[float, ...]
+    pixels_per_unit: float
 
 class SampleInput(Value):
     """SampleInput variants; inspect subclasses for constructors.
@@ -442,10 +758,18 @@ __all__ = [
     'BoneOverlay', 'BoneSelection', 'ObservationContentIdentity', 'ObservationContentIdentityPngSha256',
     'ObservationContentIdentityRgba8Sha256', 'ObservationDiagnostics', 'ObservationPixels', 'ObservationSkinWeights',
     'ObservationTexturePlan', 'ObservationTexturePlanning', 'ObservationTexturePlanningReady', 'ObservationTexturePlanningInsufficientBudget',
-    'ObservationTexturePolicy', 'ObservationTexturePolicyOriginal', 'ObservationTexturePolicyFitBudget', 'ObservationTextureSize',
-    'ObservationTextureSource', 'ObservationTextureTarget', 'ObservationView', 'ParameterActivation',
-    'SampleInput', 'SampleInputClip', 'SampleInputParameters', 'SampleInputAnimation',
-    'SampleRequest', 'SampleSkinWeights', 'SpatialQuery', 'SpatialQueryBounds',
-    'SpatialQueryHits', 'SpatialQueryBoneBounds', 'SpatialQueryBoneConstraints', 'SpatialQueryBoneHits',
-    'TopologyOverlay', 'TopologyThresholds',
+    'ObservationTexturePolicy', 'ObservationTexturePolicyOriginal', 'ObservationTexturePolicyFitBudget', 'ObservationTextureReport',
+    'ObservationTextureReportEntry', 'ObservationTextureSize', 'ObservationTextureSource', 'ObservationTextureTarget',
+    'ObservationView', 'ParameterActivation', 'RenderCodec', 'RenderFraming',
+    'RenderFramingFixedRoi', 'RenderFramingCropRoi', 'RenderFramingAutoFit', 'RenderIssue',
+    'RenderMovieConfig', 'RenderOutput', 'RenderOutputFrames', 'RenderOutputMovie',
+    'RenderPhase', 'RenderPlan', 'RenderPreviewView', 'RenderPreviewViewFit',
+    'RenderPreviewViewOriginal', 'RenderProgress', 'RenderQuality', 'RenderRange',
+    'RenderRangeFullClip', 'RenderRangeSeconds', 'RenderRangeAuthorFrames', 'RenderRate',
+    'RenderReceipt', 'RenderScene', 'RenderSceneClip', 'RenderScenePlayback',
+    'RenderSettings', 'RenderSize', 'RenderSizePixels', 'RenderSizeDensity',
+    'RenderTime', 'RenderView', 'SampleInput', 'SampleInputClip',
+    'SampleInputParameters', 'SampleInputAnimation', 'SampleRequest', 'SampleSkinWeights',
+    'SpatialQuery', 'SpatialQueryBounds', 'SpatialQueryHits', 'SpatialQueryBoneBounds',
+    'SpatialQueryBoneConstraints', 'SpatialQueryBoneHits', 'TopologyOverlay', 'TopologyThresholds',
 ]

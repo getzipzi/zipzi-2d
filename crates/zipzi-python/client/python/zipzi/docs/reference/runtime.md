@@ -486,6 +486,58 @@ PNG bytes. Headers identify the source. See docs/recipes.py for decoding.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
 
+<a id="zipzi-session-plan_render"></a>
+
+### zipzi.Session.plan_render
+
+```python
+def plan_render(self, scene: v.RenderScene, render: v.RenderSettings, output: v.RenderOutput, *, source: v.QuerySource | None=None) -> Job[v.RenderPlan]:
+    ...
+```
+
+Plan a frozen render on the host and report its capabilities and issues.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
+<a id="zipzi-session-render_frames"></a>
+
+### zipzi.Session.render_frames
+
+```python
+def render_frames(self, destination: str | Path, scene: v.RenderScene, render: v.RenderSettings, output: v.RenderOutputFrames=v.RenderOutputFrames(), *, source: v.QuerySource | None=None, overwrite: bool=False) -> Job[v.RenderReceipt]:
+    ...
+```
+
+Publish a numbered PNG sequence and its manifest to an absolute host directory.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
+<a id="zipzi-session-preview_render"></a>
+
+### zipzi.Session.preview_render
+
+```python
+def preview_render(self, scene: v.RenderScene, render: v.RenderSettings, output: v.RenderOutput, frame: int, view: v.RenderPreviewView, *, source: v.QuerySource | None=None) -> Job[WireMap]:
+    ...
+```
+
+Render one planned frame as a PNG Job blob at fitted or original scale.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
+<a id="zipzi-session-render_movie"></a>
+
+### zipzi.Session.render_movie
+
+```python
+def render_movie(self, destination: str | Path, scene: v.RenderScene, render: v.RenderSettings, output: v.RenderOutputMovie, *, source: v.QuerySource | None=None, overwrite: bool=False) -> Job[v.RenderReceipt]:
+    ...
+```
+
+Encode and publish an MP4 to an absolute path on the host.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
+
 <a id="zipzi-session-export"></a>
 
 ### zipzi.Session.export
@@ -587,7 +639,7 @@ Close the document; rejects unsaved work or other attachments.
 
 Set discard_modified=True only when discarding edits is intended.
 
-Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.Draft](runtime.md#zipzi-draft), [zipzi.Job](runtime.md#zipzi-job), [zipzi.Runtime](runtime.md#zipzi-runtime), [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.SaveReceipt](results.md#zipzi-results-savereceipt), [zipzi.results.SessionInfo](results.md#zipzi-results-sessioninfo), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.ImportFormat](values-operations.md#zipzi-values-importformat), [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.ProjectFingerprint](values-operations.md#zipzi-values-projectfingerprint), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput), [zipzi.values.SampleRequest](values-sampling.md#zipzi-values-samplerequest), [zipzi.values.Version](values-common.md#zipzi-values-version)
+Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.Draft](runtime.md#zipzi-draft), [zipzi.Job](runtime.md#zipzi-job), [zipzi.Runtime](runtime.md#zipzi-runtime), [zipzi.Snapshot](runtime.md#zipzi-snapshot), [zipzi.results.Collection](results.md#zipzi-results-collection), [zipzi.results.CollectionCapabilities](results.md#zipzi-results-collectioncapabilities), [zipzi.results.Metadata](results.md#zipzi-results-metadata), [zipzi.results.Objects](results.md#zipzi-results-objects), [zipzi.results.SaveReceipt](results.md#zipzi-results-savereceipt), [zipzi.results.SessionInfo](results.md#zipzi-results-sessioninfo), [zipzi.results.Summary](results.md#zipzi-results-summary), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.ImportFormat](values-operations.md#zipzi-values-importformat), [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.ProjectFingerprint](values-operations.md#zipzi-values-projectfingerprint), [zipzi.values.Query](values-operations.md#zipzi-values-query), [zipzi.values.QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [zipzi.values.QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [zipzi.values.QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [zipzi.values.QueryCollection](values-operations.md#zipzi-values-querycollection), [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [zipzi.values.QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [zipzi.values.QueryMetadata](values-operations.md#zipzi-values-querymetadata), [zipzi.values.QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [zipzi.values.QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [zipzi.values.QueryObjects](values-operations.md#zipzi-values-queryobjects), [zipzi.values.QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [zipzi.values.QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [zipzi.values.QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary), [zipzi.values.QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes), [zipzi.values.RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie), [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan), [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput), [zipzi.values.SampleRequest](values-sampling.md#zipzi-values-samplerequest), [zipzi.values.Version](values-common.md#zipzi-values-version)
 
 <a id="zipzi-draft"></a>
 
@@ -803,6 +855,19 @@ def status(self) -> WireMap:
 
 Read task state and its result envelope; does not finish local Draft transitions.
 
+<a id="zipzi-job-render_progress"></a>
+
+### zipzi.Job.render_progress
+
+```python
+def render_progress(self) -> v.RenderProgress | None:
+    ...
+```
+
+Read the current phase and frame counts for a render job.
+
+Related: [zipzi.values.RenderProgress](values-sampling.md#zipzi-values-renderprogress)
+
 <a id="zipzi-job-wait"></a>
 
 ### zipzi.Job.wait
@@ -852,7 +917,7 @@ def close(self) -> None:
 
 Cancel unfinished work, resolve it and release the owned Job; idempotent.
 
-Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.Runtime](runtime.md#zipzi-runtime), [zipzi.SdkFailure](errors.md#zipzi-sdkfailure)
+Related: [zipzi.Blob](runtime.md#zipzi-blob), [zipzi.Runtime](runtime.md#zipzi-runtime), [zipzi.SdkFailure](errors.md#zipzi-sdkfailure), [zipzi.values.RenderProgress](values-sampling.md#zipzi-values-renderprogress)
 
 <a id="zipzi-blob"></a>
 

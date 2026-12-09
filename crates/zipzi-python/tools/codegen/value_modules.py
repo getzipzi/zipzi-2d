@@ -127,6 +127,7 @@ FAMILIES = (
     ("Sample", "sampling"),
     ("SpatialQuery", "sampling"),
     ("Observation", "sampling"),
+    ("Render", "sampling"),
     ("Topology", "sampling"),
     ("Scene", "scene_edit"),
     ("Warp", "scene"),

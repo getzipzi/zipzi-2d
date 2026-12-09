@@ -59,9 +59,15 @@ pub(super) fn job(info: &JobInfo) -> Value {
             JobValue::Saved(p) => json!({"kind":"saved","content":p.content,"path":p.path,"fingerprint":p.fingerprint,
                 "published":p.published,"durable":p.durable,"warnings":p.warnings}),
             JobValue::Exported(p) => json!({"kind":"exported","receipt":p}),
+            JobValue::RenderPlan(p) => json!({"kind":"render_plan","plan":&**p}),
+            JobValue::RenderFinished(p) => json!({"kind":"render_finished","receipt":&**p}),
             JobValue::Read(p) => json!({"kind":"read","source":p.source,"length":p.bytes().len()}),
             JobValue::MeshGenerated(p) => json!({"kind":"mesh_generated","length":p.bytes().len()}),
         })
     });
-    json!({"id":info.id,"source":info.source,"state":info.state,"result":result})
+    let mut value = json!({"id":info.id,"source":info.source,"state":info.state,"result":result});
+    if let Some(progress) = info.render_progress() {
+        value["progress"] = json!(progress);
+    }
+    value
 }

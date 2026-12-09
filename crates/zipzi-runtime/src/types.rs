@@ -171,7 +171,32 @@ pub enum JobValue {
     Saved(SaveReceipt),
     Read(ReadResult),
     Exported(ExportReceipt),
+    RenderPlan(RenderResult<zipzi_contract::render_export::RenderPlan>),
+    RenderFinished(RenderResult<zipzi_contract::render_export::RenderReceipt>),
     MeshGenerated(MeshGenerationResult),
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderResult<T> {
+    value: Arc<T>,
+    _lease: Arc<TransferReservation>,
+}
+
+impl<T> RenderResult<T> {
+    pub(crate) fn new(value: T, lease: Arc<TransferReservation>) -> Self {
+        Self {
+            value: Arc::new(value),
+            _lease: lease,
+        }
+    }
+}
+
+impl<T> std::ops::Deref for RenderResult<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -236,6 +261,18 @@ pub struct JobInfo {
     pub source: Option<QuerySource>,
     pub state: JobState,
     pub result: Option<Result<JobValue>>,
+    pub(crate) render_progress:
+        Option<Arc<std::sync::Mutex<zipzi_contract::render_export::RenderProgress>>>,
+}
+
+impl JobInfo {
+    pub fn render_progress(&self) -> Option<zipzi_contract::render_export::RenderProgress> {
+        self.render_progress.as_ref().map(|progress| {
+            *progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        })
+    }
 }
 
 /// Captured on the owner thread together, with no publication between state and cursor.

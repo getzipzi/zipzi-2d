@@ -18,6 +18,7 @@ pub mod physics;
 pub mod physics_document;
 pub mod project;
 pub mod protocol;
+pub mod render_export;
 pub mod scene_reference;
 pub mod serde_maps;
 mod shared_vec;

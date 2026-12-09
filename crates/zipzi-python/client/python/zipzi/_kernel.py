@@ -561,6 +561,88 @@ class Session:
             lambda id: Job(self.runtime, id, _freeze),
         )
 
+    def plan_render(
+        self,
+        scene: v.RenderScene,
+        render: v.RenderSettings,
+        output: v.RenderOutput,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Job[v.RenderPlan]:
+        """Plan a frozen render on the host and report its capabilities and issues."""
+        return self.runtime._call(
+            v.OperationPlanRender(
+                source=source or self.source, scene=scene, render=render, output=output
+            ),
+            lambda id: Job(self.runtime, id, lambda result: v.RenderPlan.from_wire(result["plan"])),
+        )
+
+    def render_frames(
+        self,
+        destination: str | Path,
+        scene: v.RenderScene,
+        render: v.RenderSettings,
+        output: v.RenderOutputFrames = v.RenderOutputFrames(),
+        *,
+        source: v.QuerySource | None = None,
+        overwrite: bool = False,
+    ) -> Job[v.RenderReceipt]:
+        """Publish a numbered PNG sequence and its manifest to an absolute host directory."""
+        return self._render_animation(destination, scene, render, output, source, overwrite)
+
+    def preview_render(
+        self,
+        scene: v.RenderScene,
+        render: v.RenderSettings,
+        output: v.RenderOutput,
+        frame: int,
+        view: v.RenderPreviewView,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Job[WireMap]:
+        """Render one planned frame as a PNG Job blob at fitted or original scale."""
+        return self.runtime._call(
+            v.OperationPreviewRender(
+                source=source or self.source, scene=scene, render=render,
+                output=output, frame=frame, view=view,
+            ),
+            lambda id: Job(self.runtime, id, _freeze),
+        )
+
+    def render_movie(
+        self,
+        destination: str | Path,
+        scene: v.RenderScene,
+        render: v.RenderSettings,
+        output: v.RenderOutputMovie,
+        *,
+        source: v.QuerySource | None = None,
+        overwrite: bool = False,
+    ) -> Job[v.RenderReceipt]:
+        """Encode and publish an MP4 to an absolute path on the host."""
+        return self._render_animation(destination, scene, render, output, source, overwrite)
+
+    def _render_animation(
+        self,
+        destination: str | Path,
+        scene: v.RenderScene,
+        render: v.RenderSettings,
+        output: v.RenderOutput,
+        source: v.QuerySource | None,
+        overwrite: bool,
+    ) -> Job[v.RenderReceipt]:
+        return self.runtime._call(
+            v.OperationRenderAnimation(
+                source=source or self.source,
+                scene=scene,
+                render=render,
+                output=output,
+                destination=str(destination),
+                overwrite=overwrite,
+            ),
+            lambda id: Job(self.runtime, id, lambda result: v.RenderReceipt.from_wire(result["receipt"])),
+        )
+
     def export(
         self,
         path: Path,
@@ -907,6 +989,11 @@ class Job[T]:
     def status(self) -> WireMap:
         """Read task state and its result envelope; does not finish local Draft transitions."""
         return self.runtime._call(v.OperationJob(job=self.id), _freeze)
+
+    def render_progress(self) -> v.RenderProgress | None:
+        """Read the current phase and frame counts for a render job."""
+        progress = self.status().get("progress")
+        return None if progress is None else v.RenderProgress.from_wire(progress)
 
     def _finish(self, value: WireMap) -> T | None:
         if value["state"] not in ("succeeded", "failed", "cancelled"):

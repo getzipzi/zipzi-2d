@@ -209,7 +209,13 @@ impl Protocol {
         ];
         if cfg!(feature = "gpu-observation") {
             out.push("gpu_observation");
+            out.push("render_frames_v1");
+            out.push("render_preview_v1");
+            if cfg!(any(target_os = "macos", target_os = "windows")) {
+                out.push("render_movie_v1");
+            }
         }
+        out.push("render_plan_v1");
         if self.windows {
             out.push("show_window");
             if self.project_queue.is_some() {
@@ -438,6 +444,38 @@ impl Protocol {
                 input,
                 view,
             } => json!(rt.request_observation(client, source, input, view)?),
+            PlanRender {
+                source,
+                scene,
+                render,
+                output,
+            } => json!(rt.request_render_plan(client, source, scene, render, output)?),
+            PreviewRender {
+                source,
+                scene,
+                render,
+                output,
+                frame,
+                view,
+            } => {
+                json!(rt.request_render_preview(client, source, scene, render, output, frame, view)?)
+            }
+            RenderAnimation {
+                source,
+                scene,
+                render,
+                output,
+                destination,
+                overwrite,
+            } => json!(rt.request_render_animation(
+                client,
+                source,
+                scene,
+                render,
+                output,
+                &destination,
+                overwrite
+            )?),
             Export {
                 source,
                 path,

@@ -15085,6 +15085,189 @@
         }
       ]
     },
+    "ObservationTextureReport": {
+      "doc": "Texture policy and verified content used across an observation batch.",
+      "fields": [
+        {
+          "doc": "Requested texture policy; not part of rendering-content digests.",
+          "name": "policy",
+          "rust_name": "policy",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationTexturePolicy"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Effective host or caller base RGBA bound, in logical bytes.",
+          "name": "effective_max_rgba_bytes",
+          "rust_name": "effective_max_rgba_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Common planned integer longest-edge bound; None for an empty set.",
+          "name": "longest_edge_limit",
+          "rust_name": "longest_edge_limit",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Logical RGBA source bytes of the referenced asset set.",
+          "name": "source_rgba_bytes",
+          "rust_name": "source_rgba_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Actual logical base RGBA bytes; excludes mipmaps.",
+          "name": "render_rgba_bytes",
+          "rust_name": "render_rgba_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Exact logical non-base mip bytes, not driver allocation measurements.",
+          "name": "estimated_mipmap_bytes",
+          "rust_name": "estimated_mipmap_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Number of assets whose base dimensions changed.",
+          "name": "resized_count",
+          "rust_name": "resized_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Fixed straight RGBA alpha-weighted area-average filter name.",
+          "name": "filter",
+          "rust_name": "filter",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Area filter and rounding version.",
+          "name": "algorithm_version",
+          "rust_name": "algorithm_version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Reference collection and integer planning version.",
+          "name": "planning_version",
+          "rust_name": "planning_version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Mipmap dimension and filtering version.",
+          "name": "mipmap_version",
+          "rust_name": "mipmap_version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Verified source and derived content, in asset ID order, once per batch.",
+          "name": "textures",
+          "rust_name": "textures",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ObservationTextureReportEntry"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::ObservationTextureReport",
+      "transparent": false,
+      "tuple": false
+    },
+    "ObservationTextureReportEntry": {
+      "doc": "Verified source and actual rendering content for one referenced texture.",
+      "fields": [
+        {
+          "doc": "Stable image asset ID; distinct IDs count separately even for equal pixels.",
+          "name": "asset_id",
+          "rust_name": "asset_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Verified source pixel dimensions before any observation downsampling.",
+          "name": "source_size",
+          "rust_name": "source_size",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationTextureSize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Actual straight RGBA8 rendering base dimensions.",
+          "name": "render_size",
+          "rust_name": "render_size",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationTextureSize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Verified PNG-byte or domain-separated source-pixel identity.",
+          "name": "source_content_identity",
+          "rust_name": "source_content_identity",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationContentIdentity"
+          },
+          "skip": false
+        },
+        {
+          "doc": "Domain-separated hash of actual top-left row-major straight RGBA8 base pixels.",
+          "name": "render_rgba_hash",
+          "rust_name": "render_rgba_hash",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::observation::ObservationTextureReportEntry",
+      "transparent": false,
+      "tuple": false
+    },
     "ObservationTextureSize": {
       "doc": "Pixel dimensions; zero axes are invalid resource metadata.",
       "fields": [
@@ -15510,6 +15693,188 @@
           "form": "record",
           "name": "observe",
           "rust_name": "Observe"
+        },
+        {
+          "doc": "Plan a frozen clip or playback render using this host's capabilities.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "QuerySource"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "scene",
+              "rust_name": "scene",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderScene"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "render",
+              "rust_name": "render",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderSettings"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderOutput"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "plan_render",
+          "rust_name": "PlanRender"
+        },
+        {
+          "doc": "Return one PNG generated from the same frozen camera and frame grid as export.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "QuerySource"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "scene",
+              "rust_name": "scene",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderScene"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "render",
+              "rust_name": "render",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderSettings"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderOutput"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "frame",
+              "rust_name": "frame",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "view",
+              "rust_name": "view",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderPreviewView"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "preview_render",
+          "rust_name": "PreviewRender"
+        },
+        {
+          "doc": "Render and publish to a destination on the host.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "QuerySource"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "scene",
+              "rust_name": "scene",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderScene"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "render",
+              "rust_name": "render",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderSettings"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderOutput"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "destination",
+              "rust_name": "destination",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "",
+              "name": "overwrite",
+              "rust_name": "overwrite",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "render_animation",
+          "rust_name": "RenderAnimation"
         },
         {
           "fields": [
@@ -22226,6 +22591,1103 @@
           "rust_name": "BlendConstraints"
         }
       ]
+    },
+    "RenderCodec": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderCodec",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "h264",
+          "rust_name": "H264"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "hevc",
+          "rust_name": "Hevc"
+        }
+      ]
+    },
+    "RenderFraming": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderFraming",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "rect",
+              "rust_name": "rect",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 4
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "fixed_roi",
+          "rust_name": "FixedRoi"
+        },
+        {
+          "doc": "Crop the model-space rect around its center to fill the output aspect ratio.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "rect",
+              "rust_name": "rect",
+              "shape": {
+                "item": {
+                  "kind": "f32"
+                },
+                "kind": "array",
+                "length": 4
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "crop_roi",
+          "rust_name": "CropRoi"
+        },
+        {
+          "doc": "Fit a single camera to the union of the selected poses' drawable bounds.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "padding_model",
+              "rust_name": "padding_model",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "auto_fit",
+          "rust_name": "AutoFit"
+        }
+      ]
+    },
+    "RenderIssue": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "code",
+          "rust_name": "code",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "message",
+          "rust_name": "message",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "blocking",
+          "rust_name": "blocking",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderIssue",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderMovieConfig": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "codec",
+          "rust_name": "codec",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderCodec"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "profile",
+          "rust_name": "profile",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "pixel_format",
+          "rust_name": "pixel_format",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "color",
+          "rust_name": "color",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "bitrate",
+          "rust_name": "bitrate",
+          "shape": {
+            "item": {
+              "kind": "u32"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderMovieConfig",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderOutput": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderOutput",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "A directory of straight RGBA8 PNGs. Omit the sRGB background for transparency.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "",
+              "name": "background",
+              "rust_name": "background",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u8"
+                  },
+                  "kind": "array",
+                  "length": 3
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "frames",
+          "rust_name": "Frames"
+        },
+        {
+          "doc": "An opaque SDR BT.709 MP4 with one constant-rate video track.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "codec",
+              "rust_name": "codec",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderCodec"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "quality",
+              "rust_name": "quality",
+              "shape": {
+                "kind": "ref",
+                "name": "RenderQuality"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "background",
+              "rust_name": "background",
+              "shape": {
+                "item": {
+                  "kind": "u8"
+                },
+                "kind": "array",
+                "length": 3
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "bitrate",
+              "rust_name": "bitrate",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "movie",
+          "rust_name": "Movie"
+        }
+      ]
+    },
+    "RenderPhase": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderPhase",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "planning",
+          "rust_name": "Planning"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "preparing",
+          "rust_name": "Preparing"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "rendering",
+          "rust_name": "Rendering"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "draining",
+          "rust_name": "Draining"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "publishing",
+          "rust_name": "Publishing"
+        }
+      ]
+    },
+    "RenderPlan": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "version",
+          "rust_name": "version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "source",
+          "rust_name": "source",
+          "shape": {
+            "kind": "ref",
+            "name": "QuerySource"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "content",
+          "rust_name": "content",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "scene",
+          "rust_name": "scene",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderScene"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "output",
+          "rust_name": "output",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderOutput"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "time",
+          "rust_name": "time",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderTime"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "view",
+          "rust_name": "view",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "RenderView"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "textures",
+          "rust_name": "textures",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ObservationTexturePlan"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "estimated_workspace_bytes",
+          "rust_name": "estimated_workspace_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "estimated_output_bytes",
+          "rust_name": "estimated_output_bytes",
+          "shape": {
+            "kind": "u64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "supported",
+          "rust_name": "supported",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "movie",
+          "rust_name": "movie",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "RenderMovieConfig"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "alternatives",
+          "rust_name": "alternatives",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "RenderOutput"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "issues",
+          "rust_name": "issues",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "RenderIssue"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderPlan",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderPreviewView": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderPreviewView",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Fit into the requested preview size while preserving the planned composition.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "width",
+              "rust_name": "width",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "height",
+              "rust_name": "height",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "fit",
+          "rust_name": "Fit"
+        },
+        {
+          "doc": "A rectangle in the full render's pixel coordinates at 100% scale.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "region",
+              "rust_name": "region",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "array",
+                "length": 4
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "original",
+          "rust_name": "Original"
+        }
+      ]
+    },
+    "RenderProgress": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "phase",
+          "rust_name": "phase",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderPhase"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "rendered",
+          "rust_name": "rendered",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "encoded",
+          "rust_name": "encoded",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "total",
+          "rust_name": "total",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderProgress",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderQuality": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderQuality",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "standard",
+          "rust_name": "Standard"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "high",
+          "rust_name": "High"
+        }
+      ]
+    },
+    "RenderRange": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderRange",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "A one-shot clip includes its last pose. A looping clip uses its native hold tail.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "cycles",
+              "rust_name": "cycles",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "full_clip",
+          "rust_name": "FullClip"
+        },
+        {
+          "doc": "Half-open source time interval.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "start",
+              "rust_name": "start",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "end",
+              "rust_name": "end",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "seconds",
+          "rust_name": "Seconds"
+        },
+        {
+          "doc": "Half-open interval on the clip's authored frame grid.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "start",
+              "rust_name": "start",
+              "shape": {
+                "kind": "u64"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "end",
+              "rust_name": "end",
+              "shape": {
+                "kind": "u64"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "author_frames",
+          "rust_name": "AuthorFrames"
+        }
+      ]
+    },
+    "RenderRate": {
+      "doc": "Rational output frames per second. The host reduces it before planning.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "num",
+          "rust_name": "num",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "den",
+          "rust_name": "den",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderRate",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderReceipt": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "plan",
+          "rust_name": "plan",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderPlan"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "destination",
+          "rust_name": "destination",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "backend",
+          "rust_name": "backend",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "textures",
+          "rust_name": "textures",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationTextureReport"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "published",
+          "rust_name": "published",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "durable",
+          "rust_name": "durable",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "warnings",
+          "rust_name": "warnings",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderReceipt",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderScene": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderScene",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Direct sampling on the editing baseline, without activation fades or physics.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "clip",
+              "rust_name": "clip",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "clip",
+          "rust_name": "Clip"
+        },
+        {
+          "doc": "Combined playback replayed on the canonical 60 Hz simulation grid.",
+          "fields": [
+            {
+              "default": [],
+              "doc": "",
+              "name": "motions",
+              "rust_name": "motions",
+              "shape": {
+                "item": {
+                  "items": [
+                    {
+                      "kind": "string"
+                    },
+                    {
+                      "kind": "f32"
+                    }
+                  ],
+                  "kind": "tuple"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": [],
+              "doc": "",
+              "name": "expressions",
+              "rust_name": "expressions",
+              "shape": {
+                "item": {
+                  "items": [
+                    {
+                      "kind": "string"
+                    },
+                    {
+                      "kind": "f32"
+                    }
+                  ],
+                  "kind": "tuple"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": [],
+              "doc": "",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "ParameterActivation"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "",
+              "name": "physics",
+              "rust_name": "physics",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "",
+              "name": "stabilized_start",
+              "rust_name": "stabilized_start",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "playback",
+          "rust_name": "Playback"
+        }
+      ]
+    },
+    "RenderSettings": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "fps",
+          "rust_name": "fps",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderRate"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "range",
+          "rust_name": "range",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderRange"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "size",
+          "rust_name": "size",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderSize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "framing",
+          "rust_name": "framing",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderFraming"
+          },
+          "skip": false
+        },
+        {
+          "default": {
+            "kind": "original"
+          },
+          "doc": "",
+          "name": "textures",
+          "rust_name": "textures",
+          "shape": {
+            "kind": "ref",
+            "name": "ObservationTexturePolicy"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "",
+          "name": "exact_loop",
+          "rust_name": "exact_loop",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderSettings",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderSize": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::render_export::RenderSize",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "width",
+              "rust_name": "width",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "height",
+              "rust_name": "height",
+              "shape": {
+                "kind": "u32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "pixels",
+          "rust_name": "Pixels"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "pixels_per_unit",
+              "rust_name": "pixels_per_unit",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "density",
+          "rust_name": "Density"
+        }
+      ]
+    },
+    "RenderTime": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "fps",
+          "rust_name": "fps",
+          "shape": {
+            "kind": "ref",
+            "name": "RenderRate"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "start_seconds",
+          "rust_name": "start_seconds",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "source_end_seconds",
+          "rust_name": "source_end_seconds",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "frame_count",
+          "rust_name": "frame_count",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "display_seconds",
+          "rust_name": "display_seconds",
+          "shape": {
+            "kind": "f64"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderTime",
+      "transparent": false,
+      "tuple": false
+    },
+    "RenderView": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "width",
+          "rust_name": "width",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "height",
+          "rust_name": "height",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "roi",
+          "rust_name": "roi",
+          "shape": {
+            "item": {
+              "kind": "f32"
+            },
+            "kind": "array",
+            "length": 4
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "pixels_per_unit",
+          "rust_name": "pixels_per_unit",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::render_export::RenderView",
+      "transparent": false,
+      "tuple": false
     },
     "ReparentContext": {
       "doc": "Frozen parameter values, optional domains and reference time for preservation planning.",
@@ -29030,6 +30492,18 @@
     "ParameterExportDiagnostic": {
       "kind": "ref",
       "name": "ParameterExportDiagnostic"
+    },
+    "RenderPlan": {
+      "kind": "ref",
+      "name": "RenderPlan"
+    },
+    "RenderProgress": {
+      "kind": "ref",
+      "name": "RenderProgress"
+    },
+    "RenderReceipt": {
+      "kind": "ref",
+      "name": "RenderReceipt"
     },
     "WarpGridPreviewMetrics": {
       "kind": "ref",

@@ -103,7 +103,9 @@ impl Runtime {
             .map(|job| job.info.id)
             .collect()
     }
-    fn admit_immediate_worker(&self) -> Result<()> {
+    /// Check for a worker slot before enqueuing a job for immediate dispatch.
+    /// Call this under the same host write guard as enqueue and take_work.
+    pub fn admit_immediate_worker(&self) -> Result<()> {
         if self
             .jobs
             .values()

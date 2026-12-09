@@ -253,6 +253,32 @@ pub enum Operation {
         input: crate::kernel_tasks::SampleInput,
         view: crate::observation::ObservationView,
     },
+    /// Plan a frozen clip or playback render using this host's capabilities.
+    PlanRender {
+        source: QuerySource,
+        scene: crate::render_export::RenderScene,
+        render: crate::render_export::RenderSettings,
+        output: crate::render_export::RenderOutput,
+    },
+    /// Return one PNG generated from the same frozen camera and frame grid as export.
+    PreviewRender {
+        source: QuerySource,
+        scene: crate::render_export::RenderScene,
+        render: crate::render_export::RenderSettings,
+        output: crate::render_export::RenderOutput,
+        frame: u32,
+        view: crate::render_export::RenderPreviewView,
+    },
+    /// Render and publish to a destination on the host.
+    RenderAnimation {
+        source: QuerySource,
+        scene: crate::render_export::RenderScene,
+        render: crate::render_export::RenderSettings,
+        output: crate::render_export::RenderOutput,
+        destination: std::path::PathBuf,
+        #[serde(default)]
+        overwrite: bool,
+    },
     Export {
         source: QuerySource,
         path: std::path::PathBuf,

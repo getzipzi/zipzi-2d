@@ -157,7 +157,7 @@ fn sampled_slots<'a>(
         })
         .collect()
 }
-fn preview(
+pub(super) fn preview(
     source: &SourcedSnapshot,
     input: &SampleInput,
 ) -> Result<Option<zipzi_animation::MotionPreview>> {
@@ -193,7 +193,7 @@ fn preview(
     }
     Ok(Some(preview))
 }
-fn check_animation_expansion(
+pub(super) fn check_animation_expansion(
     preview: Option<&zipzi_animation::MotionPreview>,
     max_bytes: usize,
 ) -> Result<()> {
@@ -416,7 +416,7 @@ impl Runtime {
     }
 }
 #[cfg(feature = "gpu-observation")]
-fn observation_error(e: zipzi_observe::ObservationError) -> zipzi_sdk::Status {
+pub(super) fn observation_error(e: zipzi_observe::ObservationError) -> zipzi_sdk::Status {
     error(&e.code, &e.message)
 }
 impl Runtime {
@@ -701,7 +701,7 @@ impl Runtime {
 
 // Bound the concrete evaluated arrays and detached animation work before queueing.
 // These are task-specific record/geometry limits, independent of history size.
-fn sampling_admission(snapshot: &SourcedSnapshot) -> Result<()> {
+pub(super) fn sampling_admission(snapshot: &SourcedSnapshot) -> Result<()> {
     let document = snapshot.snapshot.document();
     let vertices = document
         .mesh_order()

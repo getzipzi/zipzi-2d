@@ -196,7 +196,9 @@ pub enum ObservationTexturePlanning {
 }
 
 /// Verified source and actual rendering content for one referenced texture.
-#[derive(Debug, Clone, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput)]
+#[derive(
+    Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput,
+)]
 pub struct ObservationTextureReportEntry {
     /// Stable image asset ID; distinct IDs count separately even for equal pixels.
     pub asset_id: String,
@@ -211,7 +213,9 @@ pub struct ObservationTextureReportEntry {
 }
 
 /// Texture policy and verified content used across an observation batch.
-#[derive(Debug, Clone, Serialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput)]
+#[derive(
+    Debug, Clone, Serialize, Deserialize, zipzi_api_derive::ApiShape, zipzi_api_derive::BinaryOutput,
+)]
 pub struct ObservationTextureReport {
     /// Requested texture policy; not part of rendering-content digests.
     pub policy: ObservationTexturePolicy,

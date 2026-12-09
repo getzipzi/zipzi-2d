@@ -141,6 +141,40 @@ class OperationObserve(Operation):
     view: sampling.ObservationView
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class OperationPlanRender(Operation):
+    """Plan a frozen clip or playback render using this host's capabilities.
+    """
+    _variant = 'plan_render'
+    source: common.QuerySource
+    scene: sampling.RenderScene
+    render: sampling.RenderSettings
+    output: sampling.RenderOutput
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OperationPreviewRender(Operation):
+    """Return one PNG generated from the same frozen camera and frame grid as export.
+    """
+    _variant = 'preview_render'
+    source: common.QuerySource
+    scene: sampling.RenderScene
+    render: sampling.RenderSettings
+    output: sampling.RenderOutput
+    frame: int
+    view: sampling.RenderPreviewView
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OperationRenderAnimation(Operation):
+    """Render and publish to a destination on the host.
+    """
+    _variant = 'render_animation'
+    source: common.QuerySource
+    scene: sampling.RenderScene
+    render: sampling.RenderSettings
+    output: sampling.RenderOutput
+    destination: str
+    overwrite: bool = field(default_factory=lambda: _default(OperationRenderAnimation, 'overwrite'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class OperationExport(Operation):
     """Export variant of Operation.
     """
@@ -667,22 +701,22 @@ __all__ = [
     'CollectionTargetPose', 'CollectionTargetPhysics', 'CollectionTargetMotion', 'CollectionTargetMotionGroups',
     'CollectionTargetClips', 'CollectionTargetExpressions', 'CollectionTargetExpressionEntries', 'CollectionTargetResources',
     'CollectionTargetAttachments', 'ExportFormat', 'ImportFormat', 'Operation',
-    'OperationSample', 'OperationObserve', 'OperationExport', 'OperationCreateBlob',
-    'OperationAppendBlobBinary', 'OperationSealBlob', 'OperationReadBlobBinary', 'OperationReleaseBlob',
-    'OperationReplaceImageBlob', 'OperationReadImageBlob', 'OperationReadJobBlob', 'OperationEditorContext',
-    'OperationRuntimeCapabilities', 'OperationRuntimeLimits', 'OperationListSessions', 'OperationCreateSession',
-    'OperationAttachSession', 'OperationDetachSession', 'OperationSessionInfo', 'OperationCloseSession',
-    'OperationBeginDraft', 'OperationBatch', 'OperationPreview', 'OperationBatchJob',
-    'OperationPublish', 'OperationPublishJob', 'OperationCancelDraft', 'OperationQuery',
-    'OperationUndo', 'OperationRedo', 'OperationOpen', 'OperationImport',
-    'OperationSave', 'OperationSaveAs', 'OperationJob', 'OperationCancelJob',
-    'OperationReleaseJob', 'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient',
-    'OperationRequestStatus', 'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects',
-    'OperationShowWindow', 'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities',
-    'QuerySummary', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
-    'QueryMeshPlacement', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'OperationSample', 'OperationObserve', 'OperationPlanRender', 'OperationPreviewRender',
+    'OperationRenderAnimation', 'OperationExport', 'OperationCreateBlob', 'OperationAppendBlobBinary',
+    'OperationSealBlob', 'OperationReadBlobBinary', 'OperationReleaseBlob', 'OperationReplaceImageBlob',
+    'OperationReadImageBlob', 'OperationReadJobBlob', 'OperationEditorContext', 'OperationRuntimeCapabilities',
+    'OperationRuntimeLimits', 'OperationListSessions', 'OperationCreateSession', 'OperationAttachSession',
+    'OperationDetachSession', 'OperationSessionInfo', 'OperationCloseSession', 'OperationBeginDraft',
+    'OperationBatch', 'OperationPreview', 'OperationBatchJob', 'OperationPublish',
+    'OperationPublishJob', 'OperationCancelDraft', 'OperationQuery', 'OperationUndo',
+    'OperationRedo', 'OperationOpen', 'OperationImport', 'OperationSave',
+    'OperationSaveAs', 'OperationJob', 'OperationCancelJob', 'OperationReleaseJob',
+    'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient', 'OperationRequestStatus',
+    'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
+    'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
+    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
+    'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents',
+    'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences',
+    'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings',
+    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]
