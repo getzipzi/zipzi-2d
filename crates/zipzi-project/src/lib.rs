@@ -36,6 +36,7 @@ pub use expression::{
     export_available_expression3, export_expression3, import_expression3, ExpressionDiagnostic,
     ExpressionImport, ExpressionProjectError,
 };
+pub use filesystem::StagedExport;
 pub use filesystem::{FileSystem, NativeFileSystem, Publication};
 pub use motion::{
     export_available_motion3, export_motion3, export_motion3_with_summary, import_motion3,

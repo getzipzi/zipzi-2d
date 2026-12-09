@@ -103,8 +103,10 @@ pub(crate) fn local_path(path: &Path) -> Result<PathBuf, Status> {
     Ok(result)
 }
 
+const DIRECTORY_LOCK: &str = ".zipzi.lock";
+
 pub(crate) fn lock(directory: &Path) -> Result<File, Status> {
-    let path = directory.join(".zipzi.lock");
+    let path = directory.join(DIRECTORY_LOCK);
     reject_symlink(&path)?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -154,6 +156,270 @@ impl Drop for Stage {
     }
 }
 
+/// Same-volume staging for streaming exports. Dropping an unpublished export
+/// discards only its private payload.
+pub struct StagedExport {
+    _owner: File,
+    stage: tempfile::TempDir,
+    destination: PathBuf,
+}
+
+const RENDER_OWNER: &str = "owner";
+
+impl StagedExport {
+    pub fn new(destination: &Path) -> Result<Self, Status> {
+        reject_symlink(destination)?;
+        let destination = local_path(destination)?;
+        if destination
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(DIRECTORY_LOCK))
+        {
+            return Err(Status::error(
+                "INVALID_DESTINATION",
+                "The directory publication lock is reserved",
+            ));
+        }
+        let parent = destination
+            .parent()
+            .filter(|_| destination.file_name().is_some())
+            .ok_or_else(|| Status::error("INVALID_DESTINATION", "Expected an output name"))?;
+        let _lock = lock(parent)?;
+        let identity = destination.as_os_str().as_encoded_bytes();
+        let prefix = format!(
+            ".zipzi-render-v1-{}-",
+            crate::resources::content_sha256(identity)
+        );
+        clean_render_stages(parent, &prefix, identity);
+        let stage = tempfile::Builder::new()
+            .prefix(&prefix)
+            .tempdir_in(parent)
+            .map_err(io_error)?;
+        let mut owner = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(stage.path().join(RENDER_OWNER))
+            .map_err(io_error)?;
+        owner
+            .try_lock()
+            .map_err(|error| Status::error("PROJECT_BUSY", error.to_string()))?;
+        owner.write_all(identity).map_err(io_error)?;
+        owner.sync_all().map_err(io_error)?;
+        Ok(Self {
+            _owner: owner,
+            stage,
+            destination,
+        })
+    }
+
+    pub fn payload(&self) -> PathBuf {
+        self.stage.path().join("payload")
+    }
+
+    /// The caller checks ownership of any previous output while the publication
+    /// lock is held. Cancellation is checked before the first publishing rename.
+    pub fn publish(
+        self,
+        overwrite: bool,
+        check_previous: impl FnOnce(&Path, &fs::Metadata) -> Result<(), Status>,
+        before_commit: impl FnOnce() -> Result<(), Status>,
+    ) -> Result<Publication, Status> {
+        let payload = self.payload();
+        let files = NativeFileSystem;
+        let parent = self.destination.parent().expect("staging has a parent");
+        let _lock = lock(parent)?;
+        let previous = match fs::symlink_metadata(&self.destination) {
+            Ok(metadata) => {
+                if !overwrite {
+                    return Err(Status::error("DESTINATION_EXISTS", "Output already exists"));
+                }
+                if metadata.file_type().is_symlink() {
+                    return Err(Status::error("INVALID_DESTINATION", "Output is a symlink"));
+                }
+                check_previous(&self.destination, &metadata)?;
+                Some(metadata)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(io_error(error)),
+        };
+        before_commit()?;
+        if let Some(metadata) = previous {
+            if metadata.is_dir() {
+                replace_directory(&self.stage, &payload, &self.destination)?;
+            } else {
+                files
+                    .rename(&payload, &self.destination)
+                    .map_err(io_error)?;
+            }
+        } else {
+            rename_new(&payload, &self.destination).map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    Status::error("DESTINATION_EXISTS", "Output already exists")
+                } else {
+                    io_error(error)
+                }
+            })?;
+        }
+        Ok(Publication::finish(&files, parent))
+    }
+}
+
+/// Inspect only the stages for this exact destination. An incomplete marker
+/// or an owner holding the lease is left intact.
+fn clean_render_stages(parent: &Path, prefix: &str, identity: &[u8]) {
+    use std::io::Read;
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(prefix))
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let path = entry.path();
+        let marker = path.join(RENDER_OWNER);
+        if !fs::symlink_metadata(&marker)
+            .is_ok_and(|info| info.is_file() && info.len() == identity.len() as u64)
+        {
+            continue;
+        }
+        let Ok(mut owner) = OpenOptions::new().read(true).write(true).open(&marker) else {
+            continue;
+        };
+        if owner.try_lock().is_err() {
+            continue;
+        }
+        let mut marker_bytes = vec![0; identity.len()];
+        let matches = owner.read_exact(&mut marker_bytes).is_ok() && marker_bytes == identity;
+        drop(owner);
+        if matches {
+            // Stage creation and reclamation share the parent lock.
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn flagged_rename(from: &Path, to: &Path, mode: libc::c_uint) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // Both path arguments live through the syscall and are NUL terminated.
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), mode) };
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            mode,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    flagged_rename(from, to, libc::RENAME_EXCL)
+}
+
+#[cfg(target_os = "linux")]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    flagged_rename(from, to, libc::RENAME_NOREPLACE)
+}
+
+#[cfg(windows)]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let wide = |path: &Path| {
+        path.as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<_>>()
+    };
+    let (from, to) = (wide(from), wide(to));
+    // Both strings live through the call and local_path has rejected interior NULs.
+    let result = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) };
+    if result != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn rename_new(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Atomic output publication is unavailable",
+    ))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn replace_directory(
+    stage: &tempfile::TempDir,
+    payload: &Path,
+    destination: &Path,
+) -> Result<(), Status> {
+    #[cfg(target_os = "macos")]
+    const MODE: libc::c_uint = libc::RENAME_SWAP;
+    #[cfg(target_os = "linux")]
+    const MODE: libc::c_uint = libc::RENAME_EXCHANGE;
+    match flagged_rename(payload, destination, MODE) {
+        Err(error)
+            if error.kind() == io::ErrorKind::Unsupported
+                || error.raw_os_error() == Some(libc::ENOTSUP) =>
+        {
+            replace_directory_with_backup(stage, payload, destination)
+        }
+        result => result.map_err(io_error),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn replace_directory(
+    stage: &tempfile::TempDir,
+    payload: &Path,
+    destination: &Path,
+) -> Result<(), Status> {
+    replace_directory_with_backup(stage, payload, destination)
+}
+
+fn replace_directory_with_backup(
+    stage: &tempfile::TempDir,
+    payload: &Path,
+    destination: &Path,
+) -> Result<(), Status> {
+    let backup = Stage::new(stage.path().parent().expect("staging has a parent"))?;
+    let previous = backup.0.join("previous");
+    rename_new(destination, &previous).map_err(io_error)?;
+    if let Err(error) = rename_new(payload, destination) {
+        if let Err(rollback) = rename_new(&previous, destination) {
+            let recovery = backup.preserve().join("previous");
+            return Err(Status::error(
+                "ROLLBACK_FAILED",
+                format!(
+                    "Publication failed: {error}; rollback failed: {rollback}; recover from {}",
+                    recovery.display()
+                ),
+            ));
+        }
+        return Err(io_error(error));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Default)]
 pub struct Publication {
     pub warnings: Vec<String>,
@@ -183,6 +449,66 @@ impl Publication {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaming_export_keeps_old_file_on_cancel_and_reaps_proven_residue() {
+        let temp = tempfile::tempdir().unwrap();
+        let destination = temp.path().canonicalize().unwrap().join("movie.mp4");
+        fs::write(&destination, b"old").unwrap();
+        let stage = StagedExport::new(&destination).unwrap();
+        let live = stage.stage.path().to_owned();
+        let abandoned = StagedExport::new(&destination).unwrap();
+        let StagedExport {
+            _owner,
+            stage: abandoned,
+            ..
+        } = abandoned;
+        let abandoned = abandoned.keep();
+        drop(_owner);
+        let unrelated = temp.path().join(".zipzi-render-v1-unrelated");
+        fs::create_dir(&unrelated).unwrap();
+        let retry = StagedExport::new(&destination).unwrap();
+        assert!(live.is_dir());
+        assert!(!abandoned.exists());
+        assert!(unrelated.is_dir());
+        let payload = retry.payload();
+        fs::write(&payload, b"new").unwrap();
+        let result = retry.publish(
+            true,
+            |_, _| Ok(()),
+            || Err(Status::error("CANCELLED", "test cancellation")),
+        );
+        assert_eq!(result.unwrap_err().code, "CANCELLED");
+        assert_eq!(fs::read(&destination).unwrap(), b"old");
+        assert!(!payload.exists());
+    }
+
+    #[test]
+    fn streaming_export_restores_previous_directory_when_replacement_fails() {
+        let temp = tempfile::tempdir().unwrap();
+        let destination = temp.path().canonicalize().unwrap().join("frames");
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("frame.png"), b"previous").unwrap();
+
+        let failed = StagedExport::new(&destination).unwrap();
+        let stage_path = failed.stage.path().to_owned();
+        let error = replace_directory_with_backup(&failed.stage, &failed.payload(), &destination)
+            .unwrap_err();
+        assert_eq!(error.code, "PROJECT_IO");
+        assert_eq!(
+            fs::read(destination.join("frame.png")).unwrap(),
+            b"previous"
+        );
+        drop(failed);
+        assert!(!stage_path.exists());
+
+        let retry = StagedExport::new(&destination).unwrap();
+        let payload = retry.payload();
+        fs::create_dir(&payload).unwrap();
+        fs::write(payload.join("frame.png"), b"updated").unwrap();
+        retry.publish(true, |_, _| Ok(()), || Ok(())).unwrap();
+        assert_eq!(fs::read(destination.join("frame.png")).unwrap(), b"updated");
+    }
 
     #[cfg(windows)]
     #[test]
