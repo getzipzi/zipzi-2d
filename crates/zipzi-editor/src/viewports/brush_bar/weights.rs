@@ -215,10 +215,52 @@ impl BrushSelectionBar {
                 .on_click(cx.listener(move |this, _, _, cx| this.weight_command(command(), cx)));
             secondary_icon_button(button, cx)
         };
+        let clean_label = t!("editor.weight_clean").into_owned();
+        let this = cx.weak_entity();
+        let clean = compact::button(Button::new("weight-clean"))
+            .icon(IconName::ListFilter)
+            .accessibility_label(clean_label.clone())
+            .tooltip(clean_label)
+            .disabled(disabled)
+            .map(|b| secondary_icon_button(b, cx))
+            .dropdown_menu(move |mut menu, _, _| {
+                for (label, max_influences, threshold) in [
+                    (t!("editor.weight_normalize").into_owned(), None, 0.),
+                    (t!("editor.weight_cutoff").into_owned(), None, 0.01),
+                    (t!("editor.weight_top", count = 2).into_owned(), Some(2), 0.),
+                    (t!("editor.weight_top", count = 3).into_owned(), Some(3), 0.),
+                    (t!("editor.weight_top", count = 4).into_owned(), Some(4), 0.),
+                ] {
+                    let this = this.clone();
+                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |bar, cx| {
+                            bar.weight_command(
+                                EditorCommand::PruneBoneWeights {
+                                    max_influences,
+                                    threshold,
+                                },
+                                cx,
+                            )
+                        });
+                    }));
+                }
+                menu
+            });
+        let island_label = t!("editor.weight_bind_islands").into_owned();
+        let island = compact::button(Button::new("weight-bind-islands"))
+            .icon(IconName::Layers)
+            .accessibility_label(island_label.clone())
+            .tooltip(island_label)
+            .disabled(disabled || controls.selected == 0)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.weight_command(EditorCommand::StartWeightIslandBinding, cx)
+            }));
         let actions = ToolbarGroup::new("weight-binding-actions")
             .label(t!("editor.weight_bind"))
             .gap(compact::rem(1.))
             .content(bind)
+            .content(secondary_icon_button(island, cx))
+            .content(clean)
             .content(action(
                 "weight-auto",
                 "editor.weight_auto",

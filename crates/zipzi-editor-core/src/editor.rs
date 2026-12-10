@@ -60,6 +60,11 @@ pub enum EditorCommand {
     SetBoneBrushSettings(crate::BrushSelectionSettings),
     SetWeightBone(String),
     ToggleWeightBinding,
+    StartWeightIslandBinding,
+    PruneBoneWeights {
+        max_influences: Option<usize>,
+        threshold: f32,
+    },
     UpdateWeightBindings,
     AutoBoneWeights,
     SetBoneWeightMode(crate::BoneWeightMode),
@@ -264,6 +269,8 @@ impl EditorCommand {
             SetObjectProperty { .. }
             | EditSelectedParameterKeyforms { .. }
             | ToggleWeightBinding
+            | StartWeightIslandBinding
+            | PruneBoneWeights { .. }
             | UpdateWeightBindings
             | AutoBoneWeights
             | AdjustDeformer { .. }

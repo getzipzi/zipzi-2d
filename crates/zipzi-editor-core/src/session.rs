@@ -403,38 +403,50 @@ impl DocumentSession {
                 id,
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
-            EditorCommand::ToggleWeightBinding => {
+            EditorCommand::ToggleWeightBinding | EditorCommand::StartWeightIslandBinding => {
                 ensure!(
                     self.modeling.tools.active == crate::ToolId::BoneWeights,
                     "Select the weight tool"
                 );
                 let Some(pick) = &self.modeling.tools.bone_weights.binding else {
-                    return self.modeling.tools.start_binding(&self.document);
+                    return self.modeling.tools.start_binding(
+                        &self.document,
+                        matches!(command, EditorCommand::StartWeightIslandBinding),
+                    );
                 };
                 if pick.chosen.is_empty() {
                     self.modeling.tools.bone_weights.binding = None;
                     return Ok(());
                 }
                 let bones = pick.chosen.clone();
+                let edit = match &pick.island_seeds {
+                    Some(seeds) => {
+                        crate::document::WeightBindingEdit::Islands(seeds.clone(), bones)
+                    }
+                    None => crate::document::WeightBindingEdit::Bind(bones),
+                };
                 let scene = self.scene()?.1;
-                self.document.edit_weight_bindings(
-                    &scene,
-                    crate::document::WeightBindingEdit::Bind(bones),
-                    &[],
-                )?;
+                self.document.edit_weight_bindings(&scene, edit, &[])?;
                 self.modeling.tools.bone_weights.binding = None;
                 Ok(())
             }
-            EditorCommand::UpdateWeightBindings | EditorCommand::AutoBoneWeights => {
+            EditorCommand::UpdateWeightBindings
+            | EditorCommand::AutoBoneWeights
+            | EditorCommand::PruneBoneWeights { .. } => {
                 ensure!(
                     self.modeling.tools.active == crate::ToolId::BoneWeights
                         && self.modeling.tools.bone_weights.binding.is_none(),
                     "Finish choosing bones first"
                 );
-                let edit = if matches!(command, EditorCommand::UpdateWeightBindings) {
-                    crate::document::WeightBindingEdit::Update
-                } else {
-                    crate::document::WeightBindingEdit::Auto
+                let edit = match command {
+                    EditorCommand::UpdateWeightBindings => {
+                        crate::document::WeightBindingEdit::Update
+                    }
+                    EditorCommand::PruneBoneWeights {
+                        max_influences,
+                        threshold,
+                    } => crate::document::WeightBindingEdit::Prune(max_influences, threshold),
+                    _ => crate::document::WeightBindingEdit::Auto,
                 };
                 let scene = self.scene()?.1;
                 self.document

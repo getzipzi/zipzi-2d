@@ -963,6 +963,109 @@ class Lifecycle(ObservationCases):
             self.assertEqual(keys.value['records'][0]['value']['id'], key)
             self.assertEqual(sample(), before)
 
+    def test_island_binding_and_weight_cleanup(self):
+        import json
+        from itertools import batched
+        case = json.loads((ROOT / 'fixtures/sparse-weights.json').read_text())
+        mesh = case['mesh']
+        left, right = (cmd['bone']['id'] for cmd in case['setup'] if cmd['command'] == 'create_bone')
+        vertices = (42, 7, 99, 21, 8, 13)
+        points = ((0, 0), (2, 0), (0, 2), (8, 0), (10, 0), (8, 2))
+        geometry = case['setup'][5]['spec']['geometry']
+        geometry.update(vertex_ids=vertices, triangles=(vertices[:3], vertices[3:]),
+                        positions=[dict(x=x, y=y) for x, y in points],
+                        uvs=[dict(x=x/10, y=y/2) for x, y in points])
+        query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
+
+        def command(edit):
+            return v.CommandEditMeshBinding(mesh=mesh, edit=edit)
+
+        with self.factory() as runtime:
+            self.assertIn('mesh_island_weights_v1', runtime.capabilities())
+            session = runtime.sessions.create()
+            def rows():
+                return session.query(query).records(v.Mesh)[0].skinning.vertices
+            with session.draft() as draft:
+                draft.apply(*(v.Command.from_wire(c) for c in case['setup'] if c['command'] != 'set_mesh_skinning'),
+                            command(v.MeshBindingEditBind(bones=(left, right))))
+            before = rows()
+            for i, row in enumerate(before):
+                self.assertEqual([i.bind.bone_id for i in row.influences], [left, right])
+                active = [(v.bind.bone_id, v.bind.weight) for v in row.influences if v.bind.weight > 0]
+                self.assertEqual(active, [(left if i < 3 else right, 1.0)])
+            def posed_positions(draft):
+                source = v.QuerySourceDraft(value=draft.source)
+                with session.samples(v.SampleRequest(input=v.SampleInputParameters(values=({},))), source=source) as job:
+                    job.wait()
+                    with job.blob() as blob:
+                        frame = json.loads(blob.read(0, blob.length))['frames'][0]
+                return next(d['positions'] for d in frame['geometry']['drawables'] if d['id'] == mesh)
+            with session.draft('Paint across islands in the binding pose') as draft:
+                draft.apply(v.CommandAdjustMeshWeights(mesh=mesh, bone=right, updates=((7, 0.25),)))
+                self.assertEqual(posed_positions(draft)[1], {'x': 2.0, 'y': 0.0})
+                draft.cancel()
+            with session.draft('Lift only the left leg') as draft:
+                bone = v.Bone.from_wire(case['setup'][1]['bone'])
+                draft.apply(v.CommandPutBone(bone=replace(bone, setup=replace(bone.setup, y=5.))))
+                posed = posed_positions(draft)
+                for i, (actual, (x, y)) in enumerate(zip(posed, points, strict=True)):
+                    self.assertAlmostEqual(actual['x'], x, places=6)
+                    self.assertAlmostEqual(actual['y'], y + (5 if i < 3 else 0), places=6)
+                draft.cancel()
+            with session.draft() as draft:
+                draft.apply(command(v.MeshBindingEditAutoIslands(seeds=(7,), bones=(left, right))))
+            override = rows()
+            self.assertEqual(override[3:], before[3:])
+            for row in override[:3]:
+                self.assertEqual({i.bind.bone_id for i in row.influences if i.bind.weight > 0}, {left, right})
+            for edit in (v.MeshBindingEditPrune(vertices=vertices[:3], threshold=0.25),
+                         v.MeshBindingEditPrune(vertices=vertices[:3], max_influences=1)):
+                with self.subTest(edit=edit), session.draft() as draft:
+                    draft.apply(command(edit))
+                    pruned = draft.query(query).records(v.Mesh)[0].skinning.vertices
+                    for row in pruned[:3]:
+                        self.assertEqual([(i.bind.bone_id, i.bind.weight) for i in row.influences], [(left, 1.)])
+                    self.assertEqual(pruned[3:], before[3:])
+                    draft.cancel()
+            with session.draft() as draft:
+                draft.apply(command(v.MeshBindingEditPrune(vertices=vertices[:3], threshold=1.,
+                                                           max_influences=1, restrict_to_bones=(right,))))
+            cleaned = rows()
+            self.assertEqual(cleaned[3:], before[3:])
+            for old, new in zip(override[:3], cleaned[:3], strict=True):
+                keep = next(i for i in old.influences if i.bind.bone_id == right)
+                self.assertEqual(new.influences, (replace(keep, bind=replace(keep.bind, weight=1.0)),))
+            for edit, code in [(v.MeshBindingEditPrune(restrict_to_bones=(left,)), 'NO_ELIGIBLE_BONE_WEIGHT'),
+                               (v.MeshBindingEditPrune(max_influences=0), 'INVALID_WEIGHT_INPUT'),
+                               (v.MeshBindingEditAutoIslands(seeds=(12345,), bones=(left,)), 'MISSING_VERTEX')]:
+                with self.assertRaises(zipzi.SdkFailure) as error, session.draft() as draft:
+                    draft.apply(command(edit))
+                self.assertEqual(error.exception.code, code)
+                self.assertEqual(rows(), cleaned)
+            session.undo()
+            self.assertEqual(rows(), override)
+            with session.draft('Keep the strongest bone on each leg') as draft:
+                draft.apply(command(v.MeshBindingEditPrune(max_influences=1)))
+            with tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / 'legs'
+                with session.export(destination, v.ExportFormat.SPINE) as job:
+                    self.assertTrue(job.wait()['receipt']['published'])
+                skeleton = json.loads((destination / 'skeleton.json').read_text())
+            attachments = skeleton['skins'][0]['attachments']
+            self.assertEqual(set(attachments), {slot['name'] for slot in skeleton['slots']})
+            islands = [attachment for slot in attachments.values() for attachment in slot.values()]
+            self.assertEqual(len(attachments), 2)
+            self.assertEqual(len(islands), 2)
+            # Identify each leg by its source UVs, independently of slot and vertex order.
+            islands.sort(key=lambda island: min(island['uvs'][::2]))
+            self.assertLess(max(islands[0]['uvs'][::2]), min(islands[1]['uvs'][::2]))
+            for island, bone_name in zip(islands, ('Bone0', 'Bone1'), strict=True):
+                self.assertEqual(sorted(island['triangles']), [0, 1, 2])
+                packed = island['vertices']
+                self.assertEqual(len(packed), 15)
+                for count, bone, _x, _y, weight in batched(packed, 5, strict=True):
+                    self.assertEqual((count, skeleton['bones'][bone]['name'], weight), (1, bone_name, 1.))
+
     def test_sparse_bone_weight_commands(self):
         import json
         case = json.loads((ROOT / 'fixtures/sparse-weights.json').read_text())
@@ -1042,6 +1145,15 @@ class Lifecycle(ObservationCases):
             self.assertFalse(any(r['introduced'] for r in session.query(export_query).value))
             with session.draft('Update packed layout') as draft:
                 draft.apply(v.CommandEditMeshBinding(mesh=case['mesh'], edit=v.MeshBindingEditUpdate()))
+            packed = binding()
+            with session.draft('Prune animated weights') as draft:
+                draft.apply(v.CommandEditMeshBinding(mesh=case['mesh'], edit=v.MeshBindingEditPrune(max_influences=1)))
+                cleaned = draft.query(query).records(v.Mesh)[0].skinning
+                for old, new in zip(packed.vertices, cleaned.vertices, strict=True):
+                    self.assertEqual([(i.id, i.bind.bone_id) for i in new.influences],
+                                     [(i.id, i.bind.bone_id) for i in old.influences])
+                    self.assertEqual([i.bind.weight for i in new.influences if i.bind.weight > 0.], [1.])
+                draft.cancel()
             deps = v.BoneDependencyReport.from_wire(session.query(v.QueryBoneReparentDependencies(
                 bone=case['setup'][1]['bone']['id'])).value)
             affected = [node.id for node in deps.affected]

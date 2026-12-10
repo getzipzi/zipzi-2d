@@ -23,6 +23,20 @@ command failures abort the entire Draft.
 Editor modeling and scripts use the same Draft operations for sparse bone
 weights, posed vertex displacements, Glue, texture padding and ordinary
 parameter keyforms. `MeshBindingEdit::Auto` takes stable vertex IDs.
+Automatic binding assigns each bone to the nearest island by the distance from
+its segment to the triangle surfaces. An island with no assigned bone uses its
+nearest bone, including ties. An explicit bind records local points for every
+chosen bone so later painting can activate a zero weight in the binding pose.
+`MeshBindingEdit::AutoIslands` takes stable vertex IDs and the bones to use for
+that edit. Triangles belong to one island when they connect through shared
+edges. A seed at a shared corner selects every incident island. A shared vertex
+receives the average of its selected islands' results, while vertices exclusive
+to unselected islands keep their bindings. An isolated vertex forms its own
+island. `Prune` filters by an
+optional list of bones, weight threshold and maximum number of influences,
+then normalizes each selected vertex. A vertex must retain a positive eligible
+influence. Packed or influence-addressed deform tracks keep their original
+layout, with discarded influences set to zero.
 `MeshPoseDisplacement` names the mesh, writable shape and model-space deltas.
 The detached `adaptive_mesh` generator accepts an alpha image or existing
 geometry. Publish its result through a Draft to put the mesh in history.

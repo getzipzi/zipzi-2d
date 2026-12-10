@@ -4,6 +4,8 @@ use zipzi_contract::kernel_commands::MeshBindingEdit;
 
 pub(crate) enum WeightBindingEdit {
     Bind(Vec<String>),
+    Islands(Vec<zipzi_core::VertexId>, Vec<String>),
+    Prune(Option<usize>, f32),
     Update,
     Auto,
 }
@@ -27,18 +29,33 @@ impl Document {
         let (label, operation) = match edit {
             WeightBindingEdit::Bind(bones) => ("Bind mesh bones", MeshBindingEdit::Bind { bones }),
             WeightBindingEdit::Update => ("Update mesh bindings", MeshBindingEdit::Update),
-            WeightBindingEdit::Auto => {
+            WeightBindingEdit::Islands(seeds, bones) => (
+                "Bind selected mesh islands",
+                MeshBindingEdit::AutoIslands { seeds, bones },
+            ),
+            WeightBindingEdit::Auto | WeightBindingEdit::Prune(..) => {
                 let vertices: Vec<_> = components
                     .iter()
                     .filter(|c| &c.object == object)
                     .map(|c| c.id)
                     .collect();
-                (
-                    "Compute automatic weights",
-                    MeshBindingEdit::Auto {
-                        vertices: (!vertices.is_empty()).then_some(vertices),
-                    },
-                )
+                let vertices = (!vertices.is_empty()).then_some(vertices);
+                if let WeightBindingEdit::Prune(max_influences, threshold) = edit {
+                    (
+                        "Clean mesh weights",
+                        MeshBindingEdit::Prune {
+                            vertices,
+                            max_influences,
+                            threshold,
+                            restrict_to_bones: None,
+                        },
+                    )
+                } else {
+                    (
+                        "Compute automatic weights",
+                        MeshBindingEdit::Auto { vertices },
+                    )
+                }
             }
         };
         let mut draft = self

@@ -1,4 +1,7 @@
 //! Bone weighting in stable mesh vertex order. Distances use model-space units.
+mod islands;
+pub use islands::IslandWeightPlan;
+
 use super::{
     skin_vertex, BoneInfluence, BoneWorld, MeshSkinInfluence, MeshSkinVertex, MeshSkinning,
 };
@@ -201,7 +204,7 @@ pub fn bind_local(
 }
 
 /// Inverse squared distance to each finite bone segment, regularized by 5%
-/// of the global mean edge length and smoothed once over triangle neighbors.
+/// of each island's mean edge length and smoothed once over triangle neighbors.
 /// Rows follow vertex order and columns follow the caller's bone order.
 pub fn automatic_weights(
     vertices: &[VertexId],
@@ -220,100 +223,7 @@ pub fn automatic_weights_with_control(
     segments: &[([f64; 2], [f64; 2])],
     mut check: impl FnMut() -> Result<(), Status>,
 ) -> Result<Vec<Vec<f32>>, Status> {
-    if points.len() != vertices.len()
-        || segments.is_empty()
-        || points.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
-        || segments
-            .iter()
-            .any(|(a, b)| a.iter().chain(b).any(|x| !x.is_finite()))
-    {
-        return Err(Status::error(
-            "INVALID_WEIGHT_INPUT",
-            "Expected finite points and bone segments",
-        ));
-    }
-    let slots: HashMap<_, _> = vertices
-        .iter()
-        .enumerate()
-        .map(|(i, &id)| (id, i))
-        .collect();
-    if slots.len() != vertices.len() {
-        return Err(Status::error("DUPLICATE_VERTEX", "Repeated mesh vertex ID"));
-    }
-    let mut adjacent = vec![Vec::new(); vertices.len()];
-    for tri in triangles {
-        check()?;
-        for i in 0..3 {
-            let a = slots
-                .get(&tri[i])
-                .ok_or_else(|| Status::error("MISSING_VERTEX", tri[i].to_string()))?;
-            let b = slots
-                .get(&tri[(i + 1) % 3])
-                .ok_or_else(|| Status::error("MISSING_VERTEX", tri[(i + 1) % 3].to_string()))?;
-            adjacent[*a].push(*b);
-            adjacent[*b].push(*a);
-        }
-    }
-    let mut length = 0.;
-    let mut count = 0usize;
-    for (slot, neighbors) in adjacent.iter_mut().enumerate() {
-        neighbors.sort_unstable();
-        neighbors.dedup();
-        for &other in neighbors.iter() {
-            let a = points[slot];
-            let b = points[other];
-            length += (f64::from(a.x) - f64::from(b.x)).hypot(f64::from(a.y) - f64::from(b.y));
-        }
-        count += neighbors.len();
-    }
-    let regularizer = (0.05 * length / count.max(1) as f64).powi(2).max(1e-20);
-    let mut seeds = Vec::with_capacity(points.len());
-    for p in points {
-        check()?;
-        let mut row = Vec::with_capacity(segments.len());
-        for &(origin, end) in segments {
-            let dx = end[0] - origin[0];
-            let dy = end[1] - origin[1];
-            let x = f64::from(p.x) - origin[0];
-            let y = f64::from(p.y) - origin[1];
-            let squared = dx * dx + dy * dy;
-            let t = if squared == 0. {
-                0.
-            } else {
-                ((x * dx + y * dy) / squared).clamp(0., 1.)
-            };
-            row.push(1. / ((x - t * dx).powi(2) + (y - t * dy).powi(2) + regularizer));
-        }
-        let sum: f64 = row.iter().sum();
-        if !sum.is_finite() || sum <= 0. {
-            return Err(Status::error(
-                "INVALID_WEIGHT_INPUT",
-                "Distance exceeds supported precision",
-            ));
-        }
-        row.iter_mut().for_each(|v| *v /= sum);
-        seeds.push(row);
-    }
-    seeds
-        .iter()
-        .zip(adjacent)
-        .map(|(row, neighbors)| {
-            check()?;
-            Ok(row
-                .iter()
-                .enumerate()
-                .map(|(b, &w)| {
-                    if neighbors.is_empty() {
-                        w as f32
-                    } else {
-                        let mean = neighbors.iter().map(|&i| seeds[i][b]).sum::<f64>()
-                            / neighbors.len() as f64;
-                        (0.85 * w + 0.15 * mean) as f32
-                    }
-                })
-                .collect())
-        })
-        .collect()
+    IslandWeightPlan::new(vertices, triangles, None, &mut check)?.solve(points, segments, check)
 }
 
 #[cfg(test)]
@@ -341,16 +251,16 @@ mod tests {
         );
     }
     #[test]
-    fn disconnected_islands_share_distance_scale_but_only_smooth_across_their_own_edges() {
+    fn disconnected_islands_bind_nearby_bones_and_accept_explicit_overrides() {
         let points = [
             Vec2::new(0., 0.),
             Vec2::new(2., 0.),
             Vec2::new(0., 2.),
-            Vec2::new(2., 0.),
-            Vec2::new(4., 0.),
-            Vec2::new(4., 2.),
+            Vec2::new(60., 0.),
+            Vec2::new(62., 0.),
+            Vec2::new(60., 2.),
         ];
-        let bones = [([0., 0.], [0., 2.]), ([4., 0.], [4., 2.])];
+        let bones = [([0., 0.], [0., 2.]), ([60., 0.], [60., 2.])];
         let both = automatic_weights(
             &[0, 1, 2, 3, 4, 5],
             &points,
@@ -358,10 +268,19 @@ mod tests {
             &bones,
         )
         .unwrap();
-        let left = automatic_weights(&[0, 1, 2], &points[..3], &[[0, 1, 2]], &bones).unwrap();
-        assert_eq!(both[..3], left);
-        assert!(both[1][0] > both[3][0]);
-        assert!(both[0][1] > 0. && both[4][0] > 0.);
+        assert!(both[..3].iter().all(|w| w == &[1., 0.]));
+        assert!(both[3..].iter().all(|w| w == &[0., 1.]));
+        let manual = IslandWeightPlan::new(
+            &[9, 1, 2, 3, 4, 5],
+            &[[9, 1, 2], [3, 4, 5]],
+            Some(&[9]),
+            || Ok(()),
+        )
+        .unwrap()
+        .solve(&points, &bones, || Ok(()))
+        .unwrap();
+        assert!(manual[..3].iter().all(|w| w[0] > 0. && w[1] > 0.));
+        assert!(manual[3..].iter().all(Vec::is_empty));
     }
 
     #[test]

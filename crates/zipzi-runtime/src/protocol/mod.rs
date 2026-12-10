@@ -185,6 +185,7 @@ impl Protocol {
             "immutable_authoring",
             "typed_commands",
             "mesh_binding_edits",
+            "mesh_island_weights_v1",
             "batch_mesh_binding",
             "fk_pose_keys",
             "editor_sdk_authoring",

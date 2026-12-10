@@ -35,40 +35,14 @@ impl Layout {
                 (0..mesh.vertex_ids.len()).collect(),
             )?]);
         }
-        // Partition the original triangles by shared edges so vertex-touching islands split cleanly.
-        let mut incident = HashMap::<(VertexId, VertexId), Vec<usize>>::new();
-        for (face, triangle) in mesh.triangles.iter().enumerate() {
-            for i in 0..3 {
-                let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
-                incident.entry((a.min(b), a.max(b))).or_default().push(face);
-            }
-        }
-        let mut visited = vec![false; mesh.triangles.len()];
+        let components =
+            zipzi_core::geometry::triangle_islands(&mesh.triangles, || Ok::<_, SpineIssue>(()))?;
         let mut layouts = Vec::new();
-        for start in 0..visited.len() {
-            if visited[start] {
-                continue;
-            }
-            let mut pending = vec![start];
-            visited[start] = true;
-            let mut faces = Vec::new();
-            let mut vertices = Vec::new();
-            while let Some(face) = pending.pop() {
-                faces.push(face);
-                let triangle = mesh.triangles[face];
-                for i in 0..3 {
-                    let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
-                    vertices.push(indices[&a]);
-                    if let Some(neighbors) = incident.get_mut(&(a.min(b), a.max(b))) {
-                        for neighbor in neighbors.drain(..) {
-                            if !std::mem::replace(&mut visited[neighbor], true) {
-                                pending.push(neighbor);
-                            }
-                        }
-                    }
-                }
-            }
-            faces.sort_unstable();
+        for faces in components {
+            let mut vertices: Vec<_> = faces
+                .iter()
+                .flat_map(|&i| mesh.triangles[i].map(|id| indices[&id]))
+                .collect();
             vertices.sort_unstable();
             vertices.dedup();
             let triangles: Vec<_> = faces.iter().map(|&i| mesh.triangles[i]).collect();

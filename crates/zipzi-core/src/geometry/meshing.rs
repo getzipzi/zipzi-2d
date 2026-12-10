@@ -15,7 +15,7 @@ fn edge(a: VertexId, b: VertexId) -> Edge {
     [a.min(b), a.max(b)]
 }
 
-fn orient(a: Point, b: Point, c: Point) -> f64 {
+pub(crate) fn orient(a: Point, b: Point, c: Point) -> f64 {
     orient2d(
         Coord { x: a[0], y: a[1] },
         Coord { x: b[0], y: b[1] },

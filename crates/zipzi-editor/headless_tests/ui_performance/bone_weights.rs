@@ -210,6 +210,92 @@ fn weight_toolbar_orders_paint_controls_before_binding_actions(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn weight_cleanup_and_island_bone_picker_use_the_vertex_selection(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
+    let skin = |cx: &TestAppContext| {
+        h.view.read_with(cx, |view, _| {
+            view.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh(&mesh.id)
+                .unwrap()
+                .skinning
+                .clone()
+                .unwrap()
+        })
+    };
+    let before = skin(cx);
+    let selected = cx
+        .update_window(h.window, |_, w, cx| {
+            w.click("weight-bind-islands", cx);
+            assert!(h.view.read(cx).editor.weight_binding_count().is_none());
+            assert!(h.view.read(cx).feedback.error.is_none());
+            let overlay = h.view.read(cx).editor.overlay();
+            let (index, pie) = overlay
+                .weight_pies
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.position.y.total_cmp(&b.position.y))
+                .unwrap();
+            let at = w.find("canvas-body").bounds().origin
+                + point(px(pie.position.x), px(pie.position.y));
+            press(w, at, cx);
+            release(w, at, cx);
+            index
+        })
+        .unwrap();
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-clean", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").click(0, cx);
+    })
+    .unwrap();
+    let clean = skin(cx);
+    for (i, vertex) in clean.vertices.iter().enumerate() {
+        if i == selected {
+            assert_eq!(vertex.influences.len(), 2);
+        } else {
+            assert_eq!(vertex, &before.vertices[i]);
+        }
+    }
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("weight-bind-islands", cx);
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[1]), cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.weight_binding_count(), Some(1));
+        w.click("weight-bind", cx);
+    })
+    .unwrap();
+    for vertex in &skin(cx).vertices {
+        let weights: Vec<_> = vertex
+            .influences
+            .iter()
+            .filter(|i| i.bind.weight > 0.)
+            .map(|i| (&i.bind.bone_id, i.bind.weight))
+            .collect();
+        assert_eq!(weights, vec![(&bones[1], 1.)]);
+    }
+    h.view.update(cx, |view, _| {
+        view.editor.execute(EditorCommand::Undo).unwrap()
+    });
+    assert_eq!(skin(cx), clean);
+    h.view.update(cx, |view, _| {
+        view.editor.execute(EditorCommand::Undo).unwrap()
+    });
+    assert_eq!(skin(cx), before);
+}
+
+#[gpui_kit::test]
 fn weight_bone_menu_and_canvas_follow_the_mesh_binding(cx: &mut TestAppContext) {
     let (h, mesh, _, bones) = enter_with_mesh(false, cx);
     let other = h.view.read_with(cx, |v, _| {

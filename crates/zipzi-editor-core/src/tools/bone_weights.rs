@@ -46,6 +46,7 @@ pub(crate) struct BindSelection {
     pub chosen: Vec<String>,
     pub available: HashSet<String>,
     pub bound: HashSet<String>,
+    pub island_seeds: Option<Vec<zipzi_core::VertexId>>,
     version: zipzi_sdk::Version,
 }
 
@@ -64,7 +65,7 @@ fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
 }
 
 impl ToolController {
-    pub(crate) fn start_binding(&mut self, document: &Document) -> Result<()> {
+    pub(crate) fn start_binding(&mut self, document: &Document, islands: bool) -> Result<()> {
         let object = selected_mesh(document).ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
@@ -82,14 +83,28 @@ impl ToolController {
             .cloned()
             .collect();
         ensure!(!available.is_empty(), "The mesh’s Part has no bones");
+        let island_seeds = if islands {
+            let ids: Vec<_> = self
+                .components
+                .iter()
+                .filter(|c| &c.object == object)
+                .map(|c| c.id)
+                .collect();
+            ensure!(!ids.is_empty(), "Select a vertex on each target island");
+            Some(ids)
+        } else {
+            None
+        };
         let bound = mesh
             .skinning
             .iter()
+            .filter(|_| !islands)
             .flat_map(|s| s.referenced_bones().into_keys().map(str::to_owned))
             .collect();
         let chosen = mesh
             .parent_id
             .iter()
+            .filter(|_| !islands)
             .filter(|id| available.contains(id.as_str()))
             .map(|id| id.as_str().to_owned())
             .collect();
@@ -98,6 +113,7 @@ impl ToolController {
             available,
             bound,
             chosen,
+            island_seeds,
             version: document.session.version(),
         });
         Ok(())

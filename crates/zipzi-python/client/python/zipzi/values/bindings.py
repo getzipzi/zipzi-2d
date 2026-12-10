@@ -358,10 +358,38 @@ class MeshBindingEditTransferWeights(MeshBindingEdit):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshBindingEditAuto(MeshBindingEdit):
-    """Auto variant of MeshBindingEdit.
+    """Compute weights using bones nearest to each connected island. Selection
+    limits which vertices are written, without changing the solve.
     """
     _variant = 'auto'
     vertices: tuple[int, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditAutoIslands(MeshBindingEdit):
+    """Recompute edge-connected triangle islands using the supplied bones. A seed
+    selects every island containing that vertex. Shared vertices average the
+    selected islands' results. An unbound mesh needs every island selected.
+    """
+    _variant = 'auto_islands'
+    seeds: tuple[int, ...]
+    bones: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditPrune(MeshBindingEdit):
+    """Keep the strongest eligible bone weights and normalize their sum. On an
+    animated influence layout, discarded influences retain their IDs at zero.
+
+    Fields:
+    vertices: Omit to clean the whole mesh.
+    max_influences: Maximum positive influences per vertex, at least one.
+    threshold: Drop influences below this fraction, retaining the strongest eligible influence.
+    restrict_to_bones: Omit to consider all bones. Each vertex must have a positive eligible weight.
+    """
+    _variant = 'prune'
+    vertices: tuple[int, ...] | None = None
+    max_influences: int | None = None
+    threshold: float = field(default_factory=lambda: _default(MeshBindingEditPrune, 'threshold'))
+    restrict_to_bones: tuple[str, ...] | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MeshBindingEditUpdate(MeshBindingEdit):
@@ -665,11 +693,12 @@ __all__ = [
     'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
     'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
     'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights', 'MeshBindingEditAuto',
-    'MeshBindingEditUpdate', 'MeshConstraint', 'MeshConstraintKind', 'MeshKeyform',
-    'MeshKeyformSpec', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
-    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding',
-    'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart',
-    'SceneKeyformBone', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
-    'SceneTrackPart', 'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase',
-    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'WarpKeyform',
+    'MeshBindingEditAutoIslands', 'MeshBindingEditPrune', 'MeshBindingEditUpdate', 'MeshConstraint',
+    'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
+    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
+    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
+    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
+    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
+    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
+    'WarpKeyform',
 ]

@@ -10610,6 +10610,7 @@
           "rust_name": "TransferWeights"
         },
         {
+          "doc": "Compute weights using bones nearest to each connected island. Selection\nlimits which vertices are written, without changing the solve.",
           "fields": [
             {
               "default": null,
@@ -10631,6 +10632,101 @@
           "form": "record",
           "name": "auto",
           "rust_name": "Auto"
+        },
+        {
+          "doc": "Recompute edge-connected triangle islands using the supplied bones. A seed\nselects every island containing that vertex. Shared vertices average the\nselected islands' results. An unbound mesh needs every island selected.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "seeds",
+              "rust_name": "seeds",
+              "shape": {
+                "item": {
+                  "kind": "u32"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "auto_islands",
+          "rust_name": "AutoIslands"
+        },
+        {
+          "doc": "Keep the strongest eligible bone weights and normalize their sum. On an\nanimated influence layout, discarded influences retain their IDs at zero.",
+          "fields": [
+            {
+              "default": null,
+              "doc": "Omit to clean the whole mesh.",
+              "name": "vertices",
+              "rust_name": "vertices",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Maximum positive influences per vertex, at least one.",
+              "name": "max_influences",
+              "rust_name": "max_influences",
+              "shape": {
+                "item": {
+                  "kind": "usize"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": 0.0,
+              "doc": "Drop influences below this fraction, retaining the strongest eligible influence.",
+              "name": "threshold",
+              "rust_name": "threshold",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Omit to consider all bones. Each vertex must have a positive eligible weight.",
+              "name": "restrict_to_bones",
+              "rust_name": "restrict_to_bones",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "string"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "prune",
+          "rust_name": "Prune"
         },
         {
           "fields": [],

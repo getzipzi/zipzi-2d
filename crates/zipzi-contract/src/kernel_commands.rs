@@ -76,8 +76,30 @@ pub enum MeshBindingEdit {
         /// Target vertex IDs. Omit to transfer all overlapping vertices.
         vertices: Option<Vec<VertexId>>,
     },
+    /// Compute weights using bones nearest to each connected island. Selection
+    /// limits which vertices are written, without changing the solve.
     Auto {
         vertices: Option<Vec<VertexId>>,
+    },
+    /// Recompute edge-connected triangle islands using the supplied bones. A seed
+    /// selects every island containing that vertex. Shared vertices average the
+    /// selected islands' results. An unbound mesh needs every island selected.
+    AutoIslands {
+        seeds: Vec<VertexId>,
+        bones: Vec<String>,
+    },
+    /// Keep the strongest eligible bone weights and normalize their sum. On an
+    /// animated influence layout, discarded influences retain their IDs at zero.
+    Prune {
+        /// Omit to clean the whole mesh.
+        vertices: Option<Vec<VertexId>>,
+        /// Maximum positive influences per vertex, at least one.
+        max_influences: Option<usize>,
+        /// Drop influences below this fraction, retaining the strongest eligible influence.
+        #[serde(default)]
+        threshold: f32,
+        /// Omit to consider all bones. Each vertex must have a positive eligible weight.
+        restrict_to_bones: Option<Vec<String>>,
     },
     Update,
 }

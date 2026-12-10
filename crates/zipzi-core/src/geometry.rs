@@ -1,6 +1,9 @@
 use crate::types::{Canvas, Status, Vec2};
 
+mod islands;
+pub use islands::triangle_islands;
 mod meshing;
+pub(crate) use meshing::orient;
 pub use meshing::{
     triangle_boundary, triangle_boundary_loops, validate_mesh_meshing, validate_uv_triangulation,
 };

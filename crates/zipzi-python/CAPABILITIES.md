@@ -34,6 +34,12 @@ posed displacement, Glue matching and painting, texture padding, parameter
 keyforms, bone creation, captured key paste and the related analysis queries.
 Query the current Draft to compare its candidate with its own publication baseline.
 
+Hosts advertising `mesh_island_weights_v1` assign candidate bones by connected
+mesh island during automatic weighting. Pass `MeshBindingEditAutoIslands` a vertex
+ID from each target island and the bones to use there. Use `MeshBindingEditPrune`
+to normalize weights on selected vertices or the entire mesh, optionally setting
+a weight threshold, an influence count limit or an allowed bone list.
+
 Hosts advertising `batch_mesh_binding` support `CommandBindMeshes`. Bind a list
 of existing mesh IDs to a rigid parent or to candidate weight bones at one
 parameter-defined pose. [Bind a sword and a hair strand](client/python/zipzi/docs/skinning.md#bind-existing-meshes-at-a-reference-pose)

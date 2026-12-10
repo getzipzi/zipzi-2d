@@ -119,7 +119,9 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
   - 仓库中目前没有任何按连通分量拆分网格（`CommandSplitMeshIslands`）的命令。
   - 手动复制网格再重建轮廓时，若新生成轮廓的任意顶点 UV 略微超出旧三角网覆盖范围，会命中 [manual_mesh_transfer.rs](../../crates/zipzi-sdk/src/manual_mesh_transfer.rs#L581-L602) 的 `OUTSIDE_TRANSFER_DOMAIN`（该痛点同样在 [dragon-girl-sdk-experiment-feedback.md](../archive/plans/dragon-girl-sdk-experiment-feedback.md#L60-L65) P1-3 中出现）。
 
-### 3.4 问题 #4：自动权重跨岛串权，且缺少整理/修剪权重命令（**已复现**）
+### 3.4 问题 #4：自动权重跨岛串权，且缺少整理/修剪权重命令（**已修复**）
+
+**后续处理（2026-12-10）**：自动绑骨和重新计算权重按三角网连通岛分配候选骨骼。权重工具支持选岛指定骨骼，以及对整个 Mesh 或所选顶点清理权重。SDK 的 `AutoIslands` 接受代表顶点与骨骼列表，`Prune` 可组合骨骼范围、阈值和最大影响数。以下保留原始复现。[绑定与清理规则](../../crates/zipzi-sdk/README.md#native-authoring-workflow)
 
 - **代码核实**：
   - [weights.rs](../../crates/zipzi-core/src/skeleton/weights.rs#L216-L317) 的 `automatic_weights_with_control` 对所有顶点与所有传入骨骼线段计算全局反平方欧氏距离 $1 / (d^2 + \varepsilon)$，**完全不区分三角网连通分量**（仅在 0.15 邻域平滑时按边邻接不跨岛）。单元测试 [weights.rs](../../crates/zipzi-core/src/skeleton/weights.rs#L344-L365) `disconnected_islands_share_distance_scale_but_only_smooth_across_their_own_edges` 甚至显式断言了跨岛非零权重（`assert!(both[0][1] > 0. && both[4][0] > 0.)`）。

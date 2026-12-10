@@ -1,4 +1,5 @@
 use super::*;
+mod prune;
 mod spatial;
 use crate::manual_mesh_transfer::UvSampler;
 use spatial::{chain_weights, WeightTransfer};
@@ -15,6 +16,13 @@ struct Bone<'a> {
     world: BoneWorld,
     bind: BoneWorld,
     tip: [f64; 2],
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum AddBindPoints {
+    All,
+    PositiveWeights,
+    None,
 }
 
 impl Commands<'_> {
@@ -212,6 +220,28 @@ impl Commands<'_> {
                 n.saturating_mul(72 + size_of::<MeshSkinVertex>()),
             )?;
             let first = mesh.skinning.is_none();
+            if let MeshBindingEdit::Prune {
+                vertices,
+                max_influences,
+                threshold,
+                restrict_to_bones,
+            } = &edit
+            {
+                let skin = prune::clean(
+                    &source,
+                    mesh,
+                    vertices.as_deref(),
+                    *max_influences,
+                    *threshold,
+                    restrict_to_bones.as_deref(),
+                    &mut budget,
+                    control,
+                )?;
+                if mesh.skinning.as_deref() != Some(&skin) {
+                    this.set_mesh_skinning(id, Some(skin))?;
+                }
+                return Ok(());
+            }
             let transfer = if let MeshBindingEdit::TransferWeights { source_mesh, .. } = &edit {
                 if source_mesh == id {
                     return Err(Status::error(
@@ -242,7 +272,9 @@ impl Commands<'_> {
                 None
             };
             let ids: Vec<&str> = match &edit {
-                MeshBindingEdit::Bind { bones } | MeshBindingEdit::BindChain { bones, .. } => {
+                MeshBindingEdit::Bind { bones }
+                | MeshBindingEdit::BindChain { bones, .. }
+                | MeshBindingEdit::AutoIslands { bones, .. } => {
                     bones.iter().map(String::as_str).collect()
                 }
                 MeshBindingEdit::TransferWeights { .. } => {
@@ -274,10 +306,14 @@ impl Commands<'_> {
                     "Expected distinct bones in the mesh's Part",
                 ));
             }
-            let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
+            let auto = first
+                || matches!(
+                    edit,
+                    MeshBindingEdit::Auto { .. } | MeshBindingEdit::AutoIslands { .. }
+                );
             if transfer.is_some() {
                 charge_binding(&mut budget, ids.len().saturating_mul(64))?;
-            } else if auto || matches!(edit, MeshBindingEdit::BindChain { .. }) {
+            } else if matches!(edit, MeshBindingEdit::BindChain { .. }) {
                 charge_binding(
                     &mut budget,
                     n.saturating_mul(ids.len())
@@ -326,10 +362,18 @@ impl Commands<'_> {
                 _ => None,
             };
             let update = matches!(edit, MeshBindingEdit::Update);
-            let extend = !update
-                || !source
-                    .slot_member(id)
-                    .is_some_and(|(_, m)| source.member_has_animated_positions(m));
+            let packed = source
+                .slot_member(id)
+                .is_some_and(|(_, m)| source.member_has_animated_positions(m));
+            let extend = if packed && update {
+                AddBindPoints::None
+            } else if matches!(edit, MeshBindingEdit::Auto { .. }) {
+                AddBindPoints::PositiveWeights
+            } else {
+                // Explicitly chosen bones need a bind point even at zero weight:
+                // subsequent painting must retain the captured modeling pose.
+                AddBindPoints::All
+            };
             let (points, worlds) = mesh_binding_pose(&source, id, values)?;
             let rig = source
                 .prepared_rig()
@@ -378,13 +422,26 @@ impl Commands<'_> {
                 )?)
             } else if auto && transfer.is_none() {
                 let segments: Vec<_> = bones.iter().map(|b| (b.world.origin, b.tip)).collect();
-                Some(automatic_weights_with_control(
-                    &mesh.vertex_ids,
-                    &points,
-                    &mesh.triangles,
-                    &segments,
-                    || control.check(),
-                )?)
+                let islands = match &edit {
+                    MeshBindingEdit::AutoIslands { seeds, .. } => Some(seeds.as_slice()),
+                    _ => None,
+                };
+                charge_binding(
+                    &mut budget,
+                    IslandWeightPlan::topology_workspace_bytes(n, mesh.triangles.len()),
+                )?;
+                let plan =
+                    IslandWeightPlan::new(&mesh.vertex_ids, &mesh.triangles, islands, || {
+                        control.check()
+                    })?;
+                if first && !plan.covers_all_islands() {
+                    return Err(Status::error(
+                        "UNBOUND_MESH_ISLAND",
+                        "Select every island for the first binding",
+                    ));
+                }
+                charge_binding(&mut budget, plan.weight_workspace_bytes(bones.len()))?;
+                Some(plan.solve(&points, &segments, || control.check())?)
             } else {
                 None
             };
@@ -427,6 +484,10 @@ impl Commands<'_> {
             let mut transferred = false;
             for v in skin.vertices.iter_mut() {
                 control.check()?;
+                let i = slots[&v.vertex_id];
+                if weights.as_ref().is_some_and(|rows| rows[i].is_empty()) {
+                    continue;
+                }
                 if selected
                     .as_ref()
                     .is_some_and(|ids| !ids.contains(&v.vertex_id))
@@ -439,7 +500,6 @@ impl Commands<'_> {
                     }
                     continue;
                 }
-                let i = slots[&v.vertex_id];
                 let delta = [
                     f64::from(authored[i].x) - f64::from(mesh.base_positions[i].x),
                     f64::from(authored[i].y) - f64::from(mesh.base_positions[i].y),
@@ -511,7 +571,7 @@ fn record_vertex(
     point: Vec2,
     delta: [f64; 2],
     update: bool,
-    extend: bool,
+    extend: AddBindPoints,
     weights: Option<&[f32]>,
     transferred_locals: Option<&[Option<Vec2>]>,
     budget: &mut usize,
@@ -541,12 +601,13 @@ fn record_vertex(
             }
         }
     }
-    if extend {
+    if extend != AddBindPoints::None {
+        let needed = |b: usize| extend == AddBindPoints::All || weights.is_some_and(|w| w[b] > 0.);
         // Charge only genuinely absent bones. Existing zero weights and repeated
         // influences retain their IDs and do not require new storage.
         let mut count = 0;
-        for (slot, bone) in first.iter().zip(bones) {
-            if slot.is_none() {
+        for (b, (slot, bone)) in first.iter().zip(bones).enumerate() {
+            if slot.is_none() && needed(b) {
                 charge_binding(budget, size_of::<MeshSkinInfluence>() + bone.id.len())?;
                 count += 1;
             }
@@ -558,7 +619,7 @@ fn record_vertex(
             .zip(bones)
             .enumerate()
             .filter_map(|(b, (slot, bone))| {
-                if slot.is_some() {
+                if slot.is_some() || !needed(b) {
                     return None;
                 }
                 *slot = Some(next);

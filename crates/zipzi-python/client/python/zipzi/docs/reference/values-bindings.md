@@ -40,6 +40,8 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.MeshBindingEditBindChain](values-bindings.md#zipzi-values-meshbindingeditbindchain)
 - [zipzi.values.MeshBindingEditTransferWeights](values-bindings.md#zipzi-values-meshbindingedittransferweights)
 - [zipzi.values.MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto)
+- [zipzi.values.MeshBindingEditAutoIslands](values-bindings.md#zipzi-values-meshbindingeditautoislands)
+- [zipzi.values.MeshBindingEditPrune](values-bindings.md#zipzi-values-meshbindingeditprune)
 - [zipzi.values.MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
 - [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
 - [zipzi.values.MeshConstraintKind](values-bindings.md#zipzi-values-meshconstraintkind)
@@ -513,7 +515,7 @@ class MeshBindingEdit(Value)
 Mesh-wide Bind and Update use the supplied modeling pose, before Glue.
 Auto solves over the entire mesh and writes only the requested stable IDs.
 
-Variants: [MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind), [MeshBindingEditBindChain](values-bindings.md#zipzi-values-meshbindingeditbindchain), [MeshBindingEditTransferWeights](values-bindings.md#zipzi-values-meshbindingedittransferweights), [MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto), [MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
+Variants: [MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind), [MeshBindingEditBindChain](values-bindings.md#zipzi-values-meshbindingeditbindchain), [MeshBindingEditTransferWeights](values-bindings.md#zipzi-values-meshbindingedittransferweights), [MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto), [MeshBindingEditAutoIslands](values-bindings.md#zipzi-values-meshbindingeditautoislands), [MeshBindingEditPrune](values-bindings.md#zipzi-values-meshbindingeditprune), [MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
 
 <a id="zipzi-values-meshbindingeditbind"></a>
 
@@ -574,11 +576,51 @@ Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbind
 class MeshBindingEditAuto(MeshBindingEdit)
 ```
 
-Auto variant of MeshBindingEdit.
+Compute weights using bones nearest to each connected island. Selection
+limits which vertices are written, without changing the solve.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `vertices` | `tuple[int, ...] \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingeditautoislands"></a>
+
+## zipzi.values.MeshBindingEditAutoIslands
+
+```python
+class MeshBindingEditAutoIslands(MeshBindingEdit)
+```
+
+Recompute edge-connected triangle islands using the supplied bones. A seed
+selects every island containing that vertex. Shared vertices average the
+selected islands' results. An unbound mesh needs every island selected.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `seeds` | `tuple[int, ...]` | Required |  |
+| `bones` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingeditprune"></a>
+
+## zipzi.values.MeshBindingEditPrune
+
+```python
+class MeshBindingEditPrune(MeshBindingEdit)
+```
+
+Keep the strongest eligible bone weights and normalize their sum. On an
+animated influence layout, discarded influences retain their IDs at zero.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `vertices` | `tuple[int, ...] \| None` | `null` (`None`) | Omit to clean the whole mesh. |
+| `max_influences` | `int \| None` | `null` (`None`) | Maximum positive influences per vertex, at least one. |
+| `threshold` | `float` | `0.0` | Drop influences below this fraction, retaining the strongest eligible influence. |
+| `restrict_to_bones` | `tuple[str, ...] \| None` | `null` (`None`) | Omit to consider all bones. Each vertex must have a positive eligible weight. |
 
 Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
 
