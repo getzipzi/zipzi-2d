@@ -9,7 +9,7 @@ these dependencies.
 | Dependency | Source and local use |
 | --- | --- |
 | GPUI Kit 0.7.3 | [longbridge/gpui-kit](https://github.com/longbridge/gpui-kit), pinned to `507e82b8115ac73af92b7d3856501f9d7b73b2c9`. `gpui-component` is patched locally; base, assets and macros use the same Git revision. |
-| GPUI Fast 0.1.7 | The crates.io `gpui-fast`, `gpui-fast-macos`, `gpui-fast-apple` and `gpui-fast-windows` packages are patched locally. |
+| GPUI Fast 0.1.7 | The crates.io `gpui-fast`, `gpui-fast-macos`, `gpui-fast-apple`, `gpui-fast-windows` and `gpui-fast-linux` packages are patched locally. |
 | Metal 0.33 | crates.io dependency used by the macOS renderer. |
 | Zipzi SDK | Workspace crates under [`crates/`](../crates), built from the same checkout. |
 

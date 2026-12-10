@@ -11,13 +11,18 @@ use zipzi_editor_core::CommandId;
 
 /// Extend the client area into the native title bar while retaining macOS controls.
 pub fn window_options() -> WindowOptions {
-    WindowOptions {
+    let mut options = WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some(t!("app.title").into()),
             ..TitleBar::title_bar_options()
         }),
         ..TitleBar::window_options()
+    };
+    #[cfg(target_os = "linux")]
+    {
+        options.app_id = Some("zipzi-editor".to_string());
     }
+    options
 }
 
 pub fn render_title_bar(

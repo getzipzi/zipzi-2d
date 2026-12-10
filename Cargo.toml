@@ -29,7 +29,7 @@ members = [
 ]
 
 default-members = ["crates/zipzi-core", "crates/zipzi-project", "crates/zipzi-sdk"]
-exclude = ["vendor/gpui-fast", "vendor/gpui-fast-macos", "vendor/gpui-fast-apple", "vendor/gpui-fast-windows", "vendor/gpui-kit"]
+exclude = ["vendor/gpui-fast", "vendor/gpui-fast-macos", "vendor/gpui-fast-apple", "vendor/gpui-fast-windows", "vendor/gpui-fast-linux", "vendor/gpui-kit"]
 
 [workspace.package]
 version = "0.8.0-alpha.2"
@@ -126,6 +126,7 @@ gpui-fast = { path = "vendor/gpui-fast" }
 gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
 gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
+gpui-fast-linux = { path = "vendor/gpui-fast-linux" }
 
 [patch."https://github.com/longbridge/gpui-kit"]
 gpui-component = { path = "vendor/gpui-kit/crates/component" }
