@@ -187,9 +187,33 @@ fn outgoing_targets(
     let mut seen = HashSet::new();
     let mut targets = Vec::new();
     for key in keys {
-        let track_index = *tracks
-            .get(key.track_id.as_str())
-            .ok_or_else(|| error("MISSING_MOTION_TRACK", &key.track_id))?;
+        let Some(&track_index) = tracks.get(key.track_id.as_str()) else {
+            let track = clip
+                .skeletal
+                .as_ref()
+                .and_then(|motion| {
+                    motion
+                        .channels
+                        .scalars
+                        .iter()
+                        .find(|track| track.id == key.track_id)
+                })
+                .ok_or_else(|| error("MISSING_MOTION_TRACK", &key.track_id))?;
+            let index = track
+                .keys()
+                .position(|(id, _)| id == key.key_id)
+                .ok_or_else(|| error("MISSING_MOTION_KEY", &key.key_id))?;
+            if index < track.curve.segments.len() {
+                scalar_interval_edit(
+                    document.editor_state(),
+                    &clip.id,
+                    track,
+                    index,
+                    MotionIntervalCapabilities::Curve,
+                )?;
+            }
+            continue;
+        };
         let track = &clip.tracks[track_index];
         let keys = indices.entry(track_index).or_insert_with(|| {
             track
@@ -672,7 +696,7 @@ impl CurveWorkspace {
                 .partition(|key| clip.tracks.iter().any(|track| track.id == key.track_id));
             let targets = outgoing_targets(document, clip, &ordinary)?;
             if !skeletal.is_empty() {
-                skeletal::set_bone_interpolation(document, clip, &skeletal, kind)?;
+                skeletal::set_scalar_interpolation(document, clip, &skeletal, kind)?;
             }
             let mut compiled = HashMap::new();
             if kind == MotionInterpolation::Bezier {
@@ -788,6 +812,24 @@ impl CurveWorkspace {
         self.apply(document, |clip| {
             if !point.time.is_finite() || !point.value.is_finite() {
                 return Err(error("INVALID_MOTION_BEZIER", &end_key.key_id));
+            }
+            if let Some(motion) = &mut clip.skeletal {
+                if let Some(index) = motion
+                    .channels
+                    .scalars
+                    .iter()
+                    .position(|t| t.id == end_key.track_id)
+                {
+                    let track = &mut Arc::make_mut(&mut motion.channels).scalars[index];
+                    return skeletal::set_bone_handle(
+                        document,
+                        &clip.id,
+                        track,
+                        &end_key.key_id,
+                        handle,
+                        point,
+                    );
+                }
             }
             let restricted = clip.restricted_beziers;
             let fps = clip.fps;

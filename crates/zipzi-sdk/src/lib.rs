@@ -33,9 +33,9 @@ pub use manual_mesh_transfer::{
 pub use zipzi_animation::{sample_mesh_deform, MeshDeformSample, MeshDeformSpace};
 mod motion_curve;
 pub use motion_curve::{
-    bone_interpolation_supported, motion_interval_locked, motion_intervals, MotionBezierHandle,
-    MotionCurveEdit, MotionInterpolation, MotionIntervalReport, MotionIntervalRow, MotionKeyMove,
-    MotionKeyRef, MotionRetimeFixedEnd,
+    bone_bezier_time_editable, motion_interval_locked, motion_intervals, MotionBezierHandle,
+    MotionCurveEdit, MotionInterpolation, MotionIntervalCapabilities, MotionIntervalReport,
+    MotionIntervalRow, MotionKeyMove, MotionKeyRef, MotionRetimeFixedEnd,
 };
 
 mod spatial;

@@ -336,6 +336,477 @@ fn changing_imported_bone_interpolation_preserves_other_samples_and_key_ids() {
 }
 
 #[test]
+fn bone_bezier_authoring_edits_one_control_and_roundtrips() {
+    use zipzi_animation::skeletal::sample_scalar_curve;
+    use zipzi_core::{document::MotionPoint, skeleton::BoneChannel};
+    use zipzi_project::{ProjectImporter, ProjectIo, TransferFormat, TransferSnapshot};
+    use zipzi_sdk::{AuthoringSession, MotionBezierHandle, MotionCurveEdit, Snapshot};
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("input.json");
+    fs::write(
+        &input,
+        include_bytes!("../../../fixtures/animation_cpu/bone_bezier_authoring.json"),
+    )
+    .unwrap();
+    let importer = ProjectImporter::default();
+    let imported = importer.import_spine(&input).unwrap();
+    let paths = imported.protected_paths;
+    let mut session =
+        AuthoringSession::new(Snapshot::new(imported.document, imported.resources).unwrap());
+    let before = session.snapshot().clone();
+    let (clip_id, original) = bone_curve(&before, "move", "root", BoneChannel::X);
+    let (_, original_y) = bone_curve(&before, "move", "root", BoneChannel::Y);
+    let [first, second] = original.curve.segments[0].spine_bezier.unwrap();
+    let end = zipzi_sdk::MotionKeyRef {
+        track_id: original.id.clone(),
+        key_id: original.curve.segments[0].key_id.clone(),
+    };
+    let point = MotionPoint {
+        time: 0.43,
+        value: 15.,
+    };
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.edit_motion_curve(
+                clip_id,
+                MotionCurveEdit::BezierHandle {
+                    end,
+                    handle: MotionBezierHandle::Control2,
+                    point,
+                },
+            )
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Edit bone handle").unwrap())
+        .unwrap();
+    let updated = session.snapshot().clone();
+    let (_, changed) = bone_curve(&updated, "move", "root", BoneChannel::X);
+    assert_eq!(
+        changed.keys().collect::<Vec<_>>(),
+        original.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(changed.curve.segments[0].spine_bezier, Some([first, point]));
+    assert_eq!(changed.curve.segments[1..], original.curve.segments[1..]);
+    assert_eq!(
+        bone_curve(&updated, "move", "root", BoneChannel::Y).1,
+        original_y
+    );
+    assert_ne!(second, point);
+    assert!(
+        sample_scalar_curve(&changed.curve, 0.35, 0.)
+            > sample_scalar_curve(&original.curve, 0.35, 0.)
+    );
+
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        bone_curve(session.snapshot(), "move", "root", BoneChannel::X).1,
+        original
+    );
+    session.redo(session.version()).unwrap();
+    assert_eq!(
+        bone_curve(session.snapshot(), "move", "root", BoneChannel::X).1,
+        changed
+    );
+
+    let native = dir.path().join("edited.zipzi");
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    io.save(
+        updated.document(),
+        updated.resources(),
+        &native,
+        None,
+        || true,
+    )
+    .unwrap();
+    let reopened = io.load(&native, || true).unwrap();
+    assert_eq!(
+        reopened.document.motion(clip_id),
+        updated.document().motion(clip_id)
+    );
+
+    let out = dir.path().join("spine");
+    TransferSnapshot::new(reopened.document, reopened.resources, paths)
+        .unwrap()
+        .publish(TransferFormat::Spine, &out)
+        .unwrap();
+    let reimported = importer.import_spine(&out.join("skeleton.json")).unwrap();
+    let reimported = Snapshot::new(reimported.document, reimported.resources).unwrap();
+    for component in [BoneChannel::X, BoneChannel::Y] {
+        let (_, before) = bone_curve(&updated, "move", "root", component);
+        let (_, after) = bone_curve(&reimported, "move", "root", component);
+        assert_eq!(before.curve.initial, after.curve.initial);
+        assert_eq!(before.curve.segments.len(), after.curve.segments.len());
+        for (a, b) in before
+            .curve
+            .segments
+            .iter()
+            .zip(after.curve.segments.iter())
+        {
+            assert_eq!(
+                (a.end, a.stepped, a.spine_bezier),
+                (b.end, b.stepped, b.spine_bezier)
+            );
+        }
+    }
+}
+
+fn bone_curve<'a>(
+    snapshot: &'a zipzi_sdk::Snapshot,
+    clip: &str,
+    bone: &str,
+    channel: zipzi_core::skeleton::BoneChannel,
+) -> (&'a str, &'a zipzi_core::skeleton::ScalarTrack) {
+    use zipzi_core::skeleton::Channel;
+    let document = snapshot.document();
+    let clip = document.skeletal_motion_by_name(clip).unwrap();
+    let track = clip
+        .skeletal
+        .as_ref()
+        .unwrap()
+        .channels
+        .scalars
+        .iter()
+        .find(|track| {
+            track.channel == Channel::Bone(channel)
+                && document.bone(&track.target).unwrap().name == bone
+        })
+        .unwrap();
+    (&clip.id, track)
+}
+
+#[test]
+fn bone_bezier_authoring_checks_rounded_samples_before_converting_a_batch() {
+    use zipzi_contract::kernel_wire::MotionIntervalAction;
+    use zipzi_core::skeleton::BoneChannel;
+    use zipzi_sdk::{motion_intervals, MotionCurveEdit, MotionInterpolation, MotionKeyRef};
+
+    let end = 1f32.next_up().next_up();
+    let source = json!({"skeleton":{"spine":"4.3.26"}, "bones":[{"name":"root"}],
+    "animations":{"move":{"bones":{"root":{"translatex":[
+        {"value":10}, {"time":1,"value":0}, {"time":end,"value":100},
+        {"time":end.next_up(),"value":100},
+        {"time":2,"value":100000000}, {"time":3,"value":100000008}
+    ]}}}}});
+    let mut sdk = session();
+    let mut draft = sdk.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            Ok(())
+        })
+        .unwrap();
+    sdk.publish(draft.prepare("Import close key times").unwrap())
+        .unwrap();
+    let before = sdk.snapshot().clone();
+    let (clip, track) = bone_curve(&before, "move", "root", BoneChannel::X);
+    let keys: Vec<_> = track
+        .keys()
+        .take(5)
+        .map(|(id, _)| MotionKeyRef {
+            track_id: track.id.clone(),
+            key_id: id.into(),
+        })
+        .collect();
+    let kind = MotionInterpolation::Bezier;
+    let report = motion_intervals(
+        before.document(),
+        clip,
+        &keys,
+        MotionIntervalAction::Interpolation { kind },
+    )
+    .unwrap();
+    assert!(report.intervals[0].error.is_none());
+    assert!(
+        report.intervals[2].error.is_none(),
+        "a flat interval keeps its value even when sample times coincide"
+    );
+    assert_eq!(
+        report.intervals[1].error.as_ref().unwrap().code,
+        "MOTION_BEZIER_CONVERSION_PRECISION"
+    );
+    assert_eq!(
+        report.intervals[4].error.as_ref().unwrap().code,
+        "MOTION_BEZIER_CONVERSION_PRECISION",
+        "rounding at a large offset can change values between matching sample vertices"
+    );
+    assert_eq!(
+        report.batch_error.unwrap().code,
+        "MOTION_BEZIER_CONVERSION_PRECISION"
+    );
+    let mut draft = sdk.begin_draft();
+    let error = draft
+        .batch(draft.source(), |edit| {
+            edit.edit_motion_curve(clip, MotionCurveEdit::Interpolation { keys, kind })
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "MOTION_BEZIER_CONVERSION_PRECISION");
+    assert_eq!(sdk.snapshot().content_id(), before.content_id());
+}
+
+#[test]
+fn bone_bezier_authoring_capabilities_and_playback_preserving_split() {
+    use zipzi_animation::skeletal::sample_scalar_curve;
+    use zipzi_contract::kernel_wire::MotionIntervalAction;
+    use zipzi_core::{
+        document::MotionPoint,
+        skeleton::{BoneChannel, ScalarSegment},
+    };
+    use zipzi_sdk::{
+        motion_intervals, AuthoringSession, MotionBezierHandle, MotionCurveEdit,
+        MotionInterpolation as I, MotionKeyRef, Snapshot,
+    };
+
+    let mut sdk = session();
+    let mut import = sdk.begin_draft();
+    import
+        .batch(import.source(), |edit| {
+            edit.import_spine_fk(
+                id(2).into(),
+                include_str!("../../../fixtures/animation_cpu/bone_bezier_authoring.json"),
+                "",
+                &HashMap::new(),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    sdk.publish(import.prepare("Import bone curves").unwrap())
+        .unwrap();
+    let source = sdk.snapshot().clone();
+    let (clip, x) = bone_curve(&source, "move", "root", BoneChannel::X);
+    let (_, y) = bone_curve(&source, "move", "root", BoneChannel::Y);
+    let zero_id = id(199);
+    let mut changed = source.document().motion(clip).unwrap().clone();
+    for track in
+        &mut std::sync::Arc::make_mut(&mut changed.skeletal.as_mut().unwrap().channels).scalars
+    {
+        let segments = std::sync::Arc::make_mut(&mut track.curve.segments);
+        if track.id == x.id {
+            let end = segments.last().unwrap().end;
+            segments.push(ScalarSegment {
+                key_id: zero_id.clone(),
+                end,
+                stepped: false,
+                spine_bezier: Some([end, end]),
+                interior: vec![],
+            });
+        } else {
+            let segment = &mut segments[0];
+            segment.interior = segment.samples(track.curve.initial).collect();
+            segment.spine_bezier = None;
+        }
+    }
+    let mut builder = source.document().builder();
+    builder.replace_motion(changed).unwrap();
+    let baseline =
+        Snapshot::new(builder.freeze().unwrap().state, source.resources().clone()).unwrap();
+    let mut sdk = AuthoringSession::new(baseline.clone());
+    let (_, original) = bone_curve(&baseline, "move", "root", BoneChannel::X);
+    let keys: Vec<_> = original
+        .keys()
+        .map(|(key, _)| MotionKeyRef {
+            track_id: x.id.clone(),
+            key_id: key.into(),
+        })
+        .collect();
+    let legacy = MotionKeyRef {
+        track_id: y.id.clone(),
+        key_id: y.initial_key_id.clone(),
+    };
+    let query = |sdk: &AuthoringSession, keys: &[MotionKeyRef], kind| {
+        motion_intervals(
+            sdk.snapshot().document(),
+            clip,
+            keys,
+            MotionIntervalAction::Interpolation { kind },
+        )
+        .unwrap()
+    };
+    let apply = |sdk: &mut AuthoringSession, edit| {
+        let (_, prepared) =
+            crate::support::prepared(sdk, |commands| commands.edit_motion_curve(clip, edit))?;
+        sdk.publish(prepared).map(|_| ())
+    };
+    let interpolation = |keys: &[MotionKeyRef], kind| MotionCurveEdit::Interpolation {
+        keys: keys.to_vec(),
+        kind,
+    };
+    let selection = [keys[1].clone(), legacy.clone(), keys[5].clone()];
+    let report = query(&sdk, &selection, I::Bezier);
+    assert!(report.intervals[0].error.is_none());
+    assert_eq!(
+        report.intervals[1].error.as_ref().unwrap().code,
+        "UNSUPPORTED_BONE_INTERPOLATION"
+    );
+    assert_eq!(
+        report.intervals[2].error.as_ref().unwrap().code,
+        "NO_OUTGOING_INTERVAL"
+    );
+    assert_eq!(
+        apply(&mut sdk, interpolation(&selection, I::Bezier))
+            .unwrap_err()
+            .code,
+        report.batch_error.unwrap().code
+    );
+    assert_eq!(sdk.history_state().undo_steps, 0);
+    assert!(query(&sdk, &[legacy], I::Stepped).batch_error.is_none());
+    assert!(query(&sdk, &keys[..1], I::AutoSmooth).batch_error.is_some());
+    for kind in [I::Bezier, I::Linear, I::Stepped] {
+        let selection = [keys[1].clone(), keys[4].clone()];
+        let report = query(&sdk, &selection, kind);
+        assert_eq!(
+            report.intervals[1].error.as_ref().unwrap().code,
+            "ZERO_DURATION_MOTION_INTERVAL"
+        );
+        assert_eq!(
+            apply(&mut sdk, interpolation(&selection, kind))
+                .unwrap_err()
+                .code,
+            report.batch_error.unwrap().code
+        );
+    }
+    assert_eq!(sdk.history_state().undo_steps, 0);
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
+        original
+    );
+
+    apply(
+        &mut sdk,
+        interpolation(
+            &[
+                keys[0].clone(),
+                keys[1].clone(),
+                keys[2].clone(),
+                keys[5].clone(),
+            ],
+            I::Bezier,
+        ),
+    )
+    .unwrap();
+    let (_, converted) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
+    assert_eq!(converted.curve.segments[0], original.curve.segments[0]);
+    assert!(converted.curve.segments[1..3]
+        .iter()
+        .all(|segment| segment.spine_bezier.is_some() && !segment.stepped));
+    for tick in 50..100 {
+        let time = tick as f32 / 100.;
+        assert!(
+            (sample_scalar_curve(&converted.curve, time, 0.)
+                - sample_scalar_curve(&original.curve, time, 0.))
+            .abs()
+                < 1e-6
+        );
+    }
+    assert_eq!(sample_scalar_curve(&original.curve, 1.2, 0.), 2.);
+    assert!((sample_scalar_curve(&converted.curve, 1.2, 0.) - 3.).abs() < 1e-6);
+    sdk.undo(sdk.version()).unwrap();
+
+    let insert = |time| MotionCurveEdit::WriteBoneKey {
+        bone: x.target.clone(),
+        channel: BoneChannel::X,
+        track_id: x.id.clone(),
+        key_id: id(198),
+        time,
+        value: None,
+    };
+    apply(&mut sdk, insert(0.375)).unwrap();
+    let (_, split) = bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X);
+    assert!(split.curve.segments[..2]
+        .iter()
+        .all(|segment| segment.spine_bezier.is_none() && !segment.interior.is_empty()));
+    for tick in 200..500 {
+        let time = tick as f32 / 1000.;
+        assert!(
+            (sample_scalar_curve(&split.curve, time, 0.)
+                - sample_scalar_curve(&original.curve, time, 0.))
+            .abs()
+                < 1e-6
+        );
+    }
+    sdk.undo(sdk.version()).unwrap();
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
+        original
+    );
+    assert_eq!(
+        apply(&mut sdk, insert(1.6)).unwrap_err().code,
+        "NON_MONOTONIC_SKELETAL_CURVE"
+    );
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
+        original
+    );
+
+    let handle = |index: usize, time, value| MotionCurveEdit::BezierHandle {
+        end: keys[index].clone(),
+        handle: MotionBezierHandle::Control1,
+        point: MotionPoint { time, value },
+    };
+    assert_eq!(
+        apply(&mut sdk, handle(1, 0.1, 8.)).unwrap_err().code,
+        "INVALID_MOTION_BEZIER"
+    );
+    assert_eq!(
+        apply(&mut sdk, handle(4, 1.5, 8.)).unwrap_err().code,
+        "NON_MONOTONIC_SKELETAL_CURVE"
+    );
+    assert_eq!(
+        apply(&mut sdk, handle(5, 1.8, 8.)).unwrap_err().code,
+        "ZERO_DURATION_MOTION_INTERVAL"
+    );
+    let [folded, second] = original.curve.segments[3].spine_bezier.unwrap();
+    apply(&mut sdk, handle(4, folded.time, 8.)).unwrap();
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X)
+            .1
+            .curve
+            .segments[3]
+            .spine_bezier,
+        Some([
+            MotionPoint {
+                value: 8.,
+                ..folded
+            },
+            second
+        ])
+    );
+    sdk.undo(sdk.version()).unwrap();
+
+    let mut lock = sdk.begin_draft();
+    let mut state = sdk.snapshot().document().editor_state().clone();
+    state
+        .objects
+        .entry(keys[1].key_id.clone())
+        .or_default()
+        .locked = true;
+    lock.batch(lock.source(), |edit| edit.replace_editor_state(state))
+        .unwrap();
+    sdk.publish(lock.prepare("Lock endpoint").unwrap()).unwrap();
+    let selection = [keys[2].clone(), keys[0].clone()];
+    assert_eq!(
+        query(&sdk, &selection, I::Linear).batch_error.unwrap().code,
+        "OBJECT_LOCKED"
+    );
+    assert_eq!(
+        apply(&mut sdk, interpolation(&selection, I::Linear))
+            .unwrap_err()
+            .code,
+        "OBJECT_LOCKED"
+    );
+    assert_eq!(
+        apply(&mut sdk, handle(1, 0.3, 8.)).unwrap_err().code,
+        "OBJECT_LOCKED"
+    );
+    assert_eq!(
+        bone_curve(sdk.snapshot(), "move", "root", BoneChannel::X).1,
+        original
+    );
+}
+
+#[test]
 fn samples_setup_offsets_key_boundaries_events_and_rollback() {
     let source = json!({"skeleton":{"spine":"4.3.26"}, "bones":[{"name":"root","rotation":20,"x":3,"scaleX":-2,"iconSize":2,"iconRotation":30}],
     "events":{"beat":{"int":2,"float":1.5}}, "animations":{"walk":{

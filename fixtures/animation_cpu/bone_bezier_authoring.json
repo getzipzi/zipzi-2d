@@ -1,0 +1,23 @@
+{
+  "skeleton": { "spine": "4.3.26", "images": "." },
+  "bones": [{ "name": "root", "x": 12, "length": 5 }],
+  "animations": {
+    "move": {
+      "bones": {
+        "root": {
+          "translatex": [
+            { "time": 0.2, "value": 1, "curve": [0.3, 2, 0.4, 12] },
+            { "time": 0.5, "value": 4 },
+            { "time": 1, "value": 2, "curve": "stepped" },
+            { "time": 1.4, "value": 4, "curve": [2.2, 3, 1, 5] },
+            { "time": 1.8, "value": 6 }
+          ],
+          "translatey": [
+            { "time": 0.2, "value": 3, "curve": [0.3, 3, 0.4, 5] },
+            { "time": 0.5, "value": 5 }
+          ]
+        }
+      }
+    }
+  }
+}

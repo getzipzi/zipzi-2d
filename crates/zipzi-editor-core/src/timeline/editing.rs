@@ -498,32 +498,35 @@ impl TimelineEdit {
                 value,
             } => {
                 validate_key(end)?;
+                let handles = projection
+                    .display_handles(end)
+                    .filter(|handles| handles.value_editable)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("Bezier handles are read-only for this segment")
+                    })?;
+                let aligned = matches!(command, TimelineCommand::AlignedHandle { .. });
                 ensure!(
-                    projection
-                        .display_handles(end)
-                        .is_some_and(|handles| handles.value_editable),
-                    "Bezier handles are read-only for this segment"
+                    !aligned || handles.supports_alignment,
+                    "This interval only supports independent handles"
                 );
                 ensure!(time.is_finite(), "Invalid handle time");
                 let point = MotionPoint {
                     time: *time as f32,
                     value: *value,
                 };
-                curves.push(
-                    if matches!(command, TimelineCommand::AlignedHandle { .. }) {
-                        MotionCurveEdit::BezierHandleAligned {
-                            end: end.sdk(),
-                            handle: *handle,
-                            point,
-                        }
-                    } else {
-                        MotionCurveEdit::BezierHandle {
-                            end: end.sdk(),
-                            handle: *handle,
-                            point,
-                        }
-                    },
-                );
+                curves.push(if aligned {
+                    MotionCurveEdit::BezierHandleAligned {
+                        end: end.sdk(),
+                        handle: *handle,
+                        point,
+                    }
+                } else {
+                    MotionCurveEdit::BezierHandle {
+                        end: end.sdk(),
+                        handle: *handle,
+                        point,
+                    }
+                });
             }
             TimelineCommand::Event { id, time, value } => {
                 let event = projection

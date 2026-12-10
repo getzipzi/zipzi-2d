@@ -413,6 +413,16 @@ impl Render for Timeline {
             ));
         }
         let range = self.value_range;
+        // The sampled range may change while moving a bone handle. Keep the
+        // graph and ruler on the scale captured for pointer-to-value conversion.
+        let fixed_scale = match self.gesture() {
+            Some(input::Gesture::Handle { end, scale, .. }) if state.normalized => projection
+                .tracks
+                .get(&end.track_id)
+                .filter(|track| matches!(track.channel, TimelineChannelId::Bone { .. }))
+                .map(|track| (track.channel.clone(), *scale)),
+            _ => None,
+        };
         let head = time;
         let seconds = self.seconds;
         let head_range = state.time_range;
@@ -441,6 +451,7 @@ impl Render for Timeline {
                 rows.clone(),
                 composed,
                 range,
+                fixed_scale,
                 duration,
                 seconds,
                 graph_bounds,

@@ -496,22 +496,7 @@ impl ScalarSegment {
         let end = self.end;
         self.spine_bezier
             .into_iter()
-            .flat_map(move |[a, b]| {
-                (1..10).map(move |i| {
-                    let t = f64::from(i) / 10.;
-                    let u = 1. - t;
-                    let cubic = |start: f32, a: f32, b: f32, end: f32| {
-                        (u * u * u * f64::from(start)
-                            + 3. * u * u * t * f64::from(a)
-                            + 3. * u * t * t * f64::from(b)
-                            + t * t * t * f64::from(end)) as f32
-                    };
-                    MotionPoint {
-                        time: cubic(start.time, a.time, b.time, end.time),
-                        value: cubic(start.value, a.value, b.value, end.value),
-                    }
-                })
-            })
+            .flat_map(move |controls| spine_bezier_samples(start, controls, end))
             .chain(self.interior.iter().copied())
     }
 
@@ -522,6 +507,28 @@ impl ScalarSegment {
             None => &mut self.interior,
         }
     }
+}
+
+/// The nine stored-precision points used by Spine scalar playback, in source order.
+pub fn spine_bezier_samples(
+    start: MotionPoint,
+    [a, b]: [MotionPoint; 2],
+    end: MotionPoint,
+) -> impl Iterator<Item = MotionPoint> {
+    (1..10).map(move |i| {
+        let t = f64::from(i) / 10.;
+        let u = 1. - t;
+        let cubic = |start: f32, a: f32, b: f32, end: f32| {
+            (u * u * u * f64::from(start)
+                + 3. * u * u * t * f64::from(a)
+                + 3. * u * t * t * f64::from(b)
+                + t * t * t * f64::from(end)) as f32
+        };
+        MotionPoint {
+            time: cubic(start.time, a.time, b.time, end.time),
+            value: cubic(start.value, a.value, b.value, end.value),
+        }
+    })
 }
 #[derive(
     Serialize,

@@ -222,9 +222,9 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     let initial = projection.tracks[&id(8)].keys[0].reference.clone();
     let parameter = projection.tracks[&id(8)].keys[1].reference.clone();
     let settings = projection.curve_settings([&initial, &bone], false);
-    assert!(settings.enabled() && settings.includes_bone);
+    assert!(settings.enabled() && !settings.supports_frame_step());
     assert!(settings.supports_interpolation(zipzi_sdk::MotionInterpolation::Stepped));
-    assert!(!settings.supports_interpolation(zipzi_sdk::MotionInterpolation::Bezier));
+    assert!(settings.supports_interpolation(zipzi_sdk::MotionInterpolation::Bezier));
     assert_eq!(
         projection
             .curve_settings([&initial, &attachment], false)

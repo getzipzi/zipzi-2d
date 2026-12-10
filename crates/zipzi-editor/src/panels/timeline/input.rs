@@ -35,6 +35,7 @@ pub(super) enum Gesture {
         time: f64,
         value: f32,
         horizontal: bool,
+        aligned: bool,
         scale: (f64, f64),
     },
     Event {
@@ -113,10 +114,18 @@ impl Timeline {
                 if !owner.editor.timeline_edit_owned(target.binding, token) {
                     anyhow::bail!("Timeline gesture changed");
                 }
+                let handle = matches!(
+                    command,
+                    TimelineCommand::Handle { .. } | TimelineCommand::AlignedHandle { .. }
+                );
                 let result = owner
                     .editor
                     .update_timeline_edit(target.document, token, command);
-                owner.request_preview();
+                if handle && result.is_ok() {
+                    owner.refresh_motion_candidate(crate::frame_trace::current_input(), cx);
+                } else {
+                    owner.request_preview();
+                }
                 owner.sync_animation_clock(cx);
                 result
             })
@@ -277,6 +286,7 @@ impl Timeline {
                         time: f64::from(control.time),
                         value: control.value,
                         horizontal: handles.horizontal_editable,
+                        aligned: handles.supports_alignment,
                         scale,
                     });
                 }
@@ -510,10 +520,11 @@ impl Timeline {
                 time,
                 value,
                 horizontal,
+                aligned,
                 scale,
             } => Some((
                 *token,
-                if state.aligned_handles {
+                if *aligned && state.aligned_handles {
                     TimelineCommand::AlignedHandle {
                         end: end.clone(),
                         handle: *handle,

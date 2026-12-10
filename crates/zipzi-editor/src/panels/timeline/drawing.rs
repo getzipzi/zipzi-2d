@@ -38,6 +38,7 @@ struct SceneKey {
     selection: u64,
     range: (f64, f64),
     normalized: bool,
+    fixed_scale: Option<super::axis::ScaleOverride>,
     row_height: f32,
 }
 pub(super) struct Scene {
@@ -210,6 +211,56 @@ mod hit_tests {
         );
     }
     #[test]
+    fn folded_bone_plot_matches_playback_on_both_sides_of_the_jump() {
+        use zipzi_animation::skeletal::{sample_scalar_curve, sample_scalar_edge};
+        use zipzi_core::document::MotionPoint;
+        use zipzi_core::skeleton::{ScalarCurve, ScalarSegment};
+        let point = |time, value| MotionPoint { time, value };
+        let curve = ScalarCurve {
+            initial: point(1.4, 4.),
+            segments: vec![ScalarSegment {
+                key_id: "end".into(),
+                end: point(1.8, 6.),
+                stepped: false,
+                spine_bezier: Some([point(2.2, 3.), point(1., 5.)]),
+                interior: vec![],
+            }]
+            .into(),
+        };
+        let jump = curve.segments[0]
+            .samples(curve.initial)
+            .nth(2)
+            .unwrap()
+            .time;
+        for (start, end) in [(0., 2.), (1.686, 1.69), (jump, 1.69)] {
+            let plot = bone_curve_points(&curve, 0., start.into(), end.into());
+            assert!(
+                plot.windows(2).any(|p| p[0].time == jump
+                    && p[1].time == jump
+                    && p[1].value - p[0].value > 1.)
+            );
+            for time in [1.687, jump.next_down(), jump, jump.next_up(), 1.689] {
+                if time < start {
+                    continue;
+                }
+                let drawn = if time == start {
+                    plot[0].value
+                } else {
+                    let edge = plot
+                        .windows(2)
+                        .find(|p| p[0].time < time && time <= p[1].time)
+                        .unwrap();
+                    sample_scalar_edge(edge[0], edge[1], time)
+                };
+                assert!(
+                    (drawn - sample_scalar_curve(&curve, time, 0.)).abs() < 1e-5,
+                    "{time}: {drawn}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn zoomed_ruler_preserves_subframe_and_subsecond_labels() {
         for seconds in [false, true] {
             let marks = ticks((0., 0.001), 600., 30., seconds);
@@ -317,6 +368,12 @@ impl Timeline {
                 .chain(track.keys.iter().map(|key| key.value as f64))
                 .chain(
                     track
+                        .bone_handle_range()
+                        .into_iter()
+                        .flat_map(|(min, max)| [f64::from(min), f64::from(max)]),
+                )
+                .chain(
+                    track
                         .curve()
                         .into_iter()
                         .flat_map(|curve| curve.segments.iter())
@@ -359,7 +416,14 @@ fn build_scene(
     let width = key.size.width.as_f32();
     let height = key.size.height.as_f32();
     let ticks = if state.mode == TimelineDisplayMode::Curves {
-        super::axis::ticks(projection, state, key.range, height, row_height)
+        super::axis::ticks(
+            projection,
+            state,
+            key.range,
+            height,
+            row_height,
+            key.fixed_scale.as_ref(),
+        )
     } else {
         vec![]
     };
@@ -427,7 +491,8 @@ fn build_scene(
                 continue;
             }
             let color = channel_color(projection, &track.channel);
-            let scale = track_range(projection, &track.id);
+            let channel = projection.channel(&track.channel).unwrap();
+            let scale = super::axis::scale(channel, scene.key.fixed_scale.as_ref());
             let y = |value: f32| {
                 px(value_y(
                     display_value(value as f64, state.normalized, scale),
@@ -439,7 +504,7 @@ fn build_scene(
             let position = |time: f64, value: f32| point(x(time), y(value));
             let (start, end) = state.time_range;
             if let Some(curve) = track.bone_curve() {
-                let neutral = curve_default(projection.channel(&track.channel).unwrap());
+                let neutral = curve_default(channel);
                 let points = bone_curve_points(curve, neutral, start, end)
                     .into_iter()
                     .map(|p| position(f64::from(p.time), p.value))
@@ -450,114 +515,115 @@ fn build_scene(
                     channel: Some(track.channel.clone()),
                     track: Some(track.id.clone()),
                 });
-                scene
-                    .markers
-                    .extend(track.visible_keys(start, end).iter().map(|key| Marker {
-                        position: position(key.time, key.value),
-                        hit: Hit::Key(key.reference.clone()),
-                    }));
-                continue;
-            }
-            let Some(curve) = track.curve() else { continue };
-            // Read through the runtime sampler, including its non-monotonic branch.
-            // Step segments get explicit vertical edges rather than diagonal approximations.
-            let mut points = vec![];
-            points.push(position(
-                start,
-                sample_motion_curve(curve, start as f32, projection.restricted_beziers),
-            ));
-            let first = track
-                .keys
-                .partition_point(|key| key.time <= start)
-                .saturating_sub(1);
-            let count = track
-                .keys
-                .partition_point(|key| key.time <= end)
-                .saturating_sub(first)
-                + 1;
-            for (segment_index, segment) in
-                curve.segments.iter().enumerate().skip(first).take(count)
-            {
-                let a = &track.keys[segment_index];
-                let b = &track.keys[segment_index + 1];
-                if b.time < start || a.time > end {
-                    continue;
-                }
-                let left = a.time.max(start);
-                let right = b.time.min(end);
-                let max_edges = ((time_x(right, state.time_range, width)
-                    - time_x(left, state.time_range, width))
-                .ceil()
-                .max(1.)) as usize;
-                if let Some(steps) = projection.frame_step_points(
-                    track,
-                    segment_index,
-                    left as f32,
-                    right as f32,
-                    max_edges,
-                ) {
-                    points.extend(
-                        steps
-                            .into_iter()
-                            .map(|p| position(f64::from(p.time), p.value)),
-                    );
-                    continue;
-                }
-                match segment {
-                    CompiledSegment::Stepped { .. } => {
-                        points.push(position(left, a.value));
-                        points.push(position(right, a.value));
-                        if b.time <= end {
-                            points.push(position(b.time, b.value));
+            } else if let Some(curve) = track.curve() {
+                // Read through the runtime sampler, including its non-monotonic branch.
+                // Step segments get explicit vertical edges rather than diagonal approximations.
+                let mut points = vec![];
+                points.push(position(
+                    start,
+                    sample_motion_curve(curve, start as f32, projection.restricted_beziers),
+                ));
+                let first = track
+                    .keys
+                    .partition_point(|key| key.time <= start)
+                    .saturating_sub(1);
+                let count = track
+                    .keys
+                    .partition_point(|key| key.time <= end)
+                    .saturating_sub(first)
+                    + 1;
+                for (segment_index, segment) in
+                    curve.segments.iter().enumerate().skip(first).take(count)
+                {
+                    let a = &track.keys[segment_index];
+                    let b = &track.keys[segment_index + 1];
+                    if b.time < start || a.time > end {
+                        continue;
+                    }
+                    let left = a.time.max(start);
+                    let right = b.time.min(end);
+                    let max_edges = ((time_x(right, state.time_range, width)
+                        - time_x(left, state.time_range, width))
+                    .ceil()
+                    .max(1.)) as usize;
+                    if let Some(steps) = projection.frame_step_points(
+                        track,
+                        segment_index,
+                        left as f32,
+                        right as f32,
+                        max_edges,
+                    ) {
+                        points.extend(
+                            steps
+                                .into_iter()
+                                .map(|p| position(f64::from(p.time), p.value)),
+                        );
+                        continue;
+                    }
+                    match segment {
+                        CompiledSegment::Stepped { .. } => {
+                            points.push(position(left, a.value));
+                            points.push(position(right, a.value));
+                            if b.time <= end {
+                                points.push(position(b.time, b.value));
+                            }
                         }
-                    }
-                    CompiledSegment::InverseStepped { .. } => {
-                        if a.time >= start {
-                            points.push(position(a.time, a.value));
+                        CompiledSegment::InverseStepped { .. } => {
+                            if a.time >= start {
+                                points.push(position(a.time, a.value));
+                            }
+                            points.push(position(left, b.value));
+                            points.push(position(right, b.value));
                         }
-                        points.push(position(left, b.value));
-                        points.push(position(right, b.value));
-                    }
-                    CompiledSegment::Linear { .. } => {
-                        points.push(position(
-                            left,
-                            sample_motion_curve(curve, left as f32, projection.restricted_beziers),
-                        ));
-                        points.push(position(
-                            right,
-                            sample_motion_curve(curve, right as f32, projection.restricted_beziers),
-                        ));
-                    }
-                    CompiledSegment::Bezier { .. } => {
-                        let samples = ((time_x(right, state.time_range, width)
-                            - time_x(left, state.time_range, width))
-                            / 2.)
-                            .ceil()
-                            .max(2.) as usize;
-                        for i in 0..=samples {
-                            let time = left + (right - left) * i as f64 / samples as f64;
+                        CompiledSegment::Linear { .. } => {
                             points.push(position(
-                                time,
+                                left,
                                 sample_motion_curve(
                                     curve,
-                                    time as f32,
+                                    left as f32,
+                                    projection.restricted_beziers,
+                                ),
+                            ));
+                            points.push(position(
+                                right,
+                                sample_motion_curve(
+                                    curve,
+                                    right as f32,
                                     projection.restricted_beziers,
                                 ),
                             ));
                         }
+                        CompiledSegment::Bezier { .. } => {
+                            let samples = ((time_x(right, state.time_range, width)
+                                - time_x(left, state.time_range, width))
+                                / 2.)
+                                .ceil()
+                                .max(2.) as usize;
+                            for i in 0..=samples {
+                                let time = left + (right - left) * i as f64 / samples as f64;
+                                points.push(position(
+                                    time,
+                                    sample_motion_curve(
+                                        curve,
+                                        time as f32,
+                                        projection.restricted_beziers,
+                                    ),
+                                ));
+                            }
+                        }
                     }
                 }
+                points.push(position(
+                    end,
+                    sample_motion_curve(curve, end as f32, projection.restricted_beziers),
+                ));
+                scene.strokes.push(Stroke {
+                    points,
+                    color,
+                    channel: Some(track.channel.clone()),
+                    track: Some(track.id.clone()),
+                });
             }
-            points.push(position(
-                end,
-                sample_motion_curve(curve, end as f32, projection.restricted_beziers),
-            ));
-            scene.strokes.push(Stroke {
-                points,
-                color,
-                channel: Some(track.channel.clone()),
-                track: Some(track.id.clone()),
-            });
             for key in track.visible_keys(start, end) {
                 scene.markers.push(Marker {
                     position: position(key.time, key.value),
@@ -675,9 +741,30 @@ fn bone_curve_points(
                         .filter(|point| (start..=end).contains(&point.time)),
                 );
             } else {
-                let a = left.time.max(start);
-                let b = segment.end.time.min(end);
-                points.extend((0..16).map(|index| sample(a + (b - a) * (index as f32 / 16.))));
+                let mut through = left.time.max(start);
+                let limit = segment.end.time.min(end);
+                let mut previous = left;
+                points.push(sample(through));
+                // Playback takes the first rising edge that reaches each time.
+                // A later edge can resume at the same time with a different value.
+                for right in segment.samples(left).chain([segment.end]) {
+                    if through >= limit {
+                        break;
+                    }
+                    if right.time > through {
+                        let until = right.time.min(limit);
+                        for time in [through, until] {
+                            points.push(MotionPoint {
+                                time,
+                                value: zipzi_animation::skeletal::sample_scalar_edge(
+                                    previous, right, time,
+                                ),
+                            });
+                        }
+                        through = until;
+                    }
+                    previous = right;
+                }
             }
         }
         if segment.end.time <= end {
@@ -882,6 +969,7 @@ struct LayerInput {
     rows: Arc<[TimelineRow]>,
     composed: Arc<[effects::Curve]>,
     range: (f64, f64),
+    fixed_scale: Option<super::axis::ScaleOverride>,
     seconds: bool,
     duration: f64,
     hint: String,
@@ -905,6 +993,7 @@ impl TracksLayer {
         rows: Arc<[TimelineRow]>,
         composed: Arc<[effects::Curve]>,
         range: (f64, f64),
+        fixed_scale: Option<super::axis::ScaleOverride>,
         duration: f64,
         seconds: bool,
         bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -935,6 +1024,7 @@ impl TracksLayer {
                 && old.state.normalized == state.normalized
                 && old.weak_selection == weak_selection
                 && old.range == range
+                && old.fixed_scale == fixed_scale
                 && old.duration == duration
                 && old.seconds == seconds
                 && old.hint == hint.as_ref()
@@ -950,6 +1040,7 @@ impl TracksLayer {
                 rows,
                 composed,
                 range,
+                fixed_scale,
                 duration,
                 seconds,
                 hint: hint.into_owned(),
@@ -972,6 +1063,7 @@ impl Render for TracksLayer {
         let rows = input.rows.clone();
         let composed = input.composed.clone();
         let range = input.range;
+        let fixed_scale = input.fixed_scale.clone();
         let duration = input.duration;
         let seconds = input.seconds;
         let weak_selection = input.weak_selection;
@@ -986,6 +1078,7 @@ impl Render for TracksLayer {
                     &rows,
                     &composed,
                     range,
+                    fixed_scale.clone(),
                     duration,
                     seconds,
                     weak_selection,
@@ -1034,6 +1127,7 @@ fn paint_scene(
     rows: &Arc<[TimelineRow]>,
     composed: &[effects::Curve],
     range: (f64, f64),
+    fixed_scale: Option<super::axis::ScaleOverride>,
     duration: f64,
     seconds: bool,
     weak_selection: bool,
@@ -1055,6 +1149,7 @@ fn paint_scene(
         selection: state.selection_revision(),
         range,
         normalized: state.normalized,
+        fixed_scale,
         row_height: ROW * compact::scale(cx),
     };
     if cache.scene.as_ref().is_none_or(|scene| scene.key != key) {
@@ -1158,7 +1253,7 @@ fn paint_scene(
             let Some(channel) = projection.channel(&curve.channel) else {
                 continue;
             };
-            let scale = channel_range(channel);
+            let scale = super::axis::scale(channel, scene.key.fixed_scale.as_ref());
             let mut path = PathBuilder::stroke(px(1.5));
             for (index, &(time, value)) in curve.points.iter().enumerate() {
                 let x = time_x(f64::from(time), state.time_range, width);

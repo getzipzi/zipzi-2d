@@ -408,7 +408,7 @@ impl Timeline {
                 kinds,
             );
         }
-        let step_enabled = enabled && settings.is_some_and(|s| !s.includes_bone);
+        let step_enabled = enabled && settings.is_some_and(|s| s.supports_frame_step());
         let custom_open = self
             .curve_popover
             .as_ref()
@@ -510,8 +510,8 @@ impl Timeline {
     ) -> bool {
         settings.enabled()
             && match target {
-                CurvePopoverTarget::Header => self.header_compact || !settings.includes_bone,
-                CurvePopoverTarget::Graph => !settings.includes_bone && settings.handles(),
+                CurvePopoverTarget::Header => self.header_compact || settings.supports_frame_step(),
+                CurvePopoverTarget::Graph => settings.handle_tools(),
             }
     }
 
@@ -663,6 +663,9 @@ impl Timeline {
                     cx,
                 ));
             }
+            if !settings.supports_frame_step() {
+                return popover;
+            }
             let mut steps = div()
                 .flex()
                 .flex_col()
@@ -694,7 +697,7 @@ impl Timeline {
                 .font_semibold()
                 .child(t!("timeline.interval_curve")),
         );
-        if settings.bezier() {
+        if settings.easing_presets() {
             let current = match settings.preset {
                 TimelineMixed::Uniform(Some(preset)) => labels::preset_label(preset),
                 TimelineMixed::Uniform(None) => t!("timeline.custom_curve").into_owned(),
@@ -737,7 +740,7 @@ impl Timeline {
                 popover = popover.child(easing_presets(family, &settings, &selection, width, cx));
             }
         }
-        let handles = settings.handles().then(|| {
+        let handles = settings.handle_tools().then(|| {
             let aligned = self.owner.upgrade().is_some_and(|owner| {
                 owner
                     .read(cx)
@@ -826,7 +829,7 @@ impl Timeline {
             Choice::Interpolation(kind) if settings.supports_interpolation(kind) => {
                 TimelineCommand::Interpolation { keys, kind }
             }
-            Choice::FrameStep(n) if !settings.includes_bone => {
+            Choice::FrameStep(n) if settings.supports_frame_step() => {
                 if let Some(open) = self.curve_popover.as_mut().filter(|open| {
                     open.target == CurvePopoverTarget::Header && &open.selection == selection
                 }) {
@@ -837,7 +840,7 @@ impl Timeline {
                     frame_step: MotionFrameStep::from_frames(n).unwrap(),
                 }
             }
-            Choice::CustomFrameStep if !settings.includes_bone => {
+            Choice::CustomFrameStep if settings.supports_frame_step() => {
                 let Some(open) = self.curve_popover.as_mut().filter(|open| {
                     open.target == CurvePopoverTarget::Header && &open.selection == selection
                 }) else {

@@ -270,19 +270,25 @@ impl TimelineTarget {
                     }
                 }
                 let settings = projection.curve_settings(keys, false);
-                let choices: fn(&Document) -> Vec<Choice> =
-                    if !settings.supports_interpolation(MotionInterpolation::Linear) {
-                        |_| interpolations(|kind| kind == MotionInterpolation::Stepped)
-                    } else if settings.includes_bone {
-                        |_| interpolations(zipzi_sdk::bone_interpolation_supported)
-                    } else {
-                        |_| interpolations(|_| true)
-                    };
+                use zipzi_sdk::MotionIntervalCapabilities as C;
+                let choices: fn(&Document) -> Vec<Choice> = match settings.capabilities {
+                    C::Curve => |_| interpolations(|kind| C::Curve.supports_interpolation(kind)),
+                    C::BoneBezier => {
+                        |_| interpolations(|kind| C::BoneBezier.supports_interpolation(kind))
+                    }
+                    C::LinearStepped => {
+                        |_| interpolations(|kind| C::LinearStepped.supports_interpolation(kind))
+                    }
+                    C::Stepped => {
+                        |_| interpolations(|kind| C::Stepped.supports_interpolation(kind))
+                    }
+                    C::ReadOnly => |_| Vec::new(),
+                };
                 let mut specs = vec![
                     FieldSpec::new(INTERPOLATION, "timeline.interpolation", FieldEditor::Select)
                         .choices(false, choices),
                 ];
-                if settings.bezier() {
+                if settings.easing_presets() {
                     let choices = if settings.restricted_conversion_locked {
                         presets::<true>
                     } else {
@@ -293,7 +299,7 @@ impl TimelineTarget {
                             .choices(false, choices),
                     );
                 }
-                if !settings.includes_bone {
+                if settings.supports_frame_step() {
                     specs.push(FieldSpec::new(
                         FRAME_STEP,
                         "timeline.frame_step_n",
@@ -309,11 +315,28 @@ impl TimelineTarget {
                     {
                         let end = &track.keys[index + 1].reference;
                         if let Some(handles) = projection.display_handles(end) {
+                            let bone = matches!(track.channel, TimelineChannelId::Bone { .. });
                             for (mut spec, label, horizontal) in [
                                 (C1_TIME, "timeline.control1_time", true),
-                                (C1_VALUE, "timeline.control1_value", false),
+                                (
+                                    C1_VALUE,
+                                    if bone {
+                                        "timeline.control1_contribution"
+                                    } else {
+                                        "timeline.control1_value"
+                                    },
+                                    false,
+                                ),
                                 (C2_TIME, "timeline.control2_time", true),
-                                (C2_VALUE, "timeline.control2_value", false),
+                                (
+                                    C2_VALUE,
+                                    if bone {
+                                        "timeline.control2_contribution"
+                                    } else {
+                                        "timeline.control2_value"
+                                    },
+                                    false,
+                                ),
                             ] {
                                 spec.readonly = if horizontal {
                                     !handles.horizontal_editable
@@ -478,8 +501,9 @@ impl TimelineTarget {
                         .keys
                         .iter()
                         .position(|k| k.reference == settings.keys[0])
-                        && let Some(handles) =
-                            projection.display_handles(&track.keys[index + 1].reference)
+                        && let Some(handles) = editor.timeline_projection().and_then(|current| {
+                            current.display_handles(&track.keys[index + 1].reference)
+                        })
                     {
                         values.insert(
                             C1_TIME.key,
@@ -652,9 +676,10 @@ impl TimelineTarget {
                 } else {
                     point.value
                 };
-                if editor
-                    .timeline_view()
-                    .is_some_and(|view| view.aligned_handles)
+                if handles.supports_alignment
+                    && editor
+                        .timeline_view()
+                        .is_some_and(|view| view.aligned_handles)
                 {
                     TimelineCommand::AlignedHandle {
                         end,
@@ -889,7 +914,9 @@ pub(crate) fn details(target: &InspectorTarget, editor: &Editor) -> Vec<DetailRo
         {
             rows.push(DetailRow::Hint(t!("timeline.approximate_preset").into()));
         }
-        rows.push(DetailRow::Hint(t!("timeline.step_semantics").into()));
+        if settings.supports_frame_step() {
+            rows.push(DetailRow::Hint(t!("timeline.step_semantics").into()));
+        }
     }
     if matches!(selection, TimelineTarget::Mixed { .. }) {
         rows.push(DetailRow::Hint(t!("timeline.curve_events_selected").into()));

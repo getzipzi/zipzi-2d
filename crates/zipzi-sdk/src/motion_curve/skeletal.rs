@@ -31,7 +31,7 @@ pub(super) fn authored_channels<'a>(
     Arc::make_mut(&mut skeletal.channels)
 }
 
-pub(super) fn set_bone_interpolation(
+pub(super) fn set_scalar_interpolation(
     document: &DocumentBuilder,
     clip: &mut MotionClip,
     keys: &[MotionKeyRef],
@@ -53,28 +53,83 @@ pub(super) fn set_bone_interpolation(
         let Some(segment) = track.curve.segments.get(index) else {
             continue;
         };
-        if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
-            return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
-        }
-        if let Some(locked) = motion_interval_lock(
+        scalar_interval_edit(
             document.editor_state(),
             &clip.id,
-            &track.id,
-            &key.key_id,
-            &segment.key_id,
-        ) {
-            return Err(error("OBJECT_LOCKED", locked));
-        }
-        if !super::intervals::skeletal_interpolation_supported(track.channel, kind) {
-            return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id));
-        }
-        let stepped = kind == MotionInterpolation::Stepped;
-        if segment.stepped != stepped || segment.has_samples() {
+            track,
+            index,
+            MotionIntervalCapabilities::for_interpolation(kind),
+        )?;
+        if kind == MotionInterpolation::Bezier {
+            if segment.spine_bezier.is_none() {
+                let start = track.keys().nth(index).unwrap().1;
+                let end = segment.end;
+                let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
+                segment.spine_bezier = Some(straight_bone_controls(start, end));
+                segment.stepped = false;
+                segment.interior.clear();
+            }
+        } else if segment.stepped != (kind == MotionInterpolation::Stepped) || segment.has_samples()
+        {
             let segment = &mut Arc::make_mut(&mut track.curve.segments)[index];
-            segment.stepped = stepped;
+            segment.stepped = kind == MotionInterpolation::Stepped;
             segment.spine_bezier = None;
             segment.interior.clear();
         }
+    }
+    Ok(())
+}
+
+pub(super) fn set_bone_handle(
+    document: &DocumentBuilder,
+    clip_id: &str,
+    track: &mut ScalarTrack,
+    end_key: &str,
+    handle: MotionBezierHandle,
+    point: MotionPoint,
+) -> Result<(), Status> {
+    let index = track
+        .keys()
+        .position(|(id, _)| id == end_key)
+        .ok_or_else(|| error("MISSING_MOTION_KEY", end_key))?
+        .checked_sub(1)
+        .ok_or_else(|| error("MISSING_MOTION_SEGMENT", end_key))?;
+    let (_, start) = track.keys().nth(index).unwrap();
+    let segment = &track.curve.segments[index];
+    scalar_interval_edit(
+        document.editor_state(),
+        clip_id,
+        track,
+        index,
+        MotionIntervalCapabilities::BoneBezier,
+    )?;
+    let mut controls = segment
+        .spine_bezier
+        .ok_or_else(|| error("NOT_MOTION_BEZIER", end_key))?;
+    let control = match handle {
+        MotionBezierHandle::Control1 => 0,
+        MotionBezierHandle::Control2 => 1,
+    };
+    if point.time != controls[control].time && !bone_bezier_time_editable(start.time, segment) {
+        return Err(error("NON_MONOTONIC_SKELETAL_CURVE", &track.id));
+    }
+    let time_changed = point.time != controls[control].time;
+    controls[control] = point;
+    if time_changed
+        && !motion_bezier_time_is_monotonic(
+            start.time,
+            controls[0].time,
+            controls[1].time,
+            segment.end.time,
+        )
+    {
+        return Err(error(
+            "INVALID_MOTION_BEZIER",
+            "Handle times must define a monotone curve",
+        ));
+    }
+    if Some(controls) != segment.spine_bezier {
+        Arc::make_mut(&mut track.curve.segments)[index].spine_bezier = Some(controls);
     }
     Ok(())
 }
@@ -223,9 +278,7 @@ impl CurveWorkspace {
     ) -> Result<(), Status> {
         self.apply(document, |clip| {
             time_in_clip(clip, time)?;
-            let slot = document
-                .slot(id)
-                .ok_or_else(|| error("MISSING_SLOT", id))?;
+            let slot = document.slot(id).ok_or_else(|| error("MISSING_SLOT", id))?;
             if document.editor_state().get(id).locked {
                 return Err(error("OBJECT_LOCKED", id));
             }

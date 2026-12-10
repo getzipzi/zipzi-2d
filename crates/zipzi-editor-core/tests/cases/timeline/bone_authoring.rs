@@ -7,6 +7,48 @@ use zipzi_editor_core::*;
 use zipzi_sdk::{MotionCurveEdit, MotionInterpolation};
 
 #[test]
+fn bone_interval_choices_respect_coincident_and_close_key_times() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bone.json");
+    std::fs::write(
+        &path,
+        r#"{"skeleton":{"spine":"4.3.26","images":"."},
+        "bones":[{"name":"root"}],"animations":{"move":{"bones":{"root":{"translatex":[
+        {"time":1,"value":4},{"time":1,"value":0},{"time":1.000000238418579,"value":100},
+        {"time":2,"value":110}]}}}}}"#,
+    )?;
+    let (document, _) = Document::import_spine(&path)?;
+    let motion = document.motion_resources()[0].selection.clone();
+    let mut editor = Editor::from_document(document);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let document = editor.active_id().unwrap();
+    editor.select_motion(document, motion)?;
+    let projection = editor.timeline_projection().unwrap();
+    let track = projection.tracks.values().next().unwrap();
+    let keys = &track.keys;
+    let zero = projection.curve_settings([&keys[0].reference, &keys[2].reference], false);
+    assert_eq!(zero.disabled, Some(TimelineCurveDisabled::ReadOnly));
+    let short = projection.curve_settings([&keys[1].reference, &keys[2].reference], false);
+    assert!(short.enabled() && short.supports_interpolation(MotionInterpolation::Linear));
+    assert!(!short.supports_interpolation(MotionInterpolation::Bezier));
+    for i in [0, 1] {
+        assert!(
+            editor
+                .execute_timeline(
+                    document,
+                    TimelineCommand::Interpolation {
+                        keys: vec![keys[2].reference.clone(), keys[i].reference.clone()],
+                        kind: MotionInterpolation::Bezier,
+                    }
+                )
+                .is_err()
+        );
+    }
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
 fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
     let mut sdk =
@@ -282,10 +324,54 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     };
     assert!(
         editor
-            .execute_timeline(document, interpolate(MotionInterpolation::Bezier))
+            .execute_timeline(document, interpolate(MotionInterpolation::AutoSmooth))
             .is_err()
     );
+    editor.execute_timeline(document, interpolate(MotionInterpolation::Bezier))?;
     assert!((midpoint(&editor)? - 42.5).abs() < 1e-5);
+    let bezier = editor.timeline_projection().unwrap();
+    let settings = bezier.curve_settings([&first, &key], false);
+    assert_eq!(
+        settings.interpolation,
+        TimelineMixed::Uniform(MotionInterpolation::Bezier)
+    );
+    assert!(
+        !settings.easing_presets() && !settings.handle_tools() && !settings.supports_frame_step()
+    );
+    let handles = bezier.display_handles(&key).unwrap();
+    assert!(handles.horizontal_editable && handles.value_editable);
+    assert!(!handles.supports_alignment);
+    // The graph and handle fields use the authored contribution, while the key
+    // field represents the bone's local pose.
+    assert!((handles.control1.value - (10. + 25. / 3.)).abs() < 1e-5);
+    assert!((handles.control2.value - (35. - 25. / 3.)).abs() < 1e-5);
+
+    editor.seek_timeline(document, 0.5)?;
+    editor.execute_timeline(
+        document,
+        TimelineCommand::InsertKey {
+            channel: channel.clone(),
+            track_id: Some(key.track_id.clone()),
+            selected_key: None,
+        },
+    )?;
+    let split = editor.timeline_projection().unwrap();
+    let inserted = &split.tracks[&key.track_id].keys[1].reference;
+    let settings = split.curve_settings([&first, inserted], false);
+    assert!(settings.sampled);
+    assert!(!settings.supports_interpolation(MotionInterpolation::Bezier));
+    assert!(split.display_handles(inserted).is_none() && split.display_handles(&key).is_none());
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .timeline_projection()
+            .unwrap()
+            .display_handles(&key)
+            .unwrap()
+            .control2,
+        handles.control2,
+    );
+
     editor.execute_timeline(document, interpolate(MotionInterpolation::Stepped))?;
     assert_eq!(midpoint(&editor)?, 30.);
     let stepped = editor.timeline_projection().unwrap();

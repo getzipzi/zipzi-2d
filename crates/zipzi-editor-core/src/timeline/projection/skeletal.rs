@@ -1,10 +1,35 @@
 use super::*;
 use zipzi_core::skeleton::{BoneChannel, DeformKey, ScalarSegment, ScalarTrack, SkeletalKeyTrack};
 
+fn scalar_track_data(curve: ScalarCurve, channel: Channel) -> TimelineTrackData {
+    let handle_range = if matches!(channel, Channel::Bone(_)) {
+        curve
+            .segments
+            .iter()
+            .flat_map(|segment| segment.spine_bezier.into_iter().flatten())
+            .map(|point| (point.value, point.value))
+            .reduce(|(min, max), (next_min, next_max)| (min.min(next_min), max.max(next_max)))
+    } else {
+        None
+    };
+    TimelineTrackData::Skeletal {
+        curve,
+        handle_range,
+    }
+}
+
 impl TimelineKey {
-    fn set_bone_segment(&mut self, segment: &ScalarSegment) {
-        self.outgoing_sampled = !segment.stepped && segment.has_samples();
-        self.outgoing = if self.outgoing_sampled {
+    fn set_scalar_segment(&mut self, channel: Channel, segment: &ScalarSegment) {
+        let start = zipzi_core::document::MotionPoint {
+            time: self.time as f32,
+            value: self.value,
+        };
+        self.interval_capabilities = MotionIntervalCapabilities::scalar(channel, start, segment);
+        let bezier = matches!(channel, Channel::Bone(_)) && segment.spine_bezier.is_some();
+        self.outgoing_sampled = !segment.stepped && !bezier && segment.has_samples();
+        self.outgoing = if bezier {
+            Some(MotionInterpolation::Bezier)
+        } else if self.outgoing_sampled {
             None
         } else if segment.stepped {
             Some(MotionInterpolation::Stepped)
@@ -88,9 +113,9 @@ impl TimelineProjection {
             }
             for (index, segment) in track.curve.segments.iter().enumerate() {
                 let key = &mut changed.keys[index];
-                key.set_bone_segment(segment);
+                key.set_scalar_segment(track.channel, segment);
             }
-            changed.data = TimelineTrackData::Skeletal(track.curve.clone());
+            changed.data = scalar_track_data(track.curve.clone(), track.channel);
             let index = self.channel_index(&existing.channel)?;
             let neutral = match track.channel {
                 Channel::Bone(c) => c.neutral(),
@@ -437,15 +462,23 @@ impl TimelineProjection {
                 key
             })
             .collect();
-        if let Some(curve) = &bone_curve {
+        let data = if let Some(curve) = bone_curve {
+            let scalar = match channel.id {
+                TimelineChannelId::Bone { channel, .. } => Channel::Bone(channel),
+                TimelineChannelId::Constraint { channel, .. } => Channel::Constraint(channel),
+                _ => unreachable!("scalar curve on a non-scalar row"),
+            };
             for (index, segment) in curve.segments.iter().enumerate() {
                 let [key, end] = &mut keys[index..index + 2] else {
                     unreachable!()
                 };
                 key.outgoing_locked = !key.time_editable || !end.time_editable;
-                key.set_bone_segment(segment);
+                key.set_scalar_segment(scalar, segment);
             }
-        }
+            scalar_track_data(curve, scalar)
+        } else {
+            TimelineTrackData::Timed
+        };
         if protect_adjacent_intervals && track_unlocked {
             let mut previous_locked = false;
             let mut iter = keys.iter_mut().peekable();
@@ -468,7 +501,7 @@ impl TimelineProjection {
                 key_indices: TimelineTrack::index_keys(&keys),
                 keys,
                 editable,
-                data: bone_curve.map_or(TimelineTrackData::Timed, TimelineTrackData::Skeletal),
+                data,
             }),
         );
     }

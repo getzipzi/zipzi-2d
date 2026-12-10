@@ -24,6 +24,11 @@ impl TimelineTrack {
             });
             key.value = point.value;
             key.outgoing = outgoing.map(|segment| curve_interpolation(&segment.curve));
+            key.interval_capabilities = if outgoing.is_some() {
+                MotionIntervalCapabilities::Curve
+            } else {
+                MotionIntervalCapabilities::ReadOnly
+            };
             key.preset = outgoing.and_then(|segment| match segment.curve {
                 MotionCurve::Bezier { preset, .. } => preset,
                 _ => None,

@@ -2,6 +2,14 @@
 use super::drawing::{channel_range, curve_height, display_value, value_y, y_value};
 use super::*;
 
+pub(super) type ScaleOverride = (zipzi_editor_core::TimelineChannelId, (f64, f64));
+
+pub(super) fn scale(channel: &TimelineChannel, fixed: Option<&ScaleOverride>) -> (f64, f64) {
+    fixed
+        .filter(|(id, _)| *id == channel.id)
+        .map_or_else(|| channel_range(channel), |(_, range)| *range)
+}
+
 pub(super) fn channels<'a>(
     projection: &'a TimelineProjection,
     state: &TimelineViewState,
@@ -43,6 +51,7 @@ pub(super) struct RangeKey {
     clip: String,
     selection: Vec<TimelineRowId>,
     ranges: Vec<(zipzi_editor_core::TimelineChannelId, Option<(f32, f32)>)>,
+    bone_handles: Vec<(f32, f32)>,
     normalized: bool,
 }
 impl RangeKey {
@@ -53,6 +62,10 @@ impl RangeKey {
             ranges: channels(projection, state)
                 .iter()
                 .map(|channel| (channel.id.clone(), channel.curve_range))
+                .collect(),
+            bone_handles: super::drawing::selected_tracks(projection, state)
+                .into_iter()
+                .filter_map(TimelineTrack::bone_handle_range)
                 .collect(),
             normalized: state.normalized,
         }
@@ -82,7 +95,11 @@ struct Units {
     percent: bool,
 }
 impl Units {
-    fn new(normalized: bool, reference: Option<&TimelineChannel>) -> Self {
+    fn new(
+        normalized: bool,
+        reference: Option<&TimelineChannel>,
+        fixed: Option<&ScaleOverride>,
+    ) -> Self {
         if !normalized {
             Self {
                 offset: 0.,
@@ -90,7 +107,7 @@ impl Units {
                 percent: false,
             }
         } else if let Some(channel) = reference {
-            let (min, max) = channel_range(channel);
+            let (min, max) = scale(channel, fixed);
             Self {
                 offset: min,
                 factor: max - min,
@@ -141,10 +158,11 @@ pub(super) fn ticks(
     range: (f64, f64),
     height: f32,
     row_height: f32,
+    fixed: Option<&ScaleOverride>,
 ) -> Vec<Tick> {
     let channels = channels(projection, state);
     let reference = reference(&channels, state);
-    let units = Units::new(state.normalized, reference);
+    let units = Units::new(state.normalized, reference, fixed);
     // Include the plot's padding. A bound must not disappear while its line is
     // still visible just beyond the camera's nominal range during a pan.
     let visible = (
@@ -175,7 +193,9 @@ pub(super) fn ticks(
         .map(|(min, max)| (f64::from(min), f64::from(max)))
         .or_else(|| (state.normalized && reference.is_none()).then_some((0., 1.)));
     if let Some((min, max)) = bounds {
-        let scale = reference.map(channel_range).unwrap_or((0., 1.));
+        let scale = reference
+            .map(|channel| scale(channel, fixed))
+            .unwrap_or((0., 1.));
         for (raw, key) in [(min, "properties.minimum"), (max, "properties.maximum")] {
             let value = display_value(raw, state.normalized, scale);
             if value < visible.0 - 1e-9 || value > visible.1 + 1e-9 {
@@ -240,7 +260,7 @@ mod tests {
             assert!((units.read(units.world(value)) - value).abs() < 1e-9);
         }
         assert_eq!(units.label(10.), "10");
-        assert_eq!(Units::new(true, None).label(50.), "50%");
+        assert_eq!(Units::new(true, None, None).label(50.), "50%");
     }
 
     #[test]

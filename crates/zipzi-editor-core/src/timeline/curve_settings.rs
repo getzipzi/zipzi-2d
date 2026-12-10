@@ -1,7 +1,7 @@
 //! One selection calculation for toolbar, inspector, menus and edit admission.
 use super::*;
 use zipzi_core::document::{MotionEasingPreset, MotionFrameStep};
-use zipzi_sdk::MotionInterpolation;
+use zipzi_sdk::{MotionInterpolation, MotionIntervalCapabilities};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TimelineMixed<T> {
@@ -44,8 +44,7 @@ pub struct TimelineCurveSettings {
     pub frame_step: TimelineMixed<MotionFrameStep>,
     pub disabled: Option<TimelineCurveDisabled>,
     pub restricted_conversion_locked: bool,
-    pub includes_bone: bool,
-    discrete_constraint: bool,
+    pub capabilities: MotionIntervalCapabilities,
     pub sampled: bool,
 }
 impl TimelineCurveSettings {
@@ -53,11 +52,14 @@ impl TimelineCurveSettings {
         self.disabled.is_none()
     }
     pub fn supports_interpolation(&self, kind: MotionInterpolation) -> bool {
-        (!self.discrete_constraint || kind == MotionInterpolation::Stepped)
-            && (!self.includes_bone || zipzi_sdk::bone_interpolation_supported(kind))
+        self.capabilities.supports_interpolation(kind)
     }
-    pub fn bezier(&self) -> bool {
-        self.interpolation == TimelineMixed::Uniform(MotionInterpolation::Bezier)
+    pub fn easing_presets(&self) -> bool {
+        self.capabilities.supports_easing_preset()
+            && self.interpolation == TimelineMixed::Uniform(MotionInterpolation::Bezier)
+    }
+    pub fn supports_frame_step(&self) -> bool {
+        self.capabilities.supports_frame_step()
     }
     pub fn constant(&self) -> bool {
         matches!(
@@ -67,11 +69,14 @@ impl TimelineCurveSettings {
             )
         )
     }
-    pub fn handles(&self) -> bool {
-        matches!(
-            self.interpolation,
-            TimelineMixed::Uniform(MotionInterpolation::Bezier | MotionInterpolation::AutoSmooth)
-        )
+    pub fn handle_tools(&self) -> bool {
+        self.capabilities.supports_handle_tools()
+            && matches!(
+                self.interpolation,
+                TimelineMixed::Uniform(
+                    MotionInterpolation::Bezier | MotionInterpolation::AutoSmooth
+                )
+            )
     }
 }
 
@@ -88,10 +93,12 @@ impl TimelineProjection {
             .filter_map(|key| self.key(key))
             .filter(|key| key.outgoing.is_some() || key.outgoing_sampled)
             .collect();
-        let includes_bone = intervals
-            .iter()
-            .any(|key| self.tracks[&key.reference.track_id].bone_curve().is_some());
         let sampled = !intervals.is_empty() && intervals.iter().all(|key| key.outgoing_sampled);
+        let capabilities = intervals
+            .iter()
+            .map(|key| key.interval_capabilities)
+            .min()
+            .unwrap_or(MotionIntervalCapabilities::ReadOnly);
         let disabled = if events_selected {
             Some(TimelineCurveDisabled::EventsSelected)
         } else if selected.is_empty() {
@@ -105,7 +112,8 @@ impl TimelineProjection {
             Some(TimelineCurveDisabled::ReadOnly)
         } else if intervals.is_empty() {
             Some(TimelineCurveDisabled::NoOutgoing)
-        } else if !self.editable
+        } else if capabilities == MotionIntervalCapabilities::ReadOnly
+            || !self.editable
             || intervals
                 .iter()
                 .any(|key| !self.tracks[&key.reference.track_id].editable)
@@ -136,20 +144,18 @@ impl TimelineProjection {
             },
             frame_step: TimelineMixed::from_values(intervals.iter().map(|key| key.frame_step)),
             disabled,
-            includes_bone,
-            discrete_constraint: intervals.iter().any(|key| {
-                matches!(
-                    self.tracks[&key.reference.track_id].channel,
-                    TimelineChannelId::Constraint { channel, .. } if channel.is_discrete()
-                )
-            }),
+            capabilities,
             sampled,
             restricted_conversion_locked: self.restricted_beziers
-                && self.tracks.values().any(|track| {
-                    track.keys.iter().any(|key| {
-                        key.outgoing == Some(MotionInterpolation::Bezier) && key.outgoing_locked
-                    })
-                }),
+                && self
+                    .tracks
+                    .values()
+                    .filter(|track| track.curve().is_some())
+                    .any(|track| {
+                        track.keys.iter().any(|key| {
+                            key.outgoing == Some(MotionInterpolation::Bezier) && key.outgoing_locked
+                        })
+                    }),
         }
     }
 }

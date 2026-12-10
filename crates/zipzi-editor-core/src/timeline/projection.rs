@@ -10,7 +10,7 @@ use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, supported_model_motion_channel,
 };
 use zipzi_core::skeleton::{Channel, ScalarCurve};
-use zipzi_sdk::MotionInterpolation;
+use zipzi_sdk::{MotionInterpolation, MotionIntervalCapabilities};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineDiagnostic {
@@ -60,6 +60,7 @@ pub struct TimelineKey {
     pub locked: bool,
     pub time_editable: bool,
     pub outgoing_split_editable: bool,
+    pub(super) interval_capabilities: MotionIntervalCapabilities,
 }
 
 impl TimelineKey {
@@ -76,6 +77,7 @@ impl TimelineKey {
             locked: false,
             time_editable: false,
             outgoing_split_editable: false,
+            interval_capabilities: MotionIntervalCapabilities::ReadOnly,
         }
     }
 }
@@ -86,12 +88,16 @@ pub struct TimelineBezierHandles {
     pub control2: zipzi_core::document::MotionPoint,
     pub horizontal_editable: bool,
     pub value_editable: bool,
+    pub supports_alignment: bool,
 }
 #[derive(Debug, Clone)]
 enum TimelineTrackData {
     Timed,
     Curve(CompiledCurve),
-    Skeletal(ScalarCurve),
+    Skeletal {
+        curve: ScalarCurve,
+        handle_range: Option<(f32, f32)>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -129,7 +135,14 @@ impl TimelineTrack {
 
     pub fn bone_curve(&self) -> Option<&ScalarCurve> {
         match &self.data {
-            TimelineTrackData::Skeletal(curve) => Some(curve),
+            TimelineTrackData::Skeletal { curve, .. } => Some(curve),
+            _ => None,
+        }
+    }
+
+    pub fn bone_handle_range(&self) -> Option<(f32, f32)> {
+        match self.data {
+            TimelineTrackData::Skeletal { handle_range, .. } => handle_range,
             _ => None,
         }
     }
@@ -701,6 +714,22 @@ impl TimelineProjection {
         let track = self.tracks.get(&end.track_id)?;
         self.key(end)?;
         let index = track.key_indices[&end.key_id].checked_sub(1)?;
+        let start = &track.keys[index];
+        if let TimelineChannelId::Bone { .. } = track.channel {
+            let segment = &track.bone_curve()?.segments[index];
+            let [control1, control2] = segment.spine_bezier?;
+            let value_editable = track.editable
+                && !start.outgoing_locked
+                && start.interval_capabilities == MotionIntervalCapabilities::BoneBezier;
+            return Some(TimelineBezierHandles {
+                control1,
+                control2,
+                horizontal_editable: value_editable
+                    && zipzi_sdk::bone_bezier_time_editable(start.time as f32, segment),
+                value_editable,
+                supports_alignment: false,
+            });
+        }
         let CompiledCurve { segments, .. } = track.curve()?;
         let zipzi_animation::CompiledSegment::Bezier {
             control1,
@@ -712,19 +741,17 @@ impl TimelineProjection {
         };
         let (mut control1, mut control2) = (control1, control2);
         if self.restricted_beziers {
-            let start = track.keys[index].time;
-            let span = f64::from(point.time) - start;
-            control1.time = (start + span / 3.) as f32;
+            let span = f64::from(point.time) - start.time;
+            control1.time = (start.time + span / 3.) as f32;
             control2.time = (f64::from(point.time) - span / 3.) as f32;
         }
+        let value_editable = start.outgoing_split_editable && !start.outgoing_locked;
         Some(TimelineBezierHandles {
             control1,
             control2,
-            horizontal_editable: !self.restricted_beziers
-                && track.keys[index].outgoing_split_editable
-                && !track.keys[index].outgoing_locked,
-            value_editable: track.keys[index].outgoing_split_editable
-                && !track.keys[index].outgoing_locked,
+            horizontal_editable: !self.restricted_beziers && value_editable,
+            value_editable,
+            supports_alignment: start.interval_capabilities.supports_handle_tools(),
         })
     }
     pub fn key(&self, key: &TimelineKeyRef) -> Option<&TimelineKey> {

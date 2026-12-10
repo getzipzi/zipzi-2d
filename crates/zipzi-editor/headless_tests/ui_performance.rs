@@ -2,6 +2,7 @@
 //! Keep functional assertions alongside work limits so skipping updates cannot pass.
 mod animation_export;
 mod animation_pose;
+mod bone_bezier;
 mod bone_keyform;
 mod bone_weights;
 mod constraint_workflow;

@@ -2,26 +2,130 @@ use super::*;
 use zipzi_contract::{document::MotionTrackView, kernel_wire::MotionIntervalAction};
 use zipzi_core::{
     document::{motion_interval_lock, EditorState},
+    skeleton::{spine_bezier_samples, Channel, ScalarSegment, ScalarTrack},
     state::DocumentState,
 };
 
-pub fn bone_interpolation_supported(kind: MotionInterpolation) -> bool {
-    matches!(
-        kind,
-        MotionInterpolation::Linear | MotionInterpolation::Stepped
-    )
+/// Each variant adds interpolation choices to the preceding variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MotionIntervalCapabilities {
+    ReadOnly,
+    Stepped,
+    LinearStepped,
+    BoneBezier,
+    Curve,
 }
 
-pub(super) fn skeletal_interpolation_supported(
-    channel: zipzi_core::skeleton::Channel,
-    kind: MotionInterpolation,
-) -> bool {
-    match channel {
-        zipzi_core::skeleton::Channel::Constraint(c) if c.is_discrete() => {
-            kind == MotionInterpolation::Stepped
+impl MotionIntervalCapabilities {
+    pub fn scalar(channel: Channel, start: MotionPoint, segment: &ScalarSegment) -> Self {
+        match channel {
+            Channel::Bone(_) if start.time >= segment.end.time => Self::ReadOnly,
+            Channel::Bone(_) if segment.spine_bezier.is_some() => Self::BoneBezier,
+            Channel::Bone(_)
+                if (segment.stepped || segment.interior.is_empty())
+                    && straight_bone_bezier_preserves_values(start, segment.end) =>
+            {
+                Self::BoneBezier
+            }
+            Channel::Constraint(c) if c.is_discrete() => Self::Stepped,
+            Channel::Bone(_) | Channel::Constraint(_) => Self::LinearStepped,
+            _ => Self::ReadOnly,
         }
-        _ => bone_interpolation_supported(kind),
     }
+
+    pub(super) fn for_interpolation(kind: MotionInterpolation) -> Self {
+        match kind {
+            MotionInterpolation::Stepped => Self::Stepped,
+            MotionInterpolation::Linear => Self::LinearStepped,
+            MotionInterpolation::Bezier => Self::BoneBezier,
+            MotionInterpolation::AutoSmooth | MotionInterpolation::InverseStepped => Self::Curve,
+        }
+    }
+
+    pub fn supports_interpolation(self, kind: MotionInterpolation) -> bool {
+        self >= Self::for_interpolation(kind)
+    }
+
+    pub fn supports_easing_preset(self) -> bool {
+        self == Self::Curve
+    }
+
+    pub fn supports_frame_step(self) -> bool {
+        self == Self::Curve
+    }
+
+    pub fn supports_handle_tools(self) -> bool {
+        self == Self::Curve
+    }
+}
+
+pub(super) fn straight_bone_controls(start: MotionPoint, end: MotionPoint) -> [MotionPoint; 2] {
+    [lerp(start, end, 1. / 3.), lerp(start, end, 2. / 3.)]
+}
+
+fn straight_bone_bezier_preserves_values(start: MotionPoint, end: MotionPoint) -> bool {
+    if start.value == end.value {
+        return true;
+    }
+    if !(end.value - start.value).is_finite() {
+        return false;
+    }
+    let controls = straight_bone_controls(start, end);
+    let values = [start.value, controls[0].value, controls[1].value, end.value].map(f64::from);
+    let value_span = values[3] - values[0];
+    let time_span = f64::from(end.time) - f64::from(start.time);
+    // The maximum difference between the two ideal polylines is at a sample.
+    // Budget for f32 time ratios, products and the final value additions on
+    // both sides. Rounding the reference to f32 here could hide a whole ULP.
+    let roundoff =
+        f64::from(f32::EPSILON) * (8. * value_span.abs() + values[0].abs().max(values[3].abs()));
+    let tolerance = bezier_value_tolerance(values) - roundoff;
+    spine_bezier_samples(start, controls, end).all(|point| {
+        let fraction = (f64::from(point.time) - f64::from(start.time)) / time_span;
+        let linear = values[0] + value_span * fraction;
+        (f64::from(point.value) - linear).abs() <= tolerance
+    })
+}
+
+pub fn bone_bezier_time_editable(start: f32, segment: &ScalarSegment) -> bool {
+    segment.spine_bezier.is_some_and(|[first, second]| {
+        motion_bezier_time_is_monotonic(start, first.time, second.time, segment.end.time)
+    })
+}
+
+pub(super) fn scalar_interval_edit(
+    editor: &EditorState,
+    clip: &str,
+    track: &ScalarTrack,
+    index: usize,
+    required: MotionIntervalCapabilities,
+) -> Result<(), Status> {
+    let (start_id, start) = track.keys().nth(index).unwrap();
+    let segment = &track.curve.segments[index];
+    if !matches!(track.channel, Channel::Bone(_) | Channel::Constraint(_)) {
+        return Err(error("READ_ONLY_MOTION_TRACK", &track.id));
+    }
+    if let Some(reason) = motion_interval_locked(editor, clip, &track.id, start_id, &segment.key_id)
+    {
+        return Err(reason);
+    }
+    let capabilities = MotionIntervalCapabilities::scalar(track.channel, start, segment);
+    if capabilities == MotionIntervalCapabilities::ReadOnly {
+        return Err(error("ZERO_DURATION_MOTION_INTERVAL", start_id));
+    }
+    if capabilities < required {
+        if required == MotionIntervalCapabilities::BoneBezier
+            && matches!(track.channel, Channel::Bone(_))
+            && (segment.stepped || segment.interior.is_empty())
+        {
+            return Err(error(
+                "MOTION_BEZIER_CONVERSION_PRECISION",
+                "Rounded Spine samples cannot preserve a straight transition over this interval",
+            ));
+        }
+        return Err(error("UNSUPPORTED_BONE_INTERPOLATION", &track.id));
+    }
+    Ok(())
 }
 
 pub fn motion_interval_locked(
@@ -61,42 +165,45 @@ pub fn motion_intervals(
             continue;
         };
         tracks.insert(track.id(), track);
-        let mut iter = track.keys().peekable();
-        while let Some(key) = iter.next() {
+        let mut iter = track.keys().enumerate().peekable();
+        while let Some((index, key)) = iter.next() {
             if selected.contains(key.id) {
-                ends.insert((track.id(), key.id), iter.peek().map(|k| k.id));
+                ends.insert(
+                    (track.id(), key.id),
+                    iter.peek().map(|(_, k)| (index, k.id)),
+                );
             }
         }
     }
     let mut intervals = Vec::new();
     for key in keys {
         let pair = (key.track_id.as_str(), key.key_id.as_str());
-        let end = ends.get(&pair).copied().flatten();
+        let end = ends.get(&pair).copied().flatten().map(|(_, end)| end);
         let reason = match (tracks.get(pair.0), ends.get(&pair)) {
             (None, _) => Some(error("MISSING_MOTION_TRACK", pair.0)),
             (_, None) => Some(error("MISSING_MOTION_KEY", pair.1)),
             (_, Some(None)) => Some(error("NO_OUTGOING_INTERVAL", pair.1)),
-            (Some(track), Some(Some(end))) => {
+            (Some(track), Some(Some((index, end)))) => {
                 let lock =
                     || motion_interval_locked(doc.editor_state(), clip_id, pair.0, pair.1, end);
                 match track {
                     MotionTrackView::Curve(t) => editable(t).err().or_else(lock),
-                    MotionTrackView::Scalar(t)
-                        if matches!(
-                            t.channel,
-                            zipzi_core::skeleton::Channel::Bone(_)
-                                | zipzi_core::skeleton::Channel::Constraint(_)
-                        ) =>
-                    {
-                        lock().or_else(|| match action {
-                            MotionIntervalAction::Interpolation { kind }
-                                if skeletal_interpolation_supported(t.channel, kind) =>
-                            {
-                                None
+                    MotionTrackView::Scalar(t) => scalar_interval_edit(
+                        doc.editor_state(),
+                        clip_id,
+                        t,
+                        *index,
+                        match action {
+                            MotionIntervalAction::Interpolation { kind } => {
+                                MotionIntervalCapabilities::for_interpolation(kind)
                             }
-                            _ => Some(error("UNSUPPORTED_BONE_INTERPOLATION", pair.0)),
-                        })
-                    }
+                            MotionIntervalAction::EasingPreset { .. }
+                            | MotionIntervalAction::FrameStep { .. } => {
+                                MotionIntervalCapabilities::Curve
+                            }
+                        },
+                    )
+                    .err(),
                     _ => Some(error("READ_ONLY_MOTION_TRACK", pair.0)),
                 }
             }

@@ -22,6 +22,7 @@ struct Inbox {
     latest: Option<Work>,
     closed: bool,
 }
+#[derive(Default)]
 pub struct AnimationWorker {
     shared: Arc<(Mutex<Inbox>, Condvar)>,
     cancellation: Arc<AtomicU64>,
@@ -42,13 +43,9 @@ pub struct ResultFrame {
 }
 impl AnimationWorker {
     pub fn start() -> (Self, async_channel::Receiver<ResultFrame>) {
-        let shared = Arc::new((Mutex::new(Inbox::default()), Condvar::new()));
-        let cancellation = Arc::new(AtomicU64::new(0));
-        let worker = Self {
-            shared: shared.clone(),
-            cancellation: cancellation.clone(),
-            key: None,
-        };
+        let worker = Self::default();
+        let shared = worker.shared.clone();
+        let cancellation = worker.cancellation.clone();
         let (sender, receiver) = async_channel::bounded(1);
         std::thread::Builder::new()
             .name("zipzi-animation".into())
@@ -119,6 +116,13 @@ impl AnimationWorker {
             })
             .expect("start animation worker");
         (worker, receiver)
+    }
+    #[cfg(test)]
+    pub(crate) fn take_pending(&self) -> Option<(AnimationRequest, u64)> {
+        match self.shared.0.lock().unwrap().latest.take()? {
+            Work::Evaluate(request, trace_id) => Some((request, trace_id)),
+            Work::Suspend => None,
+        }
     }
     #[cfg(test)]
     pub(crate) fn send(&mut self, request: AnimationRequest) {
@@ -224,32 +228,33 @@ impl EditorView {
         self.presentation._animation_results = Some(cx.spawn(async move |this, cx| {
             while let Ok(frame) = results.recv().await {
                 if this
-                    .update(cx, |this, cx| {
-                        if !this.editor.accepts_animation(frame.identity) {
-                            frame_trace::emit(frame.trace_id, "animation_rejected_cpu", &[]);
-                            return;
-                        }
-                        match frame.result {
-                            Ok(evaluated) => {
-                                this.presentation.animation_content = Some(evaluated.clone());
-                                this.render_animation(evaluated, frame.trace_id);
-                            }
-                            Err(error) => {
-                                this.editor.fail_animation(
-                                    frame.identity,
-                                    zipzi_editor_core::AnimationFailure::from_error(&error),
-                                );
-                                this.sync_animation_clock(cx);
-                                this.notify_animation(cx);
-                            }
-                        }
-                    })
+                    .update(cx, |this, cx| this.receive_animation_result(frame, cx))
                     .is_err()
                 {
                     break;
                 }
             }
         }));
+    }
+    pub(crate) fn receive_animation_result(&mut self, frame: ResultFrame, cx: &mut Context<Self>) {
+        if !self.editor.accepts_animation(frame.identity) {
+            frame_trace::emit(frame.trace_id, "animation_rejected_cpu", &[]);
+            return;
+        }
+        match frame.result {
+            Ok(evaluated) => {
+                self.presentation.animation_content = Some(evaluated.clone());
+                self.render_animation(evaluated, frame.trace_id);
+            }
+            Err(error) => {
+                self.editor.fail_animation(
+                    frame.identity,
+                    zipzi_editor_core::AnimationFailure::from_error(&error),
+                );
+                self.sync_animation_clock(cx);
+                self.notify_animation(cx);
+            }
+        }
     }
     pub(crate) fn render_animation(&mut self, evaluated: AnimationEvaluated, trace_id: u64) {
         for binding in self
