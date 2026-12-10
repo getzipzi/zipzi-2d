@@ -144,11 +144,48 @@ with zipzi.connect() as runtime:
 ```
 
 Attach an explicit ID from that output with `runtime.sessions.attach(session_id)`.
+`runtime.sessions.list()` returns resident documents in hosting order.
 Multiple windows, absent paths and duplicate names are possible; do not assume
 the first document is the intended one. `runtime.sessions.create()` creates a new
 unsaved document. `session.detach()` releases your attachment and retains the
 document. `session.close()` closes it and checks unsaved changes and other
 attachments. Discarding edits requires `discard_modified=True`.
+
+### Open a project by path in the background
+
+To open a `.zipzi` file headlessly without opening a window or stealing focus,
+use the SDK rather than passing a project path to `zipzi-editor --no-window`:
+
+- Cold start: `zipzi.connect(start=True)` launches `zipzi-editor --no-window`
+  with no project path, so no window is created. Omit `host=` when
+  `ZIPZI_EDITOR_HOST` is set or `Zipzi Editor.app` is installed in
+  `/Applications` or `~/Applications` on macOS; otherwise pass
+  `host=Path('/absolute/path/to/zipzi-editor')`. The launched Editor stays
+  resident in the background after your client disconnects.
+- Running Editor: creating a dedicated `Session` and calling `session.open(path)`
+  loads the project in the Runtime without opening a visible tab or focusing the
+  window. Never call `session.open(path)` on an attached user document unless you
+  intend to replace that document and reset its undo history.
+
+Use the `open_or_attach` recipe to reuse an already open Session (handling
+symlink and case differences), load into a new background Session otherwise, and
+clean up the temporary blank Session if opening fails:
+
+```python
+from pathlib import Path
+import zipzi
+from zipzi.docs.recipes import open_or_attach
+
+path = Path('/absolute/path/project.zipzi')
+with zipzi.connect(start=True) as runtime:
+    session, created = open_or_attach(runtime, path)
+    # Work with session, then detach() if it was already open or close() if you
+    # want to release a background Session you created.
+    if created:
+        session.close()
+    else:
+        session.detach()
+```
 
 ## Query typed values and follow pages
 

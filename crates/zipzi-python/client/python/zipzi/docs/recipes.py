@@ -8,6 +8,7 @@ The CLI creates a new Local document and saves a parameter plus a textured mesh.
 from collections.abc import Mapping
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import struct
 from typing import Any, Literal
@@ -17,6 +18,64 @@ import zipzi
 from zipzi import values as v
 
 CHUNK = 1 << 20
+
+
+def _same_path(left: str, right: Path) -> bool:
+    candidate = Path(left)
+    try:
+        return os.path.samefile(candidate, right)
+    except OSError:
+        return candidate.resolve() == right.resolve()
+
+
+def open_or_attach(
+    runtime: zipzi.Runtime,
+    path: Path,
+    *,
+    timeout: float = 30.0,
+) -> tuple[zipzi.Session, bool]:
+    """Attach an already open Session for path, or open it in a new background Session.
+
+    Returns (session, created). On a running Editor, opening in a new Session
+    loads the project in the background without opening a window or stealing focus.
+    If opening fails (for example, missing file or PROJECT_BUSY), the temporary
+    blank Session is closed automatically so it is never left behind on the host.
+    """
+    if not path.is_absolute():
+        raise ValueError("Project path must be absolute on the host")
+    target = path.resolve()
+
+    def find_existing() -> zipzi.Session | None:
+        for info in runtime.sessions.list():
+            existing = info["path"]
+            if existing is not None and _same_path(existing, target):
+                try:
+                    return runtime.sessions.attach(info["session"])
+                except zipzi.SdkFailure as error:
+                    if error.code == "SESSION_NOT_FOUND":
+                        continue
+                    raise
+        return None
+
+    attached = find_existing()
+    if attached is not None:
+        return attached, False
+
+    session = runtime.sessions.create()
+    try:
+        with session.open(target) as job:
+            job.wait(timeout=timeout)
+        return session, True
+    except BaseException as error:
+        try:
+            session.close(discard_modified=True)
+        except Exception:
+            pass
+        if isinstance(error, zipzi.SdkFailure) and error.code == "PROJECT_BUSY":
+            attached = find_existing()
+            if attached is not None:
+                return attached, False
+        raise
 
 
 def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,

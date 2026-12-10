@@ -1734,6 +1734,75 @@ class Lifecycle(ObservationCases):
             selection = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
             self.assertEqual(session.query(selection).records(v.Mesh)[0].name, 'Triangle')
 
+    def test_open_or_attach_recipe_reuses_paths_cleans_up_failures_and_guides_describe(self):
+        from zipzi.docs import recipes
+
+        self.assertIn('open_or_attach', zipzi.describe('Sessions').documentation)
+        self.assertIn('discard_modified=True', zipzi.describe('Session.open').documentation)
+        with self.factory() as runtime, tempfile.TemporaryDirectory(prefix='zipzi-open-attach-') as directory:
+            root = Path(directory)
+            project = root / 'scene.zipzi'
+            # Create and save a project, then close its session so it is closed on the host.
+            seed = runtime.sessions.create()
+            _, mesh, _ = recipes.create_scene(seed)
+            with seed.save(project) as job:
+                self.assertTrue(job.wait(timeout=10)['published'])
+            seed.close()
+
+            # Keep an unrelated unsaved user session open; open_or_attach must never overwrite it.
+            user_doc = runtime.sessions.create()
+            user_param, _, _ = recipes.create_scene(user_doc)
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id])
+
+            with self.assertRaises(ValueError):
+                recipes.open_or_attach(runtime, Path('relative.zipzi'))
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id])
+
+            # Opening a missing project must not leak a blank resident Session.
+            with self.assertRaises(zipzi.SdkFailure):
+                recipes.open_or_attach(runtime, root / 'missing.zipzi')
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id])
+
+            # First open loads into a new Session while preserving hosting order.
+            opened, created = recipes.open_or_attach(runtime, project)
+            self.assertTrue(created)
+            self.assertNotEqual(opened.id, user_doc.id)
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id, opened.id])
+            selection = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
+            self.assertEqual(opened.query(selection).records(v.Mesh)[0].name, 'Triangle')
+
+            # Make an unsaved edit before re-opening to confirm reattach keeps dirty state.
+            with opened.draft('Unsaved rename') as draft:
+                draft.apply(v.CommandRename(
+                    target=v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),
+                    name='Triangle edited',
+                ))
+            self.assertTrue(opened.info()['dirty'])
+
+            # Re-opening via the same path or an unnormalized / symlink alias reattaches cleanly.
+            unnormalized = root / 'sub' / '..' / 'scene.zipzi'
+            (root / 'sub').mkdir()
+            reattached, created_again = recipes.open_or_attach(runtime, unnormalized)
+            self.assertFalse(created_again)
+            self.assertEqual(reattached.id, opened.id)
+            self.assertTrue(reattached.info()['dirty'])
+            self.assertEqual(reattached.query(selection).records(v.Mesh)[0].name, 'Triangle edited')
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id, opened.id])
+
+            if os.name != 'nt':
+                alias = root / 'alias.zipzi'
+                alias.symlink_to(project)
+                via_link, created_link = recipes.open_or_attach(runtime, alias)
+                self.assertFalse(created_link)
+                self.assertEqual(via_link.id, opened.id)
+                self.assertTrue(via_link.info()['dirty'])
+                self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id, opened.id])
+
+            # User document remains untouched; closing opened releases only opened.
+            self.assertEqual(recipes.list_parameters(user_doc)[0].id, user_param)
+            opened.close(discard_modified=True)
+            self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id])
+
     def test_bulk_image_roundtrip_and_frozen_sampling(self):
         import json
         with self.factory() as runtime:

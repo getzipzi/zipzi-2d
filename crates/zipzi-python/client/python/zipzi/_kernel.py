@@ -283,13 +283,19 @@ class Runtime:
 
 
 class Sessions:
-    """Discover, create or attach documents on this Runtime."""
+    """Discover, create or attach documents on this Runtime.
+
+    To open a .zipzi file by path without disturbing existing documents or
+    stealing Editor focus, check list() and attach() if already open, or
+    create() a fresh Session and call open(path) (closing with
+    discard_modified=True if opening fails). See zipzi.docs.recipes.open_or_attach.
+    """
 
     def __init__(self, runtime: Runtime) -> None:
         self._runtime = runtime
 
     def list(self) -> tuple[r.SessionOverview, ...]:
-        """List resident documents without attaching; choose by session ID and path.
+        """List resident documents in hosting order without attaching; choose by session ID and path.
 
         A path may be None and paths need not uniquely identify a document."""
         return tuple(
@@ -299,7 +305,11 @@ class Sessions:
     def create(
         self, *, document_id: str | None = None, setup: v.ModelSetup | None = None
     ) -> Session:
-        """Create and attach a fresh unsaved document; document_id is its persistent UUID."""
+        """Create and attach a fresh unsaved background document; document_id is its persistent UUID.
+
+        On a running Editor, creating a Session and calling session.open(path)
+        loads in the background without opening a tab or stealing focus. Close
+        the temporary Session with discard_modified=True if opening fails."""
         operation = (
             v.OperationCreateSession(document_id=document_id)
             if setup is None
@@ -508,9 +518,13 @@ class Session:
         )
 
     def open(self, path: Path) -> Job[WireMap]:
-        """Replace content from an absolute host path; return an owned Job.
+        """Replace this Session's content from an absolute host path; return an owned Job.
 
-        Opening advances generation and resets history. Resolve unsaved work first."""
+        Opening advances generation and resets undo history. Do not call open()
+        on another user's attached Session just to load a different file: check
+        runtime.sessions.list() first or create() a dedicated background Session
+        (closing it with discard_modified=True on failure), or use
+        zipzi.docs.recipes.open_or_attach(runtime, path). Resolve unsaved work first."""
         if not path.is_absolute():
             raise ValueError("Project path must be absolute on the host")
         return self.runtime._call(

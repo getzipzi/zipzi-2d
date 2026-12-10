@@ -45,10 +45,12 @@ def connect(*, endpoint: Path | None=None, start: bool=False, host: Path | None=
 Connect to an Editor's private v4 endpoint; use as a context manager.
 
 endpoint selects a host explicitly. Without it, discover the running host.
-start=True allows launching host (an absolute Editor executable path) when
-needed. timeout bounds calls; startup_timeout bounds host startup. sdk_build
-optionally pins a build. Install the matching client/native pair for local().
-Closing this client detaches its documents; edits require a separate save.
+start=True allows launching host (an absolute Editor executable path) with
+--no-window when needed, keeping the background host resident after this
+client closes without creating a window or stealing focus. timeout bounds
+calls; startup_timeout bounds host startup. sdk_build optionally pins a
+build. Install the matching client/native pair for local(). Closing this
+client detaches its documents; edits require a separate save.
 
 Related: [zipzi.Runtime](runtime.md#zipzi-runtime)
 
@@ -209,6 +211,11 @@ class Sessions
 
 Discover, create or attach documents on this Runtime.
 
+To open a .zipzi file by path without disturbing existing documents or
+stealing Editor focus, check list() and attach() if already open, or
+create() a fresh Session and call open(path) (closing with
+discard_modified=True if opening fails). See zipzi.docs.recipes.open_or_attach.
+
 <a id="zipzi-sessions-list"></a>
 
 ### zipzi.Sessions.list
@@ -218,7 +225,7 @@ def list(self) -> tuple[r.SessionOverview, ...]:
     ...
 ```
 
-List resident documents without attaching; choose by session ID and path.
+List resident documents in hosting order without attaching; choose by session ID and path.
 
 A path may be None and paths need not uniquely identify a document.
 
@@ -233,7 +240,11 @@ def create(self, *, document_id: str | None=None, setup: v.ModelSetup | None=Non
     ...
 ```
 
-Create and attach a fresh unsaved document; document_id is its persistent UUID.
+Create and attach a fresh unsaved background document; document_id is its persistent UUID.
+
+On a running Editor, creating a Session and calling session.open(path)
+loads in the background without opening a tab or stealing focus. Close
+the temporary Session with discard_modified=True if opening fails.
 
 Related: [zipzi.Session](runtime.md#zipzi-session), [zipzi.values.ModelSetup](values-scene.md#zipzi-values-modelsetup)
 
@@ -433,9 +444,13 @@ def open(self, path: Path) -> Job[WireMap]:
     ...
 ```
 
-Replace content from an absolute host path; return an owned Job.
+Replace this Session's content from an absolute host path; return an owned Job.
 
-Opening advances generation and resets history. Resolve unsaved work first.
+Opening advances generation and resets undo history. Do not call open()
+on another user's attached Session just to load a different file: check
+runtime.sessions.list() first or create() a dedicated background Session
+(closing it with discard_modified=True on failure), or use
+zipzi.docs.recipes.open_or_attach(runtime, path). Resolve unsaved work first.
 
 Related: [zipzi.Job](runtime.md#zipzi-job)
 

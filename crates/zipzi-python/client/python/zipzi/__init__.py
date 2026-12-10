@@ -54,10 +54,12 @@ def connect(
     """Connect to an Editor's private v4 endpoint; use as a context manager.
 
     endpoint selects a host explicitly. Without it, discover the running host.
-    start=True allows launching host (an absolute Editor executable path) when
-    needed. timeout bounds calls; startup_timeout bounds host startup. sdk_build
-    optionally pins a build. Install the matching client/native pair for local().
-    Closing this client detaches its documents; edits require a separate save.
+    start=True allows launching host (an absolute Editor executable path) with
+    --no-window when needed, keeping the background host resident after this
+    client closes without creating a window or stealing focus. timeout bounds
+    calls; startup_timeout bounds host startup. sdk_build optionally pins a
+    build. Install the matching client/native pair for local(). Closing this
+    client detaches its documents; edits require a separate save.
     """
     from ._endpoint import connect_backend
 
