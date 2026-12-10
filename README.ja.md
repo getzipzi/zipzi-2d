@@ -18,7 +18,7 @@ Zipzi 2D は Live2D Cubism のパラメーターベースのモデリングと S
 - **ネイティブで高性能** — Rust と GPUI で構築。メモリ使用量を抑えながら、複雑なモデルや高密度のメッシュも快適に編集できます。
 - **AI エージェントに対応** — ゼロからの制作、AI との共同モデリング、既存モデルの読み込みと調整ができます。
 
-https://github.com/user-attachments/assets/de1f7895-540a-4ee9-90aa-56291931b384
+https://github.com/user-attachments/assets/79499c53-b226-409c-a18b-386d5fb619ec
 
 ## あなたのエディターと AI エージェントで、ひとつのモデルを。
 
