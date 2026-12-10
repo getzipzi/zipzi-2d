@@ -354,7 +354,8 @@ pub struct ObservationView {
     pub width: u32,
     /// Output height in pixels, positive and subject to host/device limits (host default 4096).
     pub height: u32,
-    /// Nonempty finite [min_x,min_y,max_x,max_y] in Y-up model coordinates.
+    /// Bounds in the order `(min_x, min_y, max_x, max_y)` in Y-up model coordinates.
+    /// Both corners must be finite, and each max must exceed the corresponding min.
     pub roi: [f32; 4],
     /// Nonnegative padding around the ROI in model units; aspect ratio is preserved.
     #[serde(default)]

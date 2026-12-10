@@ -48,7 +48,7 @@ results in the editor.
 
 Ask your agent: **“Look at every mesh and give it a meaningful name.”**
 
-Install the [Python client](crates/zipzi-python/README.md#installation)
+Install the [Python client](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)
 (CPython 3.14), start a compatible Editor with GPU observation support, and open
 one model. An image-capable coding agent can run the following two steps.
 
@@ -62,7 +62,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import zipzi
-from zipzi import inspection, observation, spatial
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
 
 output = Path("mesh-review-" + uuid4().hex[:8]).resolve()
 output.mkdir()
@@ -71,55 +72,63 @@ with zipzi.connect() as runtime:
     sessions = runtime.sessions.list()
     if len(sessions) != 1:
         raise RuntimeError("Open exactly one model for this example.")
-    session = runtime.sessions.attach(sessions[0].id)
+    session = runtime.sessions.attach(sessions[0]["session"])
 
-    # Follow every page: a single list() call may not contain all meshes.
-    meshes, cursor, source = [], None, None
+    # Follow every page at one frozen source: a single query may not return all meshes.
+    version = session.version
+    source = v.QuerySourcePublished(value=version)
+    meshes, offset = [], 0
     while True:
-        page = session.meshes.list(cursor=cursor)
-        if source is None:
-            source = page.source
-        if page.source != source:
-            raise RuntimeError("Model changed; restart the inspection.")
-        meshes.extend(page.items)
-        cursor = page.next_cursor
-        if cursor is None:
+        page = session.query(
+            v.QueryCollection(kind=v.ObjectKind.MESH, offset=offset, limit=32),
+            source=source,
+        )
+        meshes.extend(page.records(v.Mesh))
+        offset = page.value["next_offset"]
+        if offset is None:
             break
 
+    pose = v.SampleInputParameters(values=({},))
     rows = []
     for index, mesh in enumerate(meshes):
         # Use this mesh's bounds to frame it, including hidden geometry.
         # {} evaluates default parameter values, not the editor's current pose.
-        query = spatial.Bounds(
-            targets=(spatial.MeshTarget(value=mesh.id),), include_hidden=True,
+        query = v.SpatialQueryBounds(
+            targets=(v.ObjectTargetMesh(value=mesh.id),), include_hidden=True,
         )
-        bounds = session.modeling.spatial(
-            ({},), (query,), expected=source,
-        ).wait().value.frames[0].results[0].value.model_bounds
+        with session.samples(
+            v.SampleRequest(input=pose, queries=(query,)), source=source,
+        ) as job:
+            job.wait()
+            with job.blob() as blob:
+                bounds = json.loads(read_all(blob))["frames"][0]["spatial"][0]["value"]["model_bounds"]
         row = dict(id=mesh.id, old_name=mesh.name, new_name=mesh.name, image=None)
         if bounds is not None:
             x0, y0, x1, y1 = bounds
             margin = max(x1 - x0, y1 - y0, 1.0) * 0.15
-            view = observation.View(
+            view = v.ObservationView(
                 width=768, height=768,
                 roi=(x0 - margin, y0 - margin, x1 + margin, y1 + margin),
-                topology=observation.Overlay(
-                    targets=(observation.MeshTarget(value=mesh.id),),
+                topology=v.TopologyOverlay(
+                    targets=(v.ObjectTargetMesh(value=mesh.id),),
                     wireframe=True, include_hidden=True,
                 ),
             )
             # Freeze all observations to the inventory's source. If the model
             # changes, the SDK refuses stale reads; rerun instead of mixing them.
-            images = session.modeling.observe(({},), view, expected=source).wait()
-            report = inspection.save(images, output / f"mesh-{index:04d}")
-            row["image"] = str(report.images[0])
+            with session.observe(pose, view, source=source) as job:
+                job.wait()
+                with job.blob() as blob:
+                    (_, png), = observation_packets(read_all(blob))
+            image_path = output / f"mesh-{index:04d}.png"
+            image_path.write_bytes(png)
+            row["image"] = str(image_path)
         rows.append(row)
 
-    # SessionId is a typed handle: store its fields for the second script.
     worksheet = output / "names.json"
     worksheet.write_text(json.dumps(
-        dict(session_id=dict(runtime=session.id.runtime, serial=session.id.serial),
-             meshes=rows), indent=2, ensure_ascii=False,
+        dict(session_id=session.id, version=version.to_wire(), meshes=rows),
+        indent=2, ensure_ascii=False,
     ), encoding="utf-8")
     print(worksheet)
 ```
@@ -142,6 +151,7 @@ import sys
 from pathlib import Path
 
 import zipzi
+from zipzi import values as v
 
 review = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 rows = review["meshes"]
@@ -152,25 +162,27 @@ if any(not isinstance(row["new_name"], str) or not row["new_name"].strip()
     raise ValueError("Every mesh needs a nonempty name.")
 
 with zipzi.connect() as runtime:
-    # Rebuild the typed handle; a restarted Editor requires a new inspection.
-    session = runtime.sessions.attach(zipzi.SessionId(**review["session_id"]))
-    # All renames commit together as one undo step. A missing mesh or changed
-    # original name aborts the edit instead of leaving a partly renamed model.
-    with session.edit("AI: semantic mesh names") as edit:
-        for row in rows:
-            current = edit.meshes.get(row["id"]).value
-            if current.name != row["old_name"]:
-                raise RuntimeError("Mesh changed; inspect the model again.")
-            if row["new_name"] != row["old_name"]:
-                edit.meshes.rename(
-                    row["id"], row["new_name"], expected_name=row["old_name"],
-                )
+    session = runtime.sessions.attach(review["session_id"])
+    expected = v.Version.from_wire(review["version"])
+    commands = [
+        v.CommandRename(
+            target=v.ObjectAddress(kind=v.ObjectKind.MESH, id=row["id"]),
+            name=row["new_name"],
+        )
+        for row in rows
+        if row["new_name"] != row["old_name"]
+    ]
+    # All renames commit together as one undo step. Passing expected= rejects
+    # the Draft if the model changed since inspection.
+    with session.draft("AI: semantic mesh names", expected=expected) as draft:
+        for start in range(0, len(commands), 64):
+            draft.apply(*commands[start : start + 64])
     print("Review the names in the editor. Undo to revert, or save to keep them.")
 ```
 
-No project save happens automatically. The name check detects renamed or removed
-meshes, not every possible geometry or texture change; repeat the inspection if
-the model has changed. For more workflows, see the
+No project save happens automatically. Passing the inspected `version` as
+`expected=` rejects the Draft with `STALE_SOURCE` if the model changed after
+inspection; rerun from step 1 if needed. For more workflows, see the
 [capability guide](crates/zipzi-python/CAPABILITIES.md).
 
 ## Built for hands-on creation, too
@@ -190,7 +202,7 @@ for modeling, animation authoring, previews and inspection.
   [GitHub Releases](https://github.com/getzipzi/zipzi-2d/releases). Check the
   release notes for the available platform builds and requirements.
 - **Automate with Python:** Follow the
-  [installation and connection guide](crates/zipzi-python/README.md).
+  [installation and connection guide](crates/zipzi-python/client/python/zipzi/docs/getting-started.md).
   The SDK currently requires CPython 3.14.
 - **Build your own tools:** Explore the [Rust SDK](crates/zipzi-sdk/README.md)
   for programmatic authoring.

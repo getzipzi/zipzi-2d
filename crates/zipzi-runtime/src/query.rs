@@ -138,6 +138,52 @@ impl Record for SlotMember {
     }
 }
 
+#[derive(Serialize)]
+struct MeshSummary<'a> {
+    id: &'a str,
+    name: &'a str,
+    part_id: &'a str,
+    texture_asset_id: &'a zipzi_contract::scene_reference::SceneReference,
+    draw_order: Option<f32>,
+    enabled: bool,
+    base_bounds: Option<[f32; 4]>,
+}
+
+impl<'a> From<&'a Mesh> for MeshSummary<'a> {
+    fn from(mesh: &'a Mesh) -> Self {
+        let base_bounds = mesh.base_positions.split_first().map(|(first, rest)| {
+            rest.iter()
+                .fold([first.x, first.y, first.x, first.y], |bounds, p| {
+                    [
+                        bounds[0].min(p.x),
+                        bounds[1].min(p.y),
+                        bounds[2].max(p.x),
+                        bounds[3].max(p.y),
+                    ]
+                })
+        });
+        Self {
+            id: &mesh.id,
+            name: &mesh.name,
+            part_id: &mesh.part_id,
+            texture_asset_id: &mesh.texture_asset_id,
+            draw_order: mesh.draw_order,
+            enabled: mesh.enabled,
+            base_bounds,
+        }
+    }
+}
+
+impl Record for MeshSummary<'_> {
+    fn id(&self) -> &str {
+        self.id
+    }
+
+    fn value(&self, remaining: &mut usize) -> Result<Value, Status> {
+        bounded(self, remaining)
+    }
+}
+
 fn records(
     s: &DocumentState,
     kind: ObjectKind,
@@ -379,9 +425,9 @@ fn object_record<'a>(s: &'a DocumentState, address: &ObjectAddress) -> Option<Qu
     record.map(QueryRecord::Stored)
 }
 
-fn record_page<'a>(
+fn record_page(
     // The caller has positioned this iterator at offset in the selected order.
-    records: impl Iterator<Item = QueryRecord<'a>>,
+    records: impl Iterator<Item = impl Record>,
     kind: ObjectKind,
     offset: usize,
     limit: usize,
@@ -411,6 +457,18 @@ pub(crate) fn read(
     let s = snapshot.snapshot.document();
     let mut remaining = max_bytes;
     let value = match query {
+        Query::MeshSummaries { offset, limit } => record_page(
+            s.mesh_order()
+                .get(offset..)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|id| s.mesh(id))
+                .map(MeshSummary::from),
+            ObjectKind::Mesh,
+            offset,
+            limit,
+            &mut remaining,
+        )?,
         Query::CollectionCapabilities { target } => {
             bounded(&s.collection_capabilities(&target)?, &mut remaining)?
         }

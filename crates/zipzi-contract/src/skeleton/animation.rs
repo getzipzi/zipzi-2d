@@ -530,6 +530,7 @@ pub fn spine_bezier_samples(
         }
     })
 }
+/// Animatable bone-local channel on a skeletal scalar track.
 #[derive(
     Serialize,
     Deserialize,
@@ -545,12 +546,19 @@ pub fn spine_bezier_samples(
     zipzi_api_derive::BinaryWire,
 )]
 pub enum BoneChannel {
+    /// Additive bone-local X translation offset in model units (neutral 0.0).
     X,
+    /// Additive bone-local Y translation offset in model units (neutral 0.0).
     Y,
+    /// Additive bone-local rotation offset in degrees (neutral 0.0).
     Rotation,
+    /// Bone-local X scale multiplier (neutral 1.0).
     ScaleX,
+    /// Bone-local Y scale multiplier (neutral 1.0).
     ScaleY,
+    /// Additive bone-local X shear offset in degrees (neutral 0.0).
     ShearX,
+    /// Additive bone-local Y shear offset in degrees (neutral 0.0).
     ShearY,
 }
 

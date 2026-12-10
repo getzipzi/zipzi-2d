@@ -92,6 +92,13 @@ implicitly commits through the ordinary gesture lifecycle.
 
 The Editor and both Python backends call this SDK implementation. The original SDK alpha-mesh API remains available.
 
+For fog and soft artwork, `MeshSettings::soft_alpha()` starts with an alpha
+threshold of 2, a wrap of 20, and an outer margin of 6 mesh units. The Editor
+offers Soft edges on the Edge toolbar, and Python accepts
+`generate_mesh(..., preset="soft_alpha")`. The validator checks normalized
+UVs after conversion to output precision. The generator can weld
+indistinguishable points and verifies the resulting topology before returning it.
+
 ## Validation
 
 From the repository root:

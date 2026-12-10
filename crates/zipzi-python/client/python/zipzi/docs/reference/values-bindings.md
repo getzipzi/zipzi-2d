@@ -37,6 +37,8 @@ Import from `zipzi.values.bindings` or `zipzi.values`; both expose the same clas
 - [zipzi.values.MeshBindingCreateSpec](values-bindings.md#zipzi-values-meshbindingcreatespec)
 - [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
 - [zipzi.values.MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind)
+- [zipzi.values.MeshBindingEditBindChain](values-bindings.md#zipzi-values-meshbindingeditbindchain)
+- [zipzi.values.MeshBindingEditTransferWeights](values-bindings.md#zipzi-values-meshbindingedittransferweights)
 - [zipzi.values.MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto)
 - [zipzi.values.MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
 - [zipzi.values.MeshConstraint](values-bindings.md#zipzi-values-meshconstraint)
@@ -511,7 +513,7 @@ class MeshBindingEdit(Value)
 Mesh-wide Bind and Update use the supplied modeling pose, before Glue.
 Auto solves over the entire mesh and writes only the requested stable IDs.
 
-Variants: [MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind), [MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto), [MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
+Variants: [MeshBindingEditBind](values-bindings.md#zipzi-values-meshbindingeditbind), [MeshBindingEditBindChain](values-bindings.md#zipzi-values-meshbindingeditbindchain), [MeshBindingEditTransferWeights](values-bindings.md#zipzi-values-meshbindingedittransferweights), [MeshBindingEditAuto](values-bindings.md#zipzi-values-meshbindingeditauto), [MeshBindingEditUpdate](values-bindings.md#zipzi-values-meshbindingeditupdate)
 
 <a id="zipzi-values-meshbindingeditbind"></a>
 
@@ -526,6 +528,41 @@ Bind variant of MeshBindingEdit.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `bones` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingeditbindchain"></a>
+
+## zipzi.values.MeshBindingEditBindChain
+
+```python
+class MeshBindingEditBindChain(MeshBindingEdit)
+```
+
+Generate Gaussian weights along a parent-to-child bone chain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bones` | `tuple[str, ...]` | Required |  |
+| `sigma` | `float` | Required | Standard deviation in model units. |
+| `root_anchor_radius` | `float` | `0.0` | Optional distance from the first joint over which to anchor the root. |
+
+Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
+
+<a id="zipzi-values-meshbindingedittransferweights"></a>
+
+## zipzi.values.MeshBindingEditTransferWeights
+
+```python
+class MeshBindingEditTransferWeights(MeshBindingEdit)
+```
+
+Interpolate source weights in the shared modeling pose.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source_mesh` | `str` | Required |  |
+| `vertices` | `tuple[int, ...] \| None` | `null` (`None`) | Target vertex IDs. Omit to transfer all overlapping vertices. |
 
 Related: [zipzi.values.MeshBindingEdit](values-bindings.md#zipzi-values-meshbindingedit)
 

@@ -191,7 +191,9 @@ impl PropertiesPanel {
                 return div().into_any_element();
             };
             let [r, g, b, a] = if is_animation {
-                view.editor.motion_slot_color(&slot.id).unwrap_or(slot.color)
+                view.editor
+                    .motion_slot_color(&slot.id)
+                    .unwrap_or(slot.color)
             } else {
                 slot.color
             };
@@ -475,6 +477,7 @@ impl PropertiesPanel {
                             slot: slot.clone(),
                             placeholder: placeholder.clone(),
                             target,
+                            enable_mesh: false,
                         };
                         apply(
                             &owner,
@@ -496,6 +499,7 @@ impl PropertiesPanel {
             slot: slot.clone(),
             placeholder: placeholder.clone(),
             target: None,
+            enable_mesh: false,
         };
         let state = state.read(cx).0.clone();
         if state.read(cx).selected_value() != Some(&current) {

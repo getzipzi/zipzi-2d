@@ -280,7 +280,8 @@ class ObservationView(Value):
     texture_policy: Explicit texture policy; Original preserves source pixels and dimensions.
     width: Output width in pixels, positive and subject to host/device limits (host default 4096).
     height: Output height in pixels, positive and subject to host/device limits (host default 4096).
-    roi: Nonempty finite [min_x,min_y,max_x,max_y] in Y-up model coordinates.
+    roi: Bounds in the order `(min_x, min_y, max_x, max_y)` in Y-up model coordinates.
+    Both corners must be finite, and each max must exceed the corresponding min.
     padding_model: Nonnegative padding around the ROI in model units; aspect ratio is preserved.
     topology: Optional topology overlay in the same frozen Source and ROI mapping. It ignores
     masks and occlusion; None preserves the ordinary GPU image.
@@ -310,19 +311,22 @@ class ParameterActivation(Value):
     value: float
 
 class RenderCodec(StrEnum):
-    """RenderCodec choices.
+    """Video codec for MP4 movie rendering.
     """
     H264 = 'h264'
     HEVC = 'hevc'
 
 class RenderFraming(Value):
-    """RenderFraming variants; inspect subclasses for constructors.
+    """Model-space camera framing for the rendered output.
     """
     _type = 'RenderFraming'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderFramingFixedRoi(RenderFraming):
-    """Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.
+    """Model-space `[min_x, min_y, max_x, max_y]` with Y increasing upwards. The Editor can pass a captured canvas view.
+
+    Fields:
+    rect: Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`.
     """
     _variant = 'fixed_roi'
     rect: tuple[float, ...]
@@ -330,6 +334,9 @@ class RenderFramingFixedRoi(RenderFraming):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderFramingCropRoi(RenderFraming):
     """Crop the model-space rect around its center to fill the output aspect ratio.
+
+    Fields:
+    rect: Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`.
     """
     _variant = 'crop_roi'
     rect: tuple[float, ...]
@@ -337,13 +344,21 @@ class RenderFramingCropRoi(RenderFraming):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderFramingAutoFit(RenderFraming):
     """Fit a single camera to the union of the selected poses' drawable bounds.
+
+    Fields:
+    padding_model: Nonnegative model-space margin added around all four sides of the union bounds.
     """
     _variant = 'auto_fit'
     padding_model: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderIssue(Value):
-    """RenderIssue contract value.
+    """Blocking or advisory diagnostic reported by `Session.plan_render`.
+
+    Fields:
+    code: Stable diagnostic code (for example `ENCODER_ALIGNMENT`, `INEXACT_LOOP`, `FRAME_ROUNDING`).
+    message: Human-readable explanation and suggested adjustment.
+    blocking: True when this issue prevents rendering with the selected settings.
     """
     _type = 'RenderIssue'
     code: str
@@ -352,7 +367,14 @@ class RenderIssue(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderMovieConfig(Value):
-    """RenderMovieConfig contract value.
+    """Concrete encoder parameters selected for a supported MP4 render plan.
+
+    Fields:
+    codec: Selected video codec.
+    profile: Codec profile label (for example `high` for H.264 or `main` for HEVC).
+    pixel_format: Encoded pixel format (for example `yuv420p`).
+    color: Color primaries, transfer and range identifier (for example `bt709_srgb_limited`).
+    bitrate: Effective target bitrate in bits per second, when known.
     """
     _type = 'RenderMovieConfig'
     codec: RenderCodec
@@ -362,13 +384,16 @@ class RenderMovieConfig(Value):
     bitrate: int | None = None
 
 class RenderOutput(Value):
-    """RenderOutput variants; inspect subclasses for constructors.
+    """Target delivery format for animation rendering.
     """
     _type = 'RenderOutput'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderOutputFrames(RenderOutput):
     """A directory of straight RGBA8 PNGs. Omit the sRGB background for transparency.
+
+    Fields:
+    background: Optional opaque sRGB background `[r, g, b]` in 0–255; omit for transparent alpha.
     """
     _variant = 'frames'
     background: tuple[int, ...] | None = None
@@ -376,6 +401,12 @@ class RenderOutputFrames(RenderOutput):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderOutputMovie(RenderOutput):
     """An opaque SDR BT.709 MP4 with one constant-rate video track.
+
+    Fields:
+    codec: Video codec to encode with.
+    quality: Quality preset used when `bitrate` is omitted.
+    background: Opaque sRGB background `[r, g, b]` in 0–255 composited behind the artwork.
+    bitrate: Optional positive target bitrate in bits per second; derived from resolution, fps and quality when omitted.
     """
     _variant = 'movie'
     codec: RenderCodec
@@ -384,7 +415,7 @@ class RenderOutputMovie(RenderOutput):
     bitrate: int | None = None
 
 class RenderPhase(StrEnum):
-    """RenderPhase choices.
+    """Execution phase reported by `Job.render_progress`.
     """
     PLANNING = 'planning'
     PREPARING = 'preparing'
@@ -394,7 +425,23 @@ class RenderPhase(StrEnum):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderPlan(Value):
-    """RenderPlan contract value.
+    """Host admission plan, estimates and diagnostics for a frozen render request.
+
+    Fields:
+    version: Render export schema version.
+    source: Exact frozen document source captured by the plan.
+    content: Resident content identity captured by the plan.
+    scene: Requested clip or playback scene.
+    output: Requested PNG sequence or MP4 output configuration.
+    time: Resolved output frame rate, frame count and duration.
+    view: Resolved output size and camera ROI when preparation succeeded.
+    textures: Planned render texture dimensions and memory budget report, if admitted.
+    estimated_workspace_bytes: Estimated peak working memory required on the host, in bytes.
+    estimated_output_bytes: Estimated output file or sequence size on disk, in bytes.
+    supported: True when no blocking issue prevents running this render on the host.
+    movie: Resolved movie encoder configuration for a supported MP4 plan.
+    alternatives: Fallback outputs suggested by the host (for example PNG frames for a movie request).
+    issues: Blocking and advisory issues found during planning.
     """
     _type = 'RenderPlan'
     version: int
@@ -413,13 +460,17 @@ class RenderPlan(Value):
     issues: tuple[RenderIssue, ...]
 
 class RenderPreviewView(Value):
-    """RenderPreviewView variants; inspect subclasses for constructors.
+    """Preview image scaling or crop region for `Session.preview_render`.
     """
     _type = 'RenderPreviewView'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderPreviewViewFit(RenderPreviewView):
     """Fit into the requested preview size while preserving the planned composition.
+
+    Fields:
+    width: Positive maximum preview width in pixels.
+    height: Positive maximum preview height in pixels.
     """
     _variant = 'fit'
     width: int
@@ -428,13 +479,22 @@ class RenderPreviewViewFit(RenderPreviewView):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderPreviewViewOriginal(RenderPreviewView):
     """A rectangle in the full render's pixel coordinates at 100% scale.
+
+    Fields:
+    region: Top-left pixel rectangle `[x0, y0, x1, y1]` inside the planned frame (`x0 < x1`, `y0 < y1`).
     """
     _variant = 'original'
     region: tuple[int, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderProgress(Value):
-    """RenderProgress contract value.
+    """Live frame counts and phase for an in-flight render job.
+
+    Fields:
+    phase: Current execution phase of the render job.
+    rendered: Number of frames rasterized so far.
+    encoded: Number of frames written or encoded so far.
+    total: Total planned frames for this render.
     """
     _type = 'RenderProgress'
     phase: RenderPhase
@@ -443,26 +503,33 @@ class RenderProgress(Value):
     total: int
 
 class RenderQuality(StrEnum):
-    """RenderQuality choices.
+    """Encoder quality tier used to select the default target bitrate.
     """
     STANDARD = 'standard'
     HIGH = 'high'
 
 class RenderRange(Value):
-    """RenderRange variants; inspect subclasses for constructors.
+    """Time span of the source scene to render.
     """
     _type = 'RenderRange'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderRangeFullClip(RenderRange):
-    """A one-shot clip includes its last pose. A looping clip uses its native hold tail.
+    """A one-shot clip includes its last pose. Looping clips use the native hold tail unless exact_loop is enabled.
+
+    Fields:
+    cycles: Positive loop cycle count; one-shot clips require 1.
     """
     _variant = 'full_clip'
     cycles: int
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderRangeSeconds(RenderRange):
-    """Half-open source time interval.
+    """Half-open source time interval `[start, end)` in seconds.
+
+    Fields:
+    start: Inclusive start time in seconds (finite and nonnegative).
+    end: Exclusive end time in seconds (`end > start`).
     """
     _variant = 'seconds'
     start: float
@@ -470,7 +537,11 @@ class RenderRangeSeconds(RenderRange):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderRangeAuthorFrames(RenderRange):
-    """Half-open interval on the clip's authored frame grid.
+    """Half-open interval `[start, end)` on the clip's authored frame grid.
+
+    Fields:
+    start: Inclusive zero-based start frame on the clip's authored FPS grid.
+    end: Exclusive end frame (`end > start`).
     """
     _variant = 'author_frames'
     start: int
@@ -479,6 +550,10 @@ class RenderRangeAuthorFrames(RenderRange):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderRate(Value):
     """Rational output frames per second. The host reduces it before planning.
+
+    Fields:
+    num: Positive numerator of the frame rate.
+    den: Positive denominator of the frame rate.
     """
     _type = 'RenderRate'
     num: int
@@ -486,7 +561,16 @@ class RenderRate(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderReceipt(Value):
-    """RenderReceipt contract value.
+    """Publication receipt returned by `Session.render_frames` and `Session.render_movie`.
+
+    Fields:
+    plan: Executed plan, including captured source, schedule and any advisory issues.
+    destination: Absolute destination path published on the host filesystem.
+    backend: GPU rendering backend name used on the host.
+    textures: Actual texture report captured for the rendered frames.
+    published: True when the staged output replaced or created the destination.
+    durable: True when directory/file sync completed without durability warnings.
+    warnings: Non-fatal post-publication warnings (for example filesystem sync notices).
     """
     _type = 'RenderReceipt'
     plan: RenderPlan
@@ -498,13 +582,16 @@ class RenderReceipt(Value):
     warnings: tuple[str, ...]
 
 class RenderScene(Value):
-    """RenderScene variants; inspect subclasses for constructors.
+    """Source scene evaluated for planning, preview or final animation rendering.
     """
     _type = 'RenderScene'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderSceneClip(RenderScene):
     """Direct sampling on the editing baseline, without activation fades or physics.
+
+    Fields:
+    clip: Stable ID of the motion clip to sample.
     """
     _variant = 'clip'
     clip: str
@@ -512,6 +599,13 @@ class RenderSceneClip(RenderScene):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderScenePlayback(RenderScene):
     """Combined playback replayed on the canonical 60 Hz simulation grid.
+
+    Fields:
+    motions: Motion clip ID and activation time in seconds; the second value is not a weight.
+    expressions: Expression ID and activation time in seconds on the preview timeline.
+    inputs: Scheduled parameter value overrides applied during playback.
+    physics: Enable real-time physics evaluation during playback.
+    stabilized_start: Stabilize physics before frame zero when physics is enabled.
     """
     _variant = 'playback'
     motions: tuple[tuple[str, float], ...] = field(default_factory=lambda: _default(RenderScenePlayback, 'motions'))
@@ -522,7 +616,16 @@ class RenderScenePlayback(RenderScene):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderSettings(Value):
-    """RenderSettings contract value.
+    """Output schedule, resolution, camera framing and texture policy for rendering.
+
+    Fields:
+    fps: Target output frame rate.
+    range: Source time or authored frame range to render.
+    size: Output pixel dimensions or model-space pixel density.
+    framing: Camera framing in Y-up model coordinates.
+    textures: Texture resolution and budget policy used when preparing render textures.
+    exact_loop: Use the half-open authored duration without its native hold tail, and require
+    an exact whole-frame period. Applies to `RenderRange::FullClip` on a looping clip.
     """
     _type = 'RenderSettings'
     fps: RenderRate
@@ -533,13 +636,17 @@ class RenderSettings(Value):
     exact_loop: bool = field(default_factory=lambda: _default(RenderSettings, 'exact_loop'))
 
 class RenderSize(Value):
-    """RenderSize variants; inspect subclasses for constructors.
+    """Output pixel sizing mode for a render job.
     """
     _type = 'RenderSize'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderSizePixels(RenderSize):
-    """Pixels variant of RenderSize.
+    """Explicit pixel dimensions. 4:2:0 movie outputs require even width and height.
+
+    Fields:
+    width: Positive output width in pixels.
+    height: Positive output height in pixels.
     """
     _variant = 'pixels'
     width: int
@@ -547,14 +654,24 @@ class RenderSizePixels(RenderSize):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderSizeDensity(RenderSize):
-    """Density variant of RenderSize.
+    """Compute pixel dimensions from the framed model-space extent and scale.
+
+    Fields:
+    pixels_per_unit: Positive finite pixels per model unit; movie outputs round up to even dimensions.
     """
     _variant = 'density'
     pixels_per_unit: float
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderTime(Value):
-    """RenderTime contract value.
+    """Resolved output frame schedule computed during render planning.
+
+    Fields:
+    fps: Reduced rational output frame rate.
+    start_seconds: Start timestamp sampled in the source scene, in seconds.
+    source_end_seconds: End timestamp covered in the source scene, in seconds.
+    frame_count: Total number of output frames to render.
+    display_seconds: Total playback duration of the output frames, in seconds.
     """
     _type = 'RenderTime'
     fps: RenderRate
@@ -565,7 +682,13 @@ class RenderTime(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RenderView(Value):
-    """RenderView contract value.
+    """Resolved pixel dimensions and visible Y-up model-space ROI for a render plan.
+
+    Fields:
+    width: Final rendered width in pixels.
+    height: Final rendered height in pixels.
+    roi: Visible Y-up model-space bounds `[min_x, min_y, max_x, max_y]`.
+    pixels_per_unit: Final scale in pixels per model unit.
     """
     _type = 'RenderView'
     width: int

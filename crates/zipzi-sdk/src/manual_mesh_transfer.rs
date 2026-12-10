@@ -52,22 +52,31 @@ fn barycentric(p: [f64; 2], [a, b, c]: [[f64; 2]; 3]) -> Option<[f64; 3]> {
     ];
     w.iter().all(|w| w.is_finite()).then_some(w)
 }
+
+fn closest_edge(p: [f64; 2], corners: [[f64; 2]; 3]) -> (f64, [f64; 3]) {
+    let mut closest = (f64::INFINITY, [0.; 3]);
+    for i in 0..3 {
+        let j = (i + 1) % 3;
+        let [a, b] = [corners[i], corners[j]];
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]))
+            .clamp(0., 1.);
+        let distance = (p[0] - a[0] - t * d[0]).powi(2) + (p[1] - a[1] - t * d[1]).powi(2);
+        if distance < closest.0 {
+            let mut weights = [0.; 3];
+            weights[i] = 1. - t;
+            weights[j] = t;
+            closest = (distance, weights);
+        }
+    }
+    closest
+}
 impl PointDistance for UvTriangle {
     fn distance_2(&self, p: &[f64; 2]) -> f64 {
         if barycentric(*p, self.uv).is_some_and(|w| w.iter().all(|w| *w >= 0.)) {
             return 0.;
         }
-        (0..3)
-            .map(|i| {
-                let a = self.uv[i];
-                let b = self.uv[(i + 1) % 3];
-                let d = [b[0] - a[0], b[1] - a[1]];
-                let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1])
-                    / (d[0] * d[0] + d[1] * d[1]))
-                    .clamp(0., 1.);
-                (p[0] - a[0] - t * d[0]).powi(2) + (p[1] - a[1] - t * d[1]).powi(2)
-            })
-            .fold(f64::INFINITY, f64::min)
+        closest_edge(*p, self.uv).0
     }
 }
 
@@ -121,15 +130,22 @@ pub(crate) struct UvSampler {
 }
 impl UvSampler {
     pub(crate) fn new(g: &MeshGeometry) -> Self {
-        let slots: HashMap<_, _> = g
-            .vertex_ids
+        Self::from_channels(&g.vertex_ids, &g.uvs, &g.triangles)
+    }
+
+    pub(crate) fn from_channels(
+        vertex_ids: &[VertexId],
+        points: &[Vec2],
+        triangles: &[[VertexId; 3]],
+    ) -> Self {
+        let slots: HashMap<_, _> = vertex_ids
             .iter()
             .enumerate()
             .map(|(i, &id)| (id, i))
             .collect();
         Self {
             tree: RTree::bulk_load(
-                g.triangles
+                triangles
                     .iter()
                     .map(|t| {
                         let mut ids = *t;
@@ -138,14 +154,14 @@ impl UvSampler {
                         UvTriangle {
                             ids,
                             slots,
-                            uv: slots.map(|i| [f64::from(g.uvs[i].x), f64::from(g.uvs[i].y)]),
+                            uv: slots.map(|i| [f64::from(points[i].x), f64::from(points[i].y)]),
                         }
                     })
                     .collect(),
             ),
         }
     }
-    fn weights(&self, uv: Vec2) -> Option<([VertexId; 3], Vec<(usize, f64)>)> {
+    pub(crate) fn weights(&self, uv: Vec2) -> Option<([VertexId; 3], Vec<(usize, f64)>)> {
         let p = [f64::from(uv.x), f64::from(uv.y)];
         let cross = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
             (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -477,9 +493,10 @@ impl<'a> ManualMeshSource<'a> {
         geometry: MeshGeometry,
         limits: ConversionLimits,
         control: &ConversionControl,
+        extend_outline: bool,
     ) -> Result<MeshTransfer, Status> {
         image_domain(&geometry, &self.source.mesh.id)?;
-        self.build_geometry(geometry, limits, control)
+        self.build_geometry(geometry, limits, control, extend_outline)
     }
     /// Explicit texture-padding path: sample in the previous image coordinates,
     /// then validate the final normalized UVs before returning a complete plan.
@@ -494,7 +511,7 @@ impl<'a> ManualMeshSource<'a> {
         final_geometry.uvs = texture_uvs;
         validate_transfer_surface(&final_geometry)?;
         image_domain(&final_geometry, &self.source.mesh.id)?;
-        let mut plan = self.build_geometry(geometry, limits, control)?;
+        let mut plan = self.build_geometry(geometry, limits, control, false)?;
         plan.mesh.uvs = final_geometry.uvs;
         Ok(plan)
     }
@@ -503,10 +520,11 @@ impl<'a> ManualMeshSource<'a> {
         geometry: MeshGeometry,
         limits: ConversionLimits,
         control: &ConversionControl,
+        extend_outline: bool,
     ) -> Result<MeshTransfer, Status> {
         control.check().map_err(status)?;
         validate_transfer_surface(&geometry)?;
-        self.build_replacement(geometry, limits, control, false)
+        self.build_replacement(geometry, limits, control, extend_outline)
     }
     fn build_replacement(
         &self,
@@ -670,18 +688,45 @@ impl<'a> ManualMeshSource<'a> {
             .map(|&v| (v, kept.contains(&v).then_some(v)))
             .collect();
         let mut seeds = HashMap::new();
+        let mut skin_extension = HashMap::new();
         if source.skeletal {
-            for ((&vertex, &uv), origin) in geometry
+            for (i, ((&vertex, &uv), origin)) in geometry
                 .vertex_ids
                 .iter()
                 .zip(&geometry.uvs)
                 .zip(&provenance)
+                .enumerate()
             {
                 let (VertexProvenance::Sampled { weights, .. }
                 | VertexProvenance::Extrapolated { weights, .. }) = origin
                 else {
                     continue;
                 };
+                if source.mesh.skinning.is_some()
+                    && matches!(origin, VertexProvenance::Extrapolated { .. })
+                {
+                    let slots: [usize; 3] = std::array::from_fn(|i| weights[i].0);
+                    let xy = |p: Vec2| [f64::from(p.x), f64::from(p.y)];
+                    let (_, edge) = closest_edge(xy(uv), slots.map(|slot| xy(old.uvs[slot])));
+                    let boundary: Vec<_> = slots.into_iter().zip(edge).collect();
+                    let p = zipzi_core::geometry::sample_vertex_channel(&old.positions, &boundary)?;
+                    let q = mesh.base_positions[i];
+                    skin_extension.insert(
+                        vertex,
+                        [
+                            f64::from(q.x) - f64::from(p.x),
+                            f64::from(q.y) - f64::from(p.y),
+                        ],
+                    );
+                    seeds.insert(
+                        vertex,
+                        boundary
+                            .into_iter()
+                            .map(|(slot, w)| (old.vertex_ids[slot], w))
+                            .collect(),
+                    );
+                    continue;
+                }
                 // An exact UV sample from a retired vertex supplies an identity
                 // mapping even when a generator assigned a fresh vertex ID.
                 let mut nonzero = weights.iter().copied().filter(|&(_, weight)| weight != 0.);
@@ -733,7 +778,11 @@ impl<'a> ManualMeshSource<'a> {
             binding,
             blend_bindings,
             glues,
-            topology: zipzi_core::state::MeshTopologyTransfer { mapping, seeds },
+            topology: zipzi_core::state::MeshTopologyTransfer {
+                mapping,
+                seeds,
+                skin_extension,
+            },
             provenance,
             report: ManualMeshTransferReport {
                 added,

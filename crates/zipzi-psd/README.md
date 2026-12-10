@@ -11,8 +11,10 @@ let document = bundle.document;
 
 Raster layers become cropped PNG assets and rectangular meshes. The canvas,
 layer names, positions, stacking order, visibility, opacity, supported blend
-modes and group hierarchy are retained. Clipping layers use isolated offscreen
-groups; exporting them requires MOC3 5.3. The importer does not infer a rig,
+modes and group hierarchy are retained under one enabled root Part named
+`PSD`. Ungrouped layers belong to that Part and can be rigged there.
+Clipping layers use isolated offscreen groups; exporting them requires
+MOC3 5.3. The importer does not infer a rig,
 parameters or deformers.
 
 Normal, multiply and linear dodge blend modes are supported. By default, bitmap

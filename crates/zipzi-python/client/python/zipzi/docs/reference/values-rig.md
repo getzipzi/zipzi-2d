@@ -867,6 +867,7 @@ Map a slot placeholder to a member in one skin, or clear that mapping.
 | `slot` | `str` | Required | ID of the slot to edit. |
 | `placeholder` | `str` | Required | ID of the placeholder in this slot. |
 | `target` | `SkinMappingTarget \| None` | `null` (`None`) | Mesh or control to select. An absent target removes the entry for this slot and placeholder. |
+| `enable_mesh` | `bool` | `false` | Enable the selected mesh so its visibility can be controlled by the Slot. |
 
 Related: [zipzi.values.RigEdit](values-rig.md#zipzi-values-rigedit), [zipzi.values.SkinMappingTarget](values-rig.md#zipzi-values-skinmappingtarget)
 

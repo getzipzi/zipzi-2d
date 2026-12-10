@@ -296,6 +296,7 @@ impl Model<'_> {
                         ))
                     })
                     .collect(),
+                skin_extension: HashMap::new(),
             };
             let topology = self.plan_mesh_topology(
                 old,

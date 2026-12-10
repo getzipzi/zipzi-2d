@@ -159,6 +159,27 @@ class PythonCodegen(unittest.TestCase):
                     for field in item.get('fields', []):
                         self.assertTrue(field.get('doc'), (name, item['name'], field['name']))
 
+    def test_render_and_bone_curve_values_explain_variants_and_fields(self):
+        output = gen.render(self.contract)
+        schema = json.loads(output['schema/authoring.json'])['definitions']
+        checked = {
+            'BoneChannel', 'MotionBezierHandle', 'MotionKeyRef',
+            'MotionIntervalAction', 'MotionIntervalReport', 'MotionIntervalRow',
+            'ImportFormat', 'ExportFormat', 'MotionTimeUnit',
+        }
+        for name, shape in schema.items():
+            if name.startswith('Render') or name in checked:
+                for item in [shape, *shape.get('variants', [])]:
+                    self.assertTrue(item.get('doc'), (name, item.get('name')))
+                    for field in item.get('fields', []):
+                        if not field.get('skip'):
+                            self.assertTrue(field.get('doc'), (name, item.get('name'), field['name']))
+        curve_edit = {v['rust_name']: v for v in schema['MotionCurveEdit']['variants']}
+        for variant in ('Interpolation', 'BezierHandle', 'BezierHandleAligned'):
+            self.assertTrue(curve_edit[variant].get('doc'), variant)
+            for field in curve_edit[variant]['fields']:
+                self.assertTrue(field.get('doc'), (variant, field['name']))
+
     def test_reference_preserves_overloads_variants_and_inheritance(self):
         output = gen.render(self.contract)
         runtime = output[gen.reference.DIRECTORY + 'runtime.md']
@@ -166,7 +187,16 @@ class PythonCodegen(unittest.TestCase):
         self.assertIn('@overload', query)
         self.assertIn('Snapshot[r.Objects]', query)
         self.assertIn('Snapshot[r.Collection]', query)
+        self.assertIn('[zipzi.results.Objects]', query)
+        self.assertIn('[zipzi.results.MeshPlacement]', query)
+        self.assertIn('[zipzi.results.AnimationDiagnostics]', query)
         self.assertNotIn('def _call', runtime)
+        session_close = runtime.split('### zipzi.Session.close\n')[1].split('<a id=')[0]
+        self.assertNotIn('Related:', session_close)
+        draft_cancel = runtime.split('### zipzi.Draft.cancel\n')[1].split('<a id=')[0]
+        self.assertNotIn('Related:', draft_cancel)
+        sessions_attach = runtime.split('### zipzi.Sessions.attach\n')[1].split('<a id=')[0]
+        self.assertEqual(sessions_attach.count('Related:'), 1)
         parameters = output[gen.reference.DIRECTORY + 'values-parameters.md']
         self.assertIn('| `NORMAL` |', parameters)
         self.assertIn('Drives ordinary bindings', parameters)
@@ -176,7 +206,14 @@ class PythonCodegen(unittest.TestCase):
         results = output[gen.reference.DIRECTORY + 'results.md']
         collection = results.split('## zipzi.results.Collection\n')[1].split('<a id=')[0]
         self.assertIn('[zipzi.results.Objects]', collection)
+        self.assertIn('## zipzi.results.AnimationDiagnostics\n', results)
+        self.assertIn('## zipzi.results.MeshPlacement\n', results)
         self.assertIn('type Capability =', results)
+        inspection = output[gen.reference.DIRECTORY + 'inspection.md']
+        self.assertIn('## zipzi.inspection.observe_framed\n', inspection)
+        self.assertIn('## zipzi.inspection.vertex_weight_pies\n', inspection)
+        self.assertIn('## zipzi.inspection.scan_interval\n', inspection)
+        self.assertNotIn('Related: \n', inspection)
 
     def test_public_instance_attributes_are_declared_and_documented(self):
         output = gen.render(self.contract)

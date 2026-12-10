@@ -64,6 +64,8 @@ class OutcomeUnknown(SdkFailure)
 
 Recover this original call; do not replay the mutation under a fresh ID.
 
+Related: [zipzi.SdkFailure](errors.md#zipzi-sdkfailure)
+
 <a id="zipzi-outcomeunknown-recover"></a>
 
 ### zipzi.OutcomeUnknown.recover
@@ -74,8 +76,6 @@ def recover(self) -> Any:
 ```
 
 Resolve this original call, including its result projection and owner state.
-
-Related: [zipzi.PendingRequest](errors.md#zipzi-pendingrequest), [zipzi.SdkFailure](errors.md#zipzi-sdkfailure)
 
 <a id="zipzi-jobtimeout"></a>
 

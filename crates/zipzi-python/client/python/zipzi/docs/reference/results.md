@@ -15,6 +15,8 @@ to decode object payloads into generated values with attribute access.
 - [zipzi.results.Objects](results.md#zipzi-results-objects)
 - [zipzi.results.Collection](results.md#zipzi-results-collection)
 - [zipzi.results.Summary](results.md#zipzi-results-summary)
+- [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics)
+- [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement)
 - [zipzi.results.Metadata](results.md#zipzi-results-metadata)
 - [zipzi.results.CapabilityReason](results.md#zipzi-results-capabilityreason)
 - [zipzi.results.CapabilityUnsupported](results.md#zipzi-results-capabilityunsupported)
@@ -125,6 +127,37 @@ Document identity, setup and counts; contains no geometry or image bytes.
 | `meshes` | `ReadOnly[int]` |
 | `parameters` | `ReadOnly[int]` |
 | `assets` | `ReadOnly[int]` |
+
+<a id="zipzi-results-animationdiagnostics"></a>
+
+## zipzi.results.AnimationDiagnostics
+
+```python
+class AnimationDiagnostics(TypedDict)
+```
+
+One page of static animation issues in document order.
+
+| Field | Type |
+| --- | --- |
+| `issues` | `ReadOnly[tuple[Mapping[str, object], ...]]` |
+| `next_offset` | `ReadOnly[int \| None]` |
+
+<a id="zipzi-results-meshplacement"></a>
+
+## zipzi.results.MeshPlacement
+
+```python
+class MeshPlacement(TypedDict)
+```
+
+Mesh organization, tagged geometry parent and optional slot membership.
+
+| Field | Type |
+| --- | --- |
+| `part` | `ReadOnly[str \| None]` |
+| `parent` | `ReadOnly[Mapping[str, str] \| None]` |
+| `slot` | `ReadOnly[str \| None]` |
 
 <a id="zipzi-results-metadata"></a>
 

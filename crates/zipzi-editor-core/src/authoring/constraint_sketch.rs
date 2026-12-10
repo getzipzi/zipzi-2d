@@ -200,6 +200,7 @@ impl PathSketch {
                     target: Some(zipzi_contract::authoring::SkinMappingTarget::Control(
                         self.member.clone(),
                     )),
+                    enable_mesh: false,
                 },
                 RigEdit::SetSlotPlaceholder {
                     slot: self.slot.clone(),

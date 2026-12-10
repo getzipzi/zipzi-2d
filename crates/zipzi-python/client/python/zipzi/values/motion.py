@@ -87,7 +87,7 @@ class AttachmentTrack(Value):
     keys: tuple[AttachmentKey, ...]
 
 class BoneChannel(StrEnum):
-    """BoneChannel choices.
+    """Animatable bone-local channel on a skeletal scalar track.
     """
     X = 'X'
     Y = 'Y'
@@ -239,7 +239,7 @@ class MeshVertexOffset(Value):
     offset: common.Vec2
 
 class MotionBezierHandle(StrEnum):
-    """MotionBezierHandle choices.
+    """Selects which cubic Bezier control point to edit on an interval.
     """
     CONTROL1 = 'control1'
     CONTROL2 = 'control2'
@@ -356,7 +356,7 @@ class MotionCurveEdit(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditMoveKeys(MotionCurveEdit):
-    """MoveKeys variant of MotionCurveEdit.
+    """Move authored keys to new clip-local times and channel values while preserving key order.
     """
     _variant = 'move_keys'
     value: tuple[MotionKeyMove, ...]
@@ -455,14 +455,19 @@ class MotionCurveEditWriteMeshInfluenceDeformKey(MotionCurveEdit):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditDeleteKeys(MotionCurveEdit):
-    """DeleteKeys variant of MotionCurveEdit.
+    """Delete authored keys by track and key identity.
     """
     _variant = 'delete_keys'
     value: tuple[MotionKeyRef, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditInterpolation(MotionCurveEdit):
-    """Interpolation variant of MotionCurveEdit.
+    """Set interpolation mode on outgoing intervals addressed by their start keys.
+    Bone tracks support Linear, Stepped and Bezier where admitted by QueryMotionIntervals.
+
+    Fields:
+    keys: Start keys whose outgoing intervals are updated.
+    kind: Target interpolation mode for the selected intervals.
     """
     _variant = 'interpolation'
     keys: tuple[MotionKeyRef, ...]
@@ -471,6 +476,10 @@ class MotionCurveEditInterpolation(MotionCurveEdit):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditEasingPreset(MotionCurveEdit):
     """Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.
+
+    Fields:
+    keys: Start keys whose outgoing intervals receive the preset.
+    preset: Named easing curve preset mapped to each interval's time and value span.
     """
     _variant = 'easing_preset'
     keys: tuple[MotionKeyRef, ...]
@@ -479,6 +488,10 @@ class MotionCurveEditEasingPreset(MotionCurveEdit):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditFrameStep(MotionCurveEdit):
     """Set selected outgoing intervals' sample-and-hold; one frame normalizes to Off.
+
+    Fields:
+    keys: Start keys whose outgoing intervals are updated.
+    frame_step: Sample-and-hold cadence on the clip's FPS grid.
     """
     _variant = 'frame_step'
     keys: tuple[MotionKeyRef, ...]
@@ -486,7 +499,13 @@ class MotionCurveEditFrameStep(MotionCurveEdit):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditBezierHandle(MotionCurveEdit):
-    """BezierHandle variant of MotionCurveEdit.
+    """Move one Bezier control point on an interval addressed by its end key.
+    Convert the interval to Bezier first (for example in the same Draft batch).
+
+    Fields:
+    end: End key of the interval (matching MotionIntervalRow.end, not the start key).
+    handle: Which of the two Bezier handles (`Control1` or `Control2`) to move.
+    point: New control coordinates in clip-local seconds and channel units.
     """
     _variant = 'bezier_handle'
     end: MotionKeyRef
@@ -497,6 +516,11 @@ class MotionCurveEditBezierHandle(MotionCurveEdit):
 class MotionCurveEditBezierHandleAligned(MotionCurveEdit):
     """Move a handle and align the adjacent opposite handle, retaining its
     length. Automatic intervals involved become explicit Beziers atomically.
+
+    Fields:
+    end: End key of the interval whose handle is moved.
+    handle: Which of the two Bezier handles (`Control1` or `Control2`) to move.
+    point: New control coordinates in clip-local seconds and channel units.
     """
     _variant = 'bezier_handle_aligned'
     end: MotionKeyRef
@@ -506,13 +530,19 @@ class MotionCurveEditBezierHandleAligned(MotionCurveEdit):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditTidyHandles(MotionCurveEdit):
     """Restore selected outgoing Bezier controls to straight thirds and Custom.
+
+    Fields:
+    keys: Start keys whose outgoing Bezier controls are reset to straight thirds.
     """
     _variant = 'tidy_handles'
     keys: tuple[MotionKeyRef, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionCurveEditScaleTime(MotionCurveEdit):
-    """ScaleTime variant of MotionCurveEdit.
+    """Proportionally rescale all keys, handles and events in the clip to a new duration.
+
+    Fields:
+    duration: New positive clip duration in seconds.
     """
     _variant = 'scale_time'
     duration: float
@@ -954,36 +984,46 @@ class MotionInterpolation(StrEnum):
     INVERSE_STEPPED = 'inverse_stepped'
 
 class MotionIntervalAction(Value):
-    """MotionIntervalAction variants; inspect subclasses for constructors.
+    """Curve interval operation checked by `QueryMotionIntervals`.
     """
     _type = 'MotionIntervalAction'
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionIntervalActionInterpolation(MotionIntervalAction):
-    """Interpolation variant of MotionIntervalAction.
+    """Check whether the selected outgoing intervals accept changing interpolation mode.
+
+    Fields:
+    kind: Target interpolation mode to check.
     """
     _variant = 'interpolation'
     kind: MotionInterpolation
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionIntervalActionEasingPreset(MotionIntervalAction):
-    """EasingPreset variant of MotionIntervalAction.
+    """Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
+
+    Fields:
+    preset: Easing preset to check.
     """
     _variant = 'easing_preset'
     preset: MotionEasingPreset
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionIntervalActionFrameStep(MotionIntervalAction):
-    """FrameStep variant of MotionIntervalAction.
+    """Check whether the selected outgoing intervals accept frame stepping (ordinary curves only).
+
+    Fields:
+    frame_step: Frame-step cadence to check.
     """
     _variant = 'frame_step'
     frame_step: MotionFrameStep
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionIntervalReport(Value):
-    """MotionIntervalReport contract value.
+    """Admission verdict returned by `QueryMotionIntervals` for a batch of outgoing keys.
 
     Fields:
+    intervals: Per-key interval lookups and individual admission errors, in request order.
     batch_error: Includes clip-wide constraints, such as incompatible locked restricted Beziers.
     """
     _type = 'MotionIntervalReport'
@@ -992,7 +1032,12 @@ class MotionIntervalReport(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionIntervalRow(Value):
-    """MotionIntervalRow contract value.
+    """Outgoing interval lookup and admission status for one requested start key.
+
+    Fields:
+    key: Requested start key reference.
+    end: Stable ID of the interval's end key, used by `MotionCurveEditBezierHandle`, or None for a final key.
+    error: Reason this interval rejects the queried action, or None when admitted.
     """
     _type = 'MotionIntervalRow'
     key: MotionKeyRef
@@ -1026,7 +1071,11 @@ class MotionKeyMove(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class MotionKeyRef(Value):
-    """MotionKeyRef contract value.
+    """Stable reference to one authored key on a track within a motion clip.
+
+    Fields:
+    track_id: Stable ID of the owning track within the clip.
+    key_id: Stable ID of the authored key on that track.
     """
     _type = 'MotionKeyRef'
     track_id: str
@@ -1113,7 +1162,7 @@ class MotionSummary(Value):
     event_count: int
 
 class MotionTimeUnit(StrEnum):
-    """MotionTimeUnit choices.
+    """Coordinate unit for `SampleInputClip.times`.
     """
     SECONDS = 'seconds'
     FRAMES = 'frames'

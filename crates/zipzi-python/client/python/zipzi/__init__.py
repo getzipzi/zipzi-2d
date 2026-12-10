@@ -75,6 +75,9 @@ def connect(
     )
 
 
+from . import inspection as inspection
+
+
 __all__ = [
     "local",
     "connect",
@@ -87,6 +90,7 @@ __all__ = [
     "Blob",
     "values",
     "results",
+    "inspection",
     "ApiDescription",
     "describe",
     "Command",

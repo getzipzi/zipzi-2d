@@ -58,8 +58,27 @@ pub enum GlueBrushMode {
 #[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MeshBindingEdit {
-    Bind { bones: Vec<String> },
-    Auto { vertices: Option<Vec<VertexId>> },
+    Bind {
+        bones: Vec<String>,
+    },
+    /// Generate Gaussian weights along a parent-to-child bone chain.
+    BindChain {
+        bones: Vec<String>,
+        /// Standard deviation in model units.
+        sigma: f32,
+        /// Optional distance from the first joint over which to anchor the root.
+        #[serde(default)]
+        root_anchor_radius: f32,
+    },
+    /// Interpolate source weights in the shared modeling pose.
+    TransferWeights {
+        source_mesh: String,
+        /// Target vertex IDs. Omit to transfer all overlapping vertices.
+        vertices: Option<Vec<VertexId>>,
+    },
+    Auto {
+        vertices: Option<Vec<VertexId>>,
+    },
     Update,
 }
 
@@ -72,6 +91,15 @@ pub enum MeshBindTarget {
     /// Generate initial weights on unweighted meshes. On weighted meshes, add
     /// missing bind points and retain existing weights and influence IDs.
     Weighted { bones: Vec<String> },
+    /// Bind with Gaussian weights along an ordered, continuous bone chain.
+    WeightedChain {
+        bones: Vec<String>,
+        /// Standard deviation in model units.
+        sigma: f32,
+        /// Distance from the root joint over which to blend from full root weight.
+        #[serde(default)]
+        root_anchor_radius: f32,
+    },
 }
 
 /// Axes used for pre-constraint FK pose targets.
@@ -152,6 +180,7 @@ pub enum PropertyPatch {
     },
 }
 
+/// Stable reference to one authored key on a track within a motion clip.
 #[derive(
     Debug,
     Clone,
@@ -163,7 +192,9 @@ pub enum PropertyPatch {
     zipzi_api_derive::ApiShape,
 )]
 pub struct MotionKeyRef {
+    /// Stable ID of the owning track within the clip.
     pub track_id: String,
+    /// Stable ID of the authored key on that track.
     pub key_id: String,
 }
 
@@ -200,6 +231,7 @@ pub enum MotionInterpolation {
     InverseStepped,
 }
 
+/// Selects which cubic Bezier control point to edit on an interval.
 #[derive(
     Debug,
     Clone,
@@ -212,7 +244,9 @@ pub enum MotionInterpolation {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum MotionBezierHandle {
+    /// First control point, outgoing from the interval's start key.
     Control1,
+    /// Second control point, incoming to the interval's end key.
     Control2,
 }
 
@@ -250,6 +284,7 @@ pub struct MotionPasteKey {
     deny_unknown_fields
 )]
 pub enum MotionCurveEdit {
+    /// Move authored keys to new clip-local times and channel values while preserving key order.
     MoveKeys(Vec<MotionKeyMove>),
     /// Paste captured scalar keys at an offset in seconds. Internal intervals
     /// follow the captured data. New boundaries are linear. A fresh track ID
@@ -318,38 +353,58 @@ pub enum MotionCurveEdit {
         time: f32,
         offset: crate::model::Vec2,
     },
+    /// Delete authored keys by track and key identity.
     DeleteKeys(Vec<MotionKeyRef>),
+    /// Set interpolation mode on outgoing intervals addressed by their start keys.
+    /// Bone tracks support Linear, Stepped and Bezier where admitted by QueryMotionIntervals.
     Interpolation {
+        /// Start keys whose outgoing intervals are updated.
         keys: Vec<MotionKeyRef>,
+        /// Target interpolation mode for the selected intervals.
         kind: MotionInterpolation,
     },
     /// Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.
     EasingPreset {
+        /// Start keys whose outgoing intervals receive the preset.
         keys: Vec<MotionKeyRef>,
+        /// Named easing curve preset mapped to each interval's time and value span.
         preset: crate::motion_curve::MotionEasingPreset,
     },
     /// Set selected outgoing intervals' sample-and-hold; one frame normalizes to Off.
     FrameStep {
+        /// Start keys whose outgoing intervals are updated.
         keys: Vec<MotionKeyRef>,
+        /// Sample-and-hold cadence on the clip's FPS grid.
         frame_step: crate::motion_curve::MotionFrameStep,
     },
+    /// Move one Bezier control point on an interval addressed by its end key.
+    /// Convert the interval to Bezier first (for example in the same Draft batch).
     BezierHandle {
+        /// End key of the interval (matching MotionIntervalRow.end, not the start key).
         end: MotionKeyRef,
+        /// Which of the two Bezier handles (`Control1` or `Control2`) to move.
         handle: MotionBezierHandle,
+        /// New control coordinates in clip-local seconds and channel units.
         point: MotionPoint,
     },
     /// Move a handle and align the adjacent opposite handle, retaining its
     /// length. Automatic intervals involved become explicit Beziers atomically.
     BezierHandleAligned {
+        /// End key of the interval whose handle is moved.
         end: MotionKeyRef,
+        /// Which of the two Bezier handles (`Control1` or `Control2`) to move.
         handle: MotionBezierHandle,
+        /// New control coordinates in clip-local seconds and channel units.
         point: MotionPoint,
     },
     /// Restore selected outgoing Bezier controls to straight thirds and Custom.
     TidyHandles {
+        /// Start keys whose outgoing Bezier controls are reset to straight thirds.
         keys: Vec<MotionKeyRef>,
     },
+    /// Proportionally rescale all keys, handles and events in the clip to a new duration.
     ScaleTime {
+        /// New positive clip duration in seconds.
         duration: f32,
     },
     /// Rescale explicitly selected keys and events around one end of their original span.
@@ -592,6 +647,9 @@ pub enum Command {
     Remesh {
         mesh: String,
         geometry: MeshGeometry,
+        /// Extend authored positions, keyforms and skinning outside the old UV outline.
+        #[serde(default)]
+        extend_outline: bool,
     },
     /// Extend the mesh's dedicated source texture with transparent pixels and remap its UVs.
     /// Margins are in pixels, ordered left, top, right, bottom.

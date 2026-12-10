@@ -30,8 +30,9 @@ status retain normal Python behavior. Keep disposable scripts/results under
 `target/python/scratch/` or a temporary directory.
 
 The entrypoint maintains CPython 3.14 under `target/python/dev/venv`, installs
-the client editable, and incrementally builds the native adapter under
-`target/python/dev/cargo` before every launch, including uncommitted changes.
+the editable client with the workspace's locked Pillow version, and incrementally
+builds the native adapter under `target/python/dev/cargo` before every launch,
+including uncommitted changes.
 It publishes the extension into a content-addressed version directory and
 atomically selects that directory for new Python processes. Existing processes
 retain their loaded version; old versions are not automatically deleted.

@@ -45,6 +45,18 @@ fn shared_layered_fixture_is_generated_and_imported_here() {
     );
     assert_eq!(bundle.report.raster_layers, 1);
     assert_eq!(bundle.document.mesh_order().len(), 1);
+    let [root] = bundle.document.part_order() else {
+        panic!("A flat PSD should have one root Part");
+    };
+    assert!(bundle.document.part(root).unwrap().enabled);
+    assert_eq!(
+        &bundle
+            .document
+            .mesh(&bundle.document.mesh_order()[0])
+            .unwrap()
+            .part_id,
+        root
+    );
 }
 
 #[test]

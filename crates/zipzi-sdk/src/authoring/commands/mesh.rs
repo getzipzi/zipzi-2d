@@ -62,8 +62,19 @@ impl Commands<'_> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<ManualMeshOutcome, Status> {
+        self.remesh_with_outline(id, geometry, false, limits, control)
+    }
+
+    pub fn remesh_with_outline(
+        &mut self,
+        id: &str,
+        geometry: MeshGeometry,
+        extend_outline: bool,
+        limits: ConversionLimits,
+        control: &ConversionControl,
+    ) -> Result<ManualMeshOutcome, Status> {
         self.mesh_transfer(id, limits, control, |source| {
-            source.plan_geometry(geometry, limits, control)
+            source.plan_geometry(geometry, limits, control, extend_outline)
         })
     }
     pub fn pad_mesh_texture(
@@ -246,7 +257,7 @@ impl Commands<'_> {
     ) -> Result<ManualMeshOutcome, Status> {
         self.mesh_transfer(id, limits, control, |source| {
             let geometry = crate::rectangle_grid_geometry(source.geometry(), columns, rows)?;
-            source.plan_geometry(geometry, limits, control)
+            source.plan_geometry(geometry, limits, control, false)
         })
     }
 }

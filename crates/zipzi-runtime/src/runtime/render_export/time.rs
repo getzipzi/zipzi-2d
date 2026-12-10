@@ -17,34 +17,41 @@ pub(super) struct Schedule {
 struct ClipCycle {
     author_fps: f64,
     last_frame: f64,
+    period_frames: f64,
     start_frame: f64,
 }
 
 impl ClipCycle {
-    fn new(clip: &MotionClip, range: RenderRange) -> Self {
+    fn new(clip: &MotionClip, range: RenderRange, exact_loop: bool) -> Self {
         let author_fps = f64::from(clip.fps);
         let duration = f64::from(clip.duration);
         let last_frame =
             represented_timeline_frame(duration, clip.fps).unwrap_or(duration * author_fps);
+        let period_frames = last_frame + f64::from(!exact_loop);
         let start_frame = match range {
             RenderRange::AuthorFrames { start, .. } => start as f64,
             RenderRange::Seconds { start, .. } => start * author_fps,
             RenderRange::FullClip { .. } => 0.,
-        } % (last_frame + 1.);
+        };
         Self {
             author_fps,
             last_frame,
-            start_frame,
+            period_frames,
+            start_frame: if period_frames > 0. {
+                start_frame % period_frames
+            } else {
+                0.
+            },
         }
     }
 
     fn duration(self, cycles: u32) -> f64 {
-        (self.last_frame + 1.) * f64::from(cycles) / self.author_fps
+        self.period_frames * f64::from(cycles) / self.author_fps
     }
 
     #[cfg(any(feature = "gpu-observation", test))]
     fn pose_seconds(self, frame: u32, fps: RenderRate) -> f64 {
-        let length = self.last_frame + 1.;
+        let length = self.period_frames;
         let ticks = u64::from(frame) * u64::from(fps.den);
         let elapsed_frames = ticks as f64 * self.author_fps / f64::from(fps.num);
         let local = (self.start_frame + elapsed_frames % length) % length;
@@ -66,7 +73,7 @@ impl Schedule {
         let fps = normalized(rate)?;
         let cycle = clip
             .filter(|clip| clip.looping)
-            .map(|clip| ClipCycle::new(clip, range));
+            .map(|clip| ClipCycle::new(clip, range, exact_loop));
         let (start, end, include_last, author_span) = match range {
             RenderRange::Seconds { start, end } => (start, end, false, None),
             RenderRange::AuthorFrames { start, end } => {
@@ -130,7 +137,7 @@ impl Schedule {
                 issues.push(RenderIssue {
                     code: "INEXACT_LOOP".into(),
                     message: format!(
-                        "The closest whole-frame cycle differs by {:+.9} seconds. Try the authored {author_fps} fps.",
+                        "The closest whole-frame cycle differs by {:+.9} seconds. Try the authored {author_fps} fps or adjust the clip duration.",
                         nearest_period - period,
                     ),
                     blocking: exact_loop,
@@ -271,17 +278,18 @@ mod tests {
 
     #[test]
     fn exact_loop_samples_repeat_the_first_pose_at_each_boundary() {
-        let clip = clip(2. / 30., true);
+        let clip = clip(4., true);
         let schedule = Schedule::new(
-            rate(30, 1),
+            rate(60, 1),
             RenderRange::FullClip { cycles: 3 },
             Some(&clip),
             true,
         )
         .unwrap();
-        assert_eq!(schedule.time.frame_count, 9);
-        for frame in 0..9 {
-            assert_eq!(schedule.sample_seconds(frame), f64::from(frame % 3) / 30.);
+        assert_eq!(schedule.time.frame_count, 720);
+        assert_eq!(schedule.time.source_end_seconds, 12.);
+        for frame in 0..720 {
+            assert_eq!(schedule.sample_seconds(frame), f64::from(frame % 240) / 60.);
         }
     }
 
@@ -308,7 +316,7 @@ mod tests {
             rate(60, 2),
             RenderRange::FullClip { cycles: 2 },
             Some(&clip),
-            true,
+            false,
         )
         .unwrap();
         assert_eq!(plan.time.fps, rate(30, 1));

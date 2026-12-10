@@ -46,6 +46,10 @@ select the long skin in setup to display the other mesh. Later skins in the
 setup list take priority when several map the same placeholder. An empty list
 returns this example to the short sleeve.
 
+Set `enable_mesh=True` on `RigEditSetSkinMapping` when the target is a
+hidden PSD layer meant to appear when the Slot selects it. This enables the
+mesh in the same Draft as the mapping.
+
 <!-- example: switch-sleeve -->
 ```python
 with session.draft("Switch to the long sleeve") as draft:
@@ -59,6 +63,11 @@ and follows its selected path control, so switching a skin can change the path.
 
 To bend either sleeve at the elbow, give that mesh vertex weights.
 [Skinning and vertex weights](skinning.md) · [Rig value reference](reference/values-rig.md)
+
+Use `CommandPutBone(bone=updated_bone)` to replace setup values and
+`CommandDissolveBone(id=bone_id)` to promote a bone's children when removing
+it. General deletion takes a `DeletionRequest` through
+`CommandDelete(request=...)`.
 
 ## Key an FK pose at a clip frame
 

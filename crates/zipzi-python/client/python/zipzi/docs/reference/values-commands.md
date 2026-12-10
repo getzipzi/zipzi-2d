@@ -763,6 +763,7 @@ Remesh variant of Command.
 | --- | --- | --- | --- |
 | `mesh` | `str` | Required |  |
 | `geometry` | `meshes.MeshGeometry` | Required |  |
+| `extend_outline` | `bool` | `false` | Extend authored positions, keyforms and skinning outside the old UV outline. |
 
 Related: [zipzi.values.Command](values-commands.md#zipzi-values-command), [zipzi.values.MeshGeometry](values-meshes.md#zipzi-values-meshgeometry)
 

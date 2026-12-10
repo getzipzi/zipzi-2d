@@ -187,13 +187,16 @@ class Runtime:
         fill_algorithm: Literal[
             "graded_poisson", "simple_triangles", "adaptive_quadtree", "triangle_fractal", "contour_paving"
         ] | None = None,
+        preset: Literal["soft_alpha"] | None = None,
         settings: Mapping[str, object] | None = None,
         geometry: v.MeshGeometry | None = None,
     ) -> v.MeshGeometry:
         """Generate detached geometry in source pixels with bottom-left origin and normalized UVs.
 
         Edges and full take one top-down alpha byte per pixel. Interior fills an
-        existing contour supplied as geometry. Explicit edge_mode and fill_algorithm
+        existing contour supplied as geometry. The soft_alpha preset keeps faint
+        artwork and closes small gaps. Explicit settings override preset defaults.
+        Explicit edge_mode and fill_algorithm
         override their entries in settings. Use the PSD layer recipe in docs/guide.md
         to preview the result in its authored coordinates and publish a remesh.
         If a reply is lost, recover_call() resumes the operation and returns its geometry.
@@ -234,6 +237,8 @@ class Runtime:
             alpha_hex=alpha.hex(),
             geometry=None if geometry is None else geometry.to_wire(),
         )
+        if preset is not None:
+            value["preset"] = preset
         if info is None or "editor_mesh_generate_job" in info.get("capabilities", ()):
             return _run_steps(self._mesh_job_steps(value))
         return self._call(
@@ -382,7 +387,8 @@ class Session:
     def query(
         self,
         query: (
-            v.QueryMotionSummaries
+            v.QueryMeshSummaries
+            | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
             | v.QueryCollection
@@ -852,7 +858,8 @@ class Draft:
     def query(
         self,
         query: (
-            v.QueryMotionSummaries
+            v.QueryMeshSummaries
+            | v.QueryMotionSummaries
             | v.QueryMotionTracks
             | v.QueryMotionKeys
             | v.QueryCollection

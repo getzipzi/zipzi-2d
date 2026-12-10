@@ -610,6 +610,7 @@ fn batch_remesh_reads_current_geometry_without_freezing_each_target() {
                         Command::Remesh {
                             mesh: id.clone(),
                             geometry,
+                            extend_outline: false,
                         },
                         &store,
                         Default::default(),

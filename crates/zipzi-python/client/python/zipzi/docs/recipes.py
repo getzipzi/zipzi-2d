@@ -223,13 +223,16 @@ def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) ->
 def psd_layer_remesh(
     session: zipzi.Session, mesh_id: str, *, source: v.QuerySource, settings: Mapping[str, object],
     stage: Literal["edges", "interior", "full"] = "full",
+    extend_outline: bool = False,
+    preset: Literal["soft_alpha"] | None = None,
 ) -> v.CommandRemesh:
     """Build a remesh candidate for a PSD layer with its own texture.
 
     Read the mesh and pixels at one source. The remesh command samples its UVs
     against the source triangles to recover authored positions and dependencies.
     The interior stage retains all existing vertex IDs, including animated or
-    Glue endpoints. Preview or apply the result to a Draft based on the same source.
+    Glue endpoints. Set extend_outline=True to extrapolate beyond the previous
+    UV boundary. Preview or apply the result to a Draft based on the same source.
     """
     address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
     mesh, = session.query(v.QueryObjects(addresses=(address,)), source=source).records(v.Mesh)
@@ -246,7 +249,8 @@ def psd_layer_remesh(
         filled = session.runtime.generate_mesh(width, height, stage=stage, geometry=contour, settings=settings)
         return v.CommandRemesh(mesh=mesh_id, geometry=filled)
     geometry = session.runtime.generate_mesh(
-        width, height, alpha=alpha, stage=stage, settings={**settings, "clip_to_image": True}
+        width, height, alpha=alpha, stage=stage, preset=preset,
+        settings={**settings, "clip_to_image": True},
     )
     # Generated IDs start at zero in the detached geometry. Allocate a fresh
     # range for this full replacement, including boundary and constraint IDs.
@@ -266,7 +270,60 @@ def psd_layer_remesh(
         geometry, vertex_ids=ids(geometry.vertex_ids),
         triangles=tuple(ids(face) for face in geometry.triangles), meshing=meshing,
     )
-    return v.CommandRemesh(mesh=mesh_id, geometry=fresh)
+    return v.CommandRemesh(mesh=mesh_id, geometry=fresh, extend_outline=extend_outline)
+
+
+def outpaint_psd_layer(
+    session: zipzi.Session, draft: zipzi.Draft, mesh_id: str, rgba: bytes, *,
+    margins: tuple[int, int, int, int], settings: Mapping[str, object],
+) -> None:
+    """Pad a dedicated texture, install top-down RGBA, and extend mesh binding in one Draft.
+
+    Margins are left, top, right, bottom, in pixels. Place the original image
+    at (left, top) inside the replacement to preserve its model coordinates.
+    """
+    source = v.QuerySourceDraft(value=draft.source)
+    address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
+    mesh, = draft.query(v.QueryObjects(addresses=(address,))).records(v.Mesh)
+    if not isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
+        raise ValueError("The PSD layer needs a resolved texture")
+    if len(margins) != 4 or any(margin < 0 for margin in margins) or not any(margins):
+        raise ValueError("Provide four nonnegative margins with at least one positive margin")
+    asset_id = mesh.texture_asset_id.object_id
+    left, top, right, bottom = margins
+    with session.image_blob(asset_id, source=source) as original:
+        width = original.info["width"] + left + right
+        height = original.info["height"] + top + bottom
+    if len(rgba) != width * height * 4:
+        raise ValueError(f"Expected {width} × {height} RGBA pixels after padding")
+    with session.runtime.blob(len(rgba)) as upload:
+        upload.append(0, rgba)
+        upload.seal()
+        draft.apply(v.CommandPadMeshTexture(mesh=mesh_id, margins=margins))
+        draft.replace_image_blob(asset_id, upload, width=width, height=height)
+    draft.apply(psd_layer_remesh(
+        session, mesh_id, source=v.QuerySourceDraft(value=draft.source),
+        settings=settings, extend_outline=True,
+    ))
+
+
+def world_delta_to_local(
+    delta: tuple[float, float], parent_world: Mapping[str, Any] | None,
+) -> tuple[float, float]:
+    """Convert a model-space displacement to the sampled parent's local axes.
+
+    Pass a sampled parent's world record, or None for model-space parentage.
+    The affine inverse accounts for rotation, scale, shear and reflection.
+    """
+    if parent_world is None:
+        return delta
+    dx, dy = delta
+    a, c = parent_world["x_axis"]
+    b, d = parent_world["y_axis"]
+    determinant = a * d - b * c
+    if not math.isfinite(determinant) or determinant == 0:
+        raise ValueError("The sampled parent axes are singular")
+    return (d * dx - b * dy) / determinant, (a * dy - c * dx) / determinant
 
 
 def create_scene(session: zipzi.Session) -> tuple[str, str, str]:

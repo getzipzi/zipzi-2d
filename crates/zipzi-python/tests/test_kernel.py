@@ -227,6 +227,11 @@ class Values(unittest.TestCase):
             self.assertIn('from_wire', zipzi.describe('values.Parameter.from_wire').path)
             self.assertIn('durable', zipzi.describe('results.SaveReceipt').format())
             self.assertEqual(zipzi.describe('results.SaveReceipt').children, ())
+            self.assertIn('slot', zipzi.describe('results.MeshPlacement').format())
+            self.assertIn('issues', zipzi.describe('results.AnimationDiagnostics').format())
+            self.assertIn('zipzi.inspection.observe_framed', zipzi.describe('inspection').children)
+            self.assertIn('follow', zipzi.describe('inspection.observe_framed').signature)
+            self.assertIn('end key', zipzi.describe('values.MotionCurveEditBezierHandle').documentation)
             self.assertIn('zipzi.values.ObjectKind.MESH', zipzi.describe('values.ObjectKind', limit=64).children)
             self.assertIn("'mesh'", zipzi.describe('values.ObjectKind.MESH').format())
             paths, offset = [], 0
@@ -705,6 +710,46 @@ class Lifecycle(ObservationCases):
             self.assertEqual(session.info()['history']['undo_steps'], 1)
             session.undo()
             self.assertEqual(session.query(scope['query']).records(v.Mesh), (original,))
+
+    def test_psd_outpaint_keeps_rig_and_model_coordinates(self):
+        from zipzi.docs.recipes import outpaint_psd_layer
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            page = session.query(v.QueryMeshSummaries(offset=0, limit=1))
+            summary, = page.value['records']
+            info = summary['value']
+            self.assertTrue(info['part_id'])
+            mesh = info['id']
+            root = str(uuid4())
+            with session.draft('Rig imported layer') as draft:
+                draft.apply(
+                    v.CommandCreateBone(
+                        part_id=v.PartId(value=info['part_id']),
+                        bone=v.Bone(id=root, name='Root', length=1, inherit=v.Inherit.NORMAL,
+                                    setup=v.BoneLocal(x=0, y=0, rotation=0, scale_x=1, scale_y=1,
+                                                      shear_x=0, shear_y=0))),
+                    v.CommandBindMeshes(meshes=(mesh,), parameter_values={},
+                                        target=v.MeshBindTargetWeightedChain(bones=(root,), sigma=1)),
+                )
+            with session.draft('Outpaint the layer') as draft:
+                outpaint_psd_layer(session, draft, mesh, bytes([255, 20, 30, 255]) * 16,
+                                   margins=(1, 1, 1, 1), settings={'outer_margin': 0})
+            query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
+            layer, = session.query(query).records(v.Mesh)
+            self.assertTrue(layer.skinning.vertices)
+            for vertex in layer.skinning.vertices:
+                self.assertAlmostEqual(sum(i.bind.weight for i in vertex.influences), 1.0)
+            x0, y0, x1, y1 = info['base_bounds']
+            for uv, point in zip(layer.uvs, layer.base_positions, strict=True):
+                self.assertAlmostEqual(point.x, x0 - 1 + (x1 - x0 + 2) * uv.x, places=5)
+                self.assertAlmostEqual(point.y, y0 - 1 + (y1 - y0 + 2) * uv.y, places=5)
+            self.assertLess(min(p.x for p in layer.base_positions), x0)
+            self.assertGreater(max(p.x for p in layer.base_positions), x1)
+            with session.image_blob(layer.texture_asset_id.object_id, source=session.source) as image:
+                self.assertEqual((image.info['width'], image.info['height']), (4, 4))
 
     def test_remesh_preserves_hole_and_separate_island(self):
         from zipzi.docs.recipes import psd_layer_remesh

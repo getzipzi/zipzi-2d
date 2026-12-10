@@ -437,7 +437,7 @@ Output dimensions and Y-up model-space region for GPU observation.
 | `texture_policy` | `ObservationTexturePolicy` | `{"kind": "original"}` | Explicit texture policy; Original preserves source pixels and dimensions. |
 | `width` | `int` | Required | Output width in pixels, positive and subject to host/device limits (host default 4096). |
 | `height` | `int` | Required | Output height in pixels, positive and subject to host/device limits (host default 4096). |
-| `roi` | `tuple[float, ...]` | Required | Nonempty finite [min_x,min_y,max_x,max_y] in Y-up model coordinates. |
+| `roi` | `tuple[float, ...]` | Required | Bounds in the order `(min_x, min_y, max_x, max_y)` in Y-up model coordinates.<br>Both corners must be finite, and each max must exceed the corresponding min. |
 | `padding_model` | `float` | `0.0` | Nonnegative padding around the ROI in model units; aspect ratio is preserved. |
 | `topology` | `TopologyOverlay \| None` | `null` (`None`) | Optional topology overlay in the same frozen Source and ROI mapping. It ignores<br>masks and occlusion; None preserves the ordinary GPU image. |
 | `quality` | `bool` | `false` | Include per-mesh evaluated quality and approximate source-alpha coverage.<br>Uses default parameters of the same source as reference; checks requested frames only. |
@@ -471,12 +471,12 @@ ParameterActivation contract value.
 class RenderCodec(StrEnum)
 ```
 
-RenderCodec choices.
+Video codec for MP4 movie rendering.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `H264` | `'h264'` |  |
-| `HEVC` | `'hevc'` |  |
+| `H264` | `'h264'` | H.264 / AVC (High profile, yuv420p). |
+| `HEVC` | `'hevc'` | H.265 / HEVC (Main profile, yuv420p). |
 
 <a id="zipzi-values-renderframing"></a>
 
@@ -486,7 +486,7 @@ RenderCodec choices.
 class RenderFraming(Value)
 ```
 
-RenderFraming variants; inspect subclasses for constructors.
+Model-space camera framing for the rendered output.
 
 Variants: [RenderFramingFixedRoi](values-sampling.md#zipzi-values-renderframingfixedroi), [RenderFramingCropRoi](values-sampling.md#zipzi-values-renderframingcroproi), [RenderFramingAutoFit](values-sampling.md#zipzi-values-renderframingautofit)
 
@@ -498,11 +498,11 @@ Variants: [RenderFramingFixedRoi](values-sampling.md#zipzi-values-renderframingf
 class RenderFramingFixedRoi(RenderFraming)
 ```
 
-Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.
+Model-space `[min_x, min_y, max_x, max_y]` with Y increasing upwards. The Editor can pass a captured canvas view.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `rect` | `tuple[float, ...]` | Required |  |
+| `rect` | `tuple[float, ...]` | Required | Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`. |
 
 Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
 
@@ -518,7 +518,7 @@ Crop the model-space rect around its center to fill the output aspect ratio.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `rect` | `tuple[float, ...]` | Required |  |
+| `rect` | `tuple[float, ...]` | Required | Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`. |
 
 Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
 
@@ -534,7 +534,7 @@ Fit a single camera to the union of the selected poses' drawable bounds.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `padding_model` | `float` | Required |  |
+| `padding_model` | `float` | Required | Nonnegative model-space margin added around all four sides of the union bounds. |
 
 Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing)
 
@@ -546,13 +546,13 @@ Related: [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderfram
 class RenderIssue(Value)
 ```
 
-RenderIssue contract value.
+Blocking or advisory diagnostic reported by `Session.plan_render`.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `code` | `str` | Required |  |
-| `message` | `str` | Required |  |
-| `blocking` | `bool` | Required |  |
+| `code` | `str` | Required | Stable diagnostic code (for example `ENCODER_ALIGNMENT`, `INEXACT_LOOP`, `FRAME_ROUNDING`). |
+| `message` | `str` | Required | Human-readable explanation and suggested adjustment. |
+| `blocking` | `bool` | Required | True when this issue prevents rendering with the selected settings. |
 
 <a id="zipzi-values-rendermovieconfig"></a>
 
@@ -562,15 +562,15 @@ RenderIssue contract value.
 class RenderMovieConfig(Value)
 ```
 
-RenderMovieConfig contract value.
+Concrete encoder parameters selected for a supported MP4 render plan.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `codec` | `RenderCodec` | Required |  |
-| `profile` | `str` | Required |  |
-| `pixel_format` | `str` | Required |  |
-| `color` | `str` | Required |  |
-| `bitrate` | `int \| None` | `null` (`None`) |  |
+| `codec` | `RenderCodec` | Required | Selected video codec. |
+| `profile` | `str` | Required | Codec profile label (for example `high` for H.264 or `main` for HEVC). |
+| `pixel_format` | `str` | Required | Encoded pixel format (for example `yuv420p`). |
+| `color` | `str` | Required | Color primaries, transfer and range identifier (for example `bt709_srgb_limited`). |
+| `bitrate` | `int \| None` | `null` (`None`) | Effective target bitrate in bits per second, when known. |
 
 Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec)
 
@@ -582,7 +582,7 @@ Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec)
 class RenderOutput(Value)
 ```
 
-RenderOutput variants; inspect subclasses for constructors.
+Target delivery format for animation rendering.
 
 Variants: [RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes), [RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie)
 
@@ -598,7 +598,7 @@ A directory of straight RGBA8 PNGs. Omit the sRGB background for transparency.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `background` | `tuple[int, ...] \| None` | `null` (`None`) |  |
+| `background` | `tuple[int, ...] \| None` | `null` (`None`) | Optional opaque sRGB background `[r, g, b]` in 0–255; omit for transparent alpha. |
 
 Related: [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput)
 
@@ -614,10 +614,10 @@ An opaque SDR BT.709 MP4 with one constant-rate video track.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `codec` | `RenderCodec` | Required |  |
-| `quality` | `RenderQuality` | Required |  |
-| `background` | `tuple[int, ...]` | Required |  |
-| `bitrate` | `int \| None` | `null` (`None`) |  |
+| `codec` | `RenderCodec` | Required | Video codec to encode with. |
+| `quality` | `RenderQuality` | Required | Quality preset used when `bitrate` is omitted. |
+| `background` | `tuple[int, ...]` | Required | Opaque sRGB background `[r, g, b]` in 0–255 composited behind the artwork. |
+| `bitrate` | `int \| None` | `null` (`None`) | Optional positive target bitrate in bits per second; derived from resolution, fps and quality when omitted. |
 
 Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderQuality](values-sampling.md#zipzi-values-renderquality)
 
@@ -629,15 +629,15 @@ Related: [zipzi.values.RenderCodec](values-sampling.md#zipzi-values-rendercodec)
 class RenderPhase(StrEnum)
 ```
 
-RenderPhase choices.
+Execution phase reported by `Job.render_progress`.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `PLANNING` | `'planning'` |  |
-| `PREPARING` | `'preparing'` |  |
-| `RENDERING` | `'rendering'` |  |
-| `DRAINING` | `'draining'` |  |
-| `PUBLISHING` | `'publishing'` |  |
+| `PLANNING` | `'planning'` | Validating settings, bounds and host encoder support. |
+| `PREPARING` | `'preparing'` | Preparing textures, staging directory and encoder writer. |
+| `RENDERING` | `'rendering'` | Evaluating poses, rasterizing frames and writing or encoding output. |
+| `DRAINING` | `'draining'` | Flushing buffered video frames from the movie encoder. |
+| `PUBLISHING` | `'publishing'` | Syncing and atomically publishing the staged output to its destination. |
 
 <a id="zipzi-values-renderplan"></a>
 
@@ -647,24 +647,24 @@ RenderPhase choices.
 class RenderPlan(Value)
 ```
 
-RenderPlan contract value.
+Host admission plan, estimates and diagnostics for a frozen render request.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `version` | `int` | Required |  |
-| `source` | `common.QuerySource` | Required |  |
-| `content` | `str` | Required |  |
-| `scene` | `RenderScene` | Required |  |
-| `output` | `RenderOutput` | Required |  |
-| `time` | `RenderTime` | Required |  |
-| `view` | `RenderView \| None` | `null` (`None`) |  |
-| `textures` | `ObservationTexturePlan \| None` | `null` (`None`) |  |
-| `estimated_workspace_bytes` | `int` | Required |  |
-| `estimated_output_bytes` | `int` | Required |  |
-| `supported` | `bool` | Required |  |
-| `movie` | `RenderMovieConfig \| None` | `null` (`None`) |  |
-| `alternatives` | `tuple[RenderOutput, ...]` | Required |  |
-| `issues` | `tuple[RenderIssue, ...]` | Required |  |
+| `version` | `int` | Required | Render export schema version. |
+| `source` | `common.QuerySource` | Required | Exact frozen document source captured by the plan. |
+| `content` | `str` | Required | Resident content identity captured by the plan. |
+| `scene` | `RenderScene` | Required | Requested clip or playback scene. |
+| `output` | `RenderOutput` | Required | Requested PNG sequence or MP4 output configuration. |
+| `time` | `RenderTime` | Required | Resolved output frame rate, frame count and duration. |
+| `view` | `RenderView \| None` | `null` (`None`) | Resolved output size and camera ROI when preparation succeeded. |
+| `textures` | `ObservationTexturePlan \| None` | `null` (`None`) | Planned render texture dimensions and memory budget report, if admitted. |
+| `estimated_workspace_bytes` | `int` | Required | Estimated peak working memory required on the host, in bytes. |
+| `estimated_output_bytes` | `int` | Required | Estimated output file or sequence size on disk, in bytes. |
+| `supported` | `bool` | Required | True when no blocking issue prevents running this render on the host. |
+| `movie` | `RenderMovieConfig \| None` | `null` (`None`) | Resolved movie encoder configuration for a supported MP4 plan. |
+| `alternatives` | `tuple[RenderOutput, ...]` | Required | Fallback outputs suggested by the host (for example PNG frames for a movie request). |
+| `issues` | `tuple[RenderIssue, ...]` | Required | Blocking and advisory issues found during planning. |
 
 Related: [zipzi.values.ObservationTexturePlan](values-sampling.md#zipzi-values-observationtextureplan), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderIssue](values-sampling.md#zipzi-values-renderissue), [zipzi.values.RenderMovieConfig](values-sampling.md#zipzi-values-rendermovieconfig), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderTime](values-sampling.md#zipzi-values-rendertime), [zipzi.values.RenderView](values-sampling.md#zipzi-values-renderview)
 
@@ -676,7 +676,7 @@ Related: [zipzi.values.ObservationTexturePlan](values-sampling.md#zipzi-values-o
 class RenderPreviewView(Value)
 ```
 
-RenderPreviewView variants; inspect subclasses for constructors.
+Preview image scaling or crop region for `Session.preview_render`.
 
 Variants: [RenderPreviewViewFit](values-sampling.md#zipzi-values-renderpreviewviewfit), [RenderPreviewViewOriginal](values-sampling.md#zipzi-values-renderpreviewvieworiginal)
 
@@ -692,8 +692,8 @@ Fit into the requested preview size while preserving the planned composition.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `width` | `int` | Required |  |
-| `height` | `int` | Required |  |
+| `width` | `int` | Required | Positive maximum preview width in pixels. |
+| `height` | `int` | Required | Positive maximum preview height in pixels. |
 
 Related: [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview)
 
@@ -709,7 +709,7 @@ A rectangle in the full render's pixel coordinates at 100% scale.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `region` | `tuple[int, ...]` | Required |  |
+| `region` | `tuple[int, ...]` | Required | Top-left pixel rectangle `[x0, y0, x1, y1]` inside the planned frame (`x0 < x1`, `y0 < y1`). |
 
 Related: [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview)
 
@@ -721,14 +721,14 @@ Related: [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-render
 class RenderProgress(Value)
 ```
 
-RenderProgress contract value.
+Live frame counts and phase for an in-flight render job.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `phase` | `RenderPhase` | Required |  |
-| `rendered` | `int` | Required |  |
-| `encoded` | `int` | Required |  |
-| `total` | `int` | Required |  |
+| `phase` | `RenderPhase` | Required | Current execution phase of the render job. |
+| `rendered` | `int` | Required | Number of frames rasterized so far. |
+| `encoded` | `int` | Required | Number of frames written or encoded so far. |
+| `total` | `int` | Required | Total planned frames for this render. |
 
 Related: [zipzi.values.RenderPhase](values-sampling.md#zipzi-values-renderphase)
 
@@ -740,12 +740,12 @@ Related: [zipzi.values.RenderPhase](values-sampling.md#zipzi-values-renderphase)
 class RenderQuality(StrEnum)
 ```
 
-RenderQuality choices.
+Encoder quality tier used to select the default target bitrate.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `STANDARD` | `'standard'` |  |
-| `HIGH` | `'high'` |  |
+| `STANDARD` | `'standard'` | Balanced bitrate and file size. |
+| `HIGH` | `'high'` | Higher target bitrate for finer detail preservation. |
 
 <a id="zipzi-values-renderrange"></a>
 
@@ -755,7 +755,7 @@ RenderQuality choices.
 class RenderRange(Value)
 ```
 
-RenderRange variants; inspect subclasses for constructors.
+Time span of the source scene to render.
 
 Variants: [RenderRangeFullClip](values-sampling.md#zipzi-values-renderrangefullclip), [RenderRangeSeconds](values-sampling.md#zipzi-values-renderrangeseconds), [RenderRangeAuthorFrames](values-sampling.md#zipzi-values-renderrangeauthorframes)
 
@@ -767,11 +767,11 @@ Variants: [RenderRangeFullClip](values-sampling.md#zipzi-values-renderrangefullc
 class RenderRangeFullClip(RenderRange)
 ```
 
-A one-shot clip includes its last pose. A looping clip uses its native hold tail.
+A one-shot clip includes its last pose. Looping clips use the native hold tail unless exact_loop is enabled.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `cycles` | `int` | Required |  |
+| `cycles` | `int` | Required | Positive loop cycle count; one-shot clips require 1. |
 
 Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
 
@@ -783,12 +783,12 @@ Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
 class RenderRangeSeconds(RenderRange)
 ```
 
-Half-open source time interval.
+Half-open source time interval `[start, end)` in seconds.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `start` | `float` | Required |  |
-| `end` | `float` | Required |  |
+| `start` | `float` | Required | Inclusive start time in seconds (finite and nonnegative). |
+| `end` | `float` | Required | Exclusive end time in seconds (`end > start`). |
 
 Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
 
@@ -800,12 +800,12 @@ Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
 class RenderRangeAuthorFrames(RenderRange)
 ```
 
-Half-open interval on the clip's authored frame grid.
+Half-open interval `[start, end)` on the clip's authored frame grid.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `start` | `int` | Required |  |
-| `end` | `int` | Required |  |
+| `start` | `int` | Required | Inclusive zero-based start frame on the clip's authored FPS grid. |
+| `end` | `int` | Required | Exclusive end frame (`end > start`). |
 
 Related: [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange)
 
@@ -821,8 +821,8 @@ Rational output frames per second. The host reduces it before planning.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `num` | `int` | Required |  |
-| `den` | `int` | Required |  |
+| `num` | `int` | Required | Positive numerator of the frame rate. |
+| `den` | `int` | Required | Positive denominator of the frame rate. |
 
 <a id="zipzi-values-renderreceipt"></a>
 
@@ -832,17 +832,17 @@ Rational output frames per second. The host reduces it before planning.
 class RenderReceipt(Value)
 ```
 
-RenderReceipt contract value.
+Publication receipt returned by `Session.render_frames` and `Session.render_movie`.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `plan` | `RenderPlan` | Required |  |
-| `destination` | `str` | Required |  |
-| `backend` | `str` | Required |  |
-| `textures` | `ObservationTextureReport` | Required |  |
-| `published` | `bool` | Required |  |
-| `durable` | `bool` | Required |  |
-| `warnings` | `tuple[str, ...]` | Required |  |
+| `plan` | `RenderPlan` | Required | Executed plan, including captured source, schedule and any advisory issues. |
+| `destination` | `str` | Required | Absolute destination path published on the host filesystem. |
+| `backend` | `str` | Required | GPU rendering backend name used on the host. |
+| `textures` | `ObservationTextureReport` | Required | Actual texture report captured for the rendered frames. |
+| `published` | `bool` | Required | True when the staged output replaced or created the destination. |
+| `durable` | `bool` | Required | True when directory/file sync completed without durability warnings. |
+| `warnings` | `tuple[str, ...]` | Required | Non-fatal post-publication warnings (for example filesystem sync notices). |
 
 Related: [zipzi.values.ObservationTextureReport](values-sampling.md#zipzi-values-observationtexturereport), [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan)
 
@@ -854,7 +854,7 @@ Related: [zipzi.values.ObservationTextureReport](values-sampling.md#zipzi-values
 class RenderScene(Value)
 ```
 
-RenderScene variants; inspect subclasses for constructors.
+Source scene evaluated for planning, preview or final animation rendering.
 
 Variants: [RenderSceneClip](values-sampling.md#zipzi-values-rendersceneclip), [RenderScenePlayback](values-sampling.md#zipzi-values-rendersceneplayback)
 
@@ -870,7 +870,7 @@ Direct sampling on the editing baseline, without activation fades or physics.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `clip` | `str` | Required |  |
+| `clip` | `str` | Required | Stable ID of the motion clip to sample. |
 
 Related: [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene)
 
@@ -886,11 +886,11 @@ Combined playback replayed on the canonical 60 Hz simulation grid.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `motions` | `tuple[tuple[str, float], ...]` | `[]` |  |
-| `expressions` | `tuple[tuple[str, float], ...]` | `[]` |  |
-| `inputs` | `tuple[ParameterActivation, ...]` | `[]` |  |
-| `physics` | `bool` | `false` |  |
-| `stabilized_start` | `bool` | `false` |  |
+| `motions` | `tuple[tuple[str, float], ...]` | `[]` | Motion clip ID and activation time in seconds; the second value is not a weight. |
+| `expressions` | `tuple[tuple[str, float], ...]` | `[]` | Expression ID and activation time in seconds on the preview timeline. |
+| `inputs` | `tuple[ParameterActivation, ...]` | `[]` | Scheduled parameter value overrides applied during playback. |
+| `physics` | `bool` | `false` | Enable real-time physics evaluation during playback. |
+| `stabilized_start` | `bool` | `false` | Stabilize physics before frame zero when physics is enabled. |
 
 Related: [zipzi.values.ParameterActivation](values-sampling.md#zipzi-values-parameteractivation), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene)
 
@@ -902,16 +902,16 @@ Related: [zipzi.values.ParameterActivation](values-sampling.md#zipzi-values-para
 class RenderSettings(Value)
 ```
 
-RenderSettings contract value.
+Output schedule, resolution, camera framing and texture policy for rendering.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `fps` | `RenderRate` | Required |  |
-| `range` | `RenderRange` | Required |  |
-| `size` | `RenderSize` | Required |  |
-| `framing` | `RenderFraming` | Required |  |
-| `textures` | `ObservationTexturePolicy` | `{"kind": "original"}` |  |
-| `exact_loop` | `bool` | `false` |  |
+| `fps` | `RenderRate` | Required | Target output frame rate. |
+| `range` | `RenderRange` | Required | Source time or authored frame range to render. |
+| `size` | `RenderSize` | Required | Output pixel dimensions or model-space pixel density. |
+| `framing` | `RenderFraming` | Required | Camera framing in Y-up model coordinates. |
+| `textures` | `ObservationTexturePolicy` | `{"kind": "original"}` | Texture resolution and budget policy used when preparing render textures. |
+| `exact_loop` | `bool` | `false` | Use the half-open authored duration without its native hold tail, and require<br>an exact whole-frame period. Applies to `RenderRange::FullClip` on a looping clip. |
 
 Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.RenderFraming](values-sampling.md#zipzi-values-renderframing), [zipzi.values.RenderRange](values-sampling.md#zipzi-values-renderrange), [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate), [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
 
@@ -923,7 +923,7 @@ Related: [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values
 class RenderSize(Value)
 ```
 
-RenderSize variants; inspect subclasses for constructors.
+Output pixel sizing mode for a render job.
 
 Variants: [RenderSizePixels](values-sampling.md#zipzi-values-rendersizepixels), [RenderSizeDensity](values-sampling.md#zipzi-values-rendersizedensity)
 
@@ -935,12 +935,12 @@ Variants: [RenderSizePixels](values-sampling.md#zipzi-values-rendersizepixels), 
 class RenderSizePixels(RenderSize)
 ```
 
-Pixels variant of RenderSize.
+Explicit pixel dimensions. 4:2:0 movie outputs require even width and height.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `width` | `int` | Required |  |
-| `height` | `int` | Required |  |
+| `width` | `int` | Required | Positive output width in pixels. |
+| `height` | `int` | Required | Positive output height in pixels. |
 
 Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
 
@@ -952,11 +952,11 @@ Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
 class RenderSizeDensity(RenderSize)
 ```
 
-Density variant of RenderSize.
+Compute pixel dimensions from the framed model-space extent and scale.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `pixels_per_unit` | `float` | Required |  |
+| `pixels_per_unit` | `float` | Required | Positive finite pixels per model unit; movie outputs round up to even dimensions. |
 
 Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
 
@@ -968,15 +968,15 @@ Related: [zipzi.values.RenderSize](values-sampling.md#zipzi-values-rendersize)
 class RenderTime(Value)
 ```
 
-RenderTime contract value.
+Resolved output frame schedule computed during render planning.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `fps` | `RenderRate` | Required |  |
-| `start_seconds` | `float` | Required |  |
-| `source_end_seconds` | `float` | Required |  |
-| `frame_count` | `int` | Required |  |
-| `display_seconds` | `float` | Required |  |
+| `fps` | `RenderRate` | Required | Reduced rational output frame rate. |
+| `start_seconds` | `float` | Required | Start timestamp sampled in the source scene, in seconds. |
+| `source_end_seconds` | `float` | Required | End timestamp covered in the source scene, in seconds. |
+| `frame_count` | `int` | Required | Total number of output frames to render. |
+| `display_seconds` | `float` | Required | Total playback duration of the output frames, in seconds. |
 
 Related: [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate)
 
@@ -988,14 +988,14 @@ Related: [zipzi.values.RenderRate](values-sampling.md#zipzi-values-renderrate)
 class RenderView(Value)
 ```
 
-RenderView contract value.
+Resolved pixel dimensions and visible Y-up model-space ROI for a render plan.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `width` | `int` | Required |  |
-| `height` | `int` | Required |  |
-| `roi` | `tuple[float, ...]` | Required |  |
-| `pixels_per_unit` | `float` | Required |  |
+| `width` | `int` | Required | Final rendered width in pixels. |
+| `height` | `int` | Required | Final rendered height in pixels. |
+| `roi` | `tuple[float, ...]` | Required | Visible Y-up model-space bounds `[min_x, min_y, max_x, max_y]`. |
+| `pixels_per_unit` | `float` | Required | Final scale in pixels per model unit. |
 
 <a id="zipzi-values-sampleinput"></a>
 

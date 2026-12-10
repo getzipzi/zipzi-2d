@@ -32,6 +32,152 @@ fn vertex(frame: &DrawableFrame, index: usize) -> Vec2 {
         .positions[index]
 }
 
+#[test]
+fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
+    use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
+    use zipzi_core::skeleton::{weights::bone_weight, Bone, BoneLocal};
+
+    let mut session = session();
+    let mut overlay = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    overlay.id = id(40);
+    overlay.runtime_id = "overlay".into();
+    overlay.base_positions = vec![Vec2::new(0., 0.), Vec2::new(0.5, 0.), Vec2::new(0., 0.5)];
+    edit(&mut session, |c| {
+        for (bone, parent, x) in [(id(5), None, 0.), (id(6), Some(id(5)), 0.5)] {
+            c.create_bone(
+                id(2).into(),
+                Bone {
+                    id: bone,
+                    name: "Chain".into(),
+                    parent_id: parent,
+                    length: 0.5,
+                    inherit: Default::default(),
+                    setup: BoneLocal {
+                        x,
+                        ..Default::default()
+                    },
+                },
+            )?;
+        }
+        c.create_mesh(overlay)?;
+        c.bind_meshes(
+            vec![id(3)],
+            MeshBindTarget::WeightedChain {
+                bones: vec![id(5), id(6)],
+                sigma: 0.15,
+                root_anchor_radius: 0.25,
+            },
+            Default::default(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        c.edit_mesh_binding(
+            &id(40),
+            MeshBindingEdit::TransferWeights {
+                source_mesh: id(3),
+                vertices: None,
+            },
+            &Default::default(),
+            Default::default(),
+            &Default::default(),
+        )
+    });
+    let doc = session.snapshot().document();
+    let weights = |mesh| doc.mesh(&id(mesh)).unwrap().skinning.as_ref().unwrap();
+    assert_eq!(bone_weight(&weights(3).vertices[0], &id(5)), 1.);
+    let tip = bone_weight(&weights(3).vertices[1], &id(6));
+    let outside_edge = (tip + bone_weight(&weights(3).vertices[2], &id(6))) * 0.5;
+    assert!(tip > 0.9);
+    assert!((bone_weight(&weights(40).vertices[1], &id(6)) - tip * 0.5).abs() < 1e-6);
+
+    let original = doc.mesh(&id(3)).unwrap();
+    let mut geometry = zipzi_sdk::MeshGeometry {
+        vertex_ids: original.vertex_ids.clone(),
+        positions: original.base_positions.clone(),
+        uvs: original.uvs.clone(),
+        triangles: original.triangles.clone(),
+        meshing: None,
+    };
+    geometry.vertex_ids.push(4);
+    geometry.positions.push(Vec2::new(1., 1.));
+    geometry.uvs.push(Vec2::new(1., 1.));
+    geometry.triangles.push([2, 4, 3]);
+    let error = crate::support::prepared(&session, |c| {
+        c.remesh(
+            &id(3),
+            geometry.clone(),
+            Default::default(),
+            &Default::default(),
+        )
+    })
+    .unwrap_err();
+    assert_eq!(error.code, "OUTSIDE_TRANSFER_DOMAIN");
+    edit(&mut session, |c| {
+        c.remesh_with_outline(
+            &id(3),
+            geometry,
+            true,
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+    let doc = session.snapshot().document();
+    let mesh = doc.mesh(&id(3)).unwrap();
+    let extended = &mesh.skinning.as_ref().unwrap().vertices[3];
+    assert!((bone_weight(extended, &id(6)) - outside_edge).abs() < 1e-6);
+    let (points, _) =
+        zipzi_core::evaluation::mesh_binding_pose(doc, &id(3), &Default::default()).unwrap();
+    assert_eq!(points[3], Vec2::new(1., 1.));
+}
+
+#[test]
+fn slot_mapping_can_enable_a_hidden_mesh() {
+    use zipzi_core::skeleton::{Bone, BoneLocal};
+    use zipzi_sdk::{RigEdit, SkinMappingTarget};
+
+    let mut session = session();
+    let mut hidden = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    hidden.enabled = false;
+    let mapping = |enable_mesh| RigEdit::SetSkinMapping {
+        skin: id(8),
+        slot: id(6),
+        placeholder: id(7),
+        target: Some(SkinMappingTarget::Mesh(id(3))),
+        enable_mesh,
+    };
+    edit(&mut session, |c| {
+        c.replace_mesh(hidden)?;
+        c.create_bone(
+            id(2).into(),
+            Bone {
+                id: id(5),
+                name: "Root".into(),
+                parent_id: None,
+                length: 1.,
+                inherit: Default::default(),
+                setup: BoneLocal::default(),
+            },
+        )?;
+        c.edit_rig(RigEdit::CreateSlot {
+            id: id(6),
+            bone: id(5),
+            placeholder: id(7),
+            name: "Face".into(),
+        })?;
+        c.edit_rig(RigEdit::CreateSkin {
+            id: id(8),
+            name: "Default".into(),
+        })?;
+        c.edit_rig(mapping(false))
+    });
+    assert!(!session.snapshot().document().mesh(&id(3)).unwrap().enabled);
+    edit(&mut session, |c| c.edit_rig(mapping(true)));
+    assert!(session.snapshot().document().mesh(&id(3)).unwrap().enabled);
+    session.undo(session.version()).unwrap();
+    assert!(!session.snapshot().document().mesh(&id(3)).unwrap().enabled);
+}
+
 fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
     use zipzi_core::skeleton::{
         AttachmentSequence, Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex,
@@ -862,6 +1008,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
             slot: id(40),
             placeholder: id(41),
             target: Some(SkinMappingTarget::Mesh(mesh.id.clone())),
+            enable_mesh: false,
         })
     });
     let attached = session.snapshot().document();
@@ -899,6 +1046,7 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
             slot: id(40),
             placeholder: id(41),
             target: None,
+            enable_mesh: false,
         })?;
         c.edit_rig(remove())?;
         c.edit_rig(RigEdit::RemoveSlot { slot: id(40) })

@@ -92,16 +92,22 @@ pub struct WarpGridPreviewMetrics {
     pub maximum_controller_error: Option<f64>,
 }
 
+/// Admission verdict returned by `QueryMotionIntervals` for a batch of outgoing keys.
 #[derive(Debug, Serialize, Deserialize, ApiShape)]
 pub struct MotionIntervalReport {
+    /// Per-key interval lookups and individual admission errors, in request order.
     pub intervals: Vec<MotionIntervalRow>,
     /// Includes clip-wide constraints, such as incompatible locked restricted Beziers.
     pub batch_error: Option<Status>,
 }
+/// Outgoing interval lookup and admission status for one requested start key.
 #[derive(Debug, Serialize, Deserialize, ApiShape)]
 pub struct MotionIntervalRow {
+    /// Requested start key reference.
     pub key: MotionKeyRef,
+    /// Stable ID of the interval's end key, used by `MotionCurveEditBezierHandle`, or None for a final key.
     pub end: Option<String>,
+    /// Reason this interval rejects the queried action, or None when admitted.
     pub error: Option<Status>,
 }
 

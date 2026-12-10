@@ -25,6 +25,7 @@ Import from `zipzi.values.meshes` or `zipzi.values`; both expose the same classe
 - [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
 - [zipzi.values.MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid)
 - [zipzi.values.MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
+- [zipzi.values.MeshBindTargetWeightedChain](values-meshes.md#zipzi-values-meshbindtargetweightedchain)
 - [zipzi.values.MeshCreateSpec](values-meshes.md#zipzi-values-meshcreatespec)
 - [zipzi.values.MeshDeformSample](values-meshes.md#zipzi-values-meshdeformsample)
 - [zipzi.values.MeshDeformSpace](values-meshes.md#zipzi-values-meshdeformspace)
@@ -304,7 +305,7 @@ class MeshBindTarget(Value)
 
 Geometry binding for existing meshes and bones in the same Part.
 
-Variants: [MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid), [MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted)
+Variants: [MeshBindTargetRigid](values-meshes.md#zipzi-values-meshbindtargetrigid), [MeshBindTargetWeighted](values-meshes.md#zipzi-values-meshbindtargetweighted), [MeshBindTargetWeightedChain](values-meshes.md#zipzi-values-meshbindtargetweightedchain)
 
 <a id="zipzi-values-meshbindtargetrigid"></a>
 
@@ -336,6 +337,24 @@ missing bind points and retain existing weights and influence IDs.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `bones` | `tuple[str, ...]` | Required |  |
+
+Related: [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
+
+<a id="zipzi-values-meshbindtargetweightedchain"></a>
+
+## zipzi.values.MeshBindTargetWeightedChain
+
+```python
+class MeshBindTargetWeightedChain(MeshBindTarget)
+```
+
+Bind with Gaussian weights along an ordered, continuous bone chain.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bones` | `tuple[str, ...]` | Required |  |
+| `sigma` | `float` | Required | Standard deviation in model units. |
+| `root_anchor_radius` | `float` | `0.0` | Distance from the root joint over which to blend from full root weight. |
 
 Related: [zipzi.values.MeshBindTarget](values-meshes.md#zipzi-values-meshbindtarget)
 

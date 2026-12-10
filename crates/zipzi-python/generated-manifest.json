@@ -4,27 +4,32 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "a757d5af54ec7a36cfdece5ad90290c3b972fadd4f11e543f33c894d0490837b"
+      "sha256": "efc35b9591c0187d956b80fef585b4ddd469c7e17a89533e1ff5583dcbb2dea9"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "37c5ffaaf0acecea0e4052b052f18a50e6731c06e6ae8561911f3368724640eb"
+      "sha256": "408caffeb54e561853a1e5498c8dc3fef8357328906d478d5f5af6761e76cd00"
     },
     {
       "path": "client/python/zipzi/docs/reference/index.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "68ca9214e5233060366a86f9ff1e06a83ec68e2412d24d841fd2ea2496abbf62"
+      "sha256": "9fe621a9e5b507d3a252c8d01ad262f5c79fa4959a234b69b1617d68c199e035"
+    },
+    {
+      "path": "client/python/zipzi/docs/reference/inspection.md",
+      "owner": "zipzi-python/tools/generate.py",
+      "sha256": "9f6d4526e338e82d807d10292b3aaab1e30dd59cc05cb508838e30167598aeae"
     },
     {
       "path": "client/python/zipzi/docs/reference/results.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ddf9c0270d111aeb5c80d5d806a833c030c40431a81cb8fa5f076d3cbe72d277"
+      "sha256": "b644e4173abb19ac52b32f04a4a86ee6976ed2c51d5efb8ce265e3db08488fa6"
     },
     {
       "path": "client/python/zipzi/docs/reference/runtime.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "3843e7ca1542169b60301d643ba0545f99f91d4decd664220b3b8308df1bf858"
+      "sha256": "ffae7409e6080c37ef0f07bea3ef6b0e799ccf3101d00a6514c7d22398e7ae7c"
     },
     {
       "path": "client/python/zipzi/docs/reference/value-codec.md",
@@ -34,7 +39,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-bindings.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "274389c90eea52a4b2a6989e107a58635461d045161983300f83d57dd744fba1"
+      "sha256": "a8d16218c4495fa05b9e22c6e44c124fa04254fee0b83054625cdb2adde9fe8a"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-blend_shapes.md",
@@ -44,7 +49,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-commands.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "a7911b183cb9c432e9151813db39ad4393741b91dd7043eb175ed4c14ec73415"
+      "sha256": "a087db85817763389a9e452ae06784b3c5da126adac97dff91dbf7e6c3b9f968"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
@@ -64,17 +69,17 @@
     {
       "path": "client/python/zipzi/docs/reference/values-meshes.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "370a7b383e7245f8093c34b6b32acc5a58e543e268a6ad44668be931bfc90d9f"
+      "sha256": "7d0c2d43803c838b07a86ad04ac90232235e983bf1d4bf84d0cb60c26116fb44"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-motion.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "2b7d459762b2b8e265b2a35b28ba8a7a253d6fd81f6baadb64d413066dcab303"
+      "sha256": "841c60e97b45cec807dd35cc15d7561a0c3d70e35b23fc2600b66e2965b855bd"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "96c4942c172e62e82cc5ee84dd97de9e906e56a02310c0dbae860fce251e1f46"
+      "sha256": "ff59cf9e5dd5628cdc653ddcb9214cdbf45b83f2a89655c4019ed49a5d90993c"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-organization.md",
@@ -109,12 +114,12 @@
     {
       "path": "client/python/zipzi/docs/reference/values-rig.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "4c15307f2333db9165ab703b27b68402b94c15e7a449a2bddab926e24747ec27"
+      "sha256": "6e29446b1820b7cc5c80e53790726b03550083efdaefd1dd41e3b7626b468022"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-sampling.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "38348247aa94764c95b22b6fd5c590c5b72a10348151cc8992046e8b87d3322e"
+      "sha256": "44fe2d173191cb6be71cb00c214ea76da2b8e41e604ce9d527f79f261fafb318"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-scene.md",
@@ -134,12 +139,12 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "1d7f350a1a395b5cb76dadc7ac30fb4be5d1829886aceef02d8f72781c5a3948"
+      "sha256": "2dac42e864286c4049b903dda77df3a90bf7f6507a461cbc4a0d862e16b71c9e"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ae2508eacf9bb8ea65366d52f35a46b8abc2a74ea175caa84d4db567e0ad55d4"
+      "sha256": "f2bbbba559c1696e1ad844ff105c673231ca9cebd4ac36e896947f095f072c1b"
     },
     {
       "path": "client/python/zipzi/values/blend_shapes.py",
@@ -149,7 +154,7 @@
     {
       "path": "client/python/zipzi/values/commands.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "896050c04d3d16de169535ed063f0fdf9c8168aefe054e2ae3fac09259aedfdf"
+      "sha256": "b618f08b4683c10d699059c1a845905be9fb1b9f63927467203e2fa4741a80da"
     },
     {
       "path": "client/python/zipzi/values/common.py",
@@ -169,17 +174,17 @@
     {
       "path": "client/python/zipzi/values/meshes.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "aededc90f5f6abffe02835189e2270a7c624160f3d1b70492fde6457d6a8aa2e"
+      "sha256": "355710bce6da622cfcef1ebcffc06177170953278376461f2e55166b48653744"
     },
     {
       "path": "client/python/zipzi/values/motion.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "bf3ff8075943d88153ad28d25055bd849f5d2eaaacfa07634496b15f934e60bc"
+      "sha256": "495c3b18cd9442cdeca0c62ec247f31cad75dd51fe16505d88557eda047c12e5"
     },
     {
       "path": "client/python/zipzi/values/operations.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "ad52fd637cab33b79797017e04d96bdd56676c87a933abb3095f1808890b89d2"
+      "sha256": "a58eb8ca1dce2cf9d5bdb5a698dd185304eb21f8ae53e179c227f00d7ba0c55e"
     },
     {
       "path": "client/python/zipzi/values/organization.py",
@@ -214,12 +219,12 @@
     {
       "path": "client/python/zipzi/values/rig.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "6b90d38c70c7f92dc8529749706f24ac95aee4c53bddc27b9d8ef1a0a1088ed4"
+      "sha256": "7eeb2ec6565c4cb2ef60cdd65c79042e7fdf48e4d1e0294bad6cc7075d36d40c"
     },
     {
       "path": "client/python/zipzi/values/sampling.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8b23b98d68d440f4f386a8043971418f697692fd5bec11928b2025fd20d92c0e"
+      "sha256": "dd877b82e95fb07770392834b141a645a4f6ceded3e7c206184d1822f0040417"
     },
     {
       "path": "client/python/zipzi/values/scene.py",
@@ -239,7 +244,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "1929da3b7b007153361dd3e387a5639e24e6330a4b50bdd8d1e77ac1848be654"
+      "sha256": "e45ec306ed19cffdb14f3cee50dbcf8784ad1d3b5f0d74a48d2944b36cc7674b"
     }
   ]
 }

@@ -224,7 +224,17 @@ fn parse_psd_limited(
         decoded_bytes: 0,
         used_mesh_runtime_ids: HashSet::new(),
     };
-    builder.visit_layers(psd.children.as_deref_mut().unwrap_or_default(), "")?;
+    let root = stable_id(&fingerprint, "psd-root-part", 0);
+    builder
+        .document
+        .create_part(Part {
+            id: root.clone(),
+            runtime_id: format!("Part_{}", root.replace('-', "")),
+            name: "PSD".into(),
+            ..Part::default()
+        })
+        .map_err(|e| ImportError::new("INVALID_DOCUMENT", e.message))?;
+    builder.visit_layers(psd.children.as_deref_mut().unwrap_or_default(), &root)?;
     if builder.report.raster_layers == 0 {
         return Err(ImportError::new(
             "EMPTY_PSD",

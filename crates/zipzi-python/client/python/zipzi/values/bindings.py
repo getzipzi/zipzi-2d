@@ -333,6 +333,30 @@ class MeshBindingEditBind(MeshBindingEdit):
     bones: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditBindChain(MeshBindingEdit):
+    """Generate Gaussian weights along a parent-to-child bone chain.
+
+    Fields:
+    sigma: Standard deviation in model units.
+    root_anchor_radius: Optional distance from the first joint over which to anchor the root.
+    """
+    _variant = 'bind_chain'
+    bones: tuple[str, ...]
+    sigma: float
+    root_anchor_radius: float = field(default_factory=lambda: _default(MeshBindingEditBindChain, 'root_anchor_radius'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindingEditTransferWeights(MeshBindingEdit):
+    """Interpolate source weights in the shared modeling pose.
+
+    Fields:
+    vertices: Target vertex IDs. Omit to transfer all overlapping vertices.
+    """
+    _variant = 'transfer_weights'
+    source_mesh: str
+    vertices: tuple[int, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshBindingEditAuto(MeshBindingEdit):
     """Auto variant of MeshBindingEdit.
     """
@@ -640,12 +664,12 @@ __all__ = [
     'GridOperationAddAxis', 'GridOperationRemapParameter', 'GridOperationSetParameter', 'GridOperationReorderAxes',
     'GridOperationInsertSample', 'GridOperationMoveSample', 'GridOperationDeleteSample', 'GridOperationRemoveAxis',
     'MeshBinding', 'MeshBindingAxisSpec', 'MeshBindingCreateSpec', 'MeshBindingEdit',
-    'MeshBindingEditBind', 'MeshBindingEditAuto', 'MeshBindingEditUpdate', 'MeshConstraint',
-    'MeshConstraintKind', 'MeshKeyform', 'MeshKeyformSpec', 'OffscreenKeyform',
-    'PartKeyform', 'PartKeyformSlot', 'PartKeyformSlotStatic', 'PartKeyformSlotSamples',
-    'RotationKeyform', 'SceneBinding', 'SceneKeyform', 'SceneKeyformWarp',
-    'SceneKeyformRotation', 'SceneKeyformPart', 'SceneKeyformBone', 'SceneTrack',
-    'SceneTrackWarp', 'SceneTrackRotation', 'SceneTrackPart', 'SceneTrackBone',
-    'ShapeTarget', 'ShapeTargetBase', 'ShapeTargetOrdinary', 'ShapeTargetBlend',
-    'WarpKeyform',
+    'MeshBindingEditBind', 'MeshBindingEditBindChain', 'MeshBindingEditTransferWeights', 'MeshBindingEditAuto',
+    'MeshBindingEditUpdate', 'MeshConstraint', 'MeshConstraintKind', 'MeshKeyform',
+    'MeshKeyformSpec', 'OffscreenKeyform', 'PartKeyform', 'PartKeyformSlot',
+    'PartKeyformSlotStatic', 'PartKeyformSlotSamples', 'RotationKeyform', 'SceneBinding',
+    'SceneKeyform', 'SceneKeyformWarp', 'SceneKeyformRotation', 'SceneKeyformPart',
+    'SceneKeyformBone', 'SceneTrack', 'SceneTrackWarp', 'SceneTrackRotation',
+    'SceneTrackPart', 'SceneTrackBone', 'ShapeTarget', 'ShapeTargetBase',
+    'ShapeTargetOrdinary', 'ShapeTargetBlend', 'WarpKeyform',
 ]

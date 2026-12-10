@@ -51,9 +51,9 @@ def keyed_triangle(session):
 it the exact time of the key that **starts** the interval. It checks whether the
 host allows Bézier interpolation there, then uses the **end** key to address
 the handle. Conversion and handle movement share one Draft batch.
-Control time is in clip-local seconds. X and Y are translation offsets in
-model units, rotation is an offset in degrees, and SCALE_X and SCALE_Y are
-multipliers with a neutral value of 1.0.
+Control time is in clip-local seconds. `X` and `Y` are translation offsets in
+model units, `ROTATION`, `SHEAR_X` and `SHEAR_Y` are offsets in degrees, and
+`SCALE_X` and `SCALE_Y` are multipliers with a neutral value of 1.0.
 
 Sample the start, midpoint and end with `sample_clip_frames`. The example reads
 the world-space joint origin from both the published document and the Draft.
@@ -103,6 +103,35 @@ track by ID. In `track.curve.segments`, match `key_id` to the interval report's
 Easing presets and Frame Step apply
 to ordinary curves. The host reports its reason for a rejected bone edit.
 
+### Read the solved bone axes
+
+With `SampleRequest(bones=v.BoneSelection(...))`, a decoded sample contains
+`report["frames"][index]["bones"]`. A bone entry has this shape:
+
+```json
+{
+  "bone_id": "bone-id",
+  "parent_id": null,
+  "name": "Vertical",
+  "local_before_constraints": {
+    "x": 0.0, "y": 0.0, "rotation": 90.0,
+    "scale_x": 1.0, "scale_y": 1.0, "shear_x": 0.0, "shear_y": 0.0
+  },
+  "world": {"origin": [0.0, 0.0], "x_axis": [0.0, 1.0], "y_axis": [-1.0, 0.0]},
+  "tip": [0.0, 10.0],
+  "active": true,
+  "directly_constrained": false,
+  "hidden": false
+}
+```
+
+Use `recipes.world_delta_to_local((dx, dy), parent_sample["world"])` to express
+an intended world displacement in the sampled parent's basis. Pass `None` for
+model-space parentage. With the axes above, moving 3 model units up is
+`(3.0, 0.0)` in the sampled bone's frame. For an FK edit that needs to respect
+the bone's inheritance mode, `CommandWriteBonePose` also accepts a world-space
+target directly.
+
 With a Connected session, a lost reply can interrupt the edit, sample or render
 recipe. Catch `zipzi.OutcomeUnknown` inside the owning Runtime or Draft context
 and pass the original exception to `zipzi.recover_call`. Recovery finishes the
@@ -118,6 +147,13 @@ A fixed model-space rectangle keeps the camera still. Its coordinates are
 `(min_x, min_y, max_x, max_y)` with Y increasing upwards. The preview PNG is read
 on the client. The host writes the numbered PNGs and the MP4 to absolute
 destinations. This example uses a new directory on the local host.
+
+For a seamless export of a looping clip, pair `RenderRangeFullClip(cycles=1)`
+with `exact_loop=True`. A 4-second clip at 60 fps produces 240 frames over
+`[0, 4)`. The default full-clip loop includes the native hold tail. For odd
+canvas dimensions in a 4:2:0 movie, use even `RenderSizePixels` with
+`RenderFramingCropRoi` for a centered crop, or use `RenderSizeDensity` to
+round up to even dimensions.
 
 <!-- example: render-slide -->
 ```python
@@ -171,7 +207,7 @@ def new_slide_session(runtime):
         yield session
     except zipzi.OutcomeUnknown:
         raise  # Keep the owners available to recover the original call.
-    except Exception:
+    except BaseException:
         session.close(discard_modified=True)  # Only this demo's new document.
         raise
     else:

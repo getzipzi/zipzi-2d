@@ -1040,6 +1040,7 @@ fn rig_edits_publish_only_changed_slot_skin_and_control_records() {
         slot: id(31),
         placeholder: id(32),
         target,
+        enable_mesh: false,
     };
     let err = crate::support::prepared(&sdk, |commands| {
         commands.edit_rig(map(Some(SkinMappingTarget::Mesh(id(35)))))

@@ -76,6 +76,7 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.Query](values-operations.md#zipzi-values-query)
 - [zipzi.values.QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities)
 - [zipzi.values.QuerySummary](values-operations.md#zipzi-values-querysummary)
+- [zipzi.values.QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries)
 - [zipzi.values.QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries)
 - [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks)
 - [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys)
@@ -289,13 +290,13 @@ Related: [zipzi.values.CollectionTarget](values-operations.md#zipzi-values-colle
 class ExportFormat(StrEnum)
 ```
 
-ExportFormat choices.
+Destination package format accepted by `Session.export`.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `RUNTIME` | `'runtime'` |  |
-| `CUBISM` | `'cubism'` |  |
-| `SPINE` | `'spine'` |  |
+| `RUNTIME` | `'runtime'` | Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures). |
+| `CUBISM` | `'cubism'` | Live2D Cubism authoring files (`.cmo3` / `.can3`). |
+| `SPINE` | `'spine'` | Spine 4.3 output directory with `skeleton.json`, atlas and texture images. |
 
 <a id="zipzi-values-importformat"></a>
 
@@ -305,15 +306,15 @@ ExportFormat choices.
 class ImportFormat(StrEnum)
 ```
 
-ImportFormat choices.
+Source file format accepted by `Session.import_project`.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `MODEL3` | `'model3'` |  |
-| `PSD` | `'psd'` |  |
-| `CUBISM` | `'cubism'` |  |
+| `MODEL3` | `'model3'` | Live2D Cubism runtime `.model3.json` package. |
+| `PSD` | `'psd'` | Layered Adobe Photoshop `.psd` artwork with clipped layer textures. |
+| `CUBISM` | `'cubism'` | Live2D Cubism `.cmo3` / `.can3` authoring project. |
 | `PSD_EDITABLE_MASKS` | `'psd_editable_masks'` | PSD artwork with editable bitmap-mask meshes and original layer pixels. |
-| `SPINE` | `'spine'` |  |
+| `SPINE` | `'spine'` | Spine JSON or binary skeleton, preserving imported slots. |
 | `SPINE_MERGE_SINGLE_MESH_SLOTS` | `'spine_merge_single_mesh_slots'` | Spine data with losslessly mergeable single-mesh slots folded into bone children. |
 
 <a id="zipzi-values-operation"></a>
@@ -1147,7 +1148,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1174,6 +1175,25 @@ class QuerySummary(Query)
 ```
 
 Summary variant of Query.
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymeshsummaries"></a>
+
+## zipzi.values.QueryMeshSummaries
+
+```python
+class QueryMeshSummaries(Query)
+```
+
+Page mesh metadata in document order without serializing geometry or skinning.
+Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
+and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `offset` | `int` | Required |  |
+| `limit` | `int` | Required |  |
 
 Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
 

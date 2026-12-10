@@ -596,12 +596,14 @@ class RigEditSetSkinMapping(RigEdit):
     slot: ID of the slot to edit.
     placeholder: ID of the placeholder in this slot.
     target: Mesh or control to select. An absent target removes the entry for this slot and placeholder.
+    enable_mesh: Enable the selected mesh so its visibility can be controlled by the Slot.
     """
     _variant = 'set_skin_mapping'
     skin: str
     slot: str
     placeholder: str
     target: SkinMappingTarget | None = None
+    enable_mesh: bool = field(default_factory=lambda: _default(RigEditSetSkinMapping, 'enable_mesh'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class RigEditRemoveMeshFromSlot(RigEdit):

@@ -1,4 +1,7 @@
 use super::*;
+mod spatial;
+use crate::manual_mesh_transfer::UvSampler;
+use spatial::{chain_weights, transfer_weights};
 use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
 use zipzi_core::{
     document::{DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit},
@@ -45,7 +48,7 @@ impl Commands<'_> {
                     .entry(id.clone())
                     .or_insert_with(|| doc.parameter(id).unwrap().default_value);
             }
-            match target {
+            let edit = match target {
                 MeshBindTarget::Rigid { bone } => {
                     let record = doc
                         .bone_record(&bone)
@@ -58,23 +61,29 @@ impl Commands<'_> {
                             return Err(Status::error("BONE_PARENT_PART_MISMATCH", id));
                         }
                     }
-                    this.reparent_binding_geometry(meshes, bone, parameter_values, limits, control)
+                    return this.reparent_binding_geometry(
+                        meshes,
+                        bone,
+                        parameter_values,
+                        limits,
+                        control,
+                    );
                 }
-                MeshBindTarget::Weighted { bones } => {
-                    for id in meshes {
-                        this.edit_mesh_binding(
-                            &id,
-                            MeshBindingEdit::Bind {
-                                bones: bones.clone(),
-                            },
-                            &parameter_values,
-                            limits,
-                            control,
-                        )?;
-                    }
-                    Ok(())
-                }
+                MeshBindTarget::Weighted { bones } => MeshBindingEdit::Bind { bones },
+                MeshBindTarget::WeightedChain {
+                    bones,
+                    sigma,
+                    root_anchor_radius,
+                } => MeshBindingEdit::BindChain {
+                    bones,
+                    sigma,
+                    root_anchor_radius,
+                },
+            };
+            for id in meshes {
+                this.edit_mesh_binding(&id, edit.clone(), &parameter_values, limits, control)?;
             }
+            Ok(())
         })
     }
 
@@ -202,8 +211,48 @@ impl Commands<'_> {
                 n.saturating_mul(72 + size_of::<MeshSkinVertex>()),
             )?;
             let first = mesh.skinning.is_none();
+            let transfer = if let MeshBindingEdit::TransferWeights { source_mesh, .. } = &edit {
+                if source_mesh == id {
+                    return Err(Status::error(
+                        "INVALID_WEIGHT_SOURCE",
+                        "Choose a different source mesh",
+                    ));
+                }
+                let other = source
+                    .mesh(source_mesh)
+                    .ok_or_else(|| Status::error("MISSING_MESH", source_mesh))?;
+                if other.part_id != mesh.part_id {
+                    return Err(Status::error("BONE_PARENT_PART_MISMATCH", source_mesh));
+                }
+                let skin = other
+                    .skinning
+                    .as_deref()
+                    .ok_or_else(|| Status::error("MISSING_SKINNING", source_mesh))?;
+                charge_binding(
+                    &mut budget,
+                    other
+                        .vertex_ids
+                        .len()
+                        .saturating_mul(72)
+                        .saturating_add(other.triangles.len().saturating_mul(160)),
+                )?;
+                Some((other, skin))
+            } else {
+                None
+            };
             let ids: Vec<&str> = match &edit {
-                MeshBindingEdit::Bind { bones } => bones.iter().map(String::as_str).collect(),
+                MeshBindingEdit::Bind { bones } | MeshBindingEdit::BindChain { bones, .. } => {
+                    bones.iter().map(String::as_str).collect()
+                }
+                MeshBindingEdit::TransferWeights { .. } => {
+                    let referenced = transfer.unwrap().1.referenced_bones();
+                    source
+                        .bone_order()
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|id| referenced.contains_key(id))
+                        .collect()
+                }
                 _ => {
                     let skin = mesh
                         .skinning
@@ -225,7 +274,7 @@ impl Commands<'_> {
                 ));
             }
             let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
-            if auto {
+            if auto || transfer.is_some() || matches!(edit, MeshBindingEdit::BindChain { .. }) {
                 charge_binding(
                     &mut budget,
                     n.saturating_mul(ids.len())
@@ -259,6 +308,10 @@ impl Commands<'_> {
             let selected = match &edit {
                 MeshBindingEdit::Auto {
                     vertices: Some(vertices),
+                }
+                | MeshBindingEdit::TransferWeights {
+                    vertices: Some(vertices),
+                    ..
                 } => {
                     for v in vertices {
                         if !slots.contains_key(v) {
@@ -299,7 +352,50 @@ impl Commands<'_> {
                     tip: world.point([f64::from(record.bone.length), 0.]),
                 });
             }
-            let weights = if auto {
+            let weights = if let MeshBindingEdit::BindChain {
+                sigma,
+                root_anchor_radius,
+                ..
+            } = edit
+            {
+                if bones.windows(2).any(|pair| {
+                    source.bone(pair[1].id).unwrap().parent_id.as_deref() != Some(pair[0].id)
+                }) {
+                    return Err(Status::error(
+                        "INVALID_BIND_BONE",
+                        "Choose consecutive bones ordered from parent to child",
+                    ));
+                }
+                Some(chain_weights(
+                    &bones,
+                    &points,
+                    sigma,
+                    root_anchor_radius,
+                    control,
+                )?)
+            } else if let Some((other, skin)) = transfer {
+                let (source_points, _) = mesh_binding_pose(&source, &other.id, values)?;
+                let sampler =
+                    UvSampler::from_channels(&other.vertex_ids, &source_points, &other.triangles);
+                let sampled = transfer_weights(
+                    &sampler,
+                    &other.vertex_ids,
+                    skin,
+                    &bones,
+                    &mesh.vertex_ids,
+                    &points,
+                    selected.as_ref(),
+                    first,
+                    control,
+                )?;
+                if sampled.iter().all(Vec::is_empty) {
+                    return Err(Status::error(
+                        "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
+                        "No target vertices overlap the source mesh",
+                    ));
+                }
+                Some(sampled)
+            } else if auto {
                 let segments: Vec<_> = bones.iter().map(|b| (b.world.origin, b.tip)).collect();
                 Some(automatic_weights_with_control(
                     &mesh.vertex_ids,
@@ -349,6 +445,12 @@ impl Commands<'_> {
                     continue;
                 }
                 let i = slots[&v.vertex_id];
+                if weights
+                    .as_ref()
+                    .is_some_and(|weights| weights[i].is_empty())
+                {
+                    continue;
+                }
                 let delta = [
                     f64::from(authored[i].x) - f64::from(mesh.base_positions[i].x),
                     f64::from(authored[i].y) - f64::from(mesh.base_positions[i].y),
@@ -441,9 +543,11 @@ fn record_vertex(
     }
     if let Some(weights) = weights {
         for (i, influence) in vertex.influences.iter_mut().enumerate() {
-            let b = columns[influence.bind.bone_id.as_str()];
-            influence.bind.weight =
-                weights[b] * proportion(influence.bind.weight, totals[b], first[b] == Some(i));
+            influence.bind.weight = columns
+                .get(influence.bind.bone_id.as_str())
+                .map_or(0., |&b| {
+                    weights[b] * proportion(influence.bind.weight, totals[b], first[b] == Some(i))
+                });
         }
     }
     Ok(())

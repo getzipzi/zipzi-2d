@@ -1862,47 +1862,55 @@
     },
     "BoneChannel": {
       "content": null,
+      "doc": "Animatable bone-local channel on a skeletal scalar track.",
       "kind": "serde_enum",
       "name": "zipzi_contract::skeleton::animation::BoneChannel",
       "tag": null,
       "variants": [
         {
+          "doc": "Additive bone-local X translation offset in model units (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "X",
           "rust_name": "X"
         },
         {
+          "doc": "Additive bone-local Y translation offset in model units (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "Y",
           "rust_name": "Y"
         },
         {
+          "doc": "Additive bone-local rotation offset in degrees (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "Rotation",
           "rust_name": "Rotation"
         },
         {
+          "doc": "Bone-local X scale multiplier (neutral 1.0).",
           "fields": [],
           "form": "unit",
           "name": "ScaleX",
           "rust_name": "ScaleX"
         },
         {
+          "doc": "Bone-local Y scale multiplier (neutral 1.0).",
           "fields": [],
           "form": "unit",
           "name": "ScaleY",
           "rust_name": "ScaleY"
         },
         {
+          "doc": "Additive bone-local X shear offset in degrees (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "ShearX",
           "rust_name": "ShearX"
         },
         {
+          "doc": "Additive bone-local Y shear offset in degrees (neutral 0.0).",
           "fields": [],
           "form": "unit",
           "name": "ShearY",
@@ -4290,6 +4298,16 @@
               "shape": {
                 "kind": "ref",
                 "name": "MeshGeometry"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "Extend authored positions, keyforms and skinning outside the old UV outline.",
+              "name": "extend_outline",
+              "rust_name": "extend_outline",
+              "shape": {
+                "kind": "bool"
               },
               "skip": false
             }
@@ -8105,23 +8123,27 @@
     },
     "ExportFormat": {
       "content": null,
+      "doc": "Destination package format accepted by `Session.export`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_tasks::ExportFormat",
       "tag": null,
       "variants": [
         {
+          "doc": "Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures).",
           "fields": [],
           "form": "unit",
           "name": "runtime",
           "rust_name": "Runtime"
         },
         {
+          "doc": "Live2D Cubism authoring files (`.cmo3` / `.can3`).",
           "fields": [],
           "form": "unit",
           "name": "cubism",
           "rust_name": "Cubism"
         },
         {
+          "doc": "Spine 4.3 output directory with `skeleton.json`, atlas and texture images.",
           "fields": [],
           "form": "unit",
           "name": "spine",
@@ -9245,23 +9267,27 @@
     },
     "ImportFormat": {
       "content": null,
+      "doc": "Source file format accepted by `Session.import_project`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_wire::ImportFormat",
       "tag": null,
       "variants": [
         {
+          "doc": "Live2D Cubism runtime `.model3.json` package.",
           "fields": [],
           "form": "unit",
           "name": "model3",
           "rust_name": "Model3"
         },
         {
+          "doc": "Layered Adobe Photoshop `.psd` artwork with clipped layer textures.",
           "fields": [],
           "form": "unit",
           "name": "psd",
           "rust_name": "Psd"
         },
         {
+          "doc": "Live2D Cubism `.cmo3` / `.can3` authoring project.",
           "fields": [],
           "form": "unit",
           "name": "cubism",
@@ -9275,6 +9301,7 @@
           "rust_name": "PsdEditableMasks"
         },
         {
+          "doc": "Spine JSON or binary skeleton, preserving imported slots.",
           "fields": [],
           "form": "unit",
           "name": "spine",
@@ -9975,6 +10002,45 @@
           "form": "record",
           "name": "weighted",
           "rust_name": "Weighted"
+        },
+        {
+          "doc": "Bind with Gaussian weights along an ordered, continuous bone chain.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Standard deviation in model units.",
+              "name": "sigma",
+              "rust_name": "sigma",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": 0.0,
+              "doc": "Distance from the root joint over which to blend from full root weight.",
+              "name": "root_anchor_radius",
+              "rust_name": "root_anchor_radius",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "weighted_chain",
+          "rust_name": "WeightedChain"
         }
       ]
     },
@@ -10143,6 +10209,78 @@
           "form": "record",
           "name": "bind",
           "rust_name": "Bind"
+        },
+        {
+          "doc": "Generate Gaussian weights along a parent-to-child bone chain.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "bones",
+              "rust_name": "bones",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Standard deviation in model units.",
+              "name": "sigma",
+              "rust_name": "sigma",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "default": 0.0,
+              "doc": "Optional distance from the first joint over which to anchor the root.",
+              "name": "root_anchor_radius",
+              "rust_name": "root_anchor_radius",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "bind_chain",
+          "rust_name": "BindChain"
+        },
+        {
+          "doc": "Interpolate source weights in the shared modeling pose.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source_mesh",
+              "rust_name": "source_mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Target vertex IDs. Omit to transfer all overlapping vertices.",
+              "name": "vertices",
+              "rust_name": "vertices",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "u32"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "transfer_weights",
+          "rust_name": "TransferWeights"
         },
         {
           "fields": [
@@ -11111,17 +11249,20 @@
     },
     "MotionBezierHandle": {
       "content": null,
+      "doc": "Selects which cubic Bezier control point to edit on an interval.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_commands::MotionBezierHandle",
       "tag": null,
       "variants": [
         {
+          "doc": "First control point, outgoing from the interval's start key.",
           "fields": [],
           "form": "unit",
           "name": "control1",
           "rust_name": "Control1"
         },
         {
+          "doc": "Second control point, incoming to the interval's end key.",
           "fields": [],
           "form": "unit",
           "name": "control2",
@@ -11443,6 +11584,7 @@
       "tag": "kind",
       "variants": [
         {
+          "doc": "Move authored keys to new clip-local times and channel values while preserving key order.",
           "fields": [
             {
               "doc": "",
@@ -11894,6 +12036,7 @@
           "rust_name": "WriteMeshInfluenceDeformKey"
         },
         {
+          "doc": "Delete authored keys by track and key identity.",
           "fields": [
             {
               "doc": "",
@@ -11914,9 +12057,10 @@
           "rust_name": "DeleteKeys"
         },
         {
+          "doc": "Set interpolation mode on outgoing intervals addressed by their start keys.\nBone tracks support Linear, Stepped and Bezier where admitted by QueryMotionIntervals.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Start keys whose outgoing intervals are updated.",
               "name": "keys",
               "rust_name": "keys",
               "shape": {
@@ -11929,7 +12073,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Target interpolation mode for the selected intervals.",
               "name": "kind",
               "rust_name": "kind",
               "shape": {
@@ -11947,7 +12091,7 @@
           "doc": "Apply a shared easing preset to selected outgoing intervals, retaining frame stepping.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Start keys whose outgoing intervals receive the preset.",
               "name": "keys",
               "rust_name": "keys",
               "shape": {
@@ -11960,7 +12104,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Named easing curve preset mapped to each interval's time and value span.",
               "name": "preset",
               "rust_name": "preset",
               "shape": {
@@ -11978,7 +12122,7 @@
           "doc": "Set selected outgoing intervals' sample-and-hold; one frame normalizes to Off.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Start keys whose outgoing intervals are updated.",
               "name": "keys",
               "rust_name": "keys",
               "shape": {
@@ -11991,7 +12135,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Sample-and-hold cadence on the clip's FPS grid.",
               "name": "frame_step",
               "rust_name": "frame_step",
               "shape": {
@@ -12006,9 +12150,10 @@
           "rust_name": "FrameStep"
         },
         {
+          "doc": "Move one Bezier control point on an interval addressed by its end key.\nConvert the interval to Bezier first (for example in the same Draft batch).",
           "fields": [
             {
-              "doc": "",
+              "doc": "End key of the interval (matching MotionIntervalRow.end, not the start key).",
               "name": "end",
               "rust_name": "end",
               "shape": {
@@ -12018,7 +12163,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Which of the two Bezier handles (`Control1` or `Control2`) to move.",
               "name": "handle",
               "rust_name": "handle",
               "shape": {
@@ -12028,7 +12173,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "New control coordinates in clip-local seconds and channel units.",
               "name": "point",
               "rust_name": "point",
               "shape": {
@@ -12046,7 +12191,7 @@
           "doc": "Move a handle and align the adjacent opposite handle, retaining its\nlength. Automatic intervals involved become explicit Beziers atomically.",
           "fields": [
             {
-              "doc": "",
+              "doc": "End key of the interval whose handle is moved.",
               "name": "end",
               "rust_name": "end",
               "shape": {
@@ -12056,7 +12201,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Which of the two Bezier handles (`Control1` or `Control2`) to move.",
               "name": "handle",
               "rust_name": "handle",
               "shape": {
@@ -12066,7 +12211,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "New control coordinates in clip-local seconds and channel units.",
               "name": "point",
               "rust_name": "point",
               "shape": {
@@ -12084,7 +12229,7 @@
           "doc": "Restore selected outgoing Bezier controls to straight thirds and Custom.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Start keys whose outgoing Bezier controls are reset to straight thirds.",
               "name": "keys",
               "rust_name": "keys",
               "shape": {
@@ -12102,9 +12247,10 @@
           "rust_name": "TidyHandles"
         },
         {
+          "doc": "Proportionally rescale all keys, handles and events in the clip to a new duration.",
           "fields": [
             {
-              "doc": "",
+              "doc": "New positive clip duration in seconds.",
               "name": "duration",
               "rust_name": "duration",
               "shape": {
@@ -13420,14 +13566,16 @@
     },
     "MotionIntervalAction": {
       "content": null,
+      "doc": "Curve interval operation checked by `QueryMotionIntervals`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_wire::MotionIntervalAction",
       "tag": "action",
       "variants": [
         {
+          "doc": "Check whether the selected outgoing intervals accept changing interpolation mode.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Target interpolation mode to check.",
               "name": "kind",
               "rust_name": "kind",
               "shape": {
@@ -13442,9 +13590,10 @@
           "rust_name": "Interpolation"
         },
         {
+          "doc": "Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).",
           "fields": [
             {
-              "doc": "",
+              "doc": "Easing preset to check.",
               "name": "preset",
               "rust_name": "preset",
               "shape": {
@@ -13459,9 +13608,10 @@
           "rust_name": "EasingPreset"
         },
         {
+          "doc": "Check whether the selected outgoing intervals accept frame stepping (ordinary curves only).",
           "fields": [
             {
-              "doc": "",
+              "doc": "Frame-step cadence to check.",
               "name": "frame_step",
               "rust_name": "frame_step",
               "shape": {
@@ -13478,9 +13628,10 @@
       ]
     },
     "MotionIntervalReport": {
+      "doc": "Admission verdict returned by `QueryMotionIntervals` for a batch of outgoing keys.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Per-key interval lookups and individual admission errors, in request order.",
           "name": "intervals",
           "rust_name": "intervals",
           "shape": {
@@ -13513,9 +13664,10 @@
       "tuple": false
     },
     "MotionIntervalRow": {
+      "doc": "Outgoing interval lookup and admission status for one requested start key.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Requested start key reference.",
           "name": "key",
           "rust_name": "key",
           "shape": {
@@ -13526,7 +13678,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Stable ID of the interval's end key, used by `MotionCurveEditBezierHandle`, or None for a final key.",
           "name": "end",
           "rust_name": "end",
           "shape": {
@@ -13539,7 +13691,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Reason this interval rejects the queried action, or None when admitted.",
           "name": "error",
           "rust_name": "error",
           "shape": {
@@ -13622,9 +13774,10 @@
       "tuple": false
     },
     "MotionKeyRef": {
+      "doc": "Stable reference to one authored key on a track within a motion clip.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable ID of the owning track within the clip.",
           "name": "track_id",
           "rust_name": "track_id",
           "shape": {
@@ -13633,7 +13786,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Stable ID of the authored key on that track.",
           "name": "key_id",
           "rust_name": "key_id",
           "shape": {
@@ -13941,17 +14094,20 @@
     },
     "MotionTimeUnit": {
       "content": null,
+      "doc": "Coordinate unit for `SampleInputClip.times`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::kernel_tasks::MotionTimeUnit",
       "tag": null,
       "variants": [
         {
+          "doc": "Clip-local elapsed time in seconds.",
           "fields": [],
           "form": "unit",
           "name": "seconds",
           "rust_name": "Seconds"
         },
         {
+          "doc": "Zero-based frames on the clip's authored FPS grid; fractional values sample between keys.",
           "fields": [],
           "form": "unit",
           "name": "frames",
@@ -15486,7 +15642,7 @@
           "skip": false
         },
         {
-          "doc": "Nonempty finite [min_x,min_y,max_x,max_y] in Y-up model coordinates.",
+          "doc": "Bounds in the order `(min_x, min_y, max_x, max_y)` in Y-up model coordinates.\nBoth corners must be finite, and each max must exceed the corresponding min.",
           "name": "roi",
           "rust_name": "roi",
           "shape": {
@@ -21344,6 +21500,32 @@
           "rust_name": "Summary"
         },
         {
+          "doc": "Page mesh metadata in document order without serializing geometry or skinning.\nEach value contains id, name, part_id, texture_asset_id, draw_order, enabled,\nand optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_summaries",
+          "rust_name": "MeshSummaries"
+        },
+        {
           "doc": "Page lightweight MotionSummary records in document order, optionally for one clip ID.",
           "fields": [
             {
@@ -22679,17 +22861,20 @@
     },
     "RenderCodec": {
       "content": null,
+      "doc": "Video codec for MP4 movie rendering.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderCodec",
       "tag": null,
       "variants": [
         {
+          "doc": "H.264 / AVC (High profile, yuv420p).",
           "fields": [],
           "form": "unit",
           "name": "h264",
           "rust_name": "H264"
         },
         {
+          "doc": "H.265 / HEVC (Main profile, yuv420p).",
           "fields": [],
           "form": "unit",
           "name": "hevc",
@@ -22699,15 +22884,16 @@
     },
     "RenderFraming": {
       "content": null,
+      "doc": "Model-space camera framing for the rendered output.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderFraming",
       "tag": "kind",
       "variants": [
         {
-          "doc": "Model-space x min, y min, x max, y max. The Editor can pass a captured canvas view.",
+          "doc": "Model-space `[min_x, min_y, max_x, max_y]` with Y increasing upwards. The Editor can pass a captured canvas view.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`.",
               "name": "rect",
               "rust_name": "rect",
               "shape": {
@@ -22728,7 +22914,7 @@
           "doc": "Crop the model-space rect around its center to fill the output aspect ratio.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Nonempty Y-up model-space rectangle `[min_x, min_y, max_x, max_y]`.",
               "name": "rect",
               "rust_name": "rect",
               "shape": {
@@ -22749,7 +22935,7 @@
           "doc": "Fit a single camera to the union of the selected poses' drawable bounds.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Nonnegative model-space margin added around all four sides of the union bounds.",
               "name": "padding_model",
               "rust_name": "padding_model",
               "shape": {
@@ -22765,9 +22951,10 @@
       ]
     },
     "RenderIssue": {
+      "doc": "Blocking or advisory diagnostic reported by `Session.plan_render`.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Stable diagnostic code (for example `ENCODER_ALIGNMENT`, `INEXACT_LOOP`, `FRAME_ROUNDING`).",
           "name": "code",
           "rust_name": "code",
           "shape": {
@@ -22776,7 +22963,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Human-readable explanation and suggested adjustment.",
           "name": "message",
           "rust_name": "message",
           "shape": {
@@ -22785,7 +22972,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "True when this issue prevents rendering with the selected settings.",
           "name": "blocking",
           "rust_name": "blocking",
           "shape": {
@@ -22800,9 +22987,10 @@
       "tuple": false
     },
     "RenderMovieConfig": {
+      "doc": "Concrete encoder parameters selected for a supported MP4 render plan.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Selected video codec.",
           "name": "codec",
           "rust_name": "codec",
           "shape": {
@@ -22812,7 +23000,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Codec profile label (for example `high` for H.264 or `main` for HEVC).",
           "name": "profile",
           "rust_name": "profile",
           "shape": {
@@ -22821,7 +23009,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Encoded pixel format (for example `yuv420p`).",
           "name": "pixel_format",
           "rust_name": "pixel_format",
           "shape": {
@@ -22830,7 +23018,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Color primaries, transfer and range identifier (for example `bt709_srgb_limited`).",
           "name": "color",
           "rust_name": "color",
           "shape": {
@@ -22840,7 +23028,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Effective target bitrate in bits per second, when known.",
           "name": "bitrate",
           "rust_name": "bitrate",
           "shape": {
@@ -22859,6 +23047,7 @@
     },
     "RenderOutput": {
       "content": null,
+      "doc": "Target delivery format for animation rendering.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderOutput",
       "tag": "kind",
@@ -22868,7 +23057,7 @@
           "fields": [
             {
               "default": null,
-              "doc": "",
+              "doc": "Optional opaque sRGB background `[r, g, b]` in 0–255; omit for transparent alpha.",
               "name": "background",
               "rust_name": "background",
               "shape": {
@@ -22892,7 +23081,7 @@
           "doc": "An opaque SDR BT.709 MP4 with one constant-rate video track.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Video codec to encode with.",
               "name": "codec",
               "rust_name": "codec",
               "shape": {
@@ -22902,7 +23091,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Quality preset used when `bitrate` is omitted.",
               "name": "quality",
               "rust_name": "quality",
               "shape": {
@@ -22912,7 +23101,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Opaque sRGB background `[r, g, b]` in 0–255 composited behind the artwork.",
               "name": "background",
               "rust_name": "background",
               "shape": {
@@ -22926,7 +23115,7 @@
             },
             {
               "default": null,
-              "doc": "",
+              "doc": "Optional positive target bitrate in bits per second; derived from resolution, fps and quality when omitted.",
               "name": "bitrate",
               "rust_name": "bitrate",
               "shape": {
@@ -22946,35 +23135,41 @@
     },
     "RenderPhase": {
       "content": null,
+      "doc": "Execution phase reported by `Job.render_progress`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderPhase",
       "tag": null,
       "variants": [
         {
+          "doc": "Validating settings, bounds and host encoder support.",
           "fields": [],
           "form": "unit",
           "name": "planning",
           "rust_name": "Planning"
         },
         {
+          "doc": "Preparing textures, staging directory and encoder writer.",
           "fields": [],
           "form": "unit",
           "name": "preparing",
           "rust_name": "Preparing"
         },
         {
+          "doc": "Evaluating poses, rasterizing frames and writing or encoding output.",
           "fields": [],
           "form": "unit",
           "name": "rendering",
           "rust_name": "Rendering"
         },
         {
+          "doc": "Flushing buffered video frames from the movie encoder.",
           "fields": [],
           "form": "unit",
           "name": "draining",
           "rust_name": "Draining"
         },
         {
+          "doc": "Syncing and atomically publishing the staged output to its destination.",
           "fields": [],
           "form": "unit",
           "name": "publishing",
@@ -22983,9 +23178,10 @@
       ]
     },
     "RenderPlan": {
+      "doc": "Host admission plan, estimates and diagnostics for a frozen render request.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Render export schema version.",
           "name": "version",
           "rust_name": "version",
           "shape": {
@@ -22994,7 +23190,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Exact frozen document source captured by the plan.",
           "name": "source",
           "rust_name": "source",
           "shape": {
@@ -23004,7 +23200,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Resident content identity captured by the plan.",
           "name": "content",
           "rust_name": "content",
           "shape": {
@@ -23013,7 +23209,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Requested clip or playback scene.",
           "name": "scene",
           "rust_name": "scene",
           "shape": {
@@ -23023,7 +23219,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Requested PNG sequence or MP4 output configuration.",
           "name": "output",
           "rust_name": "output",
           "shape": {
@@ -23033,7 +23229,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Resolved output frame rate, frame count and duration.",
           "name": "time",
           "rust_name": "time",
           "shape": {
@@ -23044,7 +23240,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Resolved output size and camera ROI when preparation succeeded.",
           "name": "view",
           "rust_name": "view",
           "shape": {
@@ -23058,7 +23254,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Planned render texture dimensions and memory budget report, if admitted.",
           "name": "textures",
           "rust_name": "textures",
           "shape": {
@@ -23071,7 +23267,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Estimated peak working memory required on the host, in bytes.",
           "name": "estimated_workspace_bytes",
           "rust_name": "estimated_workspace_bytes",
           "shape": {
@@ -23080,7 +23276,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Estimated output file or sequence size on disk, in bytes.",
           "name": "estimated_output_bytes",
           "rust_name": "estimated_output_bytes",
           "shape": {
@@ -23089,7 +23285,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "True when no blocking issue prevents running this render on the host.",
           "name": "supported",
           "rust_name": "supported",
           "shape": {
@@ -23099,7 +23295,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Resolved movie encoder configuration for a supported MP4 plan.",
           "name": "movie",
           "rust_name": "movie",
           "shape": {
@@ -23112,7 +23308,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Fallback outputs suggested by the host (for example PNG frames for a movie request).",
           "name": "alternatives",
           "rust_name": "alternatives",
           "shape": {
@@ -23125,7 +23321,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Blocking and advisory issues found during planning.",
           "name": "issues",
           "rust_name": "issues",
           "shape": {
@@ -23145,6 +23341,7 @@
     },
     "RenderPreviewView": {
       "content": null,
+      "doc": "Preview image scaling or crop region for `Session.preview_render`.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderPreviewView",
       "tag": "kind",
@@ -23153,7 +23350,7 @@
           "doc": "Fit into the requested preview size while preserving the planned composition.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Positive maximum preview width in pixels.",
               "name": "width",
               "rust_name": "width",
               "shape": {
@@ -23162,7 +23359,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Positive maximum preview height in pixels.",
               "name": "height",
               "rust_name": "height",
               "shape": {
@@ -23179,7 +23376,7 @@
           "doc": "A rectangle in the full render's pixel coordinates at 100% scale.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Top-left pixel rectangle `[x0, y0, x1, y1]` inside the planned frame (`x0 < x1`, `y0 < y1`).",
               "name": "region",
               "rust_name": "region",
               "shape": {
@@ -23199,9 +23396,10 @@
       ]
     },
     "RenderProgress": {
+      "doc": "Live frame counts and phase for an in-flight render job.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Current execution phase of the render job.",
           "name": "phase",
           "rust_name": "phase",
           "shape": {
@@ -23211,7 +23409,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Number of frames rasterized so far.",
           "name": "rendered",
           "rust_name": "rendered",
           "shape": {
@@ -23220,7 +23418,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Number of frames written or encoded so far.",
           "name": "encoded",
           "rust_name": "encoded",
           "shape": {
@@ -23229,7 +23427,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Total planned frames for this render.",
           "name": "total",
           "rust_name": "total",
           "shape": {
@@ -23245,17 +23443,20 @@
     },
     "RenderQuality": {
       "content": null,
+      "doc": "Encoder quality tier used to select the default target bitrate.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderQuality",
       "tag": null,
       "variants": [
         {
+          "doc": "Balanced bitrate and file size.",
           "fields": [],
           "form": "unit",
           "name": "standard",
           "rust_name": "Standard"
         },
         {
+          "doc": "Higher target bitrate for finer detail preservation.",
           "fields": [],
           "form": "unit",
           "name": "high",
@@ -23265,15 +23466,16 @@
     },
     "RenderRange": {
       "content": null,
+      "doc": "Time span of the source scene to render.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderRange",
       "tag": "kind",
       "variants": [
         {
-          "doc": "A one-shot clip includes its last pose. A looping clip uses its native hold tail.",
+          "doc": "A one-shot clip includes its last pose. Looping clips use the native hold tail unless exact_loop is enabled.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Positive loop cycle count; one-shot clips require 1.",
               "name": "cycles",
               "rust_name": "cycles",
               "shape": {
@@ -23287,10 +23489,10 @@
           "rust_name": "FullClip"
         },
         {
-          "doc": "Half-open source time interval.",
+          "doc": "Half-open source time interval `[start, end)` in seconds.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Inclusive start time in seconds (finite and nonnegative).",
               "name": "start",
               "rust_name": "start",
               "shape": {
@@ -23299,7 +23501,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Exclusive end time in seconds (`end > start`).",
               "name": "end",
               "rust_name": "end",
               "shape": {
@@ -23313,10 +23515,10 @@
           "rust_name": "Seconds"
         },
         {
-          "doc": "Half-open interval on the clip's authored frame grid.",
+          "doc": "Half-open interval `[start, end)` on the clip's authored frame grid.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Inclusive zero-based start frame on the clip's authored FPS grid.",
               "name": "start",
               "rust_name": "start",
               "shape": {
@@ -23325,7 +23527,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Exclusive end frame (`end > start`).",
               "name": "end",
               "rust_name": "end",
               "shape": {
@@ -23344,7 +23546,7 @@
       "doc": "Rational output frames per second. The host reduces it before planning.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Positive numerator of the frame rate.",
           "name": "num",
           "rust_name": "num",
           "shape": {
@@ -23353,7 +23555,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Positive denominator of the frame rate.",
           "name": "den",
           "rust_name": "den",
           "shape": {
@@ -23368,9 +23570,10 @@
       "tuple": false
     },
     "RenderReceipt": {
+      "doc": "Publication receipt returned by `Session.render_frames` and `Session.render_movie`.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Executed plan, including captured source, schedule and any advisory issues.",
           "name": "plan",
           "rust_name": "plan",
           "shape": {
@@ -23380,7 +23583,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Absolute destination path published on the host filesystem.",
           "name": "destination",
           "rust_name": "destination",
           "shape": {
@@ -23389,7 +23592,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "GPU rendering backend name used on the host.",
           "name": "backend",
           "rust_name": "backend",
           "shape": {
@@ -23398,7 +23601,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Actual texture report captured for the rendered frames.",
           "name": "textures",
           "rust_name": "textures",
           "shape": {
@@ -23408,7 +23611,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "True when the staged output replaced or created the destination.",
           "name": "published",
           "rust_name": "published",
           "shape": {
@@ -23417,7 +23620,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "True when directory/file sync completed without durability warnings.",
           "name": "durable",
           "rust_name": "durable",
           "shape": {
@@ -23426,7 +23629,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Non-fatal post-publication warnings (for example filesystem sync notices).",
           "name": "warnings",
           "rust_name": "warnings",
           "shape": {
@@ -23445,6 +23648,7 @@
     },
     "RenderScene": {
       "content": null,
+      "doc": "Source scene evaluated for planning, preview or final animation rendering.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderScene",
       "tag": "kind",
@@ -23453,7 +23657,7 @@
           "doc": "Direct sampling on the editing baseline, without activation fades or physics.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Stable ID of the motion clip to sample.",
               "name": "clip",
               "rust_name": "clip",
               "shape": {
@@ -23471,7 +23675,7 @@
           "fields": [
             {
               "default": [],
-              "doc": "",
+              "doc": "Motion clip ID and activation time in seconds; the second value is not a weight.",
               "name": "motions",
               "rust_name": "motions",
               "shape": {
@@ -23492,7 +23696,7 @@
             },
             {
               "default": [],
-              "doc": "",
+              "doc": "Expression ID and activation time in seconds on the preview timeline.",
               "name": "expressions",
               "rust_name": "expressions",
               "shape": {
@@ -23513,7 +23717,7 @@
             },
             {
               "default": [],
-              "doc": "",
+              "doc": "Scheduled parameter value overrides applied during playback.",
               "name": "inputs",
               "rust_name": "inputs",
               "shape": {
@@ -23527,7 +23731,7 @@
             },
             {
               "default": false,
-              "doc": "",
+              "doc": "Enable real-time physics evaluation during playback.",
               "name": "physics",
               "rust_name": "physics",
               "shape": {
@@ -23537,7 +23741,7 @@
             },
             {
               "default": false,
-              "doc": "",
+              "doc": "Stabilize physics before frame zero when physics is enabled.",
               "name": "stabilized_start",
               "rust_name": "stabilized_start",
               "shape": {
@@ -23553,9 +23757,10 @@
       ]
     },
     "RenderSettings": {
+      "doc": "Output schedule, resolution, camera framing and texture policy for rendering.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Target output frame rate.",
           "name": "fps",
           "rust_name": "fps",
           "shape": {
@@ -23565,7 +23770,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Source time or authored frame range to render.",
           "name": "range",
           "rust_name": "range",
           "shape": {
@@ -23575,7 +23780,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Output pixel dimensions or model-space pixel density.",
           "name": "size",
           "rust_name": "size",
           "shape": {
@@ -23585,7 +23790,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Camera framing in Y-up model coordinates.",
           "name": "framing",
           "rust_name": "framing",
           "shape": {
@@ -23598,7 +23803,7 @@
           "default": {
             "kind": "original"
           },
-          "doc": "",
+          "doc": "Texture resolution and budget policy used when preparing render textures.",
           "name": "textures",
           "rust_name": "textures",
           "shape": {
@@ -23609,7 +23814,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Use the half-open authored duration without its native hold tail, and require\nan exact whole-frame period. Applies to `RenderRange::FullClip` on a looping clip.",
           "name": "exact_loop",
           "rust_name": "exact_loop",
           "shape": {
@@ -23625,14 +23830,16 @@
     },
     "RenderSize": {
       "content": null,
+      "doc": "Output pixel sizing mode for a render job.",
       "kind": "serde_enum",
       "name": "zipzi_contract::render_export::RenderSize",
       "tag": "kind",
       "variants": [
         {
+          "doc": "Explicit pixel dimensions. 4:2:0 movie outputs require even width and height.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Positive output width in pixels.",
               "name": "width",
               "rust_name": "width",
               "shape": {
@@ -23641,7 +23848,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Positive output height in pixels.",
               "name": "height",
               "rust_name": "height",
               "shape": {
@@ -23655,9 +23862,10 @@
           "rust_name": "Pixels"
         },
         {
+          "doc": "Compute pixel dimensions from the framed model-space extent and scale.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Positive finite pixels per model unit; movie outputs round up to even dimensions.",
               "name": "pixels_per_unit",
               "rust_name": "pixels_per_unit",
               "shape": {
@@ -23673,9 +23881,10 @@
       ]
     },
     "RenderTime": {
+      "doc": "Resolved output frame schedule computed during render planning.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Reduced rational output frame rate.",
           "name": "fps",
           "rust_name": "fps",
           "shape": {
@@ -23685,7 +23894,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Start timestamp sampled in the source scene, in seconds.",
           "name": "start_seconds",
           "rust_name": "start_seconds",
           "shape": {
@@ -23694,7 +23903,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "End timestamp covered in the source scene, in seconds.",
           "name": "source_end_seconds",
           "rust_name": "source_end_seconds",
           "shape": {
@@ -23703,7 +23912,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Total number of output frames to render.",
           "name": "frame_count",
           "rust_name": "frame_count",
           "shape": {
@@ -23712,7 +23921,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Total playback duration of the output frames, in seconds.",
           "name": "display_seconds",
           "rust_name": "display_seconds",
           "shape": {
@@ -23727,9 +23936,10 @@
       "tuple": false
     },
     "RenderView": {
+      "doc": "Resolved pixel dimensions and visible Y-up model-space ROI for a render plan.",
       "fields": [
         {
-          "doc": "",
+          "doc": "Final rendered width in pixels.",
           "name": "width",
           "rust_name": "width",
           "shape": {
@@ -23738,7 +23948,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Final rendered height in pixels.",
           "name": "height",
           "rust_name": "height",
           "shape": {
@@ -23747,7 +23957,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Visible Y-up model-space bounds `[min_x, min_y, max_x, max_y]`.",
           "name": "roi",
           "rust_name": "roi",
           "shape": {
@@ -23760,7 +23970,7 @@
           "skip": false
         },
         {
-          "doc": "",
+          "doc": "Final scale in pixels per model unit.",
           "name": "pixels_per_unit",
           "rust_name": "pixels_per_unit",
           "shape": {
@@ -24641,6 +24851,16 @@
                   "name": "SkinMappingTarget"
                 },
                 "kind": "optional"
+              },
+              "skip": false
+            },
+            {
+              "default": false,
+              "doc": "Enable the selected mesh so its visibility can be controlled by the Slot.",
+              "name": "enable_mesh",
+              "rust_name": "enable_mesh",
+              "shape": {
+                "kind": "bool"
               },
               "skip": false
             }
@@ -30737,6 +30957,13 @@
         "Summary",
         {
           "name": "Summary",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshSummaries",
+        {
+          "name": "Collection",
           "shape": "named"
         }
       ],

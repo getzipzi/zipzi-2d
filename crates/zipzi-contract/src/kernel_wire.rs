@@ -14,14 +14,19 @@ pub struct EditorContext {
     pub pending_interaction: bool,
 }
 
+/// Source file format accepted by `Session.import_project`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]
 pub enum ImportFormat {
+    /// Live2D Cubism runtime `.model3.json` package.
     Model3,
+    /// Layered Adobe Photoshop `.psd` artwork with clipped layer textures.
     Psd,
+    /// Live2D Cubism `.cmo3` / `.can3` authoring project.
     Cubism,
     /// PSD artwork with editable bitmap-mask meshes and original layer pixels.
     PsdEditableMasks,
+    /// Spine JSON or binary skeleton, preserving imported slots.
     Spine,
     /// Spine data with losslessly mergeable single-mesh slots folded into bone children.
     SpineMergeSingleMeshSlots,
@@ -50,16 +55,23 @@ pub enum CollectionTarget {
     Attachments,
 }
 
+/// Curve interval operation checked by `QueryMotionIntervals`.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MotionIntervalAction {
+    /// Check whether the selected outgoing intervals accept changing interpolation mode.
     Interpolation {
+        /// Target interpolation mode to check.
         kind: MotionInterpolation,
     },
+    /// Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
     EasingPreset {
+        /// Easing preset to check.
         preset: crate::motion_curve::MotionEasingPreset,
     },
+    /// Check whether the selected outgoing intervals accept frame stepping (ordinary curves only).
     FrameStep {
+        /// Frame-step cadence to check.
         frame_step: crate::motion_curve::MotionFrameStep,
     },
 }
@@ -78,6 +90,13 @@ pub enum Query {
         target: CollectionTarget,
     },
     Summary,
+    /// Page mesh metadata in document order without serializing geometry or skinning.
+    /// Each value contains id, name, part_id, texture_asset_id, draw_order, enabled,
+    /// and optional base_bounds [min_x, min_y, max_x, max_y] in mesh authoring space.
+    MeshSummaries {
+        offset: usize,
+        limit: usize,
+    },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
         clip: Option<String>,
@@ -218,6 +237,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
     &[
         ("CollectionCapabilities", Named("CollectionCapabilities")),
         ("Summary", Named("Summary")),
+        ("MeshSummaries", Named("Collection")),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),

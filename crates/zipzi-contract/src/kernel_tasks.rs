@@ -48,10 +48,13 @@ pub enum SampleInput {
     },
 }
 
+/// Coordinate unit for `SampleInputClip.times`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]
 pub enum MotionTimeUnit {
+    /// Clip-local elapsed time in seconds.
     Seconds,
+    /// Zero-based frames on the clip's authored FPS grid; fractional values sample between keys.
     Frames,
 }
 /// Read full authored influences and evaluated positions of selected vertices in request order.
@@ -79,10 +82,14 @@ pub struct SampleRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bones: Option<crate::observation::BoneSelection>,
 }
+/// Destination package format accepted by `Session.export`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
+    /// Live2D Cubism runtime package (`.moc3`, `.model3.json` and textures).
     Runtime,
+    /// Live2D Cubism authoring files (`.cmo3` / `.can3`).
     Cubism,
+    /// Spine 4.3 output directory with `skeleton.json`, atlas and texture images.
     Spine,
 }

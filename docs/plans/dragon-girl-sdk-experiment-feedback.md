@@ -102,12 +102,13 @@
 
 ## 三、校对与修复跟踪清单
 
-- [ ] **P0-1**：骨骼 `ScalarTrack` 增量 `BEZIER` / 手柄 / 预设编辑支持（见 [bone-bezier-authoring.md](bone-bezier-authoring.md)）
-- [ ] **P0-2**：`QueryCollection(MESH)` 支持轻量元数据查询（避免 `RESOURCE_LIMIT`）
-- [ ] **P0-3**：新增软体骨骼链高斯弧长权重与跨网格空间权重同步/拷贝 API
-- [ ] **P1-1**：PSD 导入默认创建顶层 `Part`（或允许根容器建骨）
-- [ ] **P1-2**：`RigEditSetSkinMapping` 处理 `enabled=False` 网格时的提示或自动启用选项
-- [ ] **P1-3**：强化纹理外扩（padding + outpaint）重算 UV 与保留权重的工作流
-- [ ] **P1-4**：自适应网格增加柔边/雾气预设，并杜绝生成器输出触发 `INVALID_MANUAL_MESH` 的重合 UV
-- [ ] **P1-5**：校准 `exact_loop=True` 严格循环帧数与奇数宽画布 H.264 偶数尺寸引导
-- [ ] **P2-1 / P2-2 / P2-3**：补充骨骼采样 JSON 文档与世界/局部换算辅助函数、强化 `roi` 类型说明、`dev-python` 集成 `Pillow`
+- [x] **P0-1** 骨骼 `ScalarTrack` 支持增量切换 `BEZIER` 和编辑手柄。[实施计划](bone-bezier-authoring.md)
+- [ ] **P0-1 后续** 骨骼自动平滑和缓动预设，及可选的循环首尾 C1 切线辅助。
+- [x] **P0-2** `QueryMeshSummaries` 轻量分页列出图层和基础包围盒。
+- [x] **P0-3** `MeshBindTargetWeightedChain` 按链弧长生成高斯权重。使用 `MeshBindingEditTransferWeights` 同步同 Part 内重叠区域的权重。
+- [x] **P1-1** PSD 导入创建启用的顶层 `PSD` Part，未分组的图层可在该 Part 内建骨。
+- [x] **P1-2** `RigEditSetSkinMapping(enable_mesh=True)` 在建立映射时启用目标网格。
+- [x] **P1-3** `CommandRemesh(extend_outline=True)` 可越过旧轮廓重划分。`outpaint_psd_layer` 在同一个 Draft 中重算 UV、替换贴图并保留或外延蒙皮权重。
+- [x] **P1-4** Python 和 Editor 提供柔边预设。生成器检查输出 UV 精度并尝试合并无法区分的顶点。
+- [x] **P1-5** `exact_loop=True` 按半开周期输出。奇数像素尺寸会收到居中裁切和偶数密度对齐的提示。
+- [x] **P2-1 / P2-2 / P2-3** 补全骨骼采样 JSON、坐标换算和 ROI 说明。`dev-python` 安装工作区锁定的 Pillow。

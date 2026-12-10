@@ -20,6 +20,7 @@ SOURCES = (
     "_errors.py",
     "_documentation.py",
     "results.py",
+    "inspection.py",
     "_value_codec.py",
 )
 DOMAIN_GUIDES = {
@@ -112,6 +113,17 @@ def render(generated, definitions, package, sources=None):
         ],
         ast.get_docstring(trees["results.py"]) or "",
     )
+    inspection_names = exports(trees["inspection.py"])
+    add_page(
+        "inspection.md",
+        "Inspection helpers",
+        [
+            ("zipzi.inspection." + n, node)
+            for n, node in declarations(trees["inspection.py"]).items()
+            if n in inspection_names
+        ],
+        ast.get_docstring(trees["inspection.py"]) or "",
+    )
     value = declarations(trees["_value_codec.py"])["Value"]
     add_page(
         "value-codec.md",
@@ -140,53 +152,76 @@ def render(generated, definitions, package, sources=None):
                 + (" · " + guide if guide else ""),
             )
 
-    def related(node, path):
+    def related(node, path, overloads=()):
         references = set()
-        # Restrict cross-links to annotations, bases and type aliases, not bodies.
+        # Restrict cross-links to this declaration's own signature/fields/bases,
+        # never walking into method implementations or nested helpers.
         snippets = []
-        for child in ast.walk(node):
-            if isinstance(child, ast.arg) and child.annotation:
-                snippets.append(child.annotation)
-            elif isinstance(child, ast.AnnAssign):
-                snippets.append(child.annotation)
-            elif isinstance(child, ast.FunctionDef) and child.returns:
-                snippets.append(child.returns)
-        if isinstance(node, ast.ClassDef):
+        if isinstance(node, ast.FunctionDef):
+            for fn in (*overloads, node):
+                args = fn.args
+                for arg in (
+                    *args.posonlyargs,
+                    *args.args,
+                    *args.kwonlyargs,
+                    *([args.vararg] if args.vararg else ()),
+                    *([args.kwarg] if args.kwarg else ()),
+                ):
+                    if arg.annotation:
+                        snippets.append(arg.annotation)
+                if fn.returns:
+                    snippets.append(fn.returns)
+        elif isinstance(node, ast.ClassDef):
             snippets.extend(node.bases)
-        if isinstance(node, ast.TypeAlias):
+            for child in node.body:
+                if (
+                    isinstance(child, ast.AnnAssign)
+                    and isinstance(child.target, ast.Name)
+                    and not child.target.id.startswith("_")
+                ):
+                    snippets.append(child.annotation)
+        elif isinstance(node, ast.TypeAlias):
             snippets.append(node.value)
         for snippet in snippets:
             for token in re.findall(
                 r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", ast.unparse(snippet)
             ):
                 if token.startswith("r."):
-                    candidate = "zipzi.results." + token[2:]
+                    candidates = ("zipzi.results." + token[2:],)
                 elif token.startswith("v.") or "." in token:
-                    candidate = "zipzi.values." + token.split(".")[-1]
+                    candidates = ("zipzi.values." + token.split(".")[-1],)
                 else:
                     prefix = (
                         "zipzi.results."
                         if path.startswith("zipzi.results.")
+                        else "zipzi.inspection."
+                        if path.startswith("zipzi.inspection.")
                         else "zipzi.values."
                         if path.startswith("zipzi.values.")
                         else "zipzi."
                     )
-                    candidate = prefix + token
-                if candidate in locations and candidate != path:
-                    references.add(candidate)
+                    candidates = (
+                        (prefix + token, "zipzi." + token)
+                        if prefix != "zipzi."
+                        else ("zipzi." + token,)
+                    )
+                for candidate in candidates:
+                    if candidate in locations and candidate != path:
+                        references.add(candidate)
+                        break
         return ", ".join(f"[{p}]({locations[p]})" for p in sorted(references))
 
     def entry(path, node, level=2, overloads=()):
         anchor = path.lower().replace(".", "-")
         lines = [f'<a id="{anchor}"></a>', "", "#" * level + " " + path, ""]
         if isinstance(node, ast.TypeAlias):
+            links = related(node, path)
             return lines + [
                 "```python",
                 ast.unparse(node),
                 "```",
                 "",
-                "Related: " + related(node, path),
-                "",
+                *(["Related: " + links, ""] if links else []),
             ]
         if isinstance(node, ast.FunctionDef):
             lines += [
@@ -303,6 +338,10 @@ def render(generated, definitions, package, sources=None):
                     ),
                     "",
                 ]
+        links = related(node, path, overloads)
+        if links:
+            lines += ["Related: " + links, ""]
+        if isinstance(node, ast.ClassDef):
             overloads_by_name = {}
             for method in node.body:
                 if isinstance(method, ast.FunctionDef) and not method.name.startswith(
@@ -320,9 +359,6 @@ def render(generated, definitions, package, sources=None):
                             level + 1,
                             overloads_by_name.get(method.name, ()),
                         )
-        links = related(node, path)
-        if links:
-            lines += ["Related: " + links, ""]
         return lines
 
     output = {}
@@ -371,6 +407,8 @@ def render(generated, definitions, package, sources=None):
             )
         elif exported == "results":
             index.append("- [zipzi.results](results.md)")
+        elif exported == "inspection":
+            index.append("- [zipzi.inspection](inspection.md)")
         else:
             path = "zipzi." + exported
             destination = locations.get(path) or locations.get(

@@ -19,12 +19,19 @@ New users: start with [installation and first run](getting-started.md), then
 ## Generate and preview a PSD layer mesh
 
 Import the PSD with `session.import_project(path, v.ImportFormat.PSD)` and wait
-for the Job. Select the raster layer by its mesh ID. Each imported layer has a
+for the Job. Ungrouped layers belong to the enabled `PSD` Part and can be
+rigged there. Select the raster layer by its mesh ID. Each imported layer has a
 dedicated image, which can be smaller than the PSD canvas. Duplicate layer names
 are valid. The installed `psd_layer_remesh` recipe reads the selected mesh and
 its image at one source, extracts every fourth RGBA byte, and calls
 `runtime.generate_mesh` with the texture dimensions. The alpha rows run
 top-down. Generated positions use image pixels from the bottom left.
+
+List layers with `session.query(v.QueryMeshSummaries(offset=0, limit=128))`.
+Each page's `value["records"]` includes the mesh address and metadata, including
+`base_bounds` in the mesh's authoring space. Reuse the first page's source and
+advance using `value["next_offset"]` until it is `None`. Fetch a particular mesh
+with `QueryObjects` when you need its vertices or skinning.
 
 This example previews two fills from the same published geometry. Each trial
 runs in a disposable Draft. The remesh command maps normalized UVs through the
@@ -69,6 +76,20 @@ to an already animated layer, call `psd_layer_remesh(..., stage="interior")`.
 This keeps the source contour and all existing vertex IDs. New vertices sample
 the authored surface, weights and offsets by UV. Check the bent pose before
 publishing the candidate.
+
+Use `preset="soft_alpha"` with `runtime.generate_mesh` or `psd_layer_remesh`
+for mist and soft hair edges. It uses alpha threshold 2, wrap 20 and margin 6
+in source pixels with the default mesh units. Wrap can close small holes or
+bridge nearby islands. Override individual settings to suit the artwork.
+
+For a new contour that extends beyond an existing one, pass
+`extend_outline=True` to `psd_layer_remesh`. Outside the old outline,
+positions extend from the nearest source triangle and skin weights are
+sampled at its nearest edge. To apply an outpainted texture, use
+`outpaint_psd_layer(session, draft, mesh_id, rgba, margins=(left, top, right, bottom), settings={})`
+inside a Draft context. Keep the old image at pixel offset `(left, top)` in the
+replacement. The recipe pads the existing UVs before replacing the pixels,
+then extends the mesh. Rebuilding still requires preserving referenced vertices.
 
 Full and interior remesh commands can preserve holes and disconnected islands.
 For these surfaces the triangles encode every boundary in the saved mesh.
@@ -544,13 +565,15 @@ options to inspect a composited pixel. Coordinates start at the top left. The
 report includes attribution status. `without_mesh=mesh_id` measures the RGBA
 change from suppressing that color draw while preserving its mask role.
 
-The client’s `observe_framed` selects a common or per-frame ROI.
-`compare_packets` reports registered change counts and bounds, including
-optional visible regions. `geometry_samples` and `compare_geometry` match
-authored vertex IDs and triangle connectivity across poses and sources.
-`scan_interval` takes a function mapping a scalar to a single pose. Use
-`known` for authored keys, `budget` to bound sampling, and `track_vertices`
-with `max_deviation` to flag a midpoint that departs from linear motion.
+The `zipzi.inspection` module provides higher-level helpers over these jobs:
+`observe_framed` selects a common or per-frame ROI; `compare_packets` reports
+registered change counts and bounds, including optional visible regions;
+`geometry_samples` and `compare_geometry` match authored vertex IDs and triangle
+connectivity across poses and sources; and `scan_interval` takes a function
+mapping a scalar to a single pose. Use `known` for authored keys, `budget` to
+bound sampling, and `track_vertices` with `max_deviation` to flag a midpoint
+that departs from linear motion.
+[Inspection helper signatures](reference/inspection.md)
 
 ## Handle timeouts and lost responses
 

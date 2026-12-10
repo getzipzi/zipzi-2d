@@ -374,6 +374,11 @@ fn defaults_and_field_steps_support_fine_shift_increments(cx: &mut TestAppContex
     check("mesh-generation-edge-spacing", "26.0", cx);
     scrub("mesh-generation-alpha-threshold", 8., true, cx);
     check("mesh-generation-alpha-threshold", "9", cx);
+    click(&h, "mesh-generation-soft-alpha", cx);
+    check("mesh-generation-alpha-threshold", "2", cx);
+    check("mesh-generation-wrap", "20.0", cx);
+    check("mesh-generation-outer-margin", "6.0", cx);
+    check("mesh-generation-edge-spacing", "26.0", cx);
     click(&h, "mesh-generation-stage-interior", cx);
     check("mesh-generation-edge-ratio", "1.5", cx);
     check("mesh-generation-jitter", "0.3", cx);

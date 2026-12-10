@@ -16,10 +16,11 @@ PurismCore is distributed under the MIT License included in that submodule.
 
 ## Imported Editor and patched dependencies
 
-Editor-owned source and assets retain GPL-3.0-only; see [LICENSING](LICENSING.md)
-and the full [GPL text](LICENSE-GPL-3.0). Patched GPUI sources now live in `vendor/`;
-their original notices and [dependency/patch record](vendor/README.md#dependencies)
-remain authoritative. Directory flattening does not relicense third-party code.
+Editor-owned source and assets retain GPL-3.0-only; see `LICENSING.md`
+and the full GPL text in `LICENSE-GPL-3.0` at the repository root. Patched GPUI
+sources now live in `vendor/`; their original notices and dependency/patch
+record in `vendor/README.md` remain authoritative. Directory flattening does not
+relicense third-party code.
 
 ## PSD2Live adaptive mesh generator
 

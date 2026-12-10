@@ -5,6 +5,7 @@ Build/install subprocesses never read the caller's stdin or write to stdout.
 """
 
 import hashlib
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -77,7 +78,7 @@ def prepare(root: Path, environment: dict[str, str]) -> Path:
             raise RuntimeError(f"Expected CPython 3.14 in {python.parent.parent}; remove that environment and retry")
         package = root / "crates/zipzi-python"
         run(["uv", "pip", "install", "--quiet", "--python", str(python), "--no-deps",
-             "--editable", str(package / "client")],
+             "--editable", str(package / "client"), f"pillow=={version('pillow')}"],
             cwd=root, env=environment, stdout=sys.stderr)
 
         # A dedicated target keeps ordinary source builds separate from the SDK's

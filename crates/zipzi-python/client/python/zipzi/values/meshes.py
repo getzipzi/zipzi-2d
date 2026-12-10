@@ -233,6 +233,19 @@ class MeshBindTargetWeighted(MeshBindTarget):
     bones: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class MeshBindTargetWeightedChain(MeshBindTarget):
+    """Bind with Gaussian weights along an ordered, continuous bone chain.
+
+    Fields:
+    sigma: Standard deviation in model units.
+    root_anchor_radius: Distance from the root joint over which to blend from full root weight.
+    """
+    _variant = 'weighted_chain'
+    bones: tuple[str, ...]
+    sigma: float
+    root_anchor_radius: float = field(default_factory=lambda: _default(MeshBindTargetWeightedChain, 'root_anchor_radius'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class MeshCreateSpec(Value):
     """Specification for creating a mesh. An omitted ID allocates a fresh UUID when
     creation executes; an empty texture_asset_id leaves the texture unassigned.
@@ -419,8 +432,9 @@ __all__ = [
     'ManualMeshOperationInsertVertex', 'ManualMeshOperationInsertConnectedVertex', 'ManualMeshOperationDeleteEdge', 'ManualMeshOperationMoveVertices',
     'ManualMeshOperationDeleteVertices', 'ManualMeshOperationConstrainEdge', 'ManualMeshOperationReleaseConstraint', 'ManualMeshOperationReconnect',
     'ManualVertexTarget', 'Mesh', 'MeshBindTarget', 'MeshBindTargetRigid',
-    'MeshBindTargetWeighted', 'MeshCreateSpec', 'MeshDeformSample', 'MeshDeformSpace',
-    'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement', 'MeshSkinInfluence',
-    'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex', 'VertexSeed',
-    'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight', 'WeightedVertex',
+    'MeshBindTargetWeighted', 'MeshBindTargetWeightedChain', 'MeshCreateSpec', 'MeshDeformSample',
+    'MeshDeformSpace', 'MeshGeometry', 'MeshMeshing', 'MeshPoseDisplacement',
+    'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning', 'NewMeshVertex',
+    'VertexSeed', 'VertexSeedBase', 'VertexSeedInterpolate', 'VertexWeight',
+    'WeightedVertex',
 ]

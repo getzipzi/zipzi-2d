@@ -85,6 +85,54 @@ fn mesh_pages_keep_order_and_one_frozen_publication_source() {
 }
 
 #[test]
+fn mesh_summaries_fit_a_bound_that_rejects_full_records() {
+    let mut rt = Runtime::new(zipzi_runtime::RuntimeLimits {
+        result_bytes: 360,
+        ..Default::default()
+    });
+    let client = rt.register_client().unwrap();
+    let session = populated(&mut rt, client);
+    let source = rt.read_snapshot(client, session).unwrap().source;
+    assert_eq!(
+        rt.query(client, source, page(0, 2)).unwrap_err().code,
+        "RESOURCE_LIMIT"
+    );
+    let first = rt
+        .query(
+            client,
+            source,
+            Query::MeshSummaries {
+                offset: 0,
+                limit: 2,
+            },
+        )
+        .unwrap();
+    assert_eq!(first["value"]["next_offset"], 2);
+    let record = &first["value"]["records"][0];
+    assert_eq!(record["address"]["id"], id(2));
+    assert_eq!(record["value"]["name"], "Other");
+    assert_eq!(
+        record["value"]["base_bounds"],
+        serde_json::json!([0.0, 0.0, 1.0, 1.0])
+    );
+    assert!(record["value"].get("vertex_ids").is_none());
+    let last = rt
+        .query(
+            client,
+            source,
+            Query::MeshSummaries {
+                offset: 2,
+                limit: 2,
+            },
+        )
+        .unwrap();
+    assert_eq!(last["source"], first["source"]);
+    assert_eq!(last["content"], first["content"]);
+    assert_eq!(last["value"]["records"][0]["address"]["id"], id(4));
+    assert!(last["value"]["next_offset"].is_null());
+}
+
+#[test]
 fn stale_draft_page_queries_do_not_abort_the_current_candidate() {
     let mut rt = Runtime::default();
     let client = rt.register_client().unwrap();

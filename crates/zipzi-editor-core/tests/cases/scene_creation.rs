@@ -1061,6 +1061,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
         slot: slot.id.clone(),
         placeholder: key.clone(),
         target,
+        enable_mesh: false,
     };
     let blue_mapping = mapping(&fallback, Some(SkinMappingTarget::Mesh(blue.clone())));
     let mut outside = support::editor_from_document(doc);
@@ -1132,7 +1133,8 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
                 skin: alternate.id.clone(),
                 slot: second_slot.id.clone(),
                 placeholder: second_key.id.clone(),
-                target: Some(SkinMappingTarget::Mesh(blue.clone()))
+                target: Some(SkinMappingTarget::Mesh(blue.clone())),
+                enable_mesh: false,
             }
         )
         .is_err()
@@ -1240,6 +1242,7 @@ fn slot_skin_editing_preserves_eye_geometry_selection_and_draw_order() -> anyhow
             slot: second_slot.id.clone(),
             placeholder: second_key.id,
             target: Some(SkinMappingTarget::Mesh(brown.clone())),
+            enable_mesh: false,
         },
     )?;
     let moved = editor.document().unwrap().skeletal_document();
@@ -1526,6 +1529,7 @@ fn cubism_import_can_author_native_bones_slots_skins_and_motion() -> anyhow::Res
                 slot: slot.id.clone(),
                 placeholder: key.clone(),
                 target: Some(SkinMappingTarget::Mesh(mesh.id.clone())),
+                enable_mesh: false,
             })?;
             edit.edit_motion(MotionEdit::Create {
                 id: motion.clone(),

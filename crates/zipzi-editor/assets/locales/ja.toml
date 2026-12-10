@@ -536,6 +536,7 @@ export_existing_warning = "既存のエクスポートの制限"
 top_level_destination = "最上位（パラメータはグループなしになります）"
 
 [mesh_generation]
+soft_alpha = "柔らかい輪郭"
 cancel = "キャンセル"
 light = "ライト"
 glue_rebuild_unavailable = "このメッシュにはグルーの端点があります。内部生成を使用するか、辺を再構築する前にペアを解除してください。"

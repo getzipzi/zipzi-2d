@@ -35,6 +35,23 @@ with session.draft("Bind sword and hair") as draft:
 The first weighted bind calculates bone-local points and initial weights from the
 posed vertices and candidate bone segments. Repeating a weighted bind on an
 already weighted mesh adds missing bind points and preserves painted weights.
+
+Use `MeshBindTargetWeightedChain(bones=(root, mid, tip), sigma=12.0,
+root_anchor_radius=6.0)` for a strand or ribbon. List consecutive bones from
+parent to child. Weights vary with projected arc length along the chain.
+`sigma` controls the blend width in model units. The optional anchor blends
+from full root weight within the given radius of the first joint. Applying
+this mode to an existing binding recalculates the weights.
+
+To synchronize overlapping artwork in the same Part, pass
+`MeshBindingEditTransferWeights(source_mesh=base_mesh, vertices=vertex_ids)`
+as the edit in `CommandEditMeshBinding(mesh=overlay, edit=..., parameter_values=reference)`.
+The source weights are interpolated at the target positions in the shared
+modeling pose. An explicit vertex selection requires every selected vertex
+to overlap. Omit `vertices` to update all overlapping vertices and retain
+existing weights outside that area. A previously unweighted target needs
+source coverage for every vertex.
+
 Use the stable vertex IDs returned by `QueryObjects` to inspect or adjust them.
 Here `root_vertex` and `tip_vertex` are the endpoints of the hair mesh.
 

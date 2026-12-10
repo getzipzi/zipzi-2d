@@ -3,8 +3,8 @@ use super::*;
 use crate::evaluation::EvaluationModel;
 use crate::model_validation::conversion::{ConversionControl, ConversionLimits, ConversionWork};
 use crate::skeleton::{
-    AttachmentSequence, BoneInfluence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence,
-    MeshSkinVertex, MeshSkinning, MeshVertexOffset, SequenceFrame,
+    AttachmentSequence, BoneInfluence, BoneTree, BoneWorld, DeformKey, MeshInfluenceOffset,
+    MeshSkinInfluence, MeshSkinVertex, MeshSkinning, MeshVertexOffset, SequenceFrame,
 };
 
 /// Complete identity map and optional interpolation sources for new or moved vertices.
@@ -12,6 +12,9 @@ use crate::skeleton::{
 pub struct MeshTopologyTransfer {
     pub mapping: HashMap<VertexId, Option<VertexId>>,
     pub seeds: HashMap<VertexId, Vec<(VertexId, f64)>>,
+    /// Bind-space displacement from the sampled boundary to an exterior vertex.
+    /// The seed remains a convex combination so bone weights stay nonnegative.
+    pub skin_extension: HashMap<VertexId, [f64; 2]>,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +73,11 @@ impl<'a> VertexSources<'a> {
                 return Err(Status::error("INVALID_VERTEX_SOURCE", id.to_string()));
             }
         }
+        for (&id, offset) in &transfer.skin_extension {
+            if !transfer.seeds.contains_key(&id) || !offset.iter().all(|v| v.is_finite()) {
+                return Err(Status::error("INVALID_VERTEX_SOURCE", id.to_string()));
+            }
+        }
         Ok(Self {
             transfer,
             retained,
@@ -110,6 +118,7 @@ fn skinning(
     old: &Mesh,
     mesh: &Mesh,
     sources: &VertexSources<'_>,
+    bind_worlds: &HashMap<&str, BoneWorld>,
     control: &ConversionControl,
 ) -> Result<(Option<Arc<MeshSkinning>>, SeededInfluences), Status> {
     let Some(binding) = &old.skinning else {
@@ -198,7 +207,7 @@ fn skinning(
                 fresh += 1;
                 id
             };
-            let (local, weight, inputs) = if group.entries.len() == 1 {
+            let (mut local, weight, inputs) = if group.entries.len() == 1 {
                 let (source, old_influence, source_weight) = group.entries[0];
                 let bind = &old_influence.bind;
                 (
@@ -245,6 +254,17 @@ fn skinning(
                     inputs,
                 )
             };
+            if let Some(&offset) = sources.transfer.skin_extension.get(&id) {
+                let [x, y] = bind_worlds
+                    .get(group.bone_id)
+                    .ok_or_else(|| Status::error("MISSING_BONE", group.bone_id))?
+                    .inverse_vector(offset)
+                    .ok_or_else(|| Status::error("SINGULAR_BONE", group.bone_id))?;
+                local = Vec2::new(
+                    (f64::from(local.x) + x) as f32,
+                    (f64::from(local.y) + y) as f32,
+                );
+            }
             seeded.insert((id, next), inputs);
             influences.push(MeshSkinInfluence {
                 id: next,
@@ -675,7 +695,18 @@ impl Model<'_> {
                 })),
         )?;
         control.check()?;
-        let (binding, seeded) = skinning(old, &mesh, &sources, control)?;
+        let bind_worlds = if transfer.skin_extension.is_empty() {
+            HashMap::new()
+        } else {
+            let rig = rig.ok_or_else(|| Status::error("MISSING_RIG", &mesh.id))?;
+            let tree = BoneTree::prepare(&rig.bones)?;
+            rig.bones
+                .iter()
+                .map(|b| b.id.as_str())
+                .zip(tree.evaluate(tree.setup())?)
+                .collect()
+        };
+        let (binding, seeded) = skinning(old, &mesh, &sources, &bind_worlds, control)?;
         if mesh.skinning != old.skinning && mesh.skinning != binding {
             return Err(Status::error("INVALID_SKINNING_TRANSFER", &mesh.id));
         }

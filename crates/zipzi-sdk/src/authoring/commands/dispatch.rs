@@ -210,8 +210,12 @@ impl Commands<'_> {
                     this.edit_manual_mesh(&mesh, operation, limits, control)?;
                     None
                 }
-                Command::Remesh { mesh, geometry } => {
-                    this.remesh(&mesh, geometry, limits, control)?;
+                Command::Remesh {
+                    mesh,
+                    geometry,
+                    extend_outline,
+                } => {
+                    this.remesh_with_outline(&mesh, geometry, extend_outline, limits, control)?;
                     None
                 }
                 Command::PadMeshTexture { mesh, margins } => {

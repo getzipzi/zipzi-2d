@@ -182,6 +182,8 @@ __all__ = [
     "Objects",
     "Collection",
     "Summary",
+    "AnimationDiagnostics",
+    "MeshPlacement",
     "Metadata",
     "Capability",
     "CapabilityReason",

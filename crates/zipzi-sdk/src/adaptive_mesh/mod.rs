@@ -9,7 +9,7 @@ mod geometry;
 mod ribbon;
 mod structured;
 mod triangulate;
-use crate::extract_manual_meshing;
+use crate::{extract_manual_meshing, manual_mesh::validate_transfer_surface};
 pub use existing::{fill_existing_geometry, fill_existing_geometry_with_control, remesh_interior};
 use geometry::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,6 +135,15 @@ impl Default for MeshSettings {
     }
 }
 impl MeshSettings {
+    pub fn soft_alpha(self) -> Self {
+        Self {
+            alpha_threshold: 2,
+            wrap: 20.,
+            outer_margin: 6.,
+            ..self
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MeshError> {
         if [
             self.edge_spacing,
@@ -699,7 +708,7 @@ pub fn generate_mesh_with_control(
             "triangle collapses at output precision",
         ));
     }
-    let mut geometry = MeshGeometry {
+    let geometry_from_mesh = |mesh: &Mesh| MeshGeometry {
         positions: mesh
             .points
             .iter()
@@ -714,10 +723,31 @@ pub fn generate_mesh_with_control(
         triangles: mesh.triangles.iter().map(|t| t.map(|i| i as u32)).collect(),
         meshing: None,
     };
+    let mut geometry = geometry_from_mesh(&mesh);
+    let mut meshing = extract_manual_meshing(&geometry);
+    let invalid = if meshing.is_err() {
+        validate_transfer_surface(&geometry).err()
+    } else {
+        None
+    };
+    if let Some(error) = invalid {
+        if !error.message.contains("indistinguishable UV")
+            || !weld_output_vertices(&mut mesh, &geometry.uvs)
+        {
+            return Err(MeshError::Geometry("generated UV surface cannot be edited"));
+        }
+        geometry = geometry_from_mesh(&mesh);
+        validate_transfer_surface(&geometry)
+            .map_err(|_| MeshError::Geometry("generated UV surface could not be repaired"))?;
+        meshing = extract_manual_meshing(&geometry);
+        boundaries = trace_boundaries(&mesh)?;
+        middle.clear();
+        inner.clear();
+    }
     // Constraints used to build bands and patterned fills are generation-only.
     // Publish their triangles as ordinary editable edges; persistent constraints
     // are created only by explicit user edits.
-    if let Ok(meshing) = extract_manual_meshing(&geometry) {
+    if let Ok(meshing) = meshing {
         if boundaries.is_empty() {
             boundaries.push(meshing.boundary.clone())
         }
@@ -734,6 +764,64 @@ pub fn generate_mesh_with_control(
         interior_uvs,
         recovered_components: recovered,
     })
+}
+
+fn weld_output_vertices(mesh: &mut Mesh, uvs: &[Vec2]) -> bool {
+    use rstar::{primitives::GeomWithData, RTree, AABB};
+
+    let points: Vec<_> = uvs
+        .iter()
+        .map(|p| [f64::from(p.x), f64::from(p.y)])
+        .collect();
+    let scale = points
+        .iter()
+        .flatten()
+        .fold(0.0_f64, |scale, value| scale.max(value.abs()));
+    let tolerance = scale * f64::from(f32::EPSILON) * 2.;
+    let tree = RTree::bulk_load(
+        points
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, p)| GeomWithData::new(p, i))
+            .collect(),
+    );
+    let mut representatives = Vec::with_capacity(points.len());
+    let mut welded = false;
+    for (i, &[x, y]) in points.iter().enumerate() {
+        let neighborhood = AABB::from_corners(
+            [x - tolerance, y - tolerance],
+            [x + tolerance, y + tolerance],
+        );
+        let representative = tree
+            .locate_in_envelope_intersecting(&neighborhood)
+            .filter(|node| node.data < i && representatives[node.data] == node.data)
+            .map(|node| node.data)
+            .min()
+            .unwrap_or(i);
+        welded |= representative != i;
+        representatives.push(representative);
+    }
+    if !welded {
+        return false;
+    }
+    let mut triangles = BTreeSet::new();
+    mesh.triangles.retain_mut(|triangle| {
+        *triangle = triangle.map(|i| representatives[i]);
+        let mut key = *triangle;
+        key.sort_unstable();
+        key[0] != key[1] && key[1] != key[2] && triangles.insert(key)
+    });
+    let used: BTreeSet<_> = mesh.triangles.iter().flatten().copied().collect();
+    for (new, &old) in used.iter().enumerate() {
+        mesh.points[new] = mesh.points[old];
+        representatives[old] = new;
+    }
+    mesh.points.truncate(used.len());
+    for triangle in &mut mesh.triangles {
+        *triangle = triangle.map(|i| representatives[i]);
+    }
+    true
 }
 fn trace_boundaries(mesh: &Mesh) -> Result<Vec<Vec<u32>>, MeshError> {
     let mut directed = BTreeSet::new();

@@ -361,10 +361,14 @@ class CommandManualMesh(Command):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandRemesh(Command):
     """Remesh variant of Command.
+
+    Fields:
+    extend_outline: Extend authored positions, keyforms and skinning outside the old UV outline.
     """
     _variant = 'remesh'
     mesh: str
     geometry: meshes.MeshGeometry
+    extend_outline: bool = field(default_factory=lambda: _default(CommandRemesh, 'extend_outline'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class CommandPadMeshTexture(Command):

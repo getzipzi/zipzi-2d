@@ -122,6 +122,7 @@ fn enter_with_mesh(
                 slot,
                 placeholder,
                 target: Some(zipzi_sdk::SkinMappingTarget::Mesh(mesh.id.clone())),
+                enable_mesh: false,
             });
         }
         c.set_mesh_skinning(

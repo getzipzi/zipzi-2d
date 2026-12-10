@@ -274,17 +274,17 @@ Related: [zipzi.values.AttachmentKey](values-motion.md#zipzi-values-attachmentke
 class BoneChannel(StrEnum)
 ```
 
-BoneChannel choices.
+Animatable bone-local channel on a skeletal scalar track.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `X` | `'X'` |  |
-| `Y` | `'Y'` |  |
-| `ROTATION` | `'Rotation'` |  |
-| `SCALE_X` | `'ScaleX'` |  |
-| `SCALE_Y` | `'ScaleY'` |  |
-| `SHEAR_X` | `'ShearX'` |  |
-| `SHEAR_Y` | `'ShearY'` |  |
+| `X` | `'X'` | Additive bone-local X translation offset in model units (neutral 0.0). |
+| `Y` | `'Y'` | Additive bone-local Y translation offset in model units (neutral 0.0). |
+| `ROTATION` | `'Rotation'` | Additive bone-local rotation offset in degrees (neutral 0.0). |
+| `SCALE_X` | `'ScaleX'` | Bone-local X scale multiplier (neutral 1.0). |
+| `SCALE_Y` | `'ScaleY'` | Bone-local Y scale multiplier (neutral 1.0). |
+| `SHEAR_X` | `'ShearX'` | Additive bone-local X shear offset in degrees (neutral 0.0). |
+| `SHEAR_Y` | `'ShearY'` | Additive bone-local Y shear offset in degrees (neutral 0.0). |
 
 <a id="zipzi-values-boneposemode"></a>
 
@@ -548,12 +548,12 @@ Related: [zipzi.values.Vec2](values-common.md#zipzi-values-vec2)
 class MotionBezierHandle(StrEnum)
 ```
 
-MotionBezierHandle choices.
+Selects which cubic Bezier control point to edit on an interval.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `CONTROL1` | `'control1'` |  |
-| `CONTROL2` | `'control2'` |  |
+| `CONTROL1` | `'control1'` | First control point, outgoing from the interval's start key. |
+| `CONTROL2` | `'control2'` | Second control point, incoming to the interval's end key. |
 
 <a id="zipzi-values-motionclip"></a>
 
@@ -725,7 +725,7 @@ Variants: [MotionCurveEditMoveKeys](values-motion.md#zipzi-values-motioncurveedi
 class MotionCurveEditMoveKeys(MotionCurveEdit)
 ```
 
-MoveKeys variant of MotionCurveEdit.
+Move authored keys to new clip-local times and channel values while preserving key order.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -890,7 +890,7 @@ Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurv
 class MotionCurveEditDeleteKeys(MotionCurveEdit)
 ```
 
-DeleteKeys variant of MotionCurveEdit.
+Delete authored keys by track and key identity.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
@@ -906,12 +906,13 @@ Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurv
 class MotionCurveEditInterpolation(MotionCurveEdit)
 ```
 
-Interpolation variant of MotionCurveEdit.
+Set interpolation mode on outgoing intervals addressed by their start keys.
+Bone tracks support Linear, Stepped and Bezier where admitted by QueryMotionIntervals.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `keys` | `tuple[MotionKeyRef, ...]` | Required |  |
-| `kind` | `MotionInterpolation` | Required |  |
+| `keys` | `tuple[MotionKeyRef, ...]` | Required | Start keys whose outgoing intervals are updated. |
+| `kind` | `MotionInterpolation` | Required | Target interpolation mode for the selected intervals. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motioninterpolation), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
 
@@ -927,8 +928,8 @@ Apply a shared easing preset to selected outgoing intervals, retaining frame ste
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `keys` | `tuple[MotionKeyRef, ...]` | Required |  |
-| `preset` | `MotionEasingPreset` | Required |  |
+| `keys` | `tuple[MotionKeyRef, ...]` | Required | Start keys whose outgoing intervals receive the preset. |
+| `preset` | `MotionEasingPreset` | Required | Named easing curve preset mapped to each interval's time and value span. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionEasingPreset](values-motion.md#zipzi-values-motioneasingpreset), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
 
@@ -944,8 +945,8 @@ Set selected outgoing intervals' sample-and-hold; one frame normalizes to Off.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `keys` | `tuple[MotionKeyRef, ...]` | Required |  |
-| `frame_step` | `MotionFrameStep` | Required |  |
+| `keys` | `tuple[MotionKeyRef, ...]` | Required | Start keys whose outgoing intervals are updated. |
+| `frame_step` | `MotionFrameStep` | Required | Sample-and-hold cadence on the clip's FPS grid. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
 
@@ -957,13 +958,14 @@ Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurv
 class MotionCurveEditBezierHandle(MotionCurveEdit)
 ```
 
-BezierHandle variant of MotionCurveEdit.
+Move one Bezier control point on an interval addressed by its end key.
+Convert the interval to Bezier first (for example in the same Draft batch).
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `end` | `MotionKeyRef` | Required |  |
-| `handle` | `MotionBezierHandle` | Required |  |
-| `point` | `MotionPoint` | Required |  |
+| `end` | `MotionKeyRef` | Required | End key of the interval (matching MotionIntervalRow.end, not the start key). |
+| `handle` | `MotionBezierHandle` | Required | Which of the two Bezier handles (`Control1` or `Control2`) to move. |
+| `point` | `MotionPoint` | Required | New control coordinates in clip-local seconds and channel units. |
 
 Related: [zipzi.values.MotionBezierHandle](values-motion.md#zipzi-values-motionbezierhandle), [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 
@@ -980,9 +982,9 @@ length. Automatic intervals involved become explicit Beziers atomically.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `end` | `MotionKeyRef` | Required |  |
-| `handle` | `MotionBezierHandle` | Required |  |
-| `point` | `MotionPoint` | Required |  |
+| `end` | `MotionKeyRef` | Required | End key of the interval whose handle is moved. |
+| `handle` | `MotionBezierHandle` | Required | Which of the two Bezier handles (`Control1` or `Control2`) to move. |
+| `point` | `MotionPoint` | Required | New control coordinates in clip-local seconds and channel units. |
 
 Related: [zipzi.values.MotionBezierHandle](values-motion.md#zipzi-values-motionbezierhandle), [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.MotionPoint](values-motion.md#zipzi-values-motionpoint)
 
@@ -998,7 +1000,7 @@ Restore selected outgoing Bezier controls to straight thirds and Custom.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `keys` | `tuple[MotionKeyRef, ...]` | Required |  |
+| `keys` | `tuple[MotionKeyRef, ...]` | Required | Start keys whose outgoing Bezier controls are reset to straight thirds. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit), [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
 
@@ -1010,11 +1012,11 @@ Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurv
 class MotionCurveEditScaleTime(MotionCurveEdit)
 ```
 
-ScaleTime variant of MotionCurveEdit.
+Proportionally rescale all keys, handles and events in the clip to a new duration.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `duration` | `float` | Required |  |
+| `duration` | `float` | Required | New positive clip duration in seconds. |
 
 Related: [zipzi.values.MotionCurveEdit](values-motion.md#zipzi-values-motioncurveedit)
 
@@ -1636,7 +1638,7 @@ MotionInterpolation choices.
 class MotionIntervalAction(Value)
 ```
 
-MotionIntervalAction variants; inspect subclasses for constructors.
+Curve interval operation checked by `QueryMotionIntervals`.
 
 Variants: [MotionIntervalActionInterpolation](values-motion.md#zipzi-values-motionintervalactioninterpolation), [MotionIntervalActionEasingPreset](values-motion.md#zipzi-values-motionintervalactioneasingpreset), [MotionIntervalActionFrameStep](values-motion.md#zipzi-values-motionintervalactionframestep)
 
@@ -1648,11 +1650,11 @@ Variants: [MotionIntervalActionInterpolation](values-motion.md#zipzi-values-moti
 class MotionIntervalActionInterpolation(MotionIntervalAction)
 ```
 
-Interpolation variant of MotionIntervalAction.
+Check whether the selected outgoing intervals accept changing interpolation mode.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `kind` | `MotionInterpolation` | Required |  |
+| `kind` | `MotionInterpolation` | Required | Target interpolation mode to check. |
 
 Related: [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motioninterpolation), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
 
@@ -1664,11 +1666,11 @@ Related: [zipzi.values.MotionInterpolation](values-motion.md#zipzi-values-motion
 class MotionIntervalActionEasingPreset(MotionIntervalAction)
 ```
 
-EasingPreset variant of MotionIntervalAction.
+Check whether the selected outgoing intervals accept an easing preset (ordinary curves only).
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `preset` | `MotionEasingPreset` | Required |  |
+| `preset` | `MotionEasingPreset` | Required | Easing preset to check. |
 
 Related: [zipzi.values.MotionEasingPreset](values-motion.md#zipzi-values-motioneasingpreset), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
 
@@ -1680,11 +1682,11 @@ Related: [zipzi.values.MotionEasingPreset](values-motion.md#zipzi-values-motione
 class MotionIntervalActionFrameStep(MotionIntervalAction)
 ```
 
-FrameStep variant of MotionIntervalAction.
+Check whether the selected outgoing intervals accept frame stepping (ordinary curves only).
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `frame_step` | `MotionFrameStep` | Required |  |
+| `frame_step` | `MotionFrameStep` | Required | Frame-step cadence to check. |
 
 Related: [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionframestep), [zipzi.values.MotionIntervalAction](values-motion.md#zipzi-values-motionintervalaction)
 
@@ -1696,11 +1698,11 @@ Related: [zipzi.values.MotionFrameStep](values-motion.md#zipzi-values-motionfram
 class MotionIntervalReport(Value)
 ```
 
-MotionIntervalReport contract value.
+Admission verdict returned by `QueryMotionIntervals` for a batch of outgoing keys.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `intervals` | `tuple[MotionIntervalRow, ...]` | Required |  |
+| `intervals` | `tuple[MotionIntervalRow, ...]` | Required | Per-key interval lookups and individual admission errors, in request order. |
 | `batch_error` | `common.Status \| None` | `null` (`None`) | Includes clip-wide constraints, such as incompatible locked restricted Beziers. |
 
 Related: [zipzi.values.MotionIntervalRow](values-motion.md#zipzi-values-motionintervalrow), [zipzi.values.Status](values-common.md#zipzi-values-status)
@@ -1713,13 +1715,13 @@ Related: [zipzi.values.MotionIntervalRow](values-motion.md#zipzi-values-motionin
 class MotionIntervalRow(Value)
 ```
 
-MotionIntervalRow contract value.
+Outgoing interval lookup and admission status for one requested start key.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `key` | `MotionKeyRef` | Required |  |
-| `end` | `str \| None` | `null` (`None`) |  |
-| `error` | `common.Status \| None` | `null` (`None`) |  |
+| `key` | `MotionKeyRef` | Required | Requested start key reference. |
+| `end` | `str \| None` | `null` (`None`) | Stable ID of the interval's end key, used by `MotionCurveEditBezierHandle`, or None for a final key. |
+| `error` | `common.Status \| None` | `null` (`None`) | Reason this interval rejects the queried action, or None when admitted. |
 
 Related: [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref), [zipzi.values.Status](values-common.md#zipzi-values-status)
 
@@ -1764,12 +1766,12 @@ Related: [zipzi.values.MotionKeyRef](values-motion.md#zipzi-values-motionkeyref)
 class MotionKeyRef(Value)
 ```
 
-MotionKeyRef contract value.
+Stable reference to one authored key on a track within a motion clip.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `track_id` | `str` | Required |  |
-| `key_id` | `str` | Required |  |
+| `track_id` | `str` | Required | Stable ID of the owning track within the clip. |
+| `key_id` | `str` | Required | Stable ID of the authored key on that track. |
 
 <a id="zipzi-values-motionpastekey"></a>
 
@@ -1889,12 +1891,12 @@ Clip metadata for discovery, in document order. Counts include skeletal tracks.
 class MotionTimeUnit(StrEnum)
 ```
 
-MotionTimeUnit choices.
+Coordinate unit for `SampleInputClip.times`.
 
 | Member | Value | Description |
 | --- | --- | --- |
-| `SECONDS` | `'seconds'` |  |
-| `FRAMES` | `'frames'` |  |
+| `SECONDS` | `'seconds'` | Clip-local elapsed time in seconds. |
+| `FRAMES` | `'frames'` | Zero-based frames on the clip's authored FPS grid; fractional values sample between keys. |
 
 <a id="zipzi-values-motiontrack"></a>
 

@@ -911,6 +911,26 @@ impl Render for MeshGenerationPanel {
             .flex_shrink_0()
             .items_center()
             .gap(compact::rem(2.))
+            .when(edges, |actions| {
+                actions.child(
+                    panel_button(Button::new("mesh-generation-soft-alpha"))
+                        .ghost()
+                        .label(t!("mesh_generation.soft_alpha").into_owned())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let preset = MeshSettings::default().soft_alpha();
+                            for (field, value) in [
+                                (MeshField::AlphaThreshold, f64::from(preset.alpha_threshold)),
+                                (MeshField::Wrap, preset.wrap),
+                                (MeshField::OuterMargin, preset.outer_margin),
+                            ] {
+                                this.inputs[field.index()].update(cx, |input, cx| {
+                                    input.set_value(parameter_text(field, value), window, cx)
+                                });
+                            }
+                            this.refresh(cx);
+                        })),
+                )
+            })
             .when(!edges, |actions| {
                 actions.child(
                     Popover::new("mesh-fill-preferences")

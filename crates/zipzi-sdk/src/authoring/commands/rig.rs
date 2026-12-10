@@ -42,6 +42,7 @@ impl Commands<'_> {
                             slot: slot.id.clone(),
                             placeholder: entry.placeholder_id.clone(),
                             target: None,
+                            enable_mesh: false,
                         })?;
                     }
                 }
@@ -233,6 +234,7 @@ impl Commands<'_> {
                 slot,
                 placeholder,
                 target,
+                enable_mesh,
             } => {
                 let slot_record = find_slot(this.builder, &slot)?;
                 require_placeholder(slot_record, &placeholder)?;
@@ -258,7 +260,19 @@ impl Commands<'_> {
                         Some(id)
                     }
                     Some(SkinMappingTarget::Mesh(mesh)) => {
-                        Some(this.attach_mesh(&slot, &bone, &mesh, true)?)
+                        let target = this.attach_mesh(&slot, &bone, &mesh, true)?;
+                        if enable_mesh {
+                            let record = this
+                                .builder
+                                .mesh(&mesh)
+                                .ok_or_else(|| error("MISSING_MESH", &mesh))?;
+                            if !record.enabled {
+                                let mut record = record.clone();
+                                record.enabled = true;
+                                this.replace_mesh(record)?;
+                            }
+                        }
+                        Some(target)
                     }
                 };
                 match (
@@ -340,6 +354,7 @@ impl Commands<'_> {
             slot: slot.into(),
             placeholder,
             target: Some(SkinMappingTarget::Mesh(attachment)),
+            enable_mesh: false,
         })
     }
 

@@ -162,6 +162,9 @@ pub enum RigEdit {
         placeholder: String,
         /// Mesh or control to select. An absent target removes the entry for this slot and placeholder.
         target: Option<SkinMappingTarget>,
+        /// Enable the selected mesh so its visibility can be controlled by the Slot.
+        #[serde(default)]
+        enable_mesh: bool,
     },
     /// Release an unmapped Mesh from its Slot and retain its skinning and Mesh tracks.
     RemoveMeshFromSlot {

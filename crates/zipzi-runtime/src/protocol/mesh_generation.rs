@@ -54,7 +54,24 @@ pub(super) fn generate(input: Value) -> Result<MeshGeometry, Status> {
     admit(input)?.run(|| true)
 }
 
-pub(crate) fn admit(input: Value) -> Result<Input, Status> {
+pub(crate) fn admit(mut input: Value) -> Result<Input, Status> {
+    if let Some((request, preset)) = input
+        .as_object_mut()
+        .and_then(|request| request.remove("preset").map(|name| (request, name)))
+    {
+        if preset.as_str() != Some("soft_alpha") {
+            return Err(invalid("Unknown mesh preset; expected soft_alpha"));
+        }
+        let mut settings = serde_json::to_value(MeshSettings::default().soft_alpha())
+            .map_err(|e| invalid(e.to_string()))?;
+        if let Some(overrides) = request.get("settings") {
+            let overrides = overrides
+                .as_object()
+                .ok_or_else(|| invalid("Expected mesh settings object"))?;
+            settings.as_object_mut().unwrap().extend(overrides.clone());
+        }
+        request.insert("settings".into(), settings);
+    }
     let input: Input = serde_json::from_value(input).map_err(|e| invalid(e.to_string()))?;
     let Input {
         width,

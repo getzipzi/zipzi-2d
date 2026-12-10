@@ -1,4 +1,9 @@
-"""Diagnostics over frozen Session jobs and observation packets."""
+"""Diagnostics over frozen Session jobs and observation packets.
+
+Framing, geometry comparison and interval scanning use only the base client.
+Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
+require the optional `zipzi[inspection]` Pillow dependency.
+"""
 
 from __future__ import annotations
 
@@ -46,7 +51,12 @@ def observe_framed(
     source: v.QuerySource | None = None,
     visible_region: tuple[int, int, int, int] | None = None,
 ) -> Iterator[tuple[dict[str, Any], Packet | None]]:
-    """Yield (framing status, packet or None). Padding and aspect come from view."""
+    """Yield (framing status, packet or None) for each pose using a fixed union or per-frame ROI.
+
+    Padding and aspect ratio come from `view`. Set `follow=True` to track each
+    frame independently, `fallback` when no bounds are found, and `visible_region`
+    with `SpatialQueryBounds` to frame only visible pixels inside a pixel rectangle.
+    """
     source = session.source if source is None else source
     request = v.SampleRequest(input=pose, queries=(query,))
     frames = json.loads(_payload(session.samples(request, source=source)))["frames"]
@@ -190,7 +200,8 @@ def vertex_weight_pies(
     """Annotate a whole-mesh packet with sampled vertices from the same source and pose.
 
     Pass decoded SampleRequest results with skin_weights enabled. Additional batches
-    may supply more vertex IDs for the same mesh and pose sequence. No host calls.
+    may supply more vertex IDs for the same mesh and pose sequence. Requires
+    `zipzi[inspection]` (Pillow) and performs no host calls.
     """
     from struct import pack
     from PIL import Image, ImageDraw
@@ -267,7 +278,12 @@ def compare_packets(
     visible_runs: Iterable[tuple[int, int, int]] | None = None,
     threshold: int = 0,
 ) -> dict[str, Any]:
-    """Compare registered images. Regions and contour runs use exclusive upper bounds."""
+    """Compare two registered observation packets by pixel color and alpha deltas.
+
+    `region` is `(left, top, right, bottom)` and `visible_runs` entries are
+    `(y, left, right)`, both with exclusive upper bounds. Requires
+    `zipzi[inspection]` (Pillow).
+    """
     from PIL import Image, ImageChops, ImageDraw, ImageOps
 
     if not 0 <= threshold <= 255:
@@ -379,7 +395,11 @@ def scan_interval(
     image_metric: Callable[[Session, v.SampleInput, v.QuerySource], float]
     | None = None,
 ) -> dict[str, Any]:
-    """Scan one-pose inputs on a parameter path, clip, or replay timeline. Image scores >=1 trigger refinement."""
+    """Scan one-pose inputs on a parameter path, clip, or replay timeline.
+
+    `at(position)` must return a single-pose `SampleInputParameters`,
+    `SampleInputAnimation` or `SampleInputClip`. Image scores >= 1 trigger refinement.
+    """
     from heapq import heappush, heappop
 
     if not (
@@ -668,3 +688,15 @@ def compare_geometry(
         current={k: v for k, v in current.items() if k != "meshes"},
         meshes=result,
     )
+
+
+__all__ = [
+    "Packet",
+    "Bounds",
+    "observe_framed",
+    "vertex_weight_pies",
+    "compare_packets",
+    "scan_interval",
+    "geometry_samples",
+    "compare_geometry",
+]
