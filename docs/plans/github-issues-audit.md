@@ -113,7 +113,7 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
     [SPINE_NOT_REPRESENTABLE] SPINE_ENCODING · mesh has holes or separate regions (<mesh_id>). Adjust the indicated geometry or timeline and export again.
     ```
   - 仓库中目前没有任何按连通分量拆分网格（`CommandSplitMeshIslands`）的命令。
-  - 手动复制网格再重建轮廓时，若新生成轮廓的任意顶点 UV 略微超出旧三角网覆盖范围，会命中 [manual_mesh_transfer.rs](../../crates/zipzi-sdk/src/manual_mesh_transfer.rs#L581-L602) 的 `OUTSIDE_TRANSFER_DOMAIN`（该痛点同样在 [dragon-girl-sdk-experiment-feedback.md](dragon-girl-sdk-experiment-feedback.md#L60-L65) P1-3 中出现）。
+  - 手动复制网格再重建轮廓时，若新生成轮廓的任意顶点 UV 略微超出旧三角网覆盖范围，会命中 [manual_mesh_transfer.rs](../../crates/zipzi-sdk/src/manual_mesh_transfer.rs#L581-L602) 的 `OUTSIDE_TRANSFER_DOMAIN`（该痛点同样在 [dragon-girl-sdk-experiment-feedback.md](../archive/plans/dragon-girl-sdk-experiment-feedback.md#L60-L65) P1-3 中出现）。
 
 ### 3.4 问题 #4：自动权重跨岛串权，且缺少整理/修剪权重命令（**已复现**）
 
@@ -128,7 +128,7 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
 - **在 `v0.8.0-alpha.2` 与当前 `HEAD` (`3077d49a`) 中**：
   - `outgoing_targets`（[motion_curve.rs](../../crates/zipzi-sdk/src/motion_curve.rs)）仅查找 `clip.tracks`，导致 `MotionCurveEditEasingPreset` 对所有骨骼轨道返回 `MISSING_MOTION_TRACK`。
   - 编辑器时间轴投影 `TimelineKey::set_bone_segment`（[skeletal.rs](../../crates/zipzi-editor-core/src/timeline/projection/skeletal.rs)）只要 `segment.has_samples()` 为真就标记为 `outgoing_sampled = true`，把带有 `spine_bezier` 的骨骼区间显示为 `"Sampled curve"`。
-- **在本地工作区未提交改动中**（正在实施 [bone-bezier-authoring.md](bone-bezier-authoring.md)）：
+- **在本地工作区未提交改动中**（正在实施 [bone-bezier-authoring.md](../archive/plans/bone-bezier-authoring.md)）：
   - **已改善**：骨骼 `spine_bezier` 区间已能正确识别并显示为 `Bezier`（不再误标为 `"Sampled curve"`）；增量切换 `MotionInterpolation::Bezier` 与手柄拖拽 `set_handle` 已打通；`MotionCurveEditEasingPreset` 的错误码从误导性的 `MISSING_MOTION_TRACK` 修正为与 `QueryMotionIntervals` 一致的 `UNSUPPORTED_BONE_INTERPOLATION`。
   - **仍未支持**（已实测复现）：[intervals.rs](../../crates/zipzi-sdk/src/motion_curve/intervals.rs#L40-L42) 中 `MotionIntervalCapabilities::supports_easing_preset()` 仍仅返回 `self == Self::Curve`，对 `BoneBezier` 返回 `false`；自动平滑/速度连续切线（`AutoSmooth`）也未对骨骼轨道开放。
   - **实测输出**（基于当前工作区编译）：
@@ -204,5 +204,5 @@ Issue #3 末尾附带了清理权重后的导出包 `chibi_spine-p.zip`，并提
 | **P1（体验/文档）** | #2 | 零 API 成本方案：补齐 `guide.md` 后台按路径打开示例与说明、补强 `_kernel.py` docstring（同步到 `describe()`），并可选在 `recipes.py` 加 `open_or_attach`；仅在 Agent 仍持续犯错或并发竞态高频时再考虑新增 Runtime 原子 API | [guide.md](../../crates/zipzi-python/client/python/zipzi/docs/guide.md)、[_kernel.py](../../crates/zipzi-python/client/python/zipzi/_kernel.py)、[recipes.py](../../crates/zipzi-python/client/python/zipzi/docs/recipes.py) | 零核心 API 膨胀拦截 95% Agent 失误，保留清晰升级门槛 |
 | **P1（核心工作流）** | #3.1 | 按 [spine-export-preflight.md](spine-export-preflight.md) 实现 `session.preflight_export(ExportFormat.SPINE)`，纳入 Spine Editor 约束校验 | `zipzi-spine`、`zipzi-runtime`、`zipzi-python` | 把“导出→进 Spine 报错→贴日志”压缩为一次本地只读预检 |
 | **P1（核心工作流）** | #3.5 | 在当前工作区 `bone-bezier-authoring` 基础上，为骨骼标量轨道补齐 `MotionCurveEditEasingPreset`（缓动预设）与平滑切线能力 | [intervals.rs](../../crates/zipzi-sdk/src/motion_curve/intervals.rs)、[motion_curve.rs](../../crates/zipzi-sdk/src/motion_curve.rs)、[skeletal.rs](../../crates/zipzi-sdk/src/motion_curve/skeletal.rs) | 补齐 Agent 骨骼动画曲线制作的最后一公里 |
-| **P2（建模增强）** | #3.3, #3.4 | 增加权重整理/修剪命令（`max_influences`、阈值、`restrict_to_bones`）、按连通岛限制自动权重，以及保留权重的 `CommandSplitMeshIslands` | [weights.rs](../../crates/zipzi-core/src/skeleton/weights.rs)、`zipzi-sdk` | 减少多部件同图层与手工权重清理的往返（与 [dragon-girl-sdk-experiment-feedback.md](dragon-girl-sdk-experiment-feedback.md) P0-3 协同） |
+| **P2（建模增强）** | #3.3, #3.4 | 增加权重整理/修剪命令（`max_influences`、阈值、`restrict_to_bones`）、按连通岛限制自动权重，以及保留权重的 `CommandSplitMeshIslands` | [weights.rs](../../crates/zipzi-core/src/skeleton/weights.rs)、`zipzi-sdk` | 减少多部件同图层与手工权重清理的往返（与 [dragon-girl-sdk-experiment-feedback.md](../archive/plans/dragon-girl-sdk-experiment-feedback.md) P0-3 协同） |
 | **P2（交付体验）** | #3.7a | Spine 导出贴图采用安全化图层/资源名（冲突加后缀）替代 `tex-<uuid>-clamp.png` | [export.rs](../../crates/zipzi-spine/src/export.rs#L329) | 提升 Spine 编辑器与下游游戏引擎里的资源可读性 |
