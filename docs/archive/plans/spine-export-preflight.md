@@ -4,14 +4,14 @@
 
 ## 当前实现
 
-- 两个分开的无洞区域可以一起导出。每个岛对应一个 Spine mesh attachment 和一个可同时显示的 slot，新增 slot 与源 slot 相邻。导出器用原三角形、UV 和顶点索引映射权重及 deform 时间线，也处理换肤、附件切换、slot 颜色、绘制顺序及裁剪结束 slot。所有附件复用源纹理。转换仅发生在内存中的 Spine 输出。[附件布局](../../crates/zipzi-spine/src/export/geometry.rs) · [动画映射](../../crates/zipzi-spine/src/export/animation.rs)
-- 单个连通岛有多个边界环时，报告 `SPINE_MESH_MULTIPLE_BOUNDARIES`，附 mesh ID、名称、从零开始的岛序号和该岛的环数。分支边界和零面积 UV 外轮廓有各自的错误码。[拓扑检查](../../crates/zipzi-spine/src/export/geometry.rs)
-- `job.wait()` 返回 `ExportPreflightReport`。报告携带冻结的 source、content、目标版本、决定、各阶段的覆盖状态和全部阻塞。完整报告通过有预算的 Job blob 传输。检查被取消、请求来源已过期或预算不足时，调用返回作业错误。正式发布继续检查目标路径和写盘条件。[SDK 接口](../../crates/zipzi-python/client/python/zipzi/docs/reference/runtime.md#zipzi-session-preflight_export)
-- 给发布方的 ZIP 验收命令为 `uv run --locked python tools/validation/check_spine_package.py actor.zip`。工具记录 ZIP 的 SHA-256，独立检查官方 runtime 播放、atlas 页解码和 Editor 原图查找。4.3 使用仓库内官方 runtime，4.2 用 `--runtime-42 /path/to/spine-core.mjs` 指定对应的官方模块。设置 `ZIPZI_SPINE_EDITOR` 或传入 `--editor` 可执行授权版 Editor CLI 的实际导入。未运行的桌面检查在报告中显示 `not_run`。[交付包校验](../../tools/validation/check_spine_package.py)
+- 两个分开的无洞区域可以一起导出。每个岛对应一个 Spine mesh attachment 和一个可同时显示的 slot，新增 slot 与源 slot 相邻。导出器用原三角形、UV 和顶点索引映射权重及 deform 时间线，也处理换肤、附件切换、slot 颜色、绘制顺序及裁剪结束 slot。所有附件复用源纹理。转换仅发生在内存中的 Spine 输出。[附件布局](../../../crates/zipzi-spine/src/export/geometry.rs) · [动画映射](../../../crates/zipzi-spine/src/export/animation.rs)
+- 单个连通岛有多个边界环时，报告 `SPINE_MESH_MULTIPLE_BOUNDARIES`，附 mesh ID、名称、从零开始的岛序号和该岛的环数。分支边界和零面积 UV 外轮廓有各自的错误码。[拓扑检查](../../../crates/zipzi-spine/src/export/geometry.rs)
+- `job.wait()` 返回 `ExportPreflightReport`。报告携带冻结的 source、content、目标版本、决定、各阶段的覆盖状态和全部阻塞。完整报告通过有预算的 Job blob 传输。检查被取消、请求来源已过期或预算不足时，调用返回作业错误。正式发布继续检查目标路径和写盘条件。[SDK 接口](../../../crates/zipzi-python/client/python/zipzi/docs/reference/runtime.md#zipzi-session-preflight_export)
+- 给发布方的 ZIP 验收命令为 `uv run --locked python tools/validation/check_spine_package.py actor.zip`。工具记录 ZIP 的 SHA-256，独立检查官方 runtime 播放、atlas 页解码和 Editor 原图查找。4.3 使用仓库内官方 runtime，4.2 用 `--runtime-42 /path/to/spine-core.mjs` 指定对应的官方模块。设置 `ZIPZI_SPINE_EDITOR` 或传入 `--editor` 可执行授权版 Editor CLI 的实际导入。未运行的桌面检查在报告中显示 `not_run`。[交付包校验](../../../tools/validation/check_spine_package.py)
 
 ## 验收记录
 
-双岛夹具将两个岛分别绑到左右骨，叠加 deform 与附件开关，并在播放中切换到只有一个岛的皮肤再切回。官方 Spine 4.3 runtime 对照导出前后的 91 个采样帧，检查全部可见顶点的 UV 和世界坐标。常规工程测试还覆盖独立 Mesh 与有 slot 的 Mesh 两种来源。Editor 测试覆盖检查期间删除网格和重新检查。Connected 测试覆盖读取报告时断线并恢复。[导出回归](../../crates/zipzi-project/tests/spine_workflows.rs) · [Editor 回归](../../crates/zipzi-editor/headless_tests/transfer.rs)
+双岛夹具将两个岛分别绑到左右骨，叠加 deform 与附件开关，并在播放中切换到只有一个岛的皮肤再切回。官方 Spine 4.3 runtime 对照导出前后的 91 个采样帧，检查全部可见顶点的 UV 和世界坐标。常规工程测试还覆盖独立 Mesh 与有 slot 的 Mesh 两种来源。Editor 测试覆盖检查期间删除网格和重新检查。Connected 测试覆盖读取报告时断线并恢复。[导出回归](../../../crates/zipzi-project/tests/spine_workflows.rs) · [Editor 回归](../../../crates/zipzi-editor/headless_tests/transfer.rs)
 
 星灯堡原版（329 个 Mesh、1 个动作）通过预检。实际导出的 ZIP 经官方 runtime 播放 `normal`，329 张 atlas 页和所有 Editor 引用的原图均成功解码。两个后发版本 `idle-hair-v2`、`idle-hair-v3` 各报告 6 个带多环的连通网格。本机只安装 Spine Trial，未运行授权版 Spine Editor 的 CLI 导入。可用 `cargo test --locked -p zipzi-project --test spine_workflows xingdengbao_preflight -- --ignored` 重跑真实工程验收。
 
@@ -27,10 +27,10 @@
 
 ## 已有能力与改动位置
 
-- Rust 的 `export::plan` 先收集场景问题，再为每个 mesh 构造 Spine 顶点布局，最后编码骨架与动画。缺失图片或任一布局失败会使后续编码提前结束；成功路径会生成真实 JSON 与 atlas。现有 `SpineIssue` 有 code、object_id、message、suggestion，转换成 `Status` 时会合并为多行文本。[导出规划](../../crates/zipzi-spine/src/export.rs) · [现有规则](../../crates/zipzi-spine/src/export/inspect.rs)
-- `TransferSnapshot::spine_issues()` 已经复用并缓存当前快照的导出计划。Editor 的导出对话框已经展示问题，点击可定位对象。Python 只有提交正式 export Job 的入口，缺少等价的只读结构化操作。[工程快照](../../crates/zipzi-project/src/transfer.rs) · [Editor 问题导航](../../crates/zipzi-editor/src/transfer.rs)
-- Runtime 的 `spine_job_workspace()` 用来估算展开 deform、序列化和图片输出的空间。它会运行部分检查，但成功返回的是字节估算。应保留其内存保护，避免把大小估算当作完整兼容性检查。[工作区估算](../../crates/zipzi-spine/src/export/workspace.rs)
-- 星灯堡的六个后发网格缺少单一可推导边界，在 Spine 顶点布局阶段失败。当时错误为通用的 `SPINE_ENCODING`，脚本需要从文字中提取 mesh ID。实验还发现重打包时可以丢掉独立 PNG。前者可以在导出前从快照定位，后者必须检查实际发布物。[边界推导](../../crates/zipzi-core/src/geometry/meshing.rs) · [Spine 顶点重排](../../crates/zipzi-spine/src/export/geometry.rs)
+- Rust 的 `export::plan` 先收集场景问题，再为每个 mesh 构造 Spine 顶点布局，最后编码骨架与动画。缺失图片或任一布局失败会使后续编码提前结束；成功路径会生成真实 JSON 与 atlas。现有 `SpineIssue` 有 code、object_id、message、suggestion，转换成 `Status` 时会合并为多行文本。[导出规划](../../../crates/zipzi-spine/src/export.rs) · [现有规则](../../../crates/zipzi-spine/src/export/inspect.rs)
+- `TransferSnapshot::spine_issues()` 已经复用并缓存当前快照的导出计划。Editor 的导出对话框已经展示问题，点击可定位对象。Python 只有提交正式 export Job 的入口，缺少等价的只读结构化操作。[工程快照](../../../crates/zipzi-project/src/transfer.rs) · [Editor 问题导航](../../../crates/zipzi-editor/src/transfer.rs)
+- Runtime 的 `spine_job_workspace()` 用来估算展开 deform、序列化和图片输出的空间。它会运行部分检查，但成功返回的是字节估算。应保留其内存保护，避免把大小估算当作完整兼容性检查。[工作区估算](../../../crates/zipzi-spine/src/export/workspace.rs)
+- 星灯堡的六个后发网格缺少单一可推导边界，在 Spine 顶点布局阶段失败。当时错误为通用的 `SPINE_ENCODING`，脚本需要从文字中提取 mesh ID。实验还发现重打包时可以丢掉独立 PNG。前者可以在导出前从快照定位，后者必须检查实际发布物。[边界推导](../../../crates/zipzi-core/src/geometry/meshing.rs) · [Spine 顶点重排](../../../crates/zipzi-spine/src/export/geometry.rs)
 
 ## 公开接口与结果
 
@@ -82,4 +82,4 @@ Editor 在现有 Spine 导出问题列表上增加「检查 Spine 兼容性」�
 1. **导出器和工程层。** 整理现有 Issue、错误来源和阶段覆盖，复用 `spine_plan`。小型合成 fixture 同时放入合法单边界、带孔、多岛、退化 UV 的网格，以及可触发独立诊断的命名或轨道问题。验证对象定位、多错误聚合、稳定排序、修复前后码值和部分检查标记。对空报告、无动画、加权 deform、4.2 兼容和 4.3 输出，验证完整预检通过时正式导出无表示性错误。
 2. **Runtime 与 Python。** 加只读异步操作、能力标记、生成类型和文档。测试 published、Draft、连续修改、取消、并发、预算耗尽和错误恢复。检查预检前后工程指纹、脏状态与目标目录。相同来源下 Editor、Local、Connected 返回等价的规则结果；输出路径被占用仍由正式导出报错。
 3. **Editor 与验收 harness。** 复用已有问题导航做 UI 测试，覆盖异步过期、对象删除、目标版本和重新检查。实际导出包由官方 runtime 加载；额外构造“atlas 完整但独立 PNG 缺失”的包，预期运行时检查成功、编辑器资源检查失败。星灯堡本机 opt-in 案例应一次列出六个布局阻塞，附真实 mesh ID；常规 CI 使用小型合成资源。
-4. **性能与发布门槛。** 对合法大模型和高阻塞数模型分别记录耗时、峰值内存及报告尺寸，与现有 export plan 比较。后台取消要能打断逐 mesh/clip 检查，不能在 UI 线程构建完整编码树。文档明确规则版本和失败语义，再发布 SDK 能力标记。[现有导出测试](../../crates/zipzi-project/tests/spine_workflows.rs) · [官方运行时对照](../../crates/zipzi-spine/tests/support/spine_export_oracle.mjs)
+4. **性能与发布门槛。** 对合法大模型和高阻塞数模型分别记录耗时、峰值内存及报告尺寸，与现有 export plan 比较。后台取消要能打断逐 mesh/clip 检查，不能在 UI 线程构建完整编码树。文档明确规则版本和失败语义，再发布 SDK 能力标记。[现有导出测试](../../../crates/zipzi-project/tests/spine_workflows.rs) · [官方运行时对照](../../../crates/zipzi-spine/tests/support/spine_export_oracle.mjs)
