@@ -225,6 +225,16 @@ fn removing_last_motion_replaces_pair_with_model_only_without_deleting_unmanaged
     publish(&doc).unwrap();
     assert!(output.join("avatar.cmo3").is_file());
     assert!(!output.join("avatar.can3").exists());
+    std::fs::write(output.join(".DS_Store"), b"finder").unwrap();
+    std::fs::write(output.join("Thumbs.db"), b"explorer").unwrap();
+    std::fs::write(output.join("._avatar.cmo3"), b"appledouble").unwrap();
+    publish(&doc).unwrap();
+    assert!(!output.join(".DS_Store").exists());
+    assert!(!output.join("Thumbs.db").exists());
+    assert!(!output.join("._avatar.cmo3").exists());
+    std::fs::create_dir(output.join(".DS_Store")).unwrap();
+    assert!(publish(&doc).is_err());
+    std::fs::remove_dir(output.join(".DS_Store")).unwrap();
     publish(&doc).unwrap();
     std::fs::remove_dir_all(temp).unwrap();
 }

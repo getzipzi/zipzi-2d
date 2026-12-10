@@ -357,5 +357,11 @@ fn transfer_replaces_removed_and_renamed_runtime_files_but_keeps_unmanaged_files
     publish(&doc).unwrap();
     assert!(!renamed.exists());
     assert!(!output.join("motions").exists());
+    fs::write(output.join(".DS_Store"), b"finder").unwrap();
+    fs::write(output.join("textures/.DS_Store"), b"finder").unwrap();
+    fs::write(output.join("Thumbs.db"), b"explorer").unwrap();
     publish(&doc).unwrap();
+    assert!(!output.join(".DS_Store").exists());
+    assert!(!output.join("textures/.DS_Store").exists());
+    assert!(!output.join("Thumbs.db").exists());
 }

@@ -147,7 +147,12 @@ fn validate(path: &Path, cancel: &Cancellation) -> Result<()> {
     let mut entries = 0u64;
     for entry in fs::read_dir(path).map_err(io_error)? {
         cancel.check()?;
-        entry.map_err(io_error)?;
+        let entry = entry.map_err(io_error)?;
+        if entry.file_type().map_err(io_error)?.is_file()
+            && zipzi_project::filesystem::is_os_metadata_file_name(&entry.file_name())
+        {
+            continue;
+        }
         entries += 1;
         if entries > u64::from(count) + 1 {
             return Err(unmanaged("Output contains additional files"));
@@ -176,4 +181,80 @@ fn validate(path: &Path, cancel: &Cancellation) -> Result<()> {
         return Err(unmanaged("Previous sequence frames have changed"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_valid_sequence(dir: &Path) {
+        let frame0 = b"frame-zero-bytes";
+        let frame1 = b"frame-one-bytes";
+        fs::write(dir.join(frame_name(0)), frame0).unwrap();
+        fs::write(dir.join(frame_name(1)), frame1).unwrap();
+        let mut hash = digest();
+        for bytes in [frame0.as_slice(), frame1.as_slice()] {
+            hash.update((bytes.len() as u64).to_le_bytes());
+            hash.update(bytes);
+        }
+        let manifest = serde_json::json!({
+            "format": FORMAT,
+            "plan": { "time": { "frame_count": 2 } },
+            "frames_sha256": hex_digest(hash),
+        });
+        fs::write(
+            dir.join(MANIFEST),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn validate_ignores_os_metadata_files_but_rejects_directories_symlinks_and_missing_frames() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("seq");
+        fs::create_dir(&dir).unwrap();
+        write_valid_sequence(&dir);
+        let cancel = Cancellation::default();
+
+        validate(&dir, &cancel).unwrap();
+
+        fs::write(dir.join(".DS_Store"), b"finder").unwrap();
+        fs::write(dir.join("Thumbs.db"), b"explorer").unwrap();
+        fs::write(dir.join("desktop.ini"), b"ini").unwrap();
+        fs::write(dir.join("._frame-000000.png"), b"appledouble").unwrap();
+        validate(&dir, &cancel).unwrap();
+
+        // Missing a real frame must still fail even when OS metadata files exist.
+        let saved = fs::read(dir.join(frame_name(1))).unwrap();
+        fs::remove_file(dir.join(frame_name(1))).unwrap();
+        assert_eq!(
+            validate(&dir, &cancel).unwrap_err().code,
+            "UNMANAGED_DESTINATION"
+        );
+        fs::write(dir.join(frame_name(1)), saved).unwrap();
+        validate(&dir, &cancel).unwrap();
+
+        // Non-file entries with OS metadata names must still be rejected.
+        fs::remove_file(dir.join(".DS_Store")).unwrap();
+        fs::create_dir(dir.join(".DS_Store")).unwrap();
+        assert_eq!(
+            validate(&dir, &cancel).unwrap_err().code,
+            "UNMANAGED_DESTINATION"
+        );
+        fs::remove_dir(dir.join(".DS_Store")).unwrap();
+
+        #[cfg(unix)]
+        {
+            let outside = tmp.path().join("outside.txt");
+            fs::write(&outside, b"keep").unwrap();
+            std::os::unix::fs::symlink(&outside, dir.join(".DS_Store")).unwrap();
+            assert_eq!(
+                validate(&dir, &cancel).unwrap_err().code,
+                "UNMANAGED_DESTINATION"
+            );
+            fs::remove_file(dir.join(".DS_Store")).unwrap();
+        }
+        validate(&dir, &cancel).unwrap();
+    }
 }

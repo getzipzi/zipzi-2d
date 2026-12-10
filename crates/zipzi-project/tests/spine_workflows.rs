@@ -1232,6 +1232,36 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     assert_eq!(original, read("skeleton.json"));
     assert_eq!(report, read("export-report.json"));
     assert_eq!(read("notes.txt"), b"keep");
+    fs::remove_file(output.join("notes.txt")).unwrap();
+
+    // OS file-browser metadata sidecars in the root or managed subdirectories
+    // must not block re-export, while directories or symlinks with those names still do.
+    fs::write(output.join(".DS_Store"), b"finder").unwrap();
+    fs::write(output.join("images/.DS_Store"), b"finder").unwrap();
+    fs::write(output.join("Thumbs.db"), b"explorer").unwrap();
+    fs::write(output.join("desktop.ini"), b"[.ShellClassInfo]").unwrap();
+    fs::write(output.join("._skeleton.json"), b"appledouble").unwrap();
+    export().unwrap();
+    assert!(!output.join(".DS_Store").exists());
+    assert!(!output.join("images/.DS_Store").exists());
+    assert!(!output.join("Thumbs.db").exists());
+    assert!(!output.join("desktop.ini").exists());
+    assert!(!output.join("._skeleton.json").exists());
+
+    fs::create_dir(output.join(".DS_Store")).unwrap();
+    assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+    fs::remove_dir(output.join(".DS_Store")).unwrap();
+
+    #[cfg(unix)]
+    {
+        let outside = dir.path().join("outside.txt");
+        fs::write(&outside, b"keep").unwrap();
+        std::os::unix::fs::symlink(&outside, output.join(".DS_Store")).unwrap();
+        assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        fs::remove_file(output.join(".DS_Store")).unwrap();
+    }
+    export().unwrap();
 }
 
 #[test]

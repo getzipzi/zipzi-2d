@@ -41,6 +41,10 @@ pub(super) fn check(
     ) -> Result<(), Status> {
         for entry in fs::read_dir(directory).map_err(io::io_error)? {
             let entry = entry.map_err(io::io_error)?;
+            let kind = entry.file_type().map_err(io::io_error)?;
+            if kind.is_file() && io::is_os_metadata_file_name(&entry.file_name()) {
+                continue;
+            }
             let path = entry.path();
             let relative = path
                 .strip_prefix(root)
@@ -50,7 +54,6 @@ pub(super) fn check(
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| Status::error("UNMANAGED_OUTPUT", path.display().to_string()))?
                 .join("/");
-            let kind = entry.file_type().map_err(io::io_error)?;
             if kind.is_dir() {
                 if relative != "textures"
                     && !allowed

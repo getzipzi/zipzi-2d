@@ -41,6 +41,21 @@ impl FileSystem for NativeFileSystem {
     }
 }
 
+/// Returns true for OS file-browser metadata sidecar files (`.DS_Store`,
+/// `Thumbs.db`, `desktop.ini`, and macOS AppleDouble `._*` entries) that
+/// operating systems create silently inside viewed directories.
+/// Callers must still verify that the directory entry is a regular file so
+/// directories or symlinks with those names are never ignored.
+pub fn is_os_metadata_file_name(name: &std::ffi::OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    name.eq_ignore_ascii_case(".DS_Store")
+        || name.eq_ignore_ascii_case("Thumbs.db")
+        || name.eq_ignore_ascii_case("desktop.ini")
+        || (name.starts_with("._") && name.len() > 2)
+}
+
 pub(crate) fn io_error(error: io::Error) -> Status {
     Status::error("PROJECT_IO", error.to_string())
 }
@@ -719,5 +734,40 @@ mod tests {
         drop(held);
         run(true);
         assert!(directory.join(".zipzi.lock").is_file());
+    }
+
+    #[test]
+    fn os_metadata_file_name_matches_known_sidecars_only() {
+        use std::ffi::OsStr;
+        for ignored in [
+            ".DS_Store",
+            ".ds_store",
+            "Thumbs.db",
+            "thumbs.db",
+            "desktop.ini",
+            "Desktop.ini",
+            "._skeleton.json",
+            "._images",
+        ] {
+            assert!(
+                is_os_metadata_file_name(OsStr::new(ignored)),
+                "{ignored} should be treated as OS metadata"
+            );
+        }
+        for managed_or_user in [
+            "skeleton.json",
+            "notes.txt",
+            ".gitignore",
+            ".env",
+            "._",
+            "DS_Store",
+            "my_Thumbs.db",
+            "desktop.ini.bak",
+        ] {
+            assert!(
+                !is_os_metadata_file_name(OsStr::new(managed_or_user)),
+                "{managed_or_user} must not be treated as OS metadata"
+            );
+        }
     }
 }
