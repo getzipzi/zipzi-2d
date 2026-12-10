@@ -12,6 +12,64 @@ fn import(name: &str, extension: &str) -> Result<ImportedProject, zipzi_core::St
     ProjectImporter::default().import_spine(&path)
 }
 
+fn import_with_atlas(
+    skeleton: &serde_json::Value,
+    regions: &[&str],
+) -> Result<ImportedProject, zipzi_core::Status> {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("actor.json");
+    std::fs::write(&source, skeleton.to_string()).unwrap();
+    std::fs::write(
+        dir.path().join("tile.png"),
+        include_bytes!("../../../fixtures/spine_compat/dating/tile.png"),
+    )
+    .unwrap();
+    let mut atlas = String::from("tile.png\nsize: 2,2\n");
+    for region in regions {
+        atlas.push_str(&format!("{region}\nbounds: 0,0,2,2\n"));
+    }
+    std::fs::write(source.with_extension("atlas"), atlas).unwrap();
+    ProjectImporter::default().import_spine(&source)
+}
+
+fn dark_setup() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../fixtures/spine_compat/dating/setup-dark.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn light_animation_preserves_setup_dark_without_keying_it() {
+    let mut source = dark_setup();
+    source["animations"] = serde_json::json!({"fade": {"slots": {"BG2": {"rgba": [
+        {"color": "ffffff00"}, {"time": 1, "color": "80ff00ff"}
+    ]}}}});
+    let actor = import_with_atlas(&source, &["tile"]).unwrap();
+    let export = zipzi_spine::export::build(&actor.document).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&export.skeleton).unwrap();
+    assert_eq!(json["slots"][0]["dark"], "ffffff");
+    let slot = &json["animations"]["fade"]["slots"]["BG2"];
+    assert_eq!(slot["rgba"][1]["color"], "80ff00ff");
+    assert!(slot.get("rgba2").is_none());
+}
+
+#[test]
+fn atlas_padding_resolves_exact_unique_and_sequence_names() {
+    let mut source = dark_setup();
+    import_with_atlas(&source, &["tile "]).unwrap();
+    let error = import_with_atlas(&source, &["tile ", " tile"])
+        .err()
+        .unwrap();
+    assert!(error.message.contains("ambiguous"), "{error:?}");
+    source["skins"][0]["attachments"]["BG2"]["tile"]["path"] = "tile ".into();
+    import_with_atlas(&source, &["tile ", " tile"]).unwrap();
+    let attachment = &mut source["skins"][0]["attachments"]["BG2"]["tile"];
+    attachment["path"] = "tile".into();
+    attachment["sequence"] = serde_json::json!({"count": 2});
+    import_with_atlas(&source, &[" tile1", "tile2 "]).unwrap();
+}
+
 #[test]
 fn neutral_tint_signed_length_and_unbound_attachment() {
     for extension in ["json", "skel"] {

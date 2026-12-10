@@ -190,6 +190,16 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
         .unwrap();
         settle(cx);
     };
+    let select = |cx: &mut TestAppContext, field: &'static str, index: usize| {
+        cx.update_window(harness.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(field, cx);
+            window.render_frame(cx);
+            window.within("popup-menu").click(index, cx);
+        })
+        .unwrap();
+        settle(cx);
+    };
     open_export(cx);
     // A large output has room to pan even at the fixed 1:1 pixel scale.
     cx.update_window(harness.window, |_, window, cx| {
@@ -555,6 +565,9 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
         assert_eq!(frame(window), resized);
     })
     .unwrap();
+    // The exported ROI below must still be the crop that was just committed.
+    select(cx, "render-size", 3);
+    select(cx, "render-size", 2);
     for replace in [false, true] {
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
@@ -937,16 +950,6 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
     assert_ne!(restored.roi, auto_roi);
 
     open_export(cx);
-    let select = |cx: &mut TestAppContext, field: &'static str, index: usize| {
-        cx.update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            window.click(field, cx);
-            window.render_frame(cx);
-            window.within("popup-menu").click(index, cx);
-        })
-        .unwrap();
-        settle(cx);
-    };
     // Movie crops keep the dimensions even, with each axis still independent.
     select(cx, "render-format", 0);
     cx.update_window(harness.window, |_, window, cx| {
@@ -1018,6 +1021,19 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
     let fitted_view = exported_view(&fitted);
     assert!((fitted_view.pixels_per_unit - 1.5).abs() < 1e-5);
     assert_ne!(fitted_view.roi, after_roi);
+    open_export(cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("render-content-zoom").value(), Some("150.0"));
+    })
+    .unwrap();
+    let reopened = exported_view(&export_to(cx, "motion-bounds-reopened"));
+    assert_eq!(reopened.roi, fitted_view.roi);
+    assert_eq!(
+        (reopened.width, reopened.height),
+        (fitted_view.width, fitted_view.height)
+    );
+    assert_eq!(reopened.pixels_per_unit, fitted_view.pixels_per_unit);
     let png = std::fs::read(destination.join("frame-000000.png")).unwrap();
     assert_eq!(zipzi_core::image::png_dimensions(&png).unwrap(), (36, 26));
     harness.view.read_with(cx, |view, _| {

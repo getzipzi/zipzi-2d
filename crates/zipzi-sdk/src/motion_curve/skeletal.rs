@@ -390,6 +390,36 @@ fn write_scalar_key(
     Ok(())
 }
 
+fn is_slot_color(channel: Channel) -> bool {
+    matches!(
+        channel,
+        Channel::SlotRed
+            | Channel::SlotGreen
+            | Channel::SlotBlue
+            | Channel::SlotAlpha
+            | Channel::SlotDarkRed
+            | Channel::SlotDarkGreen
+            | Channel::SlotDarkBlue
+    )
+}
+
+// Keep the original playback polyline up to the point where the color saturates.
+fn color_boundary_crossing(
+    sample: MotionPoint,
+    neighbor: MotionPoint,
+    limit: f32,
+) -> Option<MotionPoint> {
+    if !(sample.value.min(neighbor.value) < limit && limit < sample.value.max(neighbor.value)) {
+        return None;
+    }
+    let fraction = (f64::from(limit) - f64::from(sample.value))
+        / (f64::from(neighbor.value) - f64::from(sample.value));
+    let time = (f64::from(sample.time)
+        + fraction * (f64::from(neighbor.time) - f64::from(sample.time))) as f32;
+    (sample.time.min(neighbor.time) < time && time < sample.time.max(neighbor.time))
+        .then_some(MotionPoint { time, value: limit })
+}
+
 fn insert_bone_key(
     track: &mut ScalarTrack,
     id: &str,
@@ -417,7 +447,15 @@ fn insert_bone_key(
     {
         return Err(error("INVALID_MOTION_VALUE", id));
     }
-    let point = MotionPoint { time, value };
+    let sample = MotionPoint { time, value };
+    let point = if sample_only && is_slot_color(track.channel) {
+        MotionPoint {
+            time,
+            value: value.clamp(0., 1.),
+        }
+    } else {
+        sample
+    };
     let segments = Arc::make_mut(&mut curve.segments);
     if time < curve.initial.time {
         // The original contribution jumps from neutral at its first key.
@@ -472,6 +510,16 @@ fn insert_bone_key(
             .is_some_and(|sample| sample.time == time)
         {
             incoming.interior.pop();
+        }
+        if point.value != sample.value && !outgoing.stepped {
+            let left = incoming.interior.last().copied().unwrap_or(start);
+            let right = outgoing.interior.first().copied().unwrap_or(outgoing.end);
+            if let Some(crossing) = color_boundary_crossing(sample, left, point.value) {
+                incoming.interior.push(crossing);
+            }
+            if let Some(crossing) = color_boundary_crossing(sample, right, point.value) {
+                outgoing.interior.insert(0, crossing);
+            }
         }
     }
     segments.insert(index, incoming);
@@ -581,16 +629,7 @@ pub(super) fn move_track(
                 }
             }
         }
-        if matches!(
-            track.channel,
-            Channel::SlotRed
-                | Channel::SlotGreen
-                | Channel::SlotBlue
-                | Channel::SlotAlpha
-                | Channel::SlotDarkRed
-                | Channel::SlotDarkGreen
-                | Channel::SlotDarkBlue
-        ) {
+        if is_slot_color(track.channel) {
             for (id, point) in edits {
                 if !(0.0..=1.0).contains(&point.value) {
                     return Err(error("INVALID_MOTION_VALUE", id));

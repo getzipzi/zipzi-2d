@@ -2,7 +2,7 @@ mod calibration;
 mod panel;
 mod pixel_view;
 use crate::status::TaskOutcome;
-use calibration::{Calibration, FrameChange, ReferenceArea, ReferenceKey};
+use calibration::{Calibration, FrameChange, PixelFrame, ReferenceArea, ReferenceKey};
 
 use super::{
     color_picker::{ColorPickerEvent, ColorPickerState},
@@ -120,11 +120,11 @@ enum Purpose {
     Pixels([u32; 4]),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 enum CanvasFraming {
     Native { motion: Option<[f32; 4]> },
-    AutoFit,
-    Manual([f32; 4]),
+    AutoFit(Option<PixelFrame>),
+    Manual(PixelFrame),
 }
 
 struct ExportDialog {
@@ -358,7 +358,7 @@ impl ExportDialog {
                         this.refresh_view_if_idle(cx);
                     }
                     FrameChange::RestoreFraming => {
-                        this.framing = CanvasFraming::AutoFit;
+                        this.framing = CanvasFraming::AutoFit(None);
                         this.calibration.update(cx, |cal, cx| cal.clear(cx));
                         this.invalidate(cx);
                     }
@@ -388,8 +388,8 @@ impl ExportDialog {
                         this.bounds_density = *density;
                         this.invalidate(cx);
                     }
-                    FrameChange::Commit(rect) => {
-                        this.framing = CanvasFraming::Manual(*rect);
+                    FrameChange::Commit(frame) => {
+                        this.framing = CanvasFraming::Manual(*frame);
                         this.invalidate(cx);
                     }
                 }
@@ -406,7 +406,7 @@ impl ExportDialog {
             refresh_view_pending: false,
             range: RangeKind::Full,
             framing: CanvasFraming::Native { motion: None },
-            bounds_density: 1.,
+            bounds_density: scale.unwrap_or(1.),
             size_mode: match (scale, width, height) {
                 (Some(_), _, _) => SizeMode::MotionBounds,
                 (_, 1920, 1080) if !preferences.custom_size => SizeMode::Hd,
@@ -442,9 +442,11 @@ impl ExportDialog {
     fn select_motion(&mut self, selected: usize, window: &mut Window, cx: &mut Context<Self>) {
         let follow_fps =
             self.fields.fps.read(cx).value().trim() == self.motions[self.selected].fps.to_string();
-        if matches!(self.framing, CanvasFraming::Native { .. }) {
-            self.framing = CanvasFraming::Native { motion: None };
-        }
+        self.framing = match self.framing {
+            CanvasFraming::Native { .. } => CanvasFraming::Native { motion: None },
+            CanvasFraming::AutoFit(_) => CanvasFraming::AutoFit(None),
+            manual => manual,
+        };
         self.selected = selected;
         let motion = &self.motions[selected];
         let end = motion.end_frame();
@@ -553,18 +555,21 @@ impl ExportDialog {
         let framing = match size {
             RenderSize::Density { .. } => RenderFraming::AutoFit { padding_model: 0. },
             RenderSize::Pixels { width, height } => {
-                let cal = self.calibration.read(cx);
                 let rect = match self.framing {
                     CanvasFraming::Native { motion } => {
                         motion.map(|roi| calibration::native_frame(roi, width, height))
                     }
-                    CanvasFraming::Manual(rect) => cal.resized_frame(width, height).or(Some(rect)),
-                    CanvasFraming::AutoFit => cal.resized_frame(width, height),
+                    CanvasFraming::Manual(frame) => {
+                        Some(frame.resized(width, height).unwrap_or(frame.rect))
+                    }
+                    CanvasFraming::AutoFit(last) => {
+                        last.and_then(|frame| frame.resized(width, height))
+                    }
                 };
                 match rect {
                     Some(rect) => RenderFraming::FixedRoi { rect },
                     None => RenderFraming::AutoFit {
-                        padding_model: if self.framing == CanvasFraming::AutoFit {
+                        padding_model: if matches!(self.framing, CanvasFraming::AutoFit(_)) {
                             number(&self.fields.padding, "render_export.padding", cx)?
                         } else {
                             0.
@@ -834,9 +839,17 @@ impl ExportDialog {
                         return;
                     }
                     if !matches!(self.framing, CanvasFraming::Native { .. })
-                        && let RenderFraming::FixedRoi { rect } = request.render.framing
+                        && matches!(request.render.size, RenderSize::Pixels { .. })
                     {
-                        self.framing = CanvasFraming::Manual(rect);
+                        let pixels = [view.width, view.height];
+                        if let RenderFraming::FixedRoi { rect } = request.render.framing {
+                            self.framing = CanvasFraming::Manual(PixelFrame { rect, pixels });
+                        } else if let CanvasFraming::AutoFit(last) = &mut self.framing {
+                            *last = Some(PixelFrame {
+                                rect: view.roi,
+                                pixels,
+                            });
+                        }
                     }
                 }
                 self.plan = Some(plan);

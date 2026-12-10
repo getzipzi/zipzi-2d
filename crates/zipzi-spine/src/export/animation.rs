@@ -483,13 +483,12 @@ fn clip(
                 out["slots"][&s.name]["alpha"] = scalar(tracks[0])?;
                 continue;
             }
-            let has_dark = s.dark_color.is_some()
-                || tracks.iter().any(|t| {
-                    matches!(
-                        t.channel,
-                        Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue
-                    )
-                });
+            let has_dark = tracks.iter().any(|t| {
+                matches!(
+                    t.channel,
+                    Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue
+                )
+            });
             let mut fields: Vec<_> = [
                 Channel::SlotRed,
                 Channel::SlotGreen,

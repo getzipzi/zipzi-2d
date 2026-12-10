@@ -83,6 +83,25 @@ fn center([l, b, r, t]: [f32; 4]) -> [f32; 2] {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct PixelFrame {
+    pub rect: [f32; 4],
+    pub pixels: [u32; 2],
+}
+
+impl PixelFrame {
+    pub(super) fn resized(self, width: u32, height: u32) -> Option<[f32; 4]> {
+        if self.pixels == [width, height] {
+            return None;
+        }
+        let [x, y] = center(self.rect);
+        let density = self.pixels[0] as f32 / (self.rect[2] - self.rect[0]);
+        let half_w = width as f32 * 0.5 / density;
+        let half_h = height as f32 * 0.5 / density;
+        Some([x - half_w, y - half_h, x + half_w, y + half_h])
+    }
+}
+
+#[derive(Clone, Copy)]
 enum Grip {
     MoveArtwork,
     ScaleArtwork { anchor: [f32; 2], handle: [f32; 2] },
@@ -134,7 +153,7 @@ pub(super) enum FrameChange {
     RefreshView,
     RestoreFraming,
     Dimensions([u32; 2]),
-    Commit([f32; 4]),
+    Commit(PixelFrame),
     BoundsDensity(f32),
 }
 
@@ -176,7 +195,7 @@ impl Calibration {
                             let factor = cal.density() / target;
                             cal.viewport = scaled_about(cal.viewport, anchor, factor);
                             cal.frame = scaled_about(cal.frame, anchor, factor);
-                            cx.emit(FrameChange::Commit(cal.frame));
+                            cal.commit(cx);
                         }
                     }
                     if matches!(event, InputEvent::PressEnter { .. }) {
@@ -299,14 +318,11 @@ impl Calibration {
         self.output_pixels[0] as f32 / (self.frame[2] - self.frame[0])
     }
 
-    pub fn resized_frame(&self, width: u32, height: u32) -> Option<[f32; 4]> {
-        if self.output_pixels[0] == 0 || self.output_pixels == [width, height] {
-            return None;
-        }
-        let [x, y] = center(self.frame);
-        let half_w = width as f32 * 0.5 / self.density();
-        let half_h = height as f32 * 0.5 / self.density();
-        Some([x - half_w, y - half_h, x + half_w, y + half_h])
+    fn commit(&self, cx: &mut Context<Self>) {
+        cx.emit(FrameChange::Commit(PixelFrame {
+            rect: self.frame,
+            pixels: self.output_pixels,
+        }));
     }
 
     pub fn align_pixels(&mut self, cx: &mut Context<Self>) {
@@ -325,7 +341,7 @@ impl Calibration {
             self.viewport[3] + dy,
         ];
         self.frame = [x, y, x + w, y + h];
-        cx.emit(FrameChange::Commit(self.frame));
+        self.commit(cx);
         cx.notify();
     }
 
@@ -552,7 +568,7 @@ impl Calibration {
         let density = self.density();
         self.frame = shifted(self.frame, x / density, y / density);
         self.viewport = shifted(self.viewport, x / density, y / density);
-        cx.emit(FrameChange::Commit(self.frame));
+        self.commit(cx);
         cx.stop_propagation();
         cx.notify();
     }

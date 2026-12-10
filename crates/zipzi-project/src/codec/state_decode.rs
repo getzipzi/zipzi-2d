@@ -140,18 +140,25 @@ pub(super) fn decode_wire<
             .as_ref()
             .map_or(&input.skeletal.slots, |rig| &rig.skeleton.slots);
         let has_dark_slot = slots.iter().any(|slot| slot.dark_color.is_some());
-        let has_dark_track = input.motions.iter().any(|motion| {
-            motion.skeletal.as_ref().is_some_and(|skeletal| {
-                skeletal.channels.scalars.iter().any(|track| {
-                    matches!(
-                        track.channel,
-                        zipzi_core::skeleton::Channel::SlotDarkRed
-                            | zipzi_core::skeleton::Channel::SlotDarkGreen
-                            | zipzi_core::skeleton::Channel::SlotDarkBlue
-                    )
-                })
-            })
-        });
+        let has_dark_track = input
+            .motions
+            .iter()
+            .chain(input.expressions.iter().filter_map(|e| e.source_scene()))
+            .filter_map(|motion| motion.skeletal.as_ref())
+            .flat_map(|s| &s.channels.scalars)
+            .chain(
+                rig.iter()
+                    .flat_map(|r| r.clips.values())
+                    .flat_map(|c| &c.scalars),
+            )
+            .any(|track| {
+                matches!(
+                    track.channel,
+                    zipzi_core::skeleton::Channel::SlotDarkRed
+                        | zipzi_core::skeleton::Channel::SlotDarkGreen
+                        | zipzi_core::skeleton::Channel::SlotDarkBlue
+                )
+            });
         if has_dark_slot || has_dark_track {
             return Err(Status::error(
                 "INVALID_RIG",

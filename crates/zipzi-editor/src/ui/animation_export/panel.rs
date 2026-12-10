@@ -302,7 +302,8 @@ impl ExportDialog {
                 })
             })
             .when(
-                self.size_mode != SizeMode::MotionBounds && self.framing == CanvasFraming::AutoFit,
+                self.size_mode != SizeMode::MotionBounds
+                    && matches!(self.framing, CanvasFraming::AutoFit(_)),
                 |el| {
                     el.child(row(
                         "render_export.padding",
@@ -348,7 +349,7 @@ impl ExportDialog {
             cal.set_appearance(
                 (!manual).then_some(self.bounds_density),
                 enabled,
-                manual && enabled && self.framing != CanvasFraming::AutoFit,
+                manual && enabled && !matches!(self.framing, CanvasFraming::AutoFit(_)),
                 step,
                 background,
                 cx,

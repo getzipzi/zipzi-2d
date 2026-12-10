@@ -7,6 +7,119 @@ use zipzi_core::{DrawableFrame, FrameEvaluator};
 use zipzi_project::ResourceStore;
 
 #[test]
+fn sampled_slot_keys_preserve_clamped_bezier_playback_and_can_be_retimed() {
+    use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionKeyMove, MotionKeyRef};
+    use zipzi_core::{
+        document::{MotionClip, MotionPoint},
+        skeleton::{ScalarTrack, SlotColorChannel},
+    };
+
+    fn track(clip: &MotionClip, channel: SlotColorChannel) -> &ScalarTrack {
+        clip.skeletal
+            .as_ref()
+            .unwrap()
+            .channels
+            .scalars
+            .iter()
+            .find(|t| t.channel == channel.into_channel())
+            .unwrap()
+    }
+
+    let handles: Vec<_> = [-1., 1., 1., 1., 2., 0., 0.]
+        .into_iter()
+        .flat_map(|v| [0.3, v, 0.7, v])
+        .collect();
+    let source = json!({
+        "skeleton": {"spine": "4.2.43"}, "bones": [{"name":"root"}],
+        "slots": [{"name":"face","bone":"root"}],
+        "animations": {"tint": {"slots": {"face": {"rgba2": [
+            {"light":"ffffffff","dark":"000000","curve":handles},
+            {"time":1,"light":"ffffffff","dark":"000000"}
+        ]}}}}
+    });
+    let mut session = session();
+    let mut draft = session.begin_draft();
+    draft
+        .batch(draft.source(), |edit| {
+            edit.import_spine_fk(id(2).into(), &source.to_string(), "", &HashMap::new())?;
+            Ok(())
+        })
+        .unwrap();
+    session
+        .publish(draft.prepare("Import tint").unwrap())
+        .unwrap();
+    let before = session.snapshot().clone();
+    let clip = before.document().skeletal_motion_by_name("tint").unwrap();
+    for (channel, time, bounded, key_id) in [
+        (SlotColorChannel::Red, 0.235, 0., id(99)),
+        (SlotColorChannel::DarkRed, 0.765, 1., id(100)),
+    ] {
+        let original = track(clip, channel);
+        let moved_time = time + 0.02;
+        let mut draft = session.begin_draft();
+        draft
+            .batch(draft.source(), |edit| {
+                edit.edit_motion_curve(
+                    &clip.id,
+                    MotionCurveEdit::WriteSlotColorKey {
+                        slot: original.target.clone(),
+                        channel,
+                        track_id: id(98),
+                        key_id: key_id.clone(),
+                        time,
+                        value: None,
+                    },
+                )?;
+                let document = edit.read_document()?;
+                let written = track(document.motion(&clip.id).unwrap(), channel);
+                let (_, point) = written.keys().find(|(id, _)| *id == key_id).unwrap();
+                assert_eq!(
+                    point,
+                    MotionPoint {
+                        time,
+                        value: bounded
+                    }
+                );
+                for i in 0..=200 {
+                    let t = i as f32 / 200.;
+                    let sample = |curve| {
+                        zipzi_animation::skeletal::sample_scalar_curve(curve, t, 0.).clamp(0., 1.)
+                    };
+                    assert!(
+                        (sample(&written.curve) - sample(&original.curve)).abs() < 1e-5,
+                        "{channel:?} @ {t}"
+                    );
+                }
+                edit.edit_motion_curve(
+                    &clip.id,
+                    MotionCurveEdit::MoveKeys(vec![MotionKeyMove {
+                        key: MotionKeyRef {
+                            track_id: original.id.clone(),
+                            key_id: key_id.clone(),
+                        },
+                        point: MotionPoint {
+                            time: moved_time,
+                            ..point
+                        },
+                    }]),
+                )
+            })
+            .unwrap();
+        session
+            .publish(draft.prepare("Retime sampled key").unwrap())
+            .unwrap();
+        let moved = track(
+            session.snapshot().document().motion(&clip.id).unwrap(),
+            channel,
+        );
+        assert_eq!(
+            moved.keys().find(|(id, _)| *id == key_id).unwrap().1.time,
+            moved_time
+        );
+    }
+}
+
+#[test]
 fn scale_time_preserves_imported_ties_and_rejects_new_collisions() {
     let start = 0.7000001_f32;
     let adjacent = start.next_up();

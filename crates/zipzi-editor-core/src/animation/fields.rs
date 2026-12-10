@@ -283,7 +283,13 @@ impl Editor {
             .or_else(|| model.motion(clip_id))?;
         let time = if !self.motion_head_editable() {
             self.presented_motion_sample()
-                .map(|(_, frame)| frame.time)
+                .map(|(_, frame)| {
+                    frame
+                        .motion_positions
+                        .iter()
+                        .find(|position| position.motion_id == clip_id)
+                        .map_or(frame.time, |position| position.local_time)
+                })
                 .unwrap_or(a.edit_time)
         } else {
             a.edit_time

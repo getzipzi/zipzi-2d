@@ -337,7 +337,7 @@ impl Render for Calibration {
                                         cal.move_to(e.position, cx);
                                         cal.drag = None;
                                         if cal.frame != drag.initial {
-                                            cx.emit(FrameChange::Commit(cal.frame));
+                                            cal.commit(cx);
                                         }
                                         cx.stop_propagation();
                                         cx.notify();

@@ -171,6 +171,18 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
         // Seek to t = 1.0 where dark tint becomes black, then write new light/dark/attachment keys.
         h.view.update(cx, |view, _| {
             let doc_id = view.editor.active_id().unwrap();
+            view.editor
+                .execute_timeline(
+                    doc_id,
+                    TimelineCommand::Timing {
+                        duration: 1.,
+                        fps: 30.,
+                        looping: true,
+                        fade_in: None,
+                        fade_out: None,
+                    },
+                )
+                .unwrap();
             view.editor.seek_animation(doc_id, 1.0).unwrap();
             let dark_t1 = view.editor.motion_slot_dark_color(&slot_id).unwrap();
             assert_eq!(dark_t1, [0., 0., 0.]);
@@ -212,6 +224,43 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
                 Some([0.2, 0.4, 0.8])
             );
             assert_eq!(view.editor.motion_slot_placeholder(&slot_id), Some(None));
+
+            view.editor.seek_animation(doc_id, 0.).unwrap();
+            view.editor
+                .set_animation_preview_mode(doc_id, zipzi_editor_core::AnimationPreviewMode::Result)
+                .unwrap();
+            view.editor
+                .set_animation_preview_loop(doc_id, true)
+                .unwrap();
+            view.editor.toggle_animation().unwrap();
+            view.editor.advance_animation_clock(1.25);
+            let request = view.editor.animation_request().unwrap();
+            let content = AnimationEvaluator::default()
+                .evaluate(&request, |_, _| true)
+                .unwrap();
+            let position = &content.snapshot.motion_positions[0];
+            assert_eq!(position.loop_index, 1);
+            assert!(position.local_time < 1. && content.snapshot.time > 1.);
+            assert!(
+                view.editor
+                    .present_animation(content.identity, content.snapshot)
+            );
+            assert_eq!(view.editor.motion_slot_color(&slot_id), Some([1.; 4]));
+            assert_eq!(view.editor.motion_slot_dark_color(&slot_id), Some(dark_t0));
+            assert!(
+                view.editor
+                    .motion_slot_placeholder(&slot_id)
+                    .unwrap()
+                    .is_some()
+            );
+            view.editor.pause_animation();
+            view.editor
+                .set_animation_preview_mode(
+                    doc_id,
+                    zipzi_editor_core::AnimationPreviewMode::Editing,
+                )
+                .unwrap();
+            view.editor.seek_animation(doc_id, 1.).unwrap();
 
             // Undo clears attachment, then dark color back to black at t=1.0.
             view.editor.execute_for(doc_id, EditorCommand::Undo).unwrap();

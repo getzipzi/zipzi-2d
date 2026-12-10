@@ -722,6 +722,15 @@ fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     assert_eq!(reopened.motion(id), Some(original));
     assert_eq!(reopened.motion(&standalone.id), Some(standalone));
 
+    let mut dark = wire.clone();
+    let scalars = dark["document"]["rig"]["clips"]["fade"]["scalars"]
+        .as_array_mut()
+        .unwrap();
+    scalars[0]["channel"] = json!("SlotDarkRed");
+    let error = load_native(&replace_project_json(&bytes, &dark)).unwrap_err();
+    assert_eq!(error.code, "INVALID_RIG");
+    assert!(error.message.contains("v48"));
+
     let mut colliding = wire.clone();
     colliding["document"]["rig"]["id"] = json!(id);
     let error = load_native(&replace_project_json(&bytes, &colliding)).unwrap_err();
@@ -1612,6 +1621,27 @@ fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
             let slot_id = &reopened.rig().unwrap().slots[0].id;
             let dark = sample.channels.dark_colors[slot_id];
             assert!((dark[0] - 0x6a as f32 / 255.).abs() < 1e-4);
+
+            let mut wire = project_json(&saved);
+            let doc = &mut wire["document"];
+            let scene = doc["motions"].as_array_mut().unwrap().pop().unwrap();
+            doc["motion_roots"] = json!([]);
+            doc["expressions"] = json!([{
+                "id": scene["id"], "name": "Tint", "entries": [],
+                "extensions": {"ZipziSourceScene": scene}
+            }]);
+            let current = load_native_with_resources(&replace_project_json(&saved, &wire)).unwrap();
+            let roundtrip = native_bytes_with_resources(&current.document, &current.resources);
+            let restored = load_native(&roundtrip).unwrap();
+            let id = &reopened.motion_order()[0];
+            assert_eq!(
+                restored.expression(id).unwrap().source_scene(),
+                reopened.motion(id)
+            );
+            wire["format_version"] = 47.into();
+            let error = load_native(&replace_project_json(&saved, &wire)).unwrap_err();
+            assert_eq!(error.code, "INVALID_RIG");
+            assert!(error.message.contains("v48"));
         }
 
         let mut mislabeled = project_json(&saved);

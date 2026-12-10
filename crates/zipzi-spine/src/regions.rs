@@ -357,6 +357,28 @@ pub(super) fn build_normalized_setup(
 
     let setup: Setup =
         serde_json::from_str(json).map_err(|e| Status::error("INVALID_SPINE", e.to_string()))?;
+    // An exact name can contain significant whitespace. Build the compatibility
+    // index only when a reference has no exact match.
+    let trimmed_regions = std::cell::LazyCell::new(|| {
+        let mut index = HashMap::new();
+        for (name, region) in regions {
+            index
+                .entry(name.trim())
+                .and_modify(|r| *r = None)
+                .or_insert(Some(region));
+        }
+        index
+    });
+    let resolve = |name: &str, path: &str, kind: &str| {
+        if let Some(region) = regions.get(name) {
+            return Ok(region);
+        }
+        match trimmed_regions.get(name.trim()) {
+            Some(Some(region)) => Ok(*region),
+            Some(None) => Err(invalid(path, &format!("ambiguous {kind} region {name}"))),
+            None => Err(invalid(path, &format!("missing {kind} region {name}"))),
+        }
+    };
     let reference_scale = setup.skeleton.reference_scale.unwrap_or(100.);
     let required: Vec<_> = setup
         .bones
@@ -596,9 +618,7 @@ pub(super) fn build_normalized_setup(
                     }
                     for i in 0..seq.count {
                         let key = seq.image_key(image, i)?;
-                        let reg = regions.get(&key).ok_or_else(|| {
-                            invalid(&path, &format!("missing sequence region {key}"))
-                        })?;
+                        let reg = resolve(&key, &path, "sequence")?;
                         let g = if kind == "region" {
                             a.region_geometry(&path, reg)?
                         } else {
@@ -616,9 +636,7 @@ pub(super) fn build_normalized_setup(
                     }
                 }
                 let image = sequence.get(setup_frame).map_or(image, |f| f.0.as_str());
-                let region = regions
-                    .get(image)
-                    .ok_or_else(|| invalid(&path, &format!("missing image region {image}")))?;
+                let region = resolve(image, &path, "image")?;
                 if staged.asset(&region.asset_id).is_none() {
                     return Err(invalid(
                         &path,
