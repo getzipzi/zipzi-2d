@@ -81,6 +81,7 @@ Import from `zipzi.values.operations` or `zipzi.values`; both expose the same cl
 - [zipzi.values.QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks)
 - [zipzi.values.QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys)
 - [zipzi.values.QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement)
+- [zipzi.values.QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource)
 - [zipzi.values.QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid)
 - [zipzi.values.QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget)
 - [zipzi.values.QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample)
@@ -1148,7 +1149,7 @@ class Query(Value)
 
 Query variants; inspect subclasses for constructors.
 
-Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
+Variants: [QueryCollectionCapabilities](values-operations.md#zipzi-values-querycollectioncapabilities), [QuerySummary](values-operations.md#zipzi-values-querysummary), [QueryMeshSummaries](values-operations.md#zipzi-values-querymeshsummaries), [QueryMotionSummaries](values-operations.md#zipzi-values-querymotionsummaries), [QueryMotionTracks](values-operations.md#zipzi-values-querymotiontracks), [QueryMotionKeys](values-operations.md#zipzi-values-querymotionkeys), [QueryMeshPlacement](values-operations.md#zipzi-values-querymeshplacement), [QueryMeshRemeshSource](values-operations.md#zipzi-values-querymeshremeshsource), [QueryParameterRuntimeId](values-operations.md#zipzi-values-queryparameterruntimeid), [QueryBlendEditTarget](values-operations.md#zipzi-values-queryblendedittarget), [QueryMeshDeformSample](values-operations.md#zipzi-values-querymeshdeformsample), [QueryMotionRangeEvents](values-operations.md#zipzi-values-querymotionrangeevents), [QueryParameterExportDiagnostics](values-operations.md#zipzi-values-queryparameterexportdiagnostics), [QueryWarpGridMetrics](values-operations.md#zipzi-values-querywarpgridmetrics), [QueryMotionIntervals](values-operations.md#zipzi-values-querymotionintervals), [QueryParameterInfluences](values-operations.md#zipzi-values-queryparameterinfluences), [QueryBoneReparentDependencies](values-operations.md#zipzi-values-querybonereparentdependencies), [QueryAnimationDeletionImpact](values-operations.md#zipzi-values-queryanimationdeletionimpact), [QueryAnimationDiagnostics](values-operations.md#zipzi-values-queryanimationdiagnostics), [QueryHierarchySiblings](values-operations.md#zipzi-values-queryhierarchysiblings), [QueryObservationTextures](values-operations.md#zipzi-values-queryobservationtextures), [QueryMetadata](values-operations.md#zipzi-values-querymetadata), [QueryObjects](values-operations.md#zipzi-values-queryobjects), [QueryCollection](values-operations.md#zipzi-values-querycollection)
 
 <a id="zipzi-values-querycollectioncapabilities"></a>
 
@@ -1265,6 +1266,22 @@ class QueryMeshPlacement(Query)
 ```
 
 Read a Mesh's Part, typed space parent and optional Slot without its geometry.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `mesh` | `str` | Required |  |
+
+Related: [zipzi.values.Query](values-operations.md#zipzi-values-query)
+
+<a id="zipzi-values-querymeshremeshsource"></a>
+
+## zipzi.values.QueryMeshRemeshSource
+
+```python
+class QueryMeshRemeshSource(Query)
+```
+
+Read the resolved texture ID and the next unused ID above the mesh's vertex IDs.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

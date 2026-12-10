@@ -573,6 +573,13 @@ class QueryMeshPlacement(Query):
     mesh: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryMeshRemeshSource(Query):
+    """Read the resolved texture ID and the next unused ID above the mesh's vertex IDs.
+    """
+    _variant = 'mesh_remesh_source'
+    mesh: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryParameterRuntimeId(Query):
     """Validate the runtime_id field against other parameters and unresolved CDI entries.
     """
@@ -725,9 +732,9 @@ __all__ = [
     'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
-    'QueryMeshPlacement', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
+    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
+    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
+    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
+    'QueryObjects', 'QueryCollection',
 ]

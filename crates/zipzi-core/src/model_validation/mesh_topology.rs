@@ -12,9 +12,16 @@ use crate::skeleton::{
 pub struct MeshTopologyTransfer {
     pub mapping: HashMap<VertexId, Option<VertexId>>,
     pub seeds: HashMap<VertexId, Vec<(VertexId, f64)>>,
-    /// Bind-space displacement from the sampled boundary to an exterior vertex.
-    /// The seed remains a convex combination so bone weights stay nonnegative.
-    pub skin_extension: HashMap<VertexId, [f64; 2]>,
+    /// Exterior vertices sample skinning on the boundary. Geometry channels use the signed seeds.
+    pub skin_extension: HashMap<VertexId, SkinExtension>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SkinExtension {
+    /// Normalized nonnegative coefficients for the source triangle's nearest edge.
+    pub boundary: [(VertexId, f64); 3],
+    /// Bind-space displacement from the boundary sample to the exterior vertex.
+    pub offset: [f64; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -73,8 +80,15 @@ impl<'a> VertexSources<'a> {
                 return Err(Status::error("INVALID_VERTEX_SOURCE", id.to_string()));
             }
         }
-        for (&id, offset) in &transfer.skin_extension {
-            if !transfer.seeds.contains_key(&id) || !offset.iter().all(|v| v.is_finite()) {
+        for (&id, extension) in &transfer.skin_extension {
+            if !transfer.seeds.contains_key(&id)
+                || !extension.offset.iter().all(|v| v.is_finite())
+                || extension
+                    .boundary
+                    .iter()
+                    .any(|(v, w)| !old_slots.contains_key(v) || !w.is_finite() || *w < 0.)
+                || (extension.boundary.iter().map(|(_, w)| w).sum::<f64>() - 1.).abs() > 1e-5
+            {
                 return Err(Status::error("INVALID_VERTEX_SOURCE", id.to_string()));
             }
         }
@@ -150,7 +164,8 @@ fn skinning(
             result.push(vertex);
             continue;
         }
-        let seed = sources.seed(id);
+        let extension = sources.transfer.skin_extension.get(&id);
+        let seed = extension.map_or_else(|| sources.seed(id), |ext| ext.boundary.as_slice());
         if seed.is_empty() {
             return Err(Status::error(
                 "SKINNING_SOURCE_REQUIRED",
@@ -173,7 +188,7 @@ fn skinning(
         }
         let mut groups: Vec<BoneGroup<'_>> = Vec::new();
         let mut by_bone: HashMap<&str, usize> = HashMap::new();
-        for (source, weight) in sources.iter(id) {
+        for &(source, weight) in seed.iter().filter(|&&(_, w)| w != 0.) {
             for old_influence in &vertices[&source].influences {
                 let bone_id = old_influence.bind.bone_id.as_str();
                 let group = if let Some(&slot) = by_bone.get(bone_id) {
@@ -254,11 +269,11 @@ fn skinning(
                     inputs,
                 )
             };
-            if let Some(&offset) = sources.transfer.skin_extension.get(&id) {
+            if let Some(extension) = extension {
                 let [x, y] = bind_worlds
                     .get(group.bone_id)
                     .ok_or_else(|| Status::error("MISSING_BONE", group.bone_id))?
-                    .inverse_vector(offset)
+                    .inverse_vector(extension.offset)
                     .ok_or_else(|| Status::error("SINGULAR_BONE", group.bone_id))?;
                 local = Vec2::new(
                     (f64::from(local.x) + x) as f32,
@@ -320,7 +335,7 @@ fn remap_sequence(
                 if i % 256 == 0 {
                     control.check()?;
                 }
-                crate::geometry::sample_vertex_channel(values, weights)
+                crate::geometry::extrapolate_vertex_channel(values, weights)
             })
             .collect()
     };
@@ -643,6 +658,14 @@ impl Model<'_> {
             .map(|v| (v.vertex_id, v.influences.len()))
             .collect();
         let influences = |id| {
+            if let Some(ext) = transfer.skin_extension.get(&id) {
+                return ext
+                    .boundary
+                    .iter()
+                    .filter(|&&(_, w)| w != 0.)
+                    .map(|(source, _)| old_counts.get(source).copied().unwrap_or(0))
+                    .fold(0usize, usize::saturating_add);
+            }
             sources
                 .iter(id)
                 .map(|(source, _)| old_counts.get(&source).copied().unwrap_or(0))

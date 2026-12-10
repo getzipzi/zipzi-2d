@@ -46,11 +46,13 @@ this mode to an existing binding recalculates the weights.
 To synchronize overlapping artwork in the same Part, pass
 `MeshBindingEditTransferWeights(source_mesh=base_mesh, vertices=vertex_ids)`
 as the edit in `CommandEditMeshBinding(mesh=overlay, edit=..., parameter_values=reference)`.
-The source weights are interpolated at the target positions in the shared
-modeling pose. An explicit vertex selection requires every selected vertex
-to overlap. Omit `vertices` to update all overlapping vertices and retain
-existing weights outside that area. A previously unweighted target needs
-source coverage for every vertex.
+At each selected target vertex, the command samples the source triangle's weights
+and bone-local bind points in the shared modeling pose. With those parameter
+values, the target vertex follows that point on the source triangle as the bones
+move. An explicit vertex selection requires every selected vertex to overlap.
+Omit `vertices` to update all overlapping vertices and preserve the bindings
+outside that area. A previously unweighted target needs source coverage for
+every vertex.
 
 Use the stable vertex IDs returned by `QueryObjects` to inspect or adjust them.
 Here `root_vertex` and `tip_vertex` are the endpoints of the hair mesh.

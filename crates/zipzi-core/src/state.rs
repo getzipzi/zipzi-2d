@@ -14,7 +14,7 @@ pub(crate) mod deletion;
 mod drawing_groups;
 mod rig_records;
 mod topology;
-pub use crate::model_validation::mesh_topology::MeshTopologyTransfer;
+pub use crate::model_validation::mesh_topology::{MeshTopologyTransfer, SkinExtension};
 pub use deletion::DeletionOutcome;
 pub use topology::MeshTransferSource;
 mod references;

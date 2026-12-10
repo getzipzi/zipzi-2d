@@ -406,6 +406,13 @@ class Session:
     @overload
     def query(
         self,
+        query: v.QueryMeshRemeshSource,
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[r.MeshRemeshSource]: ...
+    @overload
+    def query(
+        self,
         query: v.QueryParameterRuntimeId,
         *,
         source: v.QuerySource | None = None,
@@ -870,6 +877,11 @@ class Draft:
         self,
         query: v.QueryMeshPlacement,
     ) -> Snapshot[r.MeshPlacement]: ...
+    @overload
+    def query(
+        self,
+        query: v.QueryMeshRemeshSource,
+    ) -> Snapshot[r.MeshRemeshSource]: ...
     @overload
     def query(
         self,

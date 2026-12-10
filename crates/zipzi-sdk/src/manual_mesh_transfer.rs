@@ -5,7 +5,8 @@ use crate::{
 };
 use rstar::{PointDistance, RTree, RTreeObject, AABB};
 use std::collections::{HashMap, HashSet};
-use zipzi_core::state::{DocumentState, MeshTransferSource};
+use zipzi_core::geometry::extrapolate_vertex_channel;
+use zipzi_core::state::{DocumentState, MeshTransferSource, SkinExtension};
 use zipzi_core::{DeltaKeyforms, Mesh, Vec2, VertexId};
 
 fn error(code: &str, message: impl Into<String>, ids: Vec<String>) -> Status {
@@ -80,24 +81,6 @@ impl PointDistance for UvTriangle {
     }
 }
 
-/// Unlike interpolation, boundary extension deliberately permits negative weights.
-/// Keep that permission local to manual mesh transfer, including finite checks.
-fn extrapolate_channel(values: &[Vec2], weights: &[(usize, f64)]) -> Result<Vec2, Status> {
-    let (mut x, mut y) = (0., 0.);
-    for &(slot, w) in weights {
-        x += f64::from(values[slot].x) * w;
-        y += f64::from(values[slot].y) * w;
-    }
-    let p = Vec2::new(x as f32, y as f32);
-    if !p.x.is_finite() || !p.y.is_finite() {
-        return Err(error(
-            "NON_FINITE",
-            "Extended channel exceeds finite float32 coordinates",
-            vec![],
-        ));
-    }
-    Ok(p)
-}
 impl RTreeObject for UvTriangle {
     type Envelope = AABB<[f64; 2]>;
     fn envelope(&self) -> Self::Envelope {
@@ -230,7 +213,7 @@ impl UvSampler {
                 vec![],
             )
         })?;
-        extrapolate_channel(&g.positions, &w)
+        extrapolate_vertex_channel(&g.positions, &w)
     }
 }
 
@@ -295,7 +278,7 @@ impl ManualMeshUvMap {
                     let sum: f64 = w.iter().sum();
                     w.map(|w| w / sum)
                 };
-                let Ok(uv) = extrapolate_channel(
+                let Ok(uv) = extrapolate_vertex_channel(
                     &self.geometry.uvs,
                     &t.slots.into_iter().zip(w).collect::<Vec<_>>(),
                 ) else {
@@ -638,7 +621,7 @@ impl<'a> ManualMeshSource<'a> {
                         zipzi_core::geometry::sample_vertex_channel(values, weights).map_err(status)
                     }
                     VertexProvenance::Extrapolated { weights, .. } => {
-                        extrapolate_channel(values, weights)
+                        extrapolate_vertex_channel(values, weights)
                     }
                     VertexProvenance::AffineExtension => Ok(self
                         .affine_extension
@@ -708,24 +691,19 @@ impl<'a> ManualMeshSource<'a> {
                     let slots: [usize; 3] = std::array::from_fn(|i| weights[i].0);
                     let xy = |p: Vec2| [f64::from(p.x), f64::from(p.y)];
                     let (_, edge) = closest_edge(xy(uv), slots.map(|slot| xy(old.uvs[slot])));
-                    let boundary: Vec<_> = slots.into_iter().zip(edge).collect();
+                    let boundary = std::array::from_fn(|i| (slots[i], edge[i]));
                     let p = zipzi_core::geometry::sample_vertex_channel(&old.positions, &boundary)?;
                     let q = mesh.base_positions[i];
                     skin_extension.insert(
                         vertex,
-                        [
-                            f64::from(q.x) - f64::from(p.x),
-                            f64::from(q.y) - f64::from(p.y),
-                        ],
+                        SkinExtension {
+                            offset: [
+                                f64::from(q.x) - f64::from(p.x),
+                                f64::from(q.y) - f64::from(p.y),
+                            ],
+                            boundary: boundary.map(|(slot, w)| (old.vertex_ids[slot], w)),
+                        },
                     );
-                    seeds.insert(
-                        vertex,
-                        boundary
-                            .into_iter()
-                            .map(|(slot, w)| (old.vertex_ids[slot], w))
-                            .collect(),
-                    );
-                    continue;
                 }
                 // An exact UV sample from a retired vertex supplies an identity
                 // mapping even when a generator assigned a fresh vertex ID.

@@ -67,6 +67,17 @@ class MeshPlacement(TypedDict):
     slot: ReadOnly[str | None]
 
 
+class MeshRemeshSource(TypedDict):
+    """Resolved texture ID and first fresh vertex ID at this source.
+
+    An absent or unresolved texture yields a null asset_id. The next vertex ID is
+    zero for an empty mesh and null when the largest u32 ID is already in use.
+    """
+
+    asset_id: ReadOnly[str | None]
+    next_vertex_id: ReadOnly[int | None]
+
+
 class Metadata(TypedDict):
     """Document roots; decode each mapping with its generated value's from_wire.
 
@@ -184,6 +195,7 @@ __all__ = [
     "Summary",
     "AnimationDiagnostics",
     "MeshPlacement",
+    "MeshRemeshSource",
     "Metadata",
     "Capability",
     "CapabilityReason",

@@ -681,6 +681,18 @@ pub(crate) fn read(
                 &mut remaining,
             )?
         }
+        Query::MeshRemeshSource { mesh } => {
+            let mesh = s.mesh(&mesh).ok_or_else(|| error("MISSING_MESH", &mesh))?;
+            let next = mesh
+                .vertex_ids
+                .iter()
+                .max()
+                .map_or(Some(0), |id| id.checked_add(1));
+            bounded(
+                &json!({"asset_id": mesh.texture_asset_id.resolved_id(), "next_vertex_id": next}),
+                &mut remaining,
+            )?
+        }
         Query::Metadata => {
             #[derive(Serialize)]
             struct Metadata<'a> {

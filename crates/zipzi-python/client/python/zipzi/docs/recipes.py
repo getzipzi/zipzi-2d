@@ -220,6 +220,18 @@ def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) ->
     return result
 
 
+def _psd_layer_source(
+    session: zipzi.Session, mesh_id: str, source: v.QuerySource,
+) -> Generator[Callable[[], Any], Any, tuple[str, int | None]]:
+    page: zipzi.Snapshot[r.MeshRemeshSource] = yield partial(
+        session.query, v.QueryMeshRemeshSource(mesh=mesh_id), source=source,
+    )
+    asset_id = page.value["asset_id"]
+    if asset_id is None:
+        raise ValueError("The PSD layer needs a resolved texture")
+    return asset_id, page.value["next_vertex_id"]
+
+
 def psd_layer_remesh(
     session: zipzi.Session, mesh_id: str, *, source: v.QuerySource, settings: Mapping[str, object],
     stage: Literal["edges", "interior", "full"] = "full",
@@ -234,27 +246,41 @@ def psd_layer_remesh(
     Glue endpoints. Set extend_outline=True to extrapolate beyond the previous
     UV boundary. Preview or apply the result to a Draft based on the same source.
     """
-    address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
-    mesh, = session.query(v.QueryObjects(addresses=(address,)), source=source).records(v.Mesh)
-    if not isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
-        raise ValueError("The PSD layer needs a resolved texture")
-    with session.image_blob(mesh.texture_asset_id.object_id, source=source) as pixels:
-        width, height = pixels.info["width"], pixels.info["height"]
-        alpha = b"" if stage == "interior" else read_all(pixels)[3::4]
-    if stage == "interior":
-        contour = v.MeshGeometry(
-            vertex_ids=mesh.vertex_ids, triangles=mesh.triangles, meshing=mesh.meshing, uvs=mesh.uvs,
-            positions=tuple(v.Vec2(x=uv.x * width, y=uv.y * height) for uv in mesh.uvs),
+    def steps() -> Generator[Callable[[], Any], Any, v.CommandRemesh]:
+        asset_id, start = yield from _psd_layer_source(session, mesh_id, source)
+        pixels: zipzi.Blob = yield partial(session.image_blob, asset_id, source=source)
+        try:
+            width, height = pixels.info["width"], pixels.info["height"]
+            if stage != "interior":
+                alpha = (yield partial(read_all, pixels))[3::4]
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield pixels.close
+        if stage == "interior":
+            address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
+            page = yield partial(session.query, v.QueryObjects(addresses=(address,)), source=source)
+            mesh, = page.records(v.Mesh)
+            contour = v.MeshGeometry(
+                vertex_ids=mesh.vertex_ids, triangles=mesh.triangles, meshing=mesh.meshing, uvs=mesh.uvs,
+                positions=tuple(v.Vec2(x=uv.x * width, y=uv.y * height) for uv in mesh.uvs),
+            )
+            filled = yield partial(session.runtime.generate_mesh, width, height, stage=stage,
+                                   geometry=contour, settings=settings)
+            return v.CommandRemesh(mesh=mesh_id, geometry=filled)
+        geometry = yield partial(
+            session.runtime.generate_mesh, width, height, alpha=alpha, stage=stage, preset=preset,
+            settings={**settings, "clip_to_image": True},
         )
-        filled = session.runtime.generate_mesh(width, height, stage=stage, geometry=contour, settings=settings)
-        return v.CommandRemesh(mesh=mesh_id, geometry=filled)
-    geometry = session.runtime.generate_mesh(
-        width, height, alpha=alpha, stage=stage, preset=preset,
-        settings={**settings, "clip_to_image": True},
-    )
-    # Generated IDs start at zero in the detached geometry. Allocate a fresh
-    # range for this full replacement, including boundary and constraint IDs.
-    start = max(mesh.vertex_ids, default=-1) + 1
+        return _fresh_remesh(mesh_id, start, geometry, extend_outline)
+
+    return _run_steps(steps())
+
+
+def _fresh_remesh(
+    mesh_id: str, start: int | None, geometry: v.MeshGeometry, extend_outline: bool,
+) -> v.CommandRemesh:
+    if start is None or start + max(geometry.vertex_ids, default=0) > 0xFFFF_FFFF:
+        raise ValueError("Vertex ID space exhausted")
 
     def ids(vertices: tuple[int, ...]) -> tuple[int, ...]:
         return tuple(start + i for i in vertices)
@@ -281,30 +307,49 @@ def outpaint_psd_layer(
 
     Margins are left, top, right, bottom, in pixels. Place the original image
     at (left, top) inside the replacement to preserve its model coordinates.
+    Recover a lost reply with zipzi.recover_call inside the owning Draft to
+    finish the recipe. If replacement fails after remeshing, the Draft ends.
     """
-    source = v.QuerySourceDraft(value=draft.source)
-    address = v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id)
-    mesh, = draft.query(v.QueryObjects(addresses=(address,))).records(v.Mesh)
-    if not isinstance(mesh.texture_asset_id, v.SceneReferenceResolved):
-        raise ValueError("The PSD layer needs a resolved texture")
+    if draft.session.runtime is not session.runtime or draft.session.id != session.id:
+        raise ValueError("Use the session that owns the Draft")
     if len(margins) != 4 or any(margin < 0 for margin in margins) or not any(margins):
         raise ValueError("Provide four nonnegative margins with at least one positive margin")
-    asset_id = mesh.texture_asset_id.object_id
-    left, top, right, bottom = margins
-    with session.image_blob(asset_id, source=source) as original:
-        width = original.info["width"] + left + right
-        height = original.info["height"] + top + bottom
-    if len(rgba) != width * height * 4:
-        raise ValueError(f"Expected {width} × {height} RGBA pixels after padding")
-    with session.runtime.blob(len(rgba)) as upload:
-        upload.append(0, rgba)
-        upload.seal()
-        draft.apply(v.CommandPadMeshTexture(mesh=mesh_id, margins=margins))
-        draft.replace_image_blob(asset_id, upload, width=width, height=height)
-    draft.apply(psd_layer_remesh(
-        session, mesh_id, source=v.QuerySourceDraft(value=draft.source),
-        settings=settings, extend_outline=True,
-    ))
+
+    def steps() -> Generator[Callable[[], Any], Any, None]:
+        source = v.QuerySourceDraft(value=draft.source)
+        asset_id, start = yield from _psd_layer_source(session, mesh_id, source)
+        left, top, right, bottom = margins
+        original: zipzi.Blob = yield partial(session.image_blob, asset_id, source=source)
+        try:
+            width = original.info["width"] + left + right
+            height = original.info["height"] + top + bottom
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield original.close
+        if len(rgba) != width * height * 4:
+            raise ValueError(f"Expected {width} × {height} RGBA pixels after padding")
+        geometry = yield partial(session.runtime.generate_mesh, width, height, alpha=rgba[3::4],
+                                 settings={**settings, "clip_to_image": True})
+        remesh = _fresh_remesh(mesh_id, start, geometry, True)
+        upload: zipzi.Blob = yield partial(session.runtime.blob, len(rgba))
+        try:
+            for offset in range(0, len(rgba), CHUNK):
+                yield partial(upload.append, offset, rgba[offset:offset + CHUNK])
+            yield upload.seal
+            if draft.source != source.value:
+                raise ValueError("The Draft changed while preparing the outpaint")
+            yield partial(draft.apply, v.CommandPadMeshTexture(mesh=mesh_id, margins=margins), remesh)
+            try:
+                yield partial(draft.replace_image_blob, asset_id, upload, width=width, height=height)
+            except Exception:
+                # A rejected replacement can leave the padded candidate ready.
+                yield draft.cancel
+                raise
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield upload.close
+
+    _run_steps(steps())
 
 
 def world_delta_to_local(

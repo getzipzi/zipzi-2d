@@ -751,6 +751,68 @@ class Lifecycle(ObservationCases):
             with session.image_blob(layer.texture_asset_id.object_id, source=session.source) as image:
                 self.assertEqual((image.info['width'], image.info['height']), (4, 4))
 
+    def test_psd_outpaint_discards_remesh_if_image_replacement_is_rejected(self):
+        from zipzi.docs.recipes import outpaint_psd_layer
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            page = session.query(v.QueryMeshSummaries(offset=0, limit=1))
+            mesh = page.value['records'][0]['address']['id']
+            with session.draft('Outpaint') as draft:
+                replace_image_blob = draft.replace_image_blob
+
+                def replace_after_release(asset, blob, **dimensions):
+                    blob.close()
+                    replace_image_blob(asset, blob, **dimensions)
+
+                with patch.object(draft, 'replace_image_blob', side_effect=replace_after_release):
+                    with self.assertRaises(zipzi.SdkFailure) as failure:
+                        outpaint_psd_layer(session, draft, mesh, bytes([255, 20, 30, 255]) * 16,
+                                           margins=(1, 1, 1, 1), settings={'outer_margin': 0})
+                self.assertEqual(failure.exception.code, 'BLOB_NOT_FOUND')
+                self.assertEqual(draft.state, 'ended')
+            self.assertEqual(session.source, page.source)
+
+    def test_psd_outpaint_above_full_mesh_query_limit(self):
+        from zipzi.docs.recipes import outpaint_psd_layer, read_all
+
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                job.wait()
+            row = session.query(v.QueryMeshSummaries(offset=0, limit=1)).value['records'][0]['value']
+            mesh, asset = row['id'], row['texture_asset_id']['object_id']
+            bones = tuple(str(uuid4()) for _ in range(8))
+            rgba = bytes([255, 20, 30, 255]) * 16
+            with session.draft('Rig and outpaint dense layer') as draft:
+                draft.apply(v.CommandRectangleGrid(mesh=mesh, columns=39, rows=39))
+                for i, bone in enumerate(bones):
+                    draft.apply(v.CommandCreateBone(
+                        part_id=v.PartId(value=row['part_id']),
+                        bone=v.Bone(id=bone, name='Bone', length=1, inherit=v.Inherit.NORMAL,
+                                    setup=v.BoneLocal(x=i, y=0, rotation=0, scale_x=1, scale_y=1,
+                                                      shear_x=0, shear_y=0))))
+                draft.apply(v.CommandBindMeshes(meshes=(mesh,), parameter_values={},
+                                                target=v.MeshBindTargetWeighted(bones=bones)))
+                query = v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh),))
+                with self.assertRaises(zipzi.SdkFailure) as too_large:
+                    draft.query(query)
+                self.assertEqual(too_large.exception.code, 'RESOURCE_LIMIT')
+                first_fresh = draft.query(v.QueryMeshRemeshSource(mesh=mesh)).value['next_vertex_id']
+                self.assertGreaterEqual(first_fresh, 1600)
+                outpaint_psd_layer(session, draft, mesh, rgba, margins=(1, 1, 1, 1), settings={'outer_margin': 0})
+                layer, = draft.query(query).records(v.Mesh)
+                self.assertGreaterEqual(min(layer.vertex_ids), first_fresh)
+                self.assertEqual(len(layer.skinning.vertices), len(layer.vertex_ids))
+            with session.image_blob(asset, source=session.source) as pixels:
+                self.assertEqual((pixels.info['width'], pixels.info['height']), (4, 4))
+                self.assertEqual(read_all(pixels), rgba)
+            session.undo()
+            with session.image_blob(asset, source=session.source) as pixels:
+                self.assertEqual((pixels.info['width'], pixels.info['height']), (2, 2))
+
     def test_remesh_preserves_hole_and_separate_island(self):
         from zipzi.docs.recipes import psd_layer_remesh
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
@@ -2720,6 +2782,33 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_outpaint_recovers_upload_and_publishes_complete_layer(self):
+        from zipzi.docs.recipes import outpaint_psd_layer, read_all
+
+        for operation, after in [('query', '1'), ('append_blob_binary', '1'), ('batch', '0'), ('replace_image_blob', '0')]:
+            with self.subTest(operation=operation), connected(operation, ZIPZI_TEST_DROP_RESPONSE_AFTER=after) as runtime:
+                session = runtime.sessions.create()
+                with session.import_project(ROOT / 'crates/zipzi-psd/tests/fixtures/layered.psd', v.ImportFormat.PSD) as job:
+                    job.wait()
+                row = session.query(v.QueryMeshSummaries(offset=0, limit=1)).value['records'][0]['value']
+                asset = row['texture_asset_id']['object_id']
+                width, height = (513, 512) if operation == 'append_blob_binary' else (4, 4)
+                rgba = bytes([255, 20, 30, 255]) * (width * height - 1) + bytes([10, 40, 80, 255])
+                with session.draft('Outpaint') as draft:
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        outpaint_psd_layer(session, draft, row['id'], rgba,
+                                           margins=(1, 1, width - 3, height - 3),
+                                           settings={'outer_margin': 0})
+                    self.assertIsNone(zipzi.recover_call(lost.exception))
+                with session.image_blob(asset, source=session.source) as image:
+                    self.assertEqual((image.info['width'], image.info['height']), (width, height))
+                    self.assertEqual(read_all(image), rgba)
+                updated = session.query(v.QueryMeshSummaries(offset=0, limit=1)).value['records'][0]['value']
+                self.assertGreater(updated['base_bounds'][2], row['base_bounds'][2])
+                session.undo()
+                with session.image_blob(asset, source=session.source) as original:
+                    self.assertEqual((original.info['width'], original.info['height']), (2, 2))
+
     def test_clip_sample_recovers_chunked_output_and_releases_its_job(self):
         from zipzi.docs import recipes
 

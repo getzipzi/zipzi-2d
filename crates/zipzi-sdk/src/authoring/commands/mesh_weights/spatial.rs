@@ -95,50 +95,84 @@ pub(super) fn chain_weights(
         .collect()
 }
 
-pub(super) fn transfer_weights(
-    sampler: &UvSampler,
-    source_ids: &[VertexId],
-    source: &MeshSkinning,
-    bones: &[Bone<'_>],
-    target_ids: &[VertexId],
-    points: &[Vec2],
-    selected: Option<&HashSet<VertexId>>,
-    first: bool,
-    control: &ConversionControl,
-) -> Result<Vec<Vec<f32>>, Status> {
-    let source_vertices: HashMap<_, _> = source.vertices.iter().map(|v| (v.vertex_id, v)).collect();
-    let columns: HashMap<_, _> = bones.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
-    target_ids
-        .iter()
-        .zip(points)
-        .map(|(&id, &point)| {
-            control.check()?;
-            let included = selected.is_none_or(|vertices| vertices.contains(&id));
-            if let Some((_, samples)) = included.then(|| sampler.weights(point)).flatten() {
-                let mut weights = vec![0.; bones.len()];
-                for (slot, coefficient) in samples {
-                    for influence in &source_vertices[&source_ids[slot]].influences {
-                        weights[columns[influence.bind.bone_id.as_str()]] +=
-                            coefficient * f64::from(influence.bind.weight);
-                    }
+pub(super) struct WeightTransfer<'a> {
+    sampler: UvSampler,
+    mesh: &'a Mesh,
+    vertices: HashMap<VertexId, &'a MeshSkinVertex>,
+    authored: Vec<Vec2>,
+}
+
+pub(super) struct TransferSample {
+    pub weights: Vec<f32>,
+    pub locals: Vec<Option<Vec2>>,
+}
+
+impl<'a> WeightTransfer<'a> {
+    pub fn new(
+        mesh: &'a Mesh,
+        skin: &'a MeshSkinning,
+        points: &[Vec2],
+        authored: Vec<Vec2>,
+    ) -> Self {
+        Self {
+            sampler: UvSampler::from_channels(&mesh.vertex_ids, points, &mesh.triangles),
+            mesh,
+            vertices: skin.vertices.iter().map(|v| (v.vertex_id, v)).collect(),
+            authored,
+        }
+    }
+
+    pub fn sample(
+        &self,
+        point: Vec2,
+        target_delta: [f64; 2],
+        bones: &[Bone<'_>],
+        columns: &HashMap<&str, usize>,
+    ) -> Result<Option<TransferSample>, Status> {
+        let Some((_, samples)) = self.sampler.weights(point) else {
+            return Ok(None);
+        };
+        let mut sums = vec![(0., [0.; 2]); bones.len()];
+        for (slot, coefficient) in samples {
+            let base = self.mesh.base_positions[slot];
+            let authored = self.authored[slot];
+            // The evaluator adds each mesh's authored shape displacement to its bind points.
+            let delta = [
+                f64::from(authored.x) - f64::from(base.x) - target_delta[0],
+                f64::from(authored.y) - f64::from(base.y) - target_delta[1],
+            ];
+            for influence in &self.vertices[&self.mesh.vertex_ids[slot]].influences {
+                let bind = &influence.bind;
+                let weight = coefficient * f64::from(bind.weight);
+                if weight == 0. {
+                    continue;
                 }
-                let sum: f64 = weights.iter().sum();
-                if sum > 0. {
-                    return Ok(weights
-                        .into_iter()
-                        .map(|weight| (weight / sum) as f32)
-                        .collect());
-                }
+                let b = columns[bind.bone_id.as_str()];
+                let offset = if delta == [0.; 2] {
+                    delta
+                } else {
+                    bones[b]
+                        .bind
+                        .inverse_vector(delta)
+                        .ok_or_else(|| Status::error("SINGULAR_BIND_BASIS", bones[b].id))?
+                };
+                let (total, local) = &mut sums[b];
+                *total += weight;
+                local[0] += weight * (f64::from(bind.local.x) + offset[0]);
+                local[1] += weight * (f64::from(bind.local.y) + offset[1]);
             }
-            if first || (included && selected.is_some()) {
-                return Err(Status::error(
-                    "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
-                    format!(
-                        "Target vertex {id} needs a source weight sample or an existing binding"
-                    ),
-                ));
-            }
-            Ok(Vec::new())
-        })
-        .collect()
+        }
+        if sums.iter().all(|(weight, _)| *weight == 0.) {
+            return Ok(None);
+        }
+        let (weights, locals) = sums
+            .into_iter()
+            .map(|(weight, local)| {
+                let point = (weight > 0.)
+                    .then(|| Vec2::new((local[0] / weight) as f32, (local[1] / weight) as f32));
+                (weight as f32, point)
+            })
+            .unzip();
+        Ok(Some(TransferSample { weights, locals }))
+    }
 }

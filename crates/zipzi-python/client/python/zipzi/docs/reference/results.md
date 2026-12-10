@@ -17,6 +17,7 @@ to decode object payloads into generated values with attribute access.
 - [zipzi.results.Summary](results.md#zipzi-results-summary)
 - [zipzi.results.AnimationDiagnostics](results.md#zipzi-results-animationdiagnostics)
 - [zipzi.results.MeshPlacement](results.md#zipzi-results-meshplacement)
+- [zipzi.results.MeshRemeshSource](results.md#zipzi-results-meshremeshsource)
 - [zipzi.results.Metadata](results.md#zipzi-results-metadata)
 - [zipzi.results.CapabilityReason](results.md#zipzi-results-capabilityreason)
 - [zipzi.results.CapabilityUnsupported](results.md#zipzi-results-capabilityunsupported)
@@ -158,6 +159,24 @@ Mesh organization, tagged geometry parent and optional slot membership.
 | `part` | `ReadOnly[str \| None]` |
 | `parent` | `ReadOnly[Mapping[str, str] \| None]` |
 | `slot` | `ReadOnly[str \| None]` |
+
+<a id="zipzi-results-meshremeshsource"></a>
+
+## zipzi.results.MeshRemeshSource
+
+```python
+class MeshRemeshSource(TypedDict)
+```
+
+Resolved texture ID and first fresh vertex ID at this source.
+
+An absent or unresolved texture yields a null asset_id. The next vertex ID is
+zero for an empty mesh and null when the largest u32 ID is already in use.
+
+| Field | Type |
+| --- | --- |
+| `asset_id` | `ReadOnly[str \| None]` |
+| `next_vertex_id` | `ReadOnly[int \| None]` |
 
 <a id="zipzi-results-metadata"></a>
 

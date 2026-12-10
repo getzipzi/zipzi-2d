@@ -90,18 +90,32 @@ fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
     assert!(tip > 0.9);
     assert!((bone_weight(&weights(40).vertices[1], &id(6)) - tip * 0.5).abs() < 1e-6);
 
-    let original = doc.mesh(&id(3)).unwrap();
-    let mut geometry = zipzi_sdk::MeshGeometry {
-        vertex_ids: original.vertex_ids.clone(),
-        positions: original.base_positions.clone(),
-        uvs: original.uvs.clone(),
-        triangles: original.triangles.clone(),
-        meshing: None,
-    };
-    geometry.vertex_ids.push(4);
-    geometry.positions.push(Vec2::new(1., 1.));
-    geometry.uvs.push(Vec2::new(1., 1.));
-    geometry.triangles.push([2, 4, 3]);
+    // Rotate the child at its joint. The overlay's edge midpoint should follow the
+    // deformed source edge even though the source has no vertex at that point.
+    let rig = doc.prepared_rig().unwrap().unwrap();
+    let mut worlds = rig.setup_worlds().to_vec();
+    worlds[1].x_axis = [0., 1.];
+    worlds[1].y_axis = [-1., 0.];
+    let posed: Vec<_> = doc
+        .mesh_order()
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let mesh = doc.mesh(id).unwrap();
+            let mut points = mesh.base_positions.clone();
+            rig.evaluate_mesh_geometry(index, mesh, &worlds, &mut points, None)
+                .unwrap();
+            points
+        })
+        .collect();
+    let midpoint = Vec2::new(
+        (posed[0][0].x + posed[0][1].x) * 0.5,
+        (posed[0][0].y + posed[0][1].y) * 0.5,
+    );
+    assert!((posed[1][1].x - midpoint.x).abs() < 1e-6);
+    assert!((posed[1][1].y - midpoint.y).abs() < 1e-6);
+
+    let geometry = add_fourth_corner(doc.mesh(&id(3)).unwrap());
     let error = crate::support::prepared(&session, |c| {
         c.remesh(
             &id(3),
@@ -129,6 +143,121 @@ fn chain_weights_transfer_in_model_space_and_extend_bound_geometry() {
     let (points, _) =
         zipzi_core::evaluation::mesh_binding_pose(doc, &id(3), &Default::default()).unwrap();
     assert_eq!(points[3], Vec2::new(1., 1.));
+
+    // The overlay's root vertex had zero child weight at transfer. Painting the
+    // child with both bones at rest must leave this vertex at its bind position.
+    let (before, _) =
+        zipzi_core::evaluation::mesh_binding_pose(doc, &id(40), &Default::default()).unwrap();
+    edit(&mut session, |c| {
+        c.adjust_mesh_weights(&id(40), &id(6), &[(1, 0.5)])
+    });
+    let doc = session.snapshot().document();
+    let painted = doc.mesh(&id(40)).unwrap().skinning.as_ref().unwrap();
+    assert_eq!(bone_weight(&painted.vertices[0], &id(6)), 0.5);
+    let (after, _) =
+        zipzi_core::evaluation::mesh_binding_pose(doc, &id(40), &Default::default()).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn transfer_weights_uses_parameter_defaults_for_both_meshes() {
+    use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
+    use zipzi_core::{evaluation::mesh_binding_pose, skeleton::Bone};
+
+    let mut session = session();
+    let source = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    let mut overlay = source.clone();
+    overlay.id = id(40);
+    overlay.runtime_id = "overlay".into();
+    for p in &mut overlay.base_positions {
+        p.x += 1.5;
+    }
+    edit(&mut session, |c| {
+        c.create_bone(
+            id(2).into(),
+            Bone {
+                id: id(5),
+                name: "Root".into(),
+                parent_id: None,
+                length: 1.,
+                inherit: Default::default(),
+                setup: Default::default(),
+            },
+        )?;
+        c.bind_meshes(
+            vec![id(3)],
+            MeshBindTarget::Weighted { bones: vec![id(5)] },
+            Default::default(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        c.create_mesh(overlay.clone())?;
+        for (parameter, binding, mesh, displacement) in
+            [(31, 32, &source, 2.), (41, 42, &overlay, 0.5)]
+        {
+            c.create_parameter(Parameter {
+                id: id(parameter),
+                name: mesh.runtime_id.clone(),
+                maximum: 1.,
+                default_value: 1.,
+                ..Default::default()
+            })?;
+            let axis = BindingAxis::new(id(parameter), vec![0., 1.]);
+            let keyforms = axis
+                .samples
+                .iter()
+                .map(|sample| MeshKeyform {
+                    samples: vec![sample.id.clone()],
+                    positions: mesh
+                        .base_positions
+                        .iter()
+                        .map(|p| Vec2::new(p.x + displacement * sample.value, p.y))
+                        .collect(),
+                    ..Default::default()
+                })
+                .collect();
+            c.create_binding(MeshBinding {
+                id: id(binding),
+                mesh_id: mesh.id.clone(),
+                axes: vec![axis],
+                keyforms,
+            })?;
+        }
+        Ok(())
+    });
+    for pose in [Default::default(), [(id(41), 1.)].into_iter().collect()] {
+        edit(&mut session, |c| {
+            c.edit_mesh_binding(
+                &id(40),
+                MeshBindingEdit::TransferWeights {
+                    source_mesh: id(3),
+                    vertices: None,
+                },
+                &pose,
+                Default::default(),
+                &Default::default(),
+            )
+        });
+        let doc = session.snapshot().document();
+        let (base, _) = mesh_binding_pose(doc, &id(3), &pose).unwrap();
+        assert_eq!(base[0], Vec2::new(2., 0.));
+        assert_eq!(mesh_binding_pose(doc, &id(40), &pose).unwrap().0, base);
+    }
+}
+
+fn add_fourth_corner(original: &zipzi_core::Mesh) -> zipzi_sdk::MeshGeometry {
+    let mut geometry = zipzi_sdk::MeshGeometry {
+        vertex_ids: original.vertex_ids.clone(),
+        positions: original.base_positions.clone(),
+        uvs: original.uvs.clone(),
+        triangles: original.triangles.clone(),
+        meshing: None,
+    };
+    geometry.vertex_ids.push(4);
+    geometry.positions.push(Vec2::new(1., 1.));
+    geometry.uvs.push(Vec2::new(1., 1.));
+    geometry.triangles.push([2, 4, 3]);
+    geometry
 }
 
 #[test]
@@ -178,7 +307,7 @@ fn slot_mapping_can_enable_a_hidden_mesh() {
     assert!(!session.snapshot().document().mesh(&id(3)).unwrap().enabled);
 }
 
-fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
+fn mesh_sequence(scale_x: f32, reversed: bool, weighted: bool) -> AuthoringSession {
     use zipzi_core::skeleton::{
         AttachmentSequence, Bone, BoneInfluence, BoneLocal, MeshSkinInfluence, MeshSkinVertex,
         MeshSkinning, Placeholder, SequenceFrame, Skin, SkinEntry, Slot,
@@ -239,6 +368,10 @@ fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
         }
         .into(),
     );
+    if !weighted {
+        mesh.skinning = None;
+        mesh.parent_id = Some(zipzi_core::SpaceParentId::Bone(id(5)));
+    }
     b.replace_mesh(mesh.clone()).unwrap();
     b.create_slot(Slot {
         id: id(6),
@@ -275,7 +408,14 @@ fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
                 .into_iter()
                 .map(|positions| SequenceFrame {
                     asset: id(4),
-                    uvs: mesh.uvs.clone(),
+                    uvs: if positions.is_some() {
+                        mesh.uvs
+                            .iter()
+                            .map(|uv| Vec2::new(uv.x * 0.5, uv.y * 0.5))
+                            .collect()
+                    } else {
+                        mesh.uvs.clone()
+                    },
                     positions,
                 })
                 .collect(),
@@ -285,6 +425,34 @@ fn skinned_sequence(scale_x: f32, reversed: bool) -> AuthoringSession {
     AuthoringSession::new(
         zipzi_sdk::Snapshot::new(b.freeze().unwrap().state, snapshot.resources().clone()).unwrap(),
     )
+}
+
+#[test]
+fn extending_a_sequence_extrapolates_each_frames_uvs_and_positions() {
+    for weighted in [false, true] {
+        let mut session = mesh_sequence(1., false, weighted);
+        let mesh_id = id(3);
+        let geometry = add_fourth_corner(session.snapshot().document().mesh(&mesh_id).unwrap());
+        edit(&mut session, |c| {
+            c.remesh_with_outline(
+                &mesh_id,
+                geometry,
+                true,
+                Default::default(),
+                &Default::default(),
+            )?;
+            Ok(())
+        });
+        let doc = session.snapshot().document();
+        let sequence = doc.slot_member(&mesh_id).unwrap().1.sequence().unwrap();
+        assert_eq!(sequence.frames[0].uvs[3], Vec2::new(0.5, 0.5));
+        assert_eq!(
+            sequence.frames[0].positions.as_ref().unwrap()[3],
+            Vec2::new(1., 1.)
+        );
+        assert_eq!(sequence.frames[1].uvs[3], Vec2::new(1., 1.));
+        assert!(sequence.frames[1].positions.is_none());
+    }
 }
 
 fn base_vertices(updates: Vec<VertexContentPatch>) -> SceneContentEdit {
@@ -298,7 +466,7 @@ fn base_vertices(updates: Vec<VertexContentPatch>) -> SceneContentEdit {
 #[test]
 fn base_vertex_entrypoints_share_skinning_sequence_and_history() {
     for (scale, reversed) in [(1., false), (2., true)] {
-        let mut direct = skinned_sequence(scale, reversed);
+        let mut direct = mesh_sequence(scale, reversed, true);
         let baseline = direct.snapshot().clone();
         let mut content = AuthoringSession::new(baseline.clone());
         let position = Vec2::new(0.5, 0.);
@@ -369,7 +537,7 @@ fn base_vertex_entrypoints_share_skinning_sequence_and_history() {
 
 #[test]
 fn base_vertex_uv_and_failed_linked_edits_preserve_bind_points_and_redo() {
-    let mut s = skinned_sequence(2., true);
+    let mut s = mesh_sequence(2., true, true);
     let baseline = s.snapshot().clone();
     let uv = VertexContentPatch {
         vertex_id: 1,
@@ -445,7 +613,7 @@ fn base_vertex_uv_and_failed_linked_edits_preserve_bind_points_and_redo() {
     }
     assert_eq!(cancel.checkpoints(), 3);
 
-    let mut singular = skinned_sequence(0., false);
+    let mut singular = mesh_sequence(0., false, true);
     super::rename(&mut singular, "Redo");
     singular.undo(singular.version()).unwrap();
     let baseline = singular.snapshot().content_id();
@@ -1653,13 +1821,31 @@ fn remesh_merges_same_bone_influences_across_repeated_edits_and_exports_clean_sp
     });
 
     let after_second = session.snapshot().document().clone();
-    let skinning = after_second.mesh(&mesh_id).unwrap().skinning.as_ref().unwrap();
+    let skinning = after_second
+        .mesh(&mesh_id)
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap();
     for v in &skinning.vertices {
-        assert_eq!(v.influences.len(), 3, "vertex {} should have 3 unique bones", v.vertex_id);
-        let unique: HashSet<_> = v.influences.iter().map(|i| i.bind.bone_id.as_str()).collect();
+        assert_eq!(
+            v.influences.len(),
+            3,
+            "vertex {} should have 3 unique bones",
+            v.vertex_id
+        );
+        let unique: HashSet<_> = v
+            .influences
+            .iter()
+            .map(|i| i.bind.bone_id.as_str())
+            .collect();
         assert_eq!(unique.len(), 3, "duplicate bone on vertex {}", v.vertex_id);
         let total: f32 = v.influences.iter().map(|i| i.bind.weight).sum();
-        assert!((total - 1.).abs() < 1e-5, "weight sum {total} on vertex {}", v.vertex_id);
+        assert!(
+            (total - 1.).abs() < 1e-5,
+            "weight sum {total} on vertex {}",
+            v.vertex_id
+        );
     }
 
     // Evaluated positions of interpolated vertices must match exact barycentric combinations.

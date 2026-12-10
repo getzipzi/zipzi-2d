@@ -80,21 +80,22 @@ with zipzi.connect() as runtime:
     meshes, offset = [], 0
     while True:
         page = session.query(
-            v.QueryCollection(kind=v.ObjectKind.MESH, offset=offset, limit=32),
+            v.QueryMeshSummaries(offset=offset, limit=32),
             source=source,
         )
-        meshes.extend(page.records(v.Mesh))
+        meshes.extend((record["value"]["id"], record["value"]["name"])
+                      for record in page.value["records"])
         offset = page.value["next_offset"]
         if offset is None:
             break
 
     pose = v.SampleInputParameters(values=({},))
     rows = []
-    for index, mesh in enumerate(meshes):
+    for index, (mesh_id, name) in enumerate(meshes):
         # Use this mesh's bounds to frame it, including hidden geometry.
         # {} evaluates default parameter values, not the editor's current pose.
         query = v.SpatialQueryBounds(
-            targets=(v.ObjectTargetMesh(value=mesh.id),), include_hidden=True,
+            targets=(v.ObjectTargetMesh(value=mesh_id),), include_hidden=True,
         )
         with session.samples(
             v.SampleRequest(input=pose, queries=(query,)), source=source,
@@ -102,7 +103,7 @@ with zipzi.connect() as runtime:
             job.wait()
             with job.blob() as blob:
                 bounds = json.loads(read_all(blob))["frames"][0]["spatial"][0]["value"]["model_bounds"]
-        row = dict(id=mesh.id, old_name=mesh.name, new_name=mesh.name, image=None)
+        row = dict(id=mesh_id, old_name=name, new_name=name, image=None)
         if bounds is not None:
             x0, y0, x1, y1 = bounds
             margin = max(x1 - x0, y1 - y0, 1.0) * 0.15
@@ -110,7 +111,7 @@ with zipzi.connect() as runtime:
                 width=768, height=768,
                 roi=(x0 - margin, y0 - margin, x1 + margin, y1 + margin),
                 topology=v.TopologyOverlay(
-                    targets=(v.ObjectTargetMesh(value=mesh.id),),
+                    targets=(v.ObjectTargetMesh(value=mesh_id),),
                     wireframe=True, include_hidden=True,
                 ),
             )

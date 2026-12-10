@@ -183,7 +183,7 @@ pub fn authoring_mesh_positions(
     values: &PreviewValues,
 ) -> Result<Vec<crate::Vec2>, crate::Status> {
     let m = doc.get_mesh(id).unwrap();
-    let values = normalized_authoring_values(doc, values);
+    let values = authoring_parameter_values(doc, values)?;
     let mut positions = Vec::new();
     if let Some(b) = doc
         .binding_for_mesh(id)

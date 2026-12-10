@@ -1,7 +1,7 @@
 use super::*;
 mod spatial;
 use crate::manual_mesh_transfer::UvSampler;
-use spatial::{chain_weights, transfer_weights};
+use spatial::{chain_weights, WeightTransfer};
 use zipzi_contract::kernel_commands::{MeshBindTarget, MeshBindingEdit};
 use zipzi_core::{
     document::{DeletionTolerance, ReparentContext, ReparentEdit, ReparentStrategy, SceneEdit},
@@ -23,7 +23,7 @@ impl Commands<'_> {
         &mut self,
         meshes: Vec<String>,
         target: MeshBindTarget,
-        mut parameter_values: PreviewValues,
+        parameter_values: PreviewValues,
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<(), Status> {
@@ -42,11 +42,6 @@ impl Commands<'_> {
                 if !(parameter.minimum..=parameter.maximum).contains(value) {
                     return Err(Status::error("INVALID_EDIT_PARAMETER", id));
                 }
-            }
-            for id in doc.parameter_order() {
-                parameter_values
-                    .entry(id.clone())
-                    .or_insert_with(|| doc.parameter(id).unwrap().default_value);
             }
             let edit = match target {
                 MeshBindTarget::Rigid { bone } => {
@@ -91,10 +86,16 @@ impl Commands<'_> {
         &mut self,
         sources: Vec<String>,
         parent_id: String,
-        values: PreviewValues,
+        mut values: PreviewValues,
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<(), Status> {
+        let doc = self.read_document()?;
+        for id in doc.parameter_order() {
+            values
+                .entry(id.clone())
+                .or_insert_with(|| doc.parameter(id).unwrap().default_value);
+        }
         let tolerance = DeletionTolerance::default();
         let edit = ReparentEdit {
             sources,
@@ -274,7 +275,9 @@ impl Commands<'_> {
                 ));
             }
             let auto = first || matches!(edit, MeshBindingEdit::Auto { .. });
-            if auto || transfer.is_some() || matches!(edit, MeshBindingEdit::BindChain { .. }) {
+            if transfer.is_some() {
+                charge_binding(&mut budget, ids.len().saturating_mul(64))?;
+            } else if auto || matches!(edit, MeshBindingEdit::BindChain { .. }) {
                 charge_binding(
                     &mut budget,
                     n.saturating_mul(ids.len())
@@ -373,29 +376,7 @@ impl Commands<'_> {
                     root_anchor_radius,
                     control,
                 )?)
-            } else if let Some((other, skin)) = transfer {
-                let (source_points, _) = mesh_binding_pose(&source, &other.id, values)?;
-                let sampler =
-                    UvSampler::from_channels(&other.vertex_ids, &source_points, &other.triangles);
-                let sampled = transfer_weights(
-                    &sampler,
-                    &other.vertex_ids,
-                    skin,
-                    &bones,
-                    &mesh.vertex_ids,
-                    &points,
-                    selected.as_ref(),
-                    first,
-                    control,
-                )?;
-                if sampled.iter().all(Vec::is_empty) {
-                    return Err(Status::error(
-                        "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
-                        "No target vertices overlap the source mesh",
-                    ));
-                }
-                Some(sampled)
-            } else if auto {
+            } else if auto && transfer.is_none() {
                 let segments: Vec<_> = bones.iter().map(|b| (b.world.origin, b.tip)).collect();
                 Some(automatic_weights_with_control(
                     &mesh.vertex_ids,
@@ -407,6 +388,13 @@ impl Commands<'_> {
             } else {
                 None
             };
+            let transfer = transfer
+                .map(|(other, skin)| -> Result<_, Status> {
+                    let (points, _) = mesh_binding_pose(&source, &other.id, values)?;
+                    let authored = authoring_mesh_positions(&source, &other.id, values)?;
+                    Ok(WeightTransfer::new(other, skin, &points, authored))
+                })
+                .transpose()?;
             if first && mesh.parent_id.is_some() {
                 this.reparent_binding_geometry(
                     vec![id.to_owned()],
@@ -436,25 +424,46 @@ impl Commands<'_> {
                         .collect(),
                 });
             let columns: HashMap<_, _> = bones.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
+            let mut transferred = false;
             for v in skin.vertices.iter_mut() {
                 control.check()?;
                 if selected
                     .as_ref()
                     .is_some_and(|ids| !ids.contains(&v.vertex_id))
                 {
+                    if first {
+                        return Err(Status::error(
+                            "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
+                            "An unbound target needs a sample for every vertex",
+                        ));
+                    }
                     continue;
                 }
                 let i = slots[&v.vertex_id];
-                if weights
-                    .as_ref()
-                    .is_some_and(|weights| weights[i].is_empty())
-                {
-                    continue;
-                }
                 let delta = [
                     f64::from(authored[i].x) - f64::from(mesh.base_positions[i].x),
                     f64::from(authored[i].y) - f64::from(mesh.base_positions[i].y),
                 ];
+                let sample = if let Some(transfer) = &transfer {
+                    match transfer.sample(points[i], delta, &bones, &columns)? {
+                        Some(sample) => {
+                            transferred = true;
+                            Some(sample)
+                        }
+                        None if first || selected.is_some() => {
+                            return Err(Status::error(
+                                "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
+                                format!(
+                                    "Target vertex {} is outside the source binding",
+                                    v.vertex_id
+                                ),
+                            ));
+                        }
+                        None => continue,
+                    }
+                } else {
+                    None
+                };
                 record_vertex(
                     v,
                     &bones,
@@ -463,9 +472,19 @@ impl Commands<'_> {
                     delta,
                     update,
                     extend,
-                    weights.as_ref().map(|w| w[i].as_slice()),
+                    sample
+                        .as_ref()
+                        .map(|s| s.weights.as_slice())
+                        .or_else(|| weights.as_ref().map(|w| w[i].as_slice())),
+                    sample.as_ref().map(|s| s.locals.as_slice()),
                     &mut budget,
                 )?;
+            }
+            if transfer.is_some() && !transferred {
+                return Err(Status::error(
+                    "OUTSIDE_WEIGHT_TRANSFER_DOMAIN",
+                    "No target vertices overlap the source mesh",
+                ));
             }
             if mesh.skinning.as_deref() != Some(&skin) {
                 this.set_mesh_skinning(id, Some(skin))?;
@@ -494,6 +513,7 @@ fn record_vertex(
     update: bool,
     extend: bool,
     weights: Option<&[f32]>,
+    transferred_locals: Option<&[Option<Vec2>]>,
     budget: &mut usize,
 ) -> Result<(), Status> {
     let mut totals = vec![0.; bones.len()];
@@ -502,7 +522,9 @@ fn record_vertex(
         if let Some(&b) = columns.get(influence.bind.bone_id.as_str()) {
             first[b].get_or_insert(i);
             totals[b] += influence.bind.weight;
-            if update {
+            if let Some(local) = transferred_locals.and_then(|locals| locals[b]) {
+                influence.bind.local = local;
+            } else if update {
                 influence.bind.local = bind_local(&bones[b].world, &bones[b].bind, point, delta)?;
             }
         }
@@ -531,14 +553,22 @@ fn record_vertex(
         }
         vertex.influences.reserve_exact(count);
         let mut next = vertex.influences.len();
-        let missing = first.iter_mut().zip(bones).filter_map(|(slot, bone)| {
-            if slot.is_some() {
-                return None;
-            }
-            *slot = Some(next);
-            next += 1;
-            Some(bind_local(&bone.world, &bone.bind, point, delta).map(|local| (bone.id, local)))
-        });
+        let missing = first
+            .iter_mut()
+            .zip(bones)
+            .enumerate()
+            .filter_map(|(b, (slot, bone))| {
+                if slot.is_some() {
+                    return None;
+                }
+                *slot = Some(next);
+                next += 1;
+                // A later paint stroke can activate a bone whose sampled weight is zero.
+                let local = transferred_locals
+                    .and_then(|locals| locals[b])
+                    .map_or_else(|| bind_local(&bone.world, &bone.bind, point, delta), Ok);
+                Some(local.map(|local| (bone.id, local)))
+            });
         append_bind_points(vertex, missing)?;
     }
     if let Some(weights) = weights {

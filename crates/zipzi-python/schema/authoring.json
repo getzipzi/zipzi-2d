@@ -21701,6 +21701,23 @@
           "rust_name": "MeshPlacement"
         },
         {
+          "doc": "Read the resolved texture ID and the next unused ID above the mesh's vertex IDs.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "mesh",
+              "rust_name": "mesh",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "mesh_remesh_source",
+          "rust_name": "MeshRemeshSource"
+        },
+        {
           "doc": "Validate the runtime_id field against other parameters and unresolved CDI entries.",
           "fields": [
             {
@@ -30992,6 +31009,13 @@
         "MeshPlacement",
         {
           "name": "MeshPlacement",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshRemeshSource",
+        {
+          "name": "MeshRemeshSource",
           "shape": "named"
         }
       ],

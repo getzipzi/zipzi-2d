@@ -213,10 +213,21 @@ pub fn sample_vertex_channel(values: &[Vec2], weights: &[(usize, f64)]) -> Resul
             "Expected normalized nonnegative vertex weights",
         ));
     }
+    extrapolate_vertex_channel(values, weights)
+}
+
+/// Apply signed barycentric coefficients to a position or UV channel.
+pub fn extrapolate_vertex_channel(
+    values: &[Vec2],
+    weights: &[(usize, f64)],
+) -> Result<Vec2, Status> {
     let (mut x, mut y) = (0., 0.);
     for &(i, w) in weights {
-        x += f64::from(values[i].x) * w;
-        y += f64::from(values[i].y) * w;
+        let value = values
+            .get(i)
+            .ok_or_else(|| Status::error("INVALID_VERTEX_SOURCE", i.to_string()))?;
+        x += f64::from(value.x) * w;
+        y += f64::from(value.y) * w;
     }
     let p = Vec2::new(x as f32, y as f32);
     if !p.x.is_finite() || !p.y.is_finite() {

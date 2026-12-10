@@ -124,6 +124,10 @@ pub enum Query {
     MeshPlacement {
         mesh: String,
     },
+    /// Read the resolved texture ID and the next unused ID above the mesh's vertex IDs.
+    MeshRemeshSource {
+        mesh: String,
+    },
     /// Validate the runtime_id field against other parameters and unresolved CDI entries.
     ParameterRuntimeId {
         runtime_id: String,
@@ -242,6 +246,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),
         ("MeshPlacement", Named("MeshPlacement")),
+        ("MeshRemeshSource", Named("MeshRemeshSource")),
         ("ParameterRuntimeId", Null),
         ("BlendEditTarget", OptionalRecord),
         ("MeshDeformSample", Record),
