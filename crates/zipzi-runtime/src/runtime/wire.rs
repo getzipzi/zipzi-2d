@@ -41,9 +41,10 @@ impl Runtime {
     }
     pub fn list_sessions(&self, client: ClientId) -> Result<Vec<serde_json::Value>> {
         self.client(client)?;
-        Ok(self
-            .sessions
-            .iter()
+        let mut ordered: Vec<_> = self.sessions.iter().collect();
+        ordered.sort_by_key(|(&id, entry)| (entry.order, id));
+        Ok(ordered
+            .into_iter()
             .map(|(id, entry)| {
                 serde_json::json!({"session":id,
             "version":entry.sdk.version(),"document_id":entry.sdk.snapshot().document().id(),

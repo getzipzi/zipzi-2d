@@ -190,11 +190,20 @@ impl Runtime {
         jobs.sort_by_key(|entry| entry.0);
         HostStateStamp { sessions, jobs }
     }
+    pub(super) fn allocate_session_order(&mut self) -> u64 {
+        let order = self.next_session_order;
+        self.next_session_order += 1;
+        order
+    }
     pub fn session_keys(&self, client: ClientId) -> Result<Vec<SessionKey>> {
         self.client(client)?;
-        let mut keys: Vec<_> = self.sessions.keys().copied().collect();
-        keys.sort();
-        Ok(keys)
+        let mut keys: Vec<_> = self
+            .sessions
+            .iter()
+            .map(|(&id, entry)| (entry.order, id))
+            .collect();
+        keys.sort_unstable();
+        Ok(keys.into_iter().map(|(_, id)| id).collect())
     }
     /// Install an initially constructed SDK Session on its host owner. Preserve
     /// its saved marker and history; this is not a worker completion path.
@@ -219,9 +228,11 @@ impl Runtime {
         if let Some(project) = sdk.project() {
             self.paths.insert(project.path().to_owned(), key);
         }
+        let order = self.allocate_session_order();
         self.sessions.insert(
             key,
             SessionEntry {
+                order,
                 sdk,
                 protected_paths: Vec::new(),
                 editor_context: None,
@@ -266,6 +277,7 @@ impl Runtime {
             target.target(project.path(), key)?;
         }
         let mut entry = self.sessions.remove(&key).unwrap();
+        entry.order = target.allocate_session_order();
         entry.users = HashSet::from([target_client]);
         self.paths.retain(|_, owner| *owner != key);
         if let Some(project) = entry.sdk.project() {

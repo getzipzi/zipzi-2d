@@ -1270,6 +1270,64 @@ fn native_rehome_admission_preserves_both_hosts_and_view_stamp_ignores_drafts() 
 }
 
 #[test]
+fn list_sessions_and_session_keys_follow_hosting_order() {
+    let mut rt = Runtime::new(RuntimeLimits {
+        sessions: 16,
+        ..Default::default()
+    });
+    let client = rt.register_client().unwrap();
+    let mut expected = Vec::new();
+    for i in 0..6u32 {
+        expected.push(
+            rt.create_session(client, &id(200 + i), ModelSetup::default())
+                .unwrap(),
+        );
+    }
+    let adopted = zipzi_sdk::AuthoringSession::new(
+        zipzi_sdk::Snapshot::new(
+            DocumentState::new(&id(210), ModelSetup::default()).unwrap(),
+            zipzi_project::ResourceView::default(),
+        )
+        .unwrap(),
+    );
+    expected.push(rt.adopt_session(client, adopted).unwrap());
+
+    let mut donor = Runtime::default();
+    let donor_client = donor.register_client().unwrap();
+    let transferred = donor
+        .create_session(donor_client, &id(211), ModelSetup::default())
+        .unwrap();
+    donor
+        .transfer_session_to(donor_client, transferred, &mut rt, client)
+        .unwrap();
+    expected.push(transferred);
+
+    let assert_order = |rt: &Runtime, expected: &[SessionKey]| {
+        assert_eq!(rt.session_keys(client).unwrap(), expected);
+        let listed: Vec<_> = rt
+            .list_sessions(client)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry["session"].as_str().unwrap().to_owned())
+            .collect();
+        let expected_strings: Vec<_> = expected.iter().map(|key| key.to_string()).collect();
+        assert_eq!(listed, expected_strings);
+    };
+
+    assert_order(&rt, &expected);
+
+    // Closing middle sessions and creating a new one preserves relative order
+    // and appends the new session at the end.
+    let closed = expected.remove(2);
+    rt.close_session(client, closed, true).unwrap();
+    expected.push(
+        rt.create_session(client, &id(212), ModelSetup::default())
+            .unwrap(),
+    );
+    assert_order(&rt, &expected);
+}
+
+#[test]
 fn targeted_dispatch_refuses_without_consuming_queued_work() {
     let (mut rt, c, s) = setup();
     rt.limits.running_jobs = 1;

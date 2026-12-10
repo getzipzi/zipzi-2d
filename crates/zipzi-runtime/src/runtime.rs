@@ -20,6 +20,7 @@ use zipzi_project::{
 use zipzi_sdk::{AuthoringSession, Commands, Draft, Publication, Snapshot};
 
 struct SessionEntry {
+    order: u64,
     sdk: AuthoringSession,
     users: HashSet<ClientId>,
     saving: Option<JobId>,
@@ -55,6 +56,7 @@ pub struct Runtime {
     project_io: ProjectIo,
     clients: HashSet<ClientId>,
     sessions: HashMap<SessionKey, SessionEntry>,
+    next_session_order: u64,
     drafts: HashMap<DraftId, DraftEntry>,
     jobs: HashMap<JobId, JobEntry>,
     queue: VecDeque<Mutex<Work>>,
@@ -98,6 +100,7 @@ impl Runtime {
             limits,
             clients: HashSet::new(),
             sessions: HashMap::new(),
+            next_session_order: 0,
             drafts: HashMap::new(),
             jobs: HashMap::new(),
             queue: VecDeque::new(),
@@ -166,9 +169,11 @@ impl Runtime {
         let sdk = AuthoringSession::new(snapshot);
         let event_floor = sdk.version();
         let id = event_floor.session;
+        let order = self.allocate_session_order();
         self.sessions.insert(
             id,
             SessionEntry {
+                order,
                 sdk,
                 protected_paths: Vec::new(),
                 editor_context: None,
