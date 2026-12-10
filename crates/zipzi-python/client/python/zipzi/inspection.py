@@ -28,7 +28,7 @@ def _payload(job: Job[Any]) -> bytes:
 
 
 def _one(pose: v.SampleInput, index: int) -> v.SampleInput:
-    if isinstance(pose, v.SampleInputAnimation):
+    if isinstance(pose, (v.SampleInputAnimation, v.SampleInputClip)):
         return replace(pose, times=(pose.times[index],))
     if isinstance(pose, v.SampleInputParameters):
         return replace(pose, values=(pose.values[index],))
@@ -379,7 +379,7 @@ def scan_interval(
     image_metric: Callable[[Session, v.SampleInput, v.QuerySource], float]
     | None = None,
 ) -> dict[str, Any]:
-    """Scan one-pose inputs on a parameter path or replay timeline. Image scores >=1 trigger refinement."""
+    """Scan one-pose inputs on a parameter path, clip, or replay timeline. Image scores >=1 trigger refinement."""
     from heapq import heappush, heappop
 
     if not (
@@ -414,9 +414,16 @@ def scan_interval(
 
     def sample(t: float) -> None:
         pose = at(t)
-        if not isinstance(pose, (v.SampleInputAnimation, v.SampleInputParameters)):
+        if not isinstance(
+            pose,
+            (v.SampleInputAnimation, v.SampleInputClip, v.SampleInputParameters),
+        ):
             raise ValueError("Unsupported pose type")
-        values = pose.times if isinstance(pose, v.SampleInputAnimation) else pose.values
+        values = (
+            pose.times
+            if isinstance(pose, (v.SampleInputAnimation, v.SampleInputClip))
+            else pose.values
+        )
         if len(values) != 1:
             raise ValueError("Each scan input must select one pose")
         (frame,) = json.loads(

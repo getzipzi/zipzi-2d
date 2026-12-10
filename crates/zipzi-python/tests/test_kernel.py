@@ -1135,9 +1135,25 @@ class Lifecycle(ObservationCases):
                              [(None, None)] * 2)
             self.assertEqual(samples[-1]['animation']['time'], clip.duration)
             self.assertEqual(frames((0.3,), v.MotionTimeUnit.SECONDS)[0], samples[2])
+            from zipzi.inspection import _one as single_pose, observe_framed, scan_interval
+            clip_pose = v.SampleInputClip(clip=clip.id, unit=v.MotionTimeUnit.FRAMES, times=(8.5, 9, 15))
+            self.assertEqual(
+                single_pose(clip_pose, 1),
+                v.SampleInputClip(clip=clip.id, unit=v.MotionTimeUnit.FRAMES, times=(9,)),
+            )
+            clip_scan = scan_interval(
+                session,
+                lambda t: v.SampleInputClip(clip=clip.id, unit=v.MotionTimeUnit.FRAMES, times=(t,)),
+                0.0,
+                15.0,
+                budget=3,
+            )
+            self.assertEqual([s['position'] for s in clip_scan['samples']], [0.0, 7.5, 15.0])
+            with self.assertRaises(ValueError):
+                scan_interval(session, lambda _: clip_pose, 0.0, 15.0, budget=2)
             if 'gpu_observation' in runtime.capabilities():
                 from zipzi.docs.recipes import observation_packets
-                pose = v.SampleInputClip(clip=clip.id, unit=v.MotionTimeUnit.FRAMES, times=(8.5, 9, 15))
+                pose = clip_pose
                 view = v.ObservationView(width=64, height=64, roi=(-4, -4, 16, 4))
                 with session.observe(pose, view) as job:
                     job.wait()
@@ -1153,6 +1169,25 @@ class Lifecycle(ObservationCases):
                     selected = selection(cpu)[1]
                     self.assertEqual(visible.intersection({original.mesh_id, alternate}), {selected} if selected else set())
                     self.assertTrue(png.startswith(b'\x89PNG'))
+                query = v.SpatialQueryBounds(
+                    targets=(
+                        v.ObjectTargetMesh(value=original.mesh_id),
+                        v.ObjectTargetMesh(value=alternate),
+                    )
+                )
+                framed = list(observe_framed(session, pose, view, query))
+                self.assertEqual([f['status'] for f, _ in framed], ['fixed', 'fixed', 'fixed'])
+                for (_, packet), cpu in zip(framed, (samples[1], samples[2], samples[4]), strict=True):
+                    self.assertIsNotNone(packet)
+                    header, png = packet
+                    self.assertAlmostEqual(
+                        header['motion_position']['local_time'],
+                        cpu['animation']['motion_positions'][0]['local_time'],
+                        places=7,
+                    )
+                    self.assertTrue(png.startswith(b'\x89PNG'))
+                followed = list(observe_framed(session, pose, view, query, follow=True))
+                self.assertEqual([f['status'] for f, _ in followed], ['follow', 'follow', 'previous'])
             fresh, = session.query(v.QueryObjects(addresses=(v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip.id),))).records(v.MotionClip)
             with session.draft() as draft:
                 draft.apply(v.CommandPutMotion(value=replace(fresh, looping=True)))
