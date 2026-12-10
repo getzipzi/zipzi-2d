@@ -5,27 +5,99 @@ Import individual functions to work with an explicitly selected Editor session.
 The CLI creates a new Local document and saves a parameter plus a textured mesh.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import replace
+from functools import partial
 import json
+import math
 import os
 from pathlib import Path
 import struct
+import sys
+import time
 from typing import Any, Literal
+from unicodedata import normalize
 from uuid import uuid4
 
 import zipzi
+from zipzi import results as r
 from zipzi import values as v
+from zipzi._kernel import _run_steps
 
 CHUNK = 1 << 20
 
 
-def _same_path(left: str, right: Path) -> bool:
-    candidate = Path(left)
+class _BorrowedSession(zipzi.Session):
+    def detach(self) -> None:
+        """The caller who attached this Runtime to the session owns its lifetime."""
+
+
+def _same_directory_entry(path: Path, target: Path) -> bool:
+    if not path.parent.samefile(target.parent):
+        return False
+    if path.name == target.name:
+        return True
+    # On a case- or normalization-insensitive volume, alternate spellings of
+    # one directory entry resolve to the same hard link. Distinct entries on
+    # a sensitive volume may share both an inode and a folded spelling.
+    def spelling(name: str) -> str:
+        return normalize("NFD", name.casefold())
+
+    key = spelling(target.name)
+    return spelling(path.name) == key and sum(
+        spelling(name) == key for name in os.listdir(target.parent)
+    ) == 1
+
+
+def _matching_session(rows: tuple[r.SessionOverview, ...], target: Path) -> r.SessionOverview | None:
+    paths = [(row, Path(row["path"])) for row in rows if row["path"] is not None]
+    matches = [row for row, path in paths if str(path) == str(target)]
+    if not matches:
+        try:
+            target_stat = target.stat()
+        except FileNotFoundError:
+            return None
+        # The host opens hard links as separate documents. Only a single-link
+        # file can be matched by identity alone (e.g. a case or volume alias).
+        for row, path in paths:
+            try:
+                if os.path.samestat(path.stat(), target_stat) and (
+                    target_stat.st_nlink == 1
+                    or _same_directory_entry(path, target)
+                ):
+                    matches.append(row)
+            except OSError:
+                continue
+    if len(matches) > 1:
+        raise ValueError(f"Multiple resident sessions match {target}; attach by session ID")
+    return matches[0] if matches else None
+
+
+def _find_open_session(runtime: zipzi.Runtime, target: Path) -> Generator[
+    Callable[[], Any], Any, zipzi.Session | None
+]:
+    rows = yield runtime.sessions.list
+    match = _matching_session(rows, target)
+    if match is None:
+        return None
+    session: zipzi.Session = _BorrowedSession(runtime, match["session"])
     try:
-        return os.path.samefile(candidate, right)
-    except OSError:
-        return candidate.resolve() == right.resolve()
+        try:
+            info = yield session.info
+        except zipzi.SdkFailure as error:
+            if error.code != "NOT_OWNER":
+                raise
+            session = yield partial(runtime.sessions.attach, match["session"])
+            info = yield session.info
+    except zipzi.SdkFailure as error:
+        if error.code == "SESSION_NOT_FOUND":
+            return None
+        raise
+    if info["path"] == match["path"]:
+        return session
+    # Another client replaced the document between listing and attaching.
+    yield session.detach
+    return None
 
 
 def open_or_attach(
@@ -36,46 +108,43 @@ def open_or_attach(
 ) -> tuple[zipzi.Session, bool]:
     """Attach an already open Session for path, or open it in a new background Session.
 
-    Returns (session, created). On a running Editor, opening in a new Session
-    loads the project in the background without opening a window or stealing focus.
-    If opening fails (for example, missing file or PROJECT_BUSY), the temporary
-    blank Session is closed automatically so it is never left behind on the host.
+    Returns (session, created). If this Runtime already owns the attachment,
+    the returned Session borrows it and detach() leaves the owner's drafts and
+    jobs active. Recover a lost reply with zipzi.recover_call(error) to finish
+    opening or cleaning up the temporary session.
     """
     if not path.is_absolute():
         raise ValueError("Project path must be absolute on the host")
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError("Invalid timeout")
     target = path.resolve()
 
-    def find_existing() -> zipzi.Session | None:
-        for info in runtime.sessions.list():
-            existing = info["path"]
-            if existing is not None and _same_path(existing, target):
-                try:
-                    return runtime.sessions.attach(info["session"])
-                except zipzi.SdkFailure as error:
-                    if error.code == "SESSION_NOT_FOUND":
-                        continue
-                    raise
-        return None
-
-    attached = find_existing()
-    if attached is not None:
-        return attached, False
-
-    session = runtime.sessions.create()
-    try:
-        with session.open(target) as job:
-            job.wait(timeout=timeout)
-        return session, True
-    except BaseException as error:
+    def steps() -> Generator[Callable[[], Any], Any, tuple[zipzi.Session, bool]]:
+        attached = yield from _find_open_session(runtime, target)
+        if attached is not None:
+            return attached, False
+        session: zipzi.Session = yield runtime.sessions.create
         try:
-            session.close(discard_modified=True)
-        except Exception:
-            pass
-        if isinstance(error, zipzi.SdkFailure) and error.code == "PROJECT_BUSY":
-            attached = find_existing()
-            if attached is not None:
-                return attached, False
-        raise
+            job = yield partial(session.open, target)
+            try:
+                deadline = time.monotonic() + timeout
+                while not job._resolved:
+                    yield partial(job.wait, timeout=max(0., deadline - time.monotonic()))
+            finally:
+                if not isinstance(sys.exception(), GeneratorExit):
+                    yield job.close
+        except GeneratorExit:
+            raise
+        except BaseException as error:
+            yield partial(session.close, discard_modified=True)
+            if isinstance(error, zipzi.SdkFailure) and error.code == "PROJECT_BUSY":
+                attached = yield from _find_open_session(runtime, target)
+                if attached is not None:
+                    return attached, False
+            raise
+        return session, True
+
+    return _run_steps(steps())
 
 
 def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,

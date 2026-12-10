@@ -169,7 +169,8 @@ use the SDK rather than passing a project path to `zipzi-editor --no-window`:
 
 Use the `open_or_attach` recipe to reuse an already open Session (handling
 symlink and case differences), load into a new background Session otherwise, and
-clean up the temporary blank Session if opening fails:
+clean up the temporary blank Session if opening fails. Hard links can have
+separate resident documents and edits. The recipe prefers the exact host path.
 
 ```python
 from pathlib import Path
@@ -179,13 +180,20 @@ from zipzi.docs.recipes import open_or_attach
 path = Path('/absolute/path/project.zipzi')
 with zipzi.connect(start=True) as runtime:
     session, created = open_or_attach(runtime, path)
-    # Work with session, then detach() if it was already open or close() if you
-    # want to release a background Session you created.
+    # Work with session and save any edits you want to keep.
     if created:
         session.close()
     else:
         session.detach()
 ```
+
+The Runtime context releases its attachments on exit. If you share a long-lived
+Runtime, the recipe borrows any attachment it already owns. Calling `detach()`
+on that borrowed handle leaves the original caller's drafts and jobs active.
+An explicit `close()` still requests closure of the resident document.
+If a Connected reply is lost, `zipzi.recover_call(error)` resumes the recipe
+and returns the same `(session, created)` result or raises the opening failure
+after cleanup.
 
 ## Query typed values and follow pages
 

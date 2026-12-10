@@ -176,12 +176,10 @@ fn publish_with_filesystem(
             let entry = entry?;
             let is_file = entry.file_type()?.is_file();
             let file_name = entry.file_name();
-            if is_file && io::is_os_metadata_file_name(&file_name) {
-                continue;
-            }
             if !is_file
                 || !(names.iter().any(|name| file_name == *name)
-                    || previous.iter().any(|name| file_name == name.as_str()))
+                    || previous.iter().any(|name| file_name == name.as_str())
+                    || io::is_os_metadata_file(&entry)?)
             {
                 return Err(Cmo3Error::InvalidDocument(
                     "Refusing to replace a directory containing unmanaged files".into(),

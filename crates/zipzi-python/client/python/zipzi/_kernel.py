@@ -527,10 +527,16 @@ class Session:
         zipzi.docs.recipes.open_or_attach(runtime, path). Resolve unsaved work first."""
         if not path.is_absolute():
             raise ValueError("Project path must be absolute on the host")
-        return self.runtime._call(
-            v.OperationOpen(expected=self.version, path=str(path)),
+        return _run_steps(self._open_steps(path))
+
+    def _open_steps(self, path: Path) -> Generator[Callable[[], Any], Any, Job[WireMap]]:
+        info = yield self.info
+        operation = v.OperationOpen(expected=v.Version.from_wire(info["version"]), path=str(path))
+        job: Job[WireMap] = yield lambda: self.runtime._call(
+            operation,
             lambda job: Job[WireMap](self.runtime, job, _freeze),
         )
+        return job
 
     def import_project(
         self, path: Path, format: v.ImportFormat, *, expected: v.Version | None = None

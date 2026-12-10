@@ -8,6 +8,7 @@ mod workspace;
 pub use workspace::{estimate_workspace, preflight_workspace};
 
 use geometry::Layout;
+use icu_normalizer::ComposingNormalizer;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use zipzi_core::{
@@ -51,6 +52,9 @@ pub struct SpineExport {
     pub playback: Vec<Value>,
 }
 
+const TEXTURE_STEM_CHARS: usize = 64;
+const TEXTURE_STEM_BYTES: usize = 120;
+
 fn sanitize_texture_stem(raw: &str) -> Option<String> {
     // Strip any imported directory prefix and image extension (e.g. "images/hair.png")
     // so Spine export -> import -> export stays idempotent without discarding layer
@@ -68,13 +72,16 @@ fn sanitize_texture_stem(raw: &str) -> Option<String> {
         });
     let stem = if has_image_ext {
         let basename = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
-        basename.rsplit_once('.').map_or(basename, |(prefix, _)| prefix)
+        basename
+            .rsplit_once('.')
+            .map_or(basename, |(prefix, _)| prefix)
     } else {
         raw
     };
     let mut cleaned = String::new();
     let mut last_replaced = false;
-    for ch in stem.chars().take(64) {
+    let normalized = ComposingNormalizer::new_nfc().normalize(stem);
+    for ch in normalized.chars().take(TEXTURE_STEM_CHARS) {
         let safe = if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') {
             last_replaced = false;
             ch
@@ -85,7 +92,7 @@ fn sanitize_texture_stem(raw: &str) -> Option<String> {
             last_replaced = true;
             '_'
         };
-        if cleaned.len() + safe.len_utf8() > 120 {
+        if cleaned.len() + safe.len_utf8() > TEXTURE_STEM_BYTES {
             break;
         }
         cleaned.push(safe);
@@ -138,13 +145,30 @@ fn texture_page_path(
     let stem = sanitize_texture_stem(asset_name)
         .or_else(|| sanitize_texture_stem(mesh_name))
         .unwrap_or_else(|| "tex".into());
-    let base = if both_wrap_modes {
-        format!("{stem}-{}", if repeat { "repeat" } else { "clamp" })
-    } else {
-        stem
+    let wrap = match (both_wrap_modes, repeat) {
+        (true, true) => "-repeat",
+        (true, false) => "-clamp",
+        _ => "",
     };
-    if used.insert(base.to_lowercase()) {
-        return base;
+    let mut reserve = |suffix: &str| {
+        // Imported page names go through the same limits. Keep the entire
+        // wrap/collision suffix inside both limits on the first export.
+        let char_limit = stem
+            .char_indices()
+            .nth(TEXTURE_STEM_CHARS - suffix.len())
+            .map_or(stem.len(), |(offset, _)| offset);
+        let end = stem.floor_char_boundary(char_limit.min(TEXTURE_STEM_BYTES - suffix.len()));
+        let name = format!("{}{suffix}", stem[..end].trim_end_matches(['.', '_', '-']));
+        let folded = unicase::UniCase::new(&name).to_folded_case();
+        used.insert(
+            ComposingNormalizer::new_nfc()
+                .normalize(&folded)
+                .into_owned(),
+        )
+        .then_some(name)
+    };
+    if let Some(name) = reserve(wrap) {
+        return name;
     }
     let short: String = asset_id
         .chars()
@@ -152,18 +176,17 @@ fn texture_page_path(
         .take(8)
         .collect();
     let short = if short.is_empty() { "dup" } else { &short };
-    let mut candidate = format!("{base}-{short}");
-    if !used.insert(candidate.to_lowercase()) {
-        let mut suffix = 2u32;
-        loop {
-            candidate = format!("{base}-{short}-{suffix}");
-            if used.insert(candidate.to_lowercase()) {
-                break;
-            }
-            suffix += 1;
-        }
+    let suffix = format!("{wrap}-{short}");
+    if let Some(name) = reserve(&suffix) {
+        return name;
     }
-    candidate
+    let mut ordinal = 2usize;
+    loop {
+        if let Some(name) = reserve(&format!("{suffix}-{ordinal}")) {
+            return name;
+        }
+        ordinal += 1;
+    }
 }
 
 fn problem(id: &str, message: &str) -> Status {
@@ -642,5 +665,32 @@ mod texture_name_tests {
             texture_page_path("55555555-eeee", "tile.png", "m", false, true, &mut used),
             "tile-clamp"
         );
+    }
+
+    #[test]
+    fn limits_include_wrap_and_numbered_collision_suffixes() {
+        let mut used = HashSet::new();
+        for suffix in ["-repeat", "-repeat-12345678", "-repeat-12345678-2"] {
+            let name = texture_page_path(
+                "12345678-abcd",
+                &"界".repeat(40),
+                "m",
+                true,
+                true,
+                &mut used,
+            );
+            assert!(name.ends_with(suffix));
+            assert!(name.len() <= super::TEXTURE_STEM_BYTES);
+            assert_eq!(
+                sanitize_texture_stem(&format!("{name}.png")).as_ref(),
+                Some(&name)
+            );
+        }
+        for (label, expected) in [("Straße", "Straße"), ("STRASSE", "STRASSE-12345678")] {
+            assert_eq!(
+                texture_page_path("12345678-abcd", label, "m", false, false, &mut used),
+                expected
+            );
+        }
     }
 }

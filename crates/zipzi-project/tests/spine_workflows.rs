@@ -44,6 +44,86 @@ fn import_actor(dir: &Path) -> ImportedProject {
 }
 
 #[test]
+fn colliding_texture_names_survive_spine_export_import_and_reexport() {
+    use std::collections::BTreeMap;
+    use zipzi_core::{
+        state::{AssetContent, AssetRecord},
+        Mesh, ModelSetup, Vec2,
+    };
+    use zipzi_project::ResourceView;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = ResourceStore::default();
+    let mut resources = ResourceView::default();
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut edit = DocumentState::new(id(), ModelSetup::default())
+        .unwrap()
+        .builder();
+    let names = [
+        "가".into(),
+        "가".into(),
+        "a".repeat(64),
+        "a".repeat(64),
+        "界".repeat(40),
+        "界".repeat(40),
+    ];
+    for (index, name) in names.into_iter().enumerate() {
+        let image = store
+            .prepare_rgba(1, 1, vec![index as u8, 0, 0, 255].into())
+            .unwrap();
+        let asset = id();
+        edit.create_asset(AssetRecord {
+            id: asset.clone(),
+            name,
+            content: AssetContent::Image {
+                resource: image.key(),
+                width: 1,
+                height: 1,
+            },
+        })
+        .unwrap();
+        resources = resources.with_images([image]);
+        let triangle = vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)];
+        edit.create_mesh(Mesh {
+            id: id(),
+            name: format!("Mesh{index}"),
+            runtime_id: format!("Mesh{index}"),
+            texture_asset_id: asset.into(),
+            vertex_ids: vec![1, 2, 3],
+            base_positions: triangle.clone(),
+            uvs: triangle,
+            triangles: vec![[1, 2, 3]],
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let publish = |snapshot: TransferSnapshot, out: &Path| {
+        snapshot.publish(TransferFormat::Spine, out).unwrap();
+        fs::read_dir(out.join("images"))
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), fs::read(entry.path()).unwrap())
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let source = TransferSnapshot::new(edit.freeze().unwrap().state, resources, vec![]).unwrap();
+    let out = dir.path().join("first");
+    let textures = publish(source, &out);
+    assert_eq!(textures.len(), 6);
+    let imported = ProjectImporter::default()
+        .import_spine(&out.join("skeleton.json"))
+        .unwrap();
+    let reloaded = TransferSnapshot::new(
+        imported.document,
+        imported.resources,
+        imported.protected_paths,
+    )
+    .unwrap();
+    assert_eq!(publish(reloaded, &dir.path().join("second")), textures);
+}
+
+#[test]
 fn straight_and_premultiplied_pages_roundtrip_independently() {
     let dir = tempfile::tempdir().unwrap();
     let actor = import_actor(dir.path());
@@ -1151,6 +1231,12 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     };
     let output = dir.path().join("export");
     let export = || snapshot().publish(TransferFormat::Spine, &output);
+    fs::create_dir(&output).unwrap();
+    let foreign_report = output.join("export-report.json");
+    fs::write(&foreign_report, b"{}").unwrap();
+    assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+    assert_eq!(fs::read(&foreign_report).unwrap(), b"{}");
+    fs::remove_file(foreign_report).unwrap();
     snapshot()
         .check_export(TransferFormat::Spine, false)
         .unwrap();
@@ -1234,13 +1320,48 @@ fn spine_publication_uses_saved_native_edits_and_replaces_only_managed_output() 
     assert_eq!(read("notes.txt"), b"keep");
     fs::remove_file(output.join("notes.txt")).unwrap();
 
+    fs::write(output.join("._editable"), b"keep").unwrap();
+    assert_eq!(export().unwrap_err().code, "UNMANAGED_OUTPUT");
+    assert_eq!(read("._editable"), b"keep");
+    fs::remove_file(output.join("._editable")).unwrap();
+
+    // A new output name can collide with downstream art from outside this export.
+    let mut edit = saved.document.builder();
+    let mesh = saved
+        .document
+        .mesh(&saved.document.mesh_order()[0])
+        .unwrap();
+    let mut asset = saved
+        .document
+        .asset(mesh.texture_asset_id.resolved_id().unwrap())
+        .unwrap()
+        .clone();
+    asset.name = "hair".into();
+    edit.replace_asset(asset).unwrap();
+    let renamed = checked(edit.freeze().unwrap().state);
+    fs::write(output.join("images/hair.png"), b"downstream art").unwrap();
+    assert_eq!(
+        renamed
+            .publish(TransferFormat::Spine, &output)
+            .unwrap_err()
+            .code,
+        "UNMANAGED_OUTPUT"
+    );
+    assert_eq!(read("images/hair.png"), b"downstream art");
+    assert_eq!(read("export-report.json"), report);
+    fs::remove_file(output.join("images/hair.png")).unwrap();
+
     // OS file-browser metadata sidecars in the root or managed subdirectories
     // must not block re-export, while directories or symlinks with those names still do.
     fs::write(output.join(".DS_Store"), b"finder").unwrap();
     fs::write(output.join("images/.DS_Store"), b"finder").unwrap();
     fs::write(output.join("Thumbs.db"), b"explorer").unwrap();
     fs::write(output.join("desktop.ini"), b"[.ShellClassInfo]").unwrap();
-    fs::write(output.join("._skeleton.json"), b"appledouble").unwrap();
+    fs::write(
+        output.join("._skeleton.json"),
+        include_bytes!("../../../fixtures/appledouble-resource-fork.bin"),
+    )
+    .unwrap();
     export().unwrap();
     assert!(!output.join(".DS_Store").exists());
     assert!(!output.join("images/.DS_Store").exists());

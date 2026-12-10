@@ -8,6 +8,8 @@ authors.workspace = true
 description = "Import Spine skeletons, atlases and animations into native Zipzi documents"
 
 [dependencies]
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
+unicase = "2.9"
 zipzi-animation.workspace = true
 zipzi-contract.workspace = true
 zipzi-core.workspace = true

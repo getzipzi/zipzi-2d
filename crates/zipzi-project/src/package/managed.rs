@@ -11,17 +11,18 @@ pub(super) fn check(
 ) -> Result<(), Status> {
     let report_path = destination.join("export-report.json");
     io::reject_symlink(&report_path)?;
-    let previous: BTreeMap<String, String> = match fs::read(&report_path) {
-        Ok(bytes) => {
-            let report: serde_json::Value = serde_json::from_slice(&bytes)
-                .map_err(|e| Status::error("UNMANAGED_OUTPUT", e.to_string()))?;
-            report
-                .get("managed_files")
-                .map(|value| serde_json::from_value(value.clone()))
-                .transpose()
+    #[derive(serde::Deserialize)]
+    struct Report {
+        managed_files: BTreeMap<String, String>,
+    }
+    let previous = match fs::symlink_metadata(&report_path) {
+        Ok(info) if info.is_file() => {
+            let bytes = fs::read(&report_path).map_err(io::io_error)?;
+            serde_json::from_slice::<Report>(&bytes)
                 .map_err(|e| Status::error("UNMANAGED_OUTPUT", e.to_string()))?
-                .unwrap_or_default()
+                .managed_files
         }
+        Ok(_) => return Err(Status::error("UNMANAGED_OUTPUT", "export-report.json")),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
         Err(error) => return Err(io::io_error(error)),
     };
@@ -42,9 +43,6 @@ pub(super) fn check(
         for entry in fs::read_dir(directory).map_err(io::io_error)? {
             let entry = entry.map_err(io::io_error)?;
             let kind = entry.file_type().map_err(io::io_error)?;
-            if kind.is_file() && io::is_os_metadata_file_name(&entry.file_name()) {
-                continue;
-            }
             let path = entry.path();
             let relative = path
                 .strip_prefix(root)
@@ -65,12 +63,17 @@ pub(super) fn check(
                 visit(root, &path, current, previous, allowed)?;
             } else if !kind.is_file() {
                 return Err(Status::error("UNMANAGED_OUTPUT", relative));
-            } else if relative != "export-report.json" && !current.contains_key(&relative) {
-                let hash = previous
-                    .get(&relative)
-                    .ok_or_else(|| Status::error("UNMANAGED_OUTPUT", &relative))?;
-                // A removed asset that was edited independently is no longer safe to delete.
-                if crate::content_sha256(&fs::read(&path).map_err(io::io_error)?) != *hash {
+            } else if relative != "export-report.json" {
+                if let Some(hash) = previous.get(&relative) {
+                    // A removed asset edited independently is no longer safe to delete.
+                    if !current.contains_key(&relative)
+                        && crate::content_sha256(&fs::read(&path).map_err(io::io_error)?) != *hash
+                    {
+                        return Err(Status::error("UNMANAGED_OUTPUT", relative));
+                    }
+                } else if current.contains_key(&relative)
+                    || !io::is_os_metadata_file(&entry).map_err(io::io_error)?
+                {
                     return Err(Status::error("UNMANAGED_OUTPUT", relative));
                 }
             }

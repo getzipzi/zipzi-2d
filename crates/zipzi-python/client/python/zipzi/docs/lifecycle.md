@@ -32,6 +32,11 @@ resident document and its unsaved changes on the host. It also leaves that
 document's project path owned. Do not use the detached attachment for more calls;
 attach again when needed.
 
+Repeatedly attaching the same Runtime to the same document shares one host
+attachment. Detaching it also ends that client's drafts and jobs for the session.
+When `open_or_attach` finds an attachment your Runtime already owns, it returns
+a borrowed handle whose `detach()` leaves that attachment active.
+
 `session.close()` requests that the host remove the resident document. Unsaved
 changes and other attachments can prevent closing. Use
 `session.close(discard_modified=True)` only when you intend to discard unsaved

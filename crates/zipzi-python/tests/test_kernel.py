@@ -1803,6 +1803,64 @@ class Lifecycle(ObservationCases):
             opened.close(discard_modified=True)
             self.assertEqual([info['session'] for info in runtime.sessions.list()], [user_doc.id])
 
+    def test_open_or_attach_releases_only_an_attachment_it_acquired(self):
+        from zipzi.docs.recipes import open_or_attach
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'owned.zipzi'
+            owner = runtime.sessions.create()
+            with owner.save(path) as job:
+                job.wait(timeout=10)
+            parameter = str(uuid4())
+            with owner.draft() as draft:
+                with draft.apply_async(create(parameter)) as job:
+                    borrowed, created = open_or_attach(runtime, path)
+                    self.assertFalse(created)
+                    self.assertEqual(borrowed.id, owner.id)
+                    borrowed.detach()
+                    job.wait(timeout=10)
+            self.assertEqual(owner.query(query(parameter)).records(v.Parameter)[0].id, parameter)
+
+            owner.detach()
+            acquired, created = open_or_attach(runtime, path)
+            self.assertFalse(created)
+            self.assertEqual(acquired.id, owner.id)
+            self.assertTrue(acquired.info()['dirty'])
+            acquired.detach()
+            with self.assertRaises(zipzi.SdkFailure) as detached:
+                owner.info()
+            self.assertEqual(detached.exception.code, 'NOT_OWNER')
+
+    def test_open_or_attach_distinguishes_hard_linked_resident_documents(self):
+        from zipzi.docs.recipes import open_or_attach
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory:
+            a, b = (Path(directory) / name for name in ('a.zipzi', 'b.zipzi'))
+            first = runtime.sessions.create()
+            with first.save(a) as job:
+                job.wait(timeout=10)
+            os.link(a, b)
+            second, created = open_or_attach(runtime, b)
+            self.assertTrue(created)
+            self.assertNotEqual(first.id, second.id)
+            with second.draft() as draft:
+                draft.apply(create())
+            for path, expected, dirty in ((a, first, False), (b, second, True)):
+                session, created = open_or_attach(runtime, path)
+                self.assertFalse(created)
+                self.assertEqual(session.id, expected.id)
+                self.assertEqual(session.info()['dirty'], dirty)
+            alternate = b.with_name('B.zipzi')
+            if alternate.exists():  # Case-insensitive volume.
+                session, created = open_or_attach(runtime, alternate)
+                self.assertFalse(created)
+                self.assertEqual(session.id, second.id)
+            else:  # A distinct directory entry on a case-sensitive volume.
+                os.link(b, alternate)
+                session, created = open_or_attach(runtime, alternate)
+                self.assertTrue(created)
+                self.assertNotIn(session.id, (first.id, second.id))
+
     def test_bulk_image_roundtrip_and_frozen_sampling(self):
         import json
         with self.factory() as runtime:
@@ -2449,6 +2507,70 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_open_or_attach_resumes_the_recipe_after_each_lost_reply(self):
+        from zipzi.docs.recipes import open_or_attach
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'project.zipzi'
+            with zipzi.local() as seed:
+                with seed.sessions.create().save(path) as job:
+                    job.wait(timeout=10)
+            for operation in ('list_sessions', 'create_session', 'session_info', 'open', 'job', 'release_job'):
+                with self.subTest(operation=operation), connected(operation, ZIPZI_TEST_JOB_COUNT='1') as runtime:
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        open_or_attach(runtime, path)
+                    session, created = zipzi.recover_call(lost.exception)
+                    self.assertTrue(created)
+                    self.assertTrue(path.samefile(session.info()['path']))
+                    self.assertEqual([row['session'] for row in runtime.sessions.list()], [session.id])
+                    with session.save(path) as job:
+                        job.wait(timeout=10)
+            with connected('attach_session') as runtime:
+                owner, _ = open_or_attach(runtime, path)
+                owner.detach()
+                with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                    open_or_attach(runtime, path)
+                attached, created = zipzi.recover_call(lost.exception)
+                self.assertFalse(created)
+                self.assertEqual(attached.id, owner.id)
+                attached.detach()
+
+    def test_open_or_attach_preserves_failure_across_lost_cleanup(self):
+        from zipzi.docs.recipes import open_or_attach
+
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / 'missing.zipzi'
+            for operation in ('open', 'job', 'release_job', 'close_session'):
+                with self.subTest(operation=operation), connected(operation) as runtime:
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        open_or_attach(runtime, missing)
+                    with self.assertRaises(zipzi.SdkFailure) as failure:
+                        zipzi.recover_call(lost.exception)
+                    self.assertEqual(failure.exception.code, 'PROJECT_IO')
+                    self.assertEqual(runtime.sessions.list(), ())
+
+    def test_open_or_attach_recovers_when_another_open_wins_the_path(self):
+        from zipzi.docs.recipes import open_or_attach
+
+        with connected('close_session') as runtime, tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'resident.zipzi'
+            owner = runtime.sessions.create()
+            with owner.save(path) as job:
+                job.wait(timeout=10)
+            with owner.draft() as draft:
+                draft.apply(create())
+                # The first listing predates the winning open. The host rejects
+                # the second open and drops the temporary session's close reply.
+                with patch.object(runtime.sessions, 'list', side_effect=[(), runtime.sessions.list()]):
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        open_or_attach(runtime, path)
+                    session, created = zipzi.recover_call(lost.exception)
+                self.assertFalse(created)
+                self.assertEqual(session.id, owner.id)
+                session.detach()
+            self.assertEqual(owner.query(v.QuerySummary()).value['parameters'], 1)
+            self.assertEqual([row['session'] for row in runtime.sessions.list()], [owner.id])
+
     def test_generate_mesh_recovers_geometry_and_releases_its_handles(self):
         alpha = bytes(255 if 4 <= x < 28 and 4 <= y < 28 else 0
                       for y in range(32) for x in range(32))

@@ -148,9 +148,7 @@ fn validate(path: &Path, cancel: &Cancellation) -> Result<()> {
     for entry in fs::read_dir(path).map_err(io_error)? {
         cancel.check()?;
         let entry = entry.map_err(io_error)?;
-        if entry.file_type().map_err(io_error)?.is_file()
-            && zipzi_project::filesystem::is_os_metadata_file_name(&entry.file_name())
-        {
+        if zipzi_project::filesystem::is_os_metadata_file(&entry).map_err(io_error)? {
             continue;
         }
         entries += 1;
@@ -222,7 +220,16 @@ mod tests {
         fs::write(dir.join(".DS_Store"), b"finder").unwrap();
         fs::write(dir.join("Thumbs.db"), b"explorer").unwrap();
         fs::write(dir.join("desktop.ini"), b"ini").unwrap();
-        fs::write(dir.join("._frame-000000.png"), b"appledouble").unwrap();
+        fs::write(dir.join("._frame-000000.png"), b"keep").unwrap();
+        assert_eq!(
+            validate(&dir, &cancel).unwrap_err().code,
+            "UNMANAGED_DESTINATION"
+        );
+        fs::write(
+            dir.join("._frame-000000.png"),
+            include_bytes!("../../../../../fixtures/appledouble-resource-fork.bin"),
+        )
+        .unwrap();
         validate(&dir, &cancel).unwrap();
 
         // Missing a real frame must still fail even when OS metadata files exist.

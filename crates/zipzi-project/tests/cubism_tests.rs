@@ -225,9 +225,17 @@ fn removing_last_motion_replaces_pair_with_model_only_without_deleting_unmanaged
     publish(&doc).unwrap();
     assert!(output.join("avatar.cmo3").is_file());
     assert!(!output.join("avatar.can3").exists());
+    std::fs::write(output.join("._editable"), b"keep").unwrap();
+    assert!(publish(&doc).is_err());
+    assert_eq!(std::fs::read(output.join("._editable")).unwrap(), b"keep");
+    std::fs::remove_file(output.join("._editable")).unwrap();
     std::fs::write(output.join(".DS_Store"), b"finder").unwrap();
     std::fs::write(output.join("Thumbs.db"), b"explorer").unwrap();
-    std::fs::write(output.join("._avatar.cmo3"), b"appledouble").unwrap();
+    std::fs::write(
+        output.join("._avatar.cmo3"),
+        include_bytes!("../../../fixtures/appledouble-resource-fork.bin"),
+    )
+    .unwrap();
     publish(&doc).unwrap();
     assert!(!output.join(".DS_Store").exists());
     assert!(!output.join("Thumbs.db").exists());

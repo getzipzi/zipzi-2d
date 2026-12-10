@@ -9804,9 +9804,11 @@ dependencies = [
 name = "zipzi-spine"
 version = "0.8.0-alpha.2"
 dependencies = [
+ "icu_normalizer",
  "serde",
  "serde_json",
  "tempfile",
+ "unicase",
  "uuid",
  "zipzi-animation",
  "zipzi-contract",

@@ -41,19 +41,53 @@ impl FileSystem for NativeFileSystem {
     }
 }
 
-/// Returns true for OS file-browser metadata sidecar files (`.DS_Store`,
-/// `Thumbs.db`, `desktop.ini`, and macOS AppleDouble `._*` entries) that
-/// operating systems create silently inside viewed directories.
-/// Callers must still verify that the directory entry is a regular file so
-/// directories or symlinks with those names are never ignored.
-pub fn is_os_metadata_file_name(name: &std::ffi::OsStr) -> bool {
-    let Some(name) = name.to_str() else {
-        return false;
-    };
-    name.eq_ignore_ascii_case(".DS_Store")
-        || name.eq_ignore_ascii_case("Thumbs.db")
-        || name.eq_ignore_ascii_case("desktop.ini")
-        || (name.starts_with("._") && name.len() > 2)
+/// Identify disposable file-browser metadata in a managed output directory.
+pub fn is_os_metadata_file(entry: &fs::DirEntry) -> io::Result<bool> {
+    use io::Read;
+    let name = entry.file_name();
+    let name = name.as_encoded_bytes();
+    if !entry.file_type()?.is_file() {
+        return Ok(false);
+    }
+    if name.eq_ignore_ascii_case(b".DS_Store")
+        || name.eq_ignore_ascii_case(b"Thumbs.db")
+        || name.eq_ignore_ascii_case(b"desktop.ini")
+    {
+        return Ok(true);
+    }
+    if !name.starts_with(b"._") || name.len() == 2 {
+        return Ok(false);
+    }
+    // AppleDouble has a fixed header followed by 12-byte entry descriptors.
+    let mut file = File::open(entry.path())?;
+    let mut header = [0; 26];
+    if let Err(error) = file.read_exact(&mut header) {
+        return if error.kind() == io::ErrorKind::UnexpectedEof {
+            Ok(false)
+        } else {
+            Err(error)
+        };
+    }
+    let count = u16::from_be_bytes([header[24], header[25]]);
+    if header[..4] != [0, 5, 0x16, 7] || !matches!(&header[4..8], [0, 1 | 2, 0, 0]) || count == 0 {
+        return Ok(false);
+    }
+    let length = file.metadata()?.len();
+    let data_start = 26 + 12 * u64::from(count);
+    if data_start > length {
+        return Ok(false);
+    }
+    let mut reader = io::BufReader::new(file);
+    for _ in 0..count {
+        let mut descriptor = [0; 12];
+        reader.read_exact(&mut descriptor)?;
+        let word = |i: usize| u32::from_be_bytes(descriptor[i..i + 4].try_into().unwrap());
+        let (id, offset, size) = (word(0), u64::from(word(4)), u64::from(word(8)));
+        if id == 0 || offset + size > length || (size != 0 && offset < data_start) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub(crate) fn io_error(error: io::Error) -> Status {
@@ -737,8 +771,21 @@ mod tests {
     }
 
     #[test]
-    fn os_metadata_file_name_matches_known_sidecars_only() {
-        use std::ffi::OsStr;
+    fn os_metadata_matches_known_sidecars_only() {
+        let directory = tempfile::tempdir().unwrap();
+        let classify = |name: &str, bytes: &[u8]| {
+            let path = directory.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            let entry = fs::read_dir(directory.path())
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap();
+            let result = is_os_metadata_file(&entry).unwrap();
+            fs::remove_file(path).unwrap();
+            result
+        };
+        let apple_double = include_bytes!("../../../fixtures/appledouble-resource-fork.bin");
         for ignored in [
             ".DS_Store",
             ".ds_store",
@@ -750,7 +797,7 @@ mod tests {
             "._images",
         ] {
             assert!(
-                is_os_metadata_file_name(OsStr::new(ignored)),
+                classify(ignored, apple_double),
                 "{ignored} should be treated as OS metadata"
             );
         }
@@ -765,9 +812,14 @@ mod tests {
             "desktop.ini.bak",
         ] {
             assert!(
-                !is_os_metadata_file_name(OsStr::new(managed_or_user)),
+                !classify(managed_or_user, apple_double),
                 "{managed_or_user} must not be treated as OS metadata"
             );
         }
+        assert!(!classify("._editable", b"hand-authored contents"));
+        assert!(!classify("._truncated", &apple_double[..26]));
+        let mut invalid = *apple_double;
+        invalid[37] = 1; // Resource fork extends past EOF.
+        assert!(!classify("._invalid", &invalid));
     }
 }
