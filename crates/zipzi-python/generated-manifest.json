@@ -14,7 +14,7 @@
     {
       "path": "client/python/zipzi/docs/reference/index.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "c3d81b7aef9ef1309fc794479ae0a29dbab429cf5c20206262795c47ddc51c70"
+      "sha256": "68ca9214e5233060366a86f9ff1e06a83ec68e2412d24d841fd2ea2496abbf62"
     },
     {
       "path": "client/python/zipzi/docs/reference/results.md",
@@ -24,7 +24,7 @@
     {
       "path": "client/python/zipzi/docs/reference/runtime.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8ee9062c0c2440106d3e02a91ca9cbd1095ab8fd47f3560d0331e18a69efe6cf"
+      "sha256": "3843e7ca1542169b60301d643ba0545f99f91d4decd664220b3b8308df1bf858"
     },
     {
       "path": "client/python/zipzi/docs/reference/value-codec.md",
@@ -69,7 +69,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-motion.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "e4779781b81f1ecdd78e83365bbd71756fe324ad7438b381ffce2980be4f41f2"
+      "sha256": "2b7d459762b2b8e265b2a35b28ba8a7a253d6fd81f6baadb64d413066dcab303"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
@@ -114,7 +114,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-sampling.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "c82d8af9db5951695d0a7969a1cbf15cb31a5c65e26c0d0e0b8f618c6f5c445c"
+      "sha256": "38348247aa94764c95b22b6fd5c590c5b72a10348151cc8992046e8b87d3322e"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-scene.md",

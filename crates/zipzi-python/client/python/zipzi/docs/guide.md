@@ -7,8 +7,14 @@ matching `zipzi-native` as well for Local execution.
 New users: start with [installation and first run](getting-started.md), then
 [ownership and lifetimes](lifecycle.md). This guide focuses on task workflows.
 
-To select artwork by skin, see [Bones, slots and skins](rig.md). To deform mesh
-or control vertices with bones, see [Skinning and vertex weights](skinning.md).
+| What you want to do | Starting point |
+| --- | --- |
+| Open an existing project in a background session | [Open or attach by path](#open-a-project-by-path-in-the-background) |
+| Build or refine a PSD mesh | [Generate and preview topology](#generate-and-preview-a-psd-layer-mesh) |
+| Create a bone chain, switch a skin or key an FK pose | [Bones, slots and skins](rig.md) |
+| Bind artwork or adjust individual vertex weights | [Skinning and vertex weights](skinning.md) |
+| Shape a bone curve, verify a subframe and deliver frames or a movie | [Runnable clip workflow](animation.md) |
+| Inspect the deformation driving a visible result | [Bone and weight diagnostics](#inspect-a-posed-mesh-and-its-driving-bones) |
 
 ## Generate and preview a PSD layer mesh
 
@@ -314,12 +320,14 @@ a second Session on that host returns `PROJECT_BUSY`. To verify a saved file,
 reopen it in its existing Session, or close that owner before opening another.
 Detaching retains the resident Session and its project ownership.
 
-`session.open(path)` replaces content from a native project. `import_project(path,
-v.ImportFormat.PSD)` imports PSD; Model3 and Cubism are also supported. Both return
+`session.open(path)` loads a native project. `session.import_project(path, format)`
+imports PSD, Model3, Cubism or Spine into the session. Both operations return
 Jobs and reset history on replacement. Save or explicitly resolve unsaved work
-first. Use `session.export(path, v.ExportFormat.RUNTIME)` for a Cubism runtime package.
-For Spine 4.3, use `session.export(path, v.ExportFormat.SPINE)` with an absolute
-output directory. Open the published `skeleton.json` using **Import Data** in Spine.
+first. Choose `ImportFormat.SPINE` to keep imported slots, or
+`ImportFormat.SPINE_MERGE_SINGLE_MESH_SLOTS` to merge eligible single-mesh slots.
+Use `ExportFormat.RUNTIME` for a Cubism runtime package, `ExportFormat.CUBISM`
+for Cubism authoring files, and `ExportFormat.SPINE` for a Spine output directory.
+Open the published `skeleton.json` using **Import Data** in Spine.
 Read the job receipt for durability and conversion notices. Use `allow_loss=True`
 only when the intended conversion may discard unsupported data.
 
@@ -362,22 +370,21 @@ zero shows the initial key. Compare curve values using each frame's
 `animation['motion_positions'][i]['local_time']`, not the requested time.
 This preserves the Editor playback behavior.
 
-For editing, `SampleInputClip` seeks directly in the named clip. Both
-`session.samples` and `session.observe` accept the same input and source.
+For editing, `sample_clip_frames` seeks directly in the named clip. To compare
+the numerical pose with a PNG, pass the same frame positions and source to
+`session.observe`.
 
 ```python
-from zipzi.docs.recipes import read_all, observation_packets
-import json
+from zipzi.docs.recipes import sample_clip_frames, read_all, observation_packets
 
 source = session.source
-pose = v.SampleInputClip(clip=clip_id, times=(8, 8.5, 9), unit=v.MotionTimeUnit.FRAMES)
-with session.samples(v.SampleRequest(input=pose, bones=v.BoneSelection(ids=(wrist_id,)),
-        skin_weights=v.SampleSkinWeights(mesh_id=sword_id, vertex_ids=(grip_vertex_id,))),
-        source=source) as job:
-    job.wait()
-    with job.blob() as blob:
-        for frame in json.loads(read_all(blob))["frames"]:
-            print(frame["animation"]["time"], frame["slots"], frame["bones"], frame["skin_weights"])
+frames = (8, 8.5, 9)
+sample = sample_clip_frames(session, clip_id, frames, source=source,
+                            bones=v.BoneSelection(ids=(wrist_id,)),
+                            skin_weights=v.SampleSkinWeights(mesh_id=sword_id, vertex_ids=(grip_vertex_id,)))
+for frame in sample["frames"]:
+    print(frame["animation"]["time"], frame["slots"], frame["bones"], frame["skin_weights"])
+pose = v.SampleInputClip(clip=clip_id, times=frames, unit=v.MotionTimeUnit.FRAMES)
 with session.observe(pose, view, source=source) as job:
     job.wait()
     with job.blob() as blob:
@@ -393,6 +400,8 @@ samples the next cycle at zero. `animation.time` is the authored time sampled;
 Each Slot row reports its placeholder, resolved member and mesh. A hide key
 clears all three. An unmapped placeholder can be selected with no member.
 The GPU header includes the same motion position.
+
+### Parameter curves and preview playback
 
 The `create_linear_motion` recipe shows all fields required for a real parameter
 track and clip, including fades and extension maps:
@@ -410,9 +419,10 @@ for frame in report['frames']:
 For this -20..20 linear sweep, the expected value is `-20 + 40 * local_time`.
 Keep the authored parameter default unchanged when sampling a motion.
 
-To configure the interval starting at a key, use its track and key identities.
-Presets map to each selected interval's own time/value range; Frame Step is an
-independent setting:
+On a parameter track, presets map to the selected interval's time and value
+range. Frame Step is an independent setting. For a bone translation, rotation,
+scale or shear channel, check Bézier admission and edit an individual control.
+[Bone curve example](animation.md#change-a-handle-and-measure-its-effect)
 
 ```python
 clip, = session.query(v.QueryObjects(addresses=(

@@ -6,7 +6,7 @@
 
 Import from `zipzi.values.motion` or `zipzi.values`; both expose the same classes. Record and variant constructors are frozen and keyword-only. Required fields must be supplied. Defaults below use wire JSON; the constructor decodes them into the annotated Python type.
 
-[Shared value methods](value-codec.md)
+[Shared value methods](value-codec.md) · [Edit, sample and render a bone clip](../animation.md)
 
 - [zipzi.values.AnimationIssue](values-motion.md#zipzi-values-animationissue)
 - [zipzi.values.AnimationIssueCode](values-motion.md#zipzi-values-animationissuecode)

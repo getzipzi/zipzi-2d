@@ -34,6 +34,10 @@ print(package.joinpath("README.md").read_text(encoding="utf-8"))
 print(package.joinpath("docs/getting-started.md"))
 print(package.joinpath("docs/lifecycle.md"))
 print(package.joinpath("docs/guide.md"))
+print(package.joinpath("docs/rig.md"))
+print(package.joinpath("docs/skinning.md"))
+print(package.joinpath("docs/animation.md"))
+print(package.joinpath("docs/recipes.py"))
 print(package.joinpath("docs/reference/index.md"))
 ```
 

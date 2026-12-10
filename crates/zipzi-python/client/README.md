@@ -42,6 +42,9 @@ For examples and API details, see the [package README](python/zipzi/README.md),
 [quickstart](python/zipzi/docs/getting-started.md),
 [lifecycle guide](python/zipzi/docs/lifecycle.md),
 [usage guide](python/zipzi/docs/guide.md),
+[bones, slots and skins](python/zipzi/docs/rig.md),
+[binding and weight painting](python/zipzi/docs/skinning.md),
+[bone animation and rendering walkthrough](python/zipzi/docs/animation.md),
 [generated API reference](python/zipzi/docs/reference/index.md),
 and [recipes](python/zipzi/docs/recipes.py).
 These documents are also included in the installed package. Locate the local

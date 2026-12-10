@@ -103,6 +103,10 @@ Spatial angles choose the nearest equivalent native rotation. Use
 A collapsed basis that prevents inversion returns `SINGULAR_BONE_SPACE`.
 [Pose targets](reference/values-motion.md#zipzi-values-boneposetarget)
 
+To change how the bone travels between two keys, edit the outgoing channel
+interval in a Draft. You can sample the resulting world-space pose at a
+fractional frame before publishing. [Edit and verify a bone curve](animation.md#change-a-handle-and-measure-its-effect)
+
 ## Read and edit Slot animation
 
 Discover clips with `QueryMotionSummaries` and tracks with `QueryMotionTracks`.

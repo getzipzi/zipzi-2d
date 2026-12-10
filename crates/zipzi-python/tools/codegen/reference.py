@@ -25,6 +25,8 @@ SOURCES = (
 DOMAIN_GUIDES = {
     "rig": "[Bones, slots and skins](../rig.md)",
     "meshes": "[Skinning and vertex weights](../skinning.md)",
+    "motion": "[Edit, sample and render a bone clip](../animation.md)",
+    "sampling": "[Edit, sample and render a bone clip](../animation.md)",
 }
 
 
@@ -355,7 +357,7 @@ def render(generated, definitions, package, sources=None):
         "",
         "Read installed files with `importlib.resources.files('zipzi').joinpath('docs/reference/index.md').read_text(encoding='utf-8')`. For focused interactive help, use `zipzi.describe('Session.query').format()`.",
         "",
-        " · ".join(DOMAIN_GUIDES.values()),
+        " · ".join(dict.fromkeys(DOMAIN_GUIDES.values())),
         "",
         "## Pages",
         "",

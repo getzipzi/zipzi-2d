@@ -119,9 +119,10 @@ class Values(unittest.TestCase):
             replace(entry, extensions={"Id": "stale"}).to_wire()
 
     def test_installed_reference_is_complete_and_readable_offline(self):
-        from importlib.resources import files
+        from importlib.resources import as_file, files
         from types import ModuleType
         import re
+        from urllib.parse import unquote, urlsplit
 
         package = files('zipzi')
         reference = package.joinpath('docs/reference')
@@ -133,6 +134,8 @@ class Values(unittest.TestCase):
             if not isinstance(module, ModuleType):
                 continue
             page = reference.joinpath('values-' + domain + '.md').read_text(encoding='utf-8')
+            if domain in ('motion', 'sampling'):
+                self.assertIn('](../animation.md)', page)
             for exported in module.__all__:
                 owner = getattr(module, exported).__module__.rsplit('.', 1)[-1]
                 if owner == domain:
@@ -140,15 +143,32 @@ class Values(unittest.TestCase):
                 else:
                     anchor = 'zipzi-values-' + exported.lower()
                     self.assertIn(f'<a id="{anchor}"></a>[{exported}](values-{owner}.md#{anchor})', page)
-        docs = package.joinpath('docs')
-        for page in [*reference.iterdir(), docs.joinpath('rig.md'), docs.joinpath('skinning.md')]:
-            text = page.read_text(encoding='utf-8')
-            prose = re.sub(r'```.*?```', '', text, flags=re.DOTALL)
-            for link in re.findall(r'\]\(([^)]+)\)', prose):
-                destination, _, anchor = link.partition('#')
-                content = page.parent.joinpath(destination).read_text(encoding='utf-8')
-                if anchor:
-                    self.assertIn(f'<a id="{anchor}">', content)
+        with as_file(package) as root:
+            anchors = {}
+            local_links = []
+            for page in root.rglob('*.md'):
+                prose = page.read_text(encoding='utf-8')
+                prose = re.sub(r'^```[^\n]*\n.*?^```[ \t]*$', '', prose, flags=re.MULTILINE | re.DOTALL)
+                headings = set()
+                for heading in re.findall(r'^#{1,6} +(.+)$', prose, re.MULTILINE):
+                    base = re.sub(r'[^\w -]', '', heading.lower()).strip().replace(' ', '-')
+                    slug = base
+                    suffix = 0
+                    while slug in headings:
+                        suffix += 1
+                        slug = f'{base}-{suffix}'
+                    headings.add(slug)
+                anchors[page.resolve()] = headings | set(re.findall(r'<a id="([^"]+)">', prose))
+                local_links.extend((page, href) for href in re.findall(r'\]\(([^)]+)\)', prose))
+            for page, href in local_links:
+                link = urlsplit(href)
+                if link.scheme or link.netloc:
+                    continue
+                target = (page.parent / unquote(link.path) if link.path else page).resolve()
+                message = f'{page.relative_to(root)} links to {href}'
+                self.assertTrue(target.is_file(), message)
+                if link.fragment:
+                    self.assertIn(unquote(link.fragment), anchors.get(target, ()), message)
 
     def test_domain_imports_share_types_and_resolve_runtime_annotations(self):
         from importlib import import_module
@@ -279,6 +299,154 @@ class Values(unittest.TestCase):
 
 class Lifecycle(ObservationCases):
     factory = staticmethod(zipzi.local)
+
+    def test_documented_bone_curve_changes_only_the_candidate_until_published(self):
+        from zipzi.docs import recipes
+
+        scope = {}
+        for name in ('keyed-triangle', 'check-bone-curve'):
+            exec(installed_example('animation.md', name), scope)
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            clip, bone = scope['keyed_triangle'](session)
+            selection = v.BoneSelection(ids=(bone,))
+
+            def pose(source=None):
+                report = recipes.sample_clip_frames(session, clip, (7.5,), bones=selection, source=source)
+                return report['frames'][0]['bones'][0]['world']['origin']
+
+            before = pose()
+            history = session.info()['history']['undo_steps']
+            source = scope['shape_slide'](session, clip, bone)
+            self.assertEqual(source, session.source)
+            self.assertGreater(pose(source)[0], before[0])
+            self.assertEqual(session.info()['history']['undo_steps'], history + 1)
+            session.undo()
+            self.assertEqual(pose(), before)
+            with session.draft() as draft:
+                with self.assertRaises(zipzi.SdkFailure) as last:
+                    recipes.edit_bone_bezier(draft, clip, bone, v.BoneChannel.X, start_time=0.5,
+                        handle=v.MotionBezierHandle.CONTROL1, point=v.MotionPoint(time=0.1, value=0.9))
+                self.assertEqual(last.exception.code, 'NO_OUTGOING_INTERVAL')
+                self.assertEqual(draft.state, 'ready')
+                draft.cancel()
+            with session.draft() as draft:
+                with self.assertRaises(zipzi.SdkFailure) as invalid:
+                    recipes.edit_bone_bezier(draft, clip, bone, v.BoneChannel.X, start_time=0,
+                        handle=v.MotionBezierHandle.CONTROL1, point=v.MotionPoint(time=-1, value=0.9))
+                self.assertEqual(invalid.exception.code, 'INVALID_MOTION_BEZIER')
+                self.assertEqual(draft.state, 'ended')
+            self.assertEqual(pose(), before)
+
+    def test_documented_bone_clip_renders_preview_sequence_and_movie(self):
+        scope = {'__name__': 'slide_example'}
+        for name in ('keyed-triangle', 'check-bone-curve', 'render-slide', 'run-slide'):
+            exec(installed_example('animation.md', name), scope)
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            capabilities = set(runtime.capabilities())
+            directory = Path(folder).resolve()
+            sessions = runtime.sessions.list()
+            with scope['new_slide_session'](runtime) as session:
+                scope['run_slide'](session, directory)
+            self.assertEqual(runtime.sessions.list(), sessions)
+            project = directory / 'slide.zipzi'
+            with scope['new_slide_session'](runtime) as reopened:
+                with reopened.open(project) as job:
+                    job.wait()
+                self.assertEqual(reopened.info()['path'], str(project))
+            preview = directory / 'preview.png'
+            self.assertEqual(preview.exists(), 'render_preview_v1' in capabilities)
+            if preview.exists():
+                self.assertEqual(preview.read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
+            sequence = directory / 'frames'
+            self.assertEqual(sequence.exists(), {'render_plan_v1', 'render_frames_v1'} <= capabilities)
+            if sequence.exists():
+                frames = sorted(sequence.glob('*.png'))
+                self.assertEqual(len(frames), 16)
+                self.assertNotEqual(frames[0].read_bytes(), frames[-1].read_bytes())
+            movie_path = directory / 'slide.mp4'
+            self.assertEqual(movie_path.exists(), {'render_plan_v1', 'render_movie_v1'} <= capabilities)
+            if movie_path.exists():
+                with movie_path.open('rb') as movie:
+                    self.assertEqual(movie.read(8)[4:], b'ftyp')
+
+    def test_documented_slide_closes_its_unsaved_session_on_failure(self):
+        scope = {'__name__': 'slide_example', 'zipzi': zipzi}
+        exec(installed_example('animation.md', 'run-slide'), scope)
+        with self.factory() as runtime:
+            existing = runtime.sessions.create()
+            with existing.draft() as draft:
+                draft.apply(create(name='Keep'))
+            before = existing.info()
+            with self.assertRaisesRegex(ValueError, 'demo failed'):
+                with scope['new_slide_session'](runtime) as session:
+                    with session.draft() as draft:
+                        draft.apply(create())
+                    raise ValueError('demo failed')
+            self.assertNotIn(session.id, [row['session'] for row in runtime.sessions.list()])
+            self.assertEqual(existing.info(), before)
+
+    def test_slide_with_partial_render_capabilities(self):
+        scope = {'__name__': 'slide_example'}
+        for name in ('keyed-triangle', 'render-slide'):
+            exec(installed_example('animation.md', name), scope)
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            source = session.source
+            supported = set(runtime.capabilities())
+            for caps in (set(), {'render_preview_v1'}, {'render_plan_v1', 'render_frames_v1'},
+                         {'render_plan_v1', 'render_movie_v1'}):
+                with self.subTest(capabilities=caps), tempfile.TemporaryDirectory(dir=folder) as path:
+                    directory = Path(path).resolve()
+                    available = caps & supported
+                    with patch.object(runtime, 'capabilities', return_value=tuple(available)):
+                        scope['render_slide'](session, clip, source, directory)
+                    self.assertEqual((directory / 'preview.png').exists(), 'render_preview_v1' in available)
+                    self.assertEqual((directory / 'frames').exists(), {'render_plan_v1', 'render_frames_v1'} <= available)
+                    self.assertEqual((directory / 'slide.mp4').exists(), {'render_plan_v1', 'render_movie_v1'} <= available)
+
+    def test_clip_recipe_reports_only_blockers_and_closes_timed_out_planning(self):
+        from zipzi.docs import recipes
+
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            source = session.source
+            scene = v.RenderSceneClip(clip=clip)
+            settings = v.RenderSettings(fps=v.RenderRate(num=30, den=1), range=v.RenderRangeSeconds(start=0, end=0.05),
+                size=v.RenderSizePixels(width=33, height=24), framing=v.RenderFramingFixedRoi(rect=(-1, -1, 2, 2)))
+            output = v.RenderOutputMovie(codec=v.RenderCodec.H264, quality=v.RenderQuality.STANDARD, background=(0, 0, 0))
+            path = Path(folder).resolve() / 'odd.mp4'
+            with session.plan_render(scene, settings, output, source=source) as job:
+                issues = job.wait().issues
+            self.assertIn('FRAME_ROUNDING', [issue.code for issue in issues if not issue.blocking])
+            with self.assertRaises(ValueError) as rejected:
+                recipes.render_clip(session, clip, path, settings, output, source=source)
+            for issue in issues:
+                self.assertEqual(issue.code in str(rejected.exception), issue.blocking)
+            self.assertFalse(path.exists())
+            with patch.object(session, 'plan_render', wraps=session.plan_render) as planning:
+                with self.assertRaisesRegex(ValueError, 'Invalid timeout'):
+                    recipes.render_clip(session, clip, path, settings, output, source=source, timeout=-1)
+                planning.assert_not_called()
+            original_wait = zipzi.Job.wait
+            timed_out_jobs = []
+
+            def expire_poll(job, timeout=None):
+                if timeout is not None:
+                    timed_out_jobs.append(job)
+                    raise zipzi.JobTimeout()
+                return original_wait(job)
+
+            with patch.object(zipzi.Job, 'wait', expire_poll), patch.object(session, 'render_movie') as publish:
+                with self.assertRaises(zipzi.JobTimeout):
+                    recipes.render_clip(session, clip, path, settings, output, source=source, timeout=0)
+                publish.assert_not_called()
+            job, = timed_out_jobs
+            self.assertTrue(job._closed)
 
     def test_documented_sleeve_rig_and_weights(self):
         from zipzi.docs.recipes import create_mesh_under, read_all
@@ -2507,12 +2675,72 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_clip_sample_recovers_chunked_output_and_releases_its_job(self):
+        from zipzi.docs import recipes
+
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with connected('read_blob_binary', ZIPZI_TEST_DROP_RESPONSE_AFTER='1',
+                       ZIPZI_TEST_JOB_COUNT='1') as runtime, patch.object(recipes, 'CHUNK', 128):
+            session = runtime.sessions.create()
+            clip, bone = scope['keyed_triangle'](session)
+            selection = v.BoneSelection(ids=(bone,))
+            with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                recipes.sample_clip_frames(session, clip, (0, 7.5), bones=selection)
+            recovered = zipzi.recover_call(lost.exception)
+            self.assertEqual(recovered, recipes.sample_clip_frames(session, clip, (0, 7.5), bones=selection))
+            self.assertEqual(len(recovered['frames']), 2)
+
+    def test_bone_edit_recovers_one_batch_in_the_original_draft(self):
+        from zipzi.docs import recipes
+
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / 'rig.zipzi'
+            with connected() as seed:
+                original = seed.sessions.create()
+                clip, bone = scope['keyed_triangle'](original)
+                with original.save(path) as job:
+                    job.wait()
+            with connected('batch') as runtime:
+                session, _ = recipes.open_or_attach(runtime, path)
+                with session.draft() as draft:
+                    with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                        recipes.edit_bone_bezier(draft, clip, bone, v.BoneChannel.X, start_time=0,
+                            handle=v.MotionBezierHandle.CONTROL1, point=v.MotionPoint(time=0.1, value=0.9))
+                    self.assertIsNone(zipzi.recover_call(lost.exception))
+                    self.assertEqual(draft.source.sequence, 1)
+                self.assertEqual(session.info()['history']['undo_steps'], 1)
+
+    def test_clip_render_recovers_publication_receipt(self):
+        from zipzi.docs import recipes
+
+        scope = {}
+        exec(installed_example('animation.md', 'keyed-triangle'), scope)
+        with connected('render_animation', ZIPZI_TEST_JOB_COUNT='1') as runtime, tempfile.TemporaryDirectory() as folder:
+            if 'render_frames_v1' not in runtime.capabilities():
+                self.skipTest('Host has no GPU rendering')
+            session = runtime.sessions.create()
+            clip, _ = scope['keyed_triangle'](session)
+            source = session.source
+            settings = v.RenderSettings(fps=v.RenderRate(num=30, den=1),
+                range=v.RenderRangeAuthorFrames(start=0, end=2), size=v.RenderSizePixels(width=32, height=24),
+                framing=v.RenderFramingFixedRoi(rect=(-1, -1, 2, 2)))
+            path = Path(folder).resolve() / 'frames'
+            with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                recipes.render_clip(session, clip, path, settings, v.RenderOutputFrames(), source=source)
+            receipt = zipzi.recover_call(lost.exception)
+            self.assertTrue(receipt.published)
+            self.assertEqual(receipt.plan.source, source)
+            self.assertEqual(len(list(path.glob('*.png'))), 2)
+
     def test_open_or_attach_resumes_the_recipe_after_each_lost_reply(self):
         from zipzi.docs.recipes import open_or_attach
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'project.zipzi'
-            with zipzi.local() as seed:
+            with connected() as seed:
                 with seed.sessions.create().save(path) as job:
                     job.wait(timeout=10)
             for operation in ('list_sessions', 'create_session', 'session_info', 'open', 'job', 'release_job'):

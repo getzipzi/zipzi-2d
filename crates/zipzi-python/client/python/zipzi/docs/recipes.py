@@ -1,8 +1,16 @@
-"""Executable v4 workflows, usable with either Local or Connected Sessions.
+"""Python authoring recipes for Local and Connected sessions.
 
-Run: python -m zipzi.docs.recipes /absolute/path/new.zipzi
-Import individual functions to work with an explicitly selected Editor session.
-The CLI creates a new Local document and saves a parameter plus a textured mesh.
+Open an existing document with open_or_attach. Build textured geometry with
+create_scene or adapt a PSD layer with psd_layer_remesh (docs/guide.md).
+For rig setup, skin switching and binding, see docs/rig.md and docs/skinning.md.
+
+For a bone animation, edit_bone_bezier changes one outgoing key interval in a
+Draft. sample_clip_frames reads the solved pose on the authored frame grid.
+render_clip delivers that clip as PNG frames or an MP4 (docs/animation.md).
+sample_animation samples combined preview playback in seconds.
+
+Run python -m zipzi.docs.recipes /absolute/path/new.zipzi to save a small
+textured scene in a new Local project.
 """
 
 from collections.abc import Callable, Generator, Mapping
@@ -25,6 +33,15 @@ from zipzi import values as v
 from zipzi._kernel import _run_steps
 
 CHUNK = 1 << 20
+
+
+def _wait_steps[T](job: zipzi.Job[T], timeout: float | None = None) -> Generator[Callable[[], Any], Any, T]:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    # Recovery of a poll can observe running work. Keep the original deadline.
+    while not job._resolved:
+        remaining = None if deadline is None else max(0., deadline - time.monotonic())
+        yield partial(job.wait, timeout=remaining)
+    return job.wait()  # The terminal result is cached on the Job.
 
 
 class _BorrowedSession(zipzi.Session):
@@ -127,9 +144,7 @@ def open_or_attach(
         try:
             job = yield partial(session.open, target)
             try:
-                deadline = time.monotonic() + timeout
-                while not job._resolved:
-                    yield partial(job.wait, timeout=max(0., deadline - time.monotonic()))
+                yield from _wait_steps(job, timeout)
             finally:
                 if not isinstance(sys.exception(), GeneratorExit):
                     yield job.close
@@ -165,15 +180,20 @@ def create_mesh_under(session: zipzi.Session, under: v.ObjectAddress, name: str,
 
 def read_all(blob: zipzi.Blob) -> bytes:
     """Read owned bulk data without exceeding the per-call transfer bound."""
-    chunks: list[bytes] = []
-    offset = 0
-    while offset < blob.length:
-        chunk = blob.read(offset, min(CHUNK, blob.length - offset))
-        if not chunk:
-            raise ValueError("Unexpected end of Blob")
-        chunks.append(chunk)
-        offset += len(chunk)
-    return b"".join(chunks)
+    if blob.length == 0:
+        return b""
+
+    def steps() -> Generator[Callable[[], Any], Any, bytes]:
+        payload = bytearray()
+        while len(payload) < blob.length:
+            offset = len(payload)
+            chunk: bytes = yield partial(blob.read, offset, min(CHUNK, blob.length - offset))
+            if not chunk:
+                raise ValueError("Unexpected end of Blob")
+            payload.extend(chunk)
+        return bytes(payload)
+
+    return _run_steps(steps())
 
 
 def export_psd_with_model_sampling(session: zipzi.Session, destination: Path) -> Mapping[str, Any]:
@@ -367,6 +387,100 @@ def create_linear_motion(session: zipzi.Session, parameter_id: str) -> str:
     return clip_id
 
 
+def edit_bone_bezier(
+    draft: zipzi.Draft, clip_id: str, bone_id: str, channel: v.BoneChannel, *,
+    start_time: float, handle: v.MotionBezierHandle, point: v.MotionPoint,
+) -> None:
+    """Set one control on the interval starting at an authored key in clip-local seconds.
+
+    point.value is the channel contribution in bone-local units. The Draft owns
+    the edit. An unsupported interval leaves the Draft ready. If the host
+    rejects the control point while applying the batch, the Draft ends.
+    Check draft.state before continuing after a failure.
+    """
+    def steps() -> Generator[Callable[[], Any], Any, None]:
+        source = v.QuerySourceDraft(value=draft.source)
+        query = partial(draft.session.query, source=source)
+        wanted_channel = v.ChannelBone(value=channel)
+        track_ids: list[str] = []
+        offset = 0
+        while True:
+            tracks = v.QueryMotionTracks(clip=clip_id, kind=v.MotionTrackKind.SCALAR, offset=offset, limit=64)
+            page: zipzi.Snapshot[r.Collection] = yield partial(query, tracks)
+            track_ids.extend(
+                track.id for track in page.records(v.MotionTrackSummary)
+                if track.target_id == bone_id and track.channel == wanted_channel
+            )
+            next_offset = page.value["next_offset"]
+            if next_offset is None:
+                break
+            offset = next_offset
+        if len(track_ids) != 1:
+            raise ValueError(f"Expected one {channel.value} track for bone {bone_id}, found {len(track_ids)}")
+        track, = track_ids
+        key_query = v.QueryMotionKeys(clip=clip_id, track=track, start=start_time, end=start_time, offset=0, limit=2)
+        page = yield partial(query, key_query)
+        keys = page.records(v.MotionKey)
+        if len(keys) != 1:
+            raise ValueError(f"Expected one authored key at {start_time} seconds on track {track}")
+        start = v.MotionKeyRef(track_id=track, key_id=keys[0].id)
+        kind = v.MotionInterpolation.BEZIER
+        action = v.MotionIntervalActionInterpolation(kind=kind)
+        result = yield partial(query, v.QueryMotionIntervals(clip=clip_id, keys=(start,), action=action))
+        report = v.MotionIntervalReport.from_wire(result.value)
+        interval, = report.intervals
+        error = report.batch_error or interval.error
+        if error is not None:
+            raise zipzi.SdkFailure(error.code, error.message)
+        if interval.end is None:
+            raise ValueError("The selected key has no outgoing interval")
+        if source.value != draft.source:
+            raise ValueError("The Draft changed while locating the interval")
+        end = v.MotionKeyRef(track_id=track, key_id=interval.end)
+        interpolation = v.MotionCurveEditInterpolation(keys=(start,), kind=kind)
+        control = v.MotionCurveEditBezierHandle(end=end, handle=handle, point=point)
+        yield partial(draft.apply, v.CommandMotionCurve(clip=clip_id, edit=interpolation),
+                      v.CommandMotionCurve(clip=clip_id, edit=control))
+
+    _run_steps(steps())
+
+
+def _sample(session: zipzi.Session, request: v.SampleRequest, source: v.QuerySource | None) -> Mapping[str, Any]:
+    def steps() -> Generator[Callable[[], Any], Any, Mapping[str, Any]]:
+        selected = source
+        if selected is None:
+            info = yield session.info
+            selected = v.QuerySourcePublished(value=v.Version.from_wire(info["version"]))
+        job: zipzi.Job[Mapping[str, Any]] = yield partial(session.samples, request, source=selected)
+        try:
+            yield from _wait_steps(job, timeout=30)
+            blob: zipzi.Blob = yield job.blob
+            try:
+                payload = yield partial(read_all, blob)
+            finally:
+                if not isinstance(sys.exception(), GeneratorExit):
+                    yield blob.close
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield job.close
+        result = json.loads(payload)
+        if result["source"] != selected.to_wire():
+            raise ValueError("Sample result belongs to a different source")
+        return result
+
+    return _run_steps(steps())
+
+
+def sample_clip_frames(
+    session: zipzi.Session, clip_id: str, frames: tuple[float, ...], *,
+    bones: v.BoneSelection | None = None, skin_weights: v.SampleSkinWeights | None = None,
+    source: v.QuerySource | None = None,
+) -> Mapping[str, Any]:
+    """Seek directly to authored frames, including subframes, and read the selected pose data."""
+    pose = v.SampleInputClip(clip=clip_id, times=frames, unit=v.MotionTimeUnit.FRAMES)
+    return _sample(session, v.SampleRequest(input=pose, bones=bones, skin_weights=skin_weights), source)
+
+
 def sample_animation(
     session: zipzi.Session,
     times: tuple[float, ...],
@@ -380,16 +494,51 @@ def sample_animation(
     canonical update tick; use animation.motion_positions[].local_time when
     comparing the sampled value with a clip curve.
     """
-    source = session.source
     request = v.SampleRequest(
         input=v.SampleInputAnimation(times=times, motions=motions)
     )
-    with session.samples(request, source=source) as job:
-        job.wait(timeout=30)
-        with job.blob() as blob:
-            result = json.loads(read_all(blob))
-    assert result["source"] == source.to_wire()
-    return result
+    return _sample(session, request, None)
+
+
+def render_clip(
+    session: zipzi.Session, clip_id: str, destination: Path, settings: v.RenderSettings,
+    output: v.RenderOutputFrames | v.RenderOutputMovie, *, source: v.QuerySource, overwrite: bool = False,
+    timeout: float | None = None,
+) -> v.RenderReceipt:
+    """Plan and publish a clip at a frozen source. timeout bounds each Job wait in seconds.
+
+    On timeout the recipe closes its Job, requesting cancellation of unfinished
+    work. Cleanup can take additional time. A completed publication persists.
+    """
+    if not destination.is_absolute():
+        raise ValueError("Render destination must be absolute on the host")
+    if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
+        raise ValueError("Invalid timeout")
+    scene = v.RenderSceneClip(clip=clip_id)
+
+    def finish[T](job: zipzi.Job[T]) -> Generator[Callable[[], Any], Any, T]:
+        try:
+            return (yield from _wait_steps(job, timeout))
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield job.close
+
+    def steps() -> Generator[Callable[[], Any], Any, v.RenderReceipt]:
+        planning: zipzi.Job[v.RenderPlan] = yield partial(session.plan_render, scene, settings, output, source=source)
+        plan = yield from finish(planning)
+        if not plan.supported:
+            issues = ", ".join(f"{issue.code} ({issue.message})" for issue in plan.issues if issue.blocking)
+            raise ValueError(f"Unsupported render plan: {issues}")
+        job: zipzi.Job[v.RenderReceipt]
+        if isinstance(output, v.RenderOutputMovie):
+            job = yield partial(session.render_movie, destination, scene, settings, output,
+                                source=source, overwrite=overwrite)
+        else:
+            job = yield partial(session.render_frames, destination, scene, settings, output,
+                                source=source, overwrite=overwrite)
+        return (yield from finish(job))
+
+    return _run_steps(steps())
 
 
 def observation_packets(payload: bytes) -> tuple[tuple[Mapping[str, Any], bytes], ...]:

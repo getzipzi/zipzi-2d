@@ -541,7 +541,7 @@ class Session:
     def import_project(
         self, path: Path, format: v.ImportFormat, *, expected: v.Version | None = None
     ) -> Job[WireMap]:
-        """Import PSD, Model3 or Cubism from an absolute host path as an owned Job.
+        """Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
 
         Replaces content and resets history. The result includes resource diagnostics."""
         if not path.is_absolute():
@@ -589,7 +589,7 @@ class Session:
         *,
         source: v.QuerySource | None = None,
     ) -> Job[v.RenderPlan]:
-        """Plan a frozen render on the host and report its capabilities and issues."""
+        """Inspect a frozen render with render_plan_v1, including blocking and advisory issues."""
         return self.runtime._call(
             v.OperationPlanRender(
                 source=source or self.source, scene=scene, render=render, output=output
@@ -607,7 +607,7 @@ class Session:
         source: v.QuerySource | None = None,
         overwrite: bool = False,
     ) -> Job[v.RenderReceipt]:
-        """Publish a numbered PNG sequence and its manifest to an absolute host directory."""
+        """Publish numbered PNGs and their manifest to an absolute host directory with render_frames_v1."""
         return self._render_animation(destination, scene, render, output, source, overwrite)
 
     def preview_render(
@@ -620,7 +620,7 @@ class Session:
         *,
         source: v.QuerySource | None = None,
     ) -> Job[WireMap]:
-        """Render one planned frame as a PNG Job blob at fitted or original scale."""
+        """Use render_preview_v1 to render one frame as a PNG Job blob at fitted or original scale."""
         return self.runtime._call(
             v.OperationPreviewRender(
                 source=source or self.source, scene=scene, render=render,
@@ -639,7 +639,7 @@ class Session:
         source: v.QuerySource | None = None,
         overwrite: bool = False,
     ) -> Job[v.RenderReceipt]:
-        """Encode and publish an MP4 to an absolute path on the host."""
+        """Encode and publish an MP4 to an absolute host path with render_movie_v1 and a supported plan."""
         return self._render_animation(destination, scene, render, output, source, overwrite)
 
     def _render_animation(

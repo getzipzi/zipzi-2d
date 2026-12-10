@@ -5,10 +5,12 @@ choose Local or Connected and complete a runnable example. Read
 [ownership and lifetimes](docs/lifecycle.md) for Session, Draft, Snapshot,
 Job and Blob cleanup, publication, timeouts and recovery.
 
-The [workflow guide](docs/guide.md) covers host/document selection,
-pagination, editing and saving. The
-[executable recipes](docs/recipes.py) cover a complete textured scene, parameter
-editing, animation sampling and GPU readback with either Local or Connected.
+Use the [workflow guide](docs/guide.md) to open an existing project, edit PSD
+geometry, query a scene and save your changes. To build a character, start with
+[bones and skins](docs/rig.md) and [mesh binding](docs/skinning.md).
+For an executable example that edits a bone curve, measures the pose at frame
+7.5 and exports PNG frames or an MP4, follow the [clip workflow](docs/animation.md).
+Its functions ship in [the recipes module](docs/recipes.py).
 
 The [generated API reference](docs/reference/index.md) lists public methods,
 overloads, response shapes and domain values, including field defaults and

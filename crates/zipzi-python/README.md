@@ -60,6 +60,12 @@ normal result size bound and omit geometry and image bytes.
 source/content and ordered frames. `session.observe(input, view)` returns packets:
 a four-byte big-endian JSON-header length, that header, then `png_bytes` bytes of
 PNG, repeated for each sample. The first header includes the shared texture report.
+
+The [clip authoring workflow](client/python/zipzi/docs/animation.md) edits a
+bone Bézier interval, samples its Draft at a fractional frame and renders the
+published revision to PNG frames or an MP4. Run its Python blocks with either
+a Local session or a compatible Connected host.
+
 ## Generation and validation
 
 The Contract exporter builds without SDK or Runtime dependencies. It generates

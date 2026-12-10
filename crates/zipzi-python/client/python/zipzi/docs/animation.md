@@ -1,0 +1,198 @@
+# Edit a bone curve, check the pose and render a clip
+
+This example moves a textured triangle one model unit in 15 frames. You can
+run the Python blocks in order in one script with the installed SDK. The pose
+checks run on CPU. The final section saves the project and writes the outputs
+the host supports.
+
+## Start with a keyed bone
+
+For the demo, create a Part, attach the triangle to a root bone and key its X
+translation at 0 and 0.5 seconds in a 30 fps clip. If your project already has
+a keyed bone, start at the next section with its session, clip ID and bone ID.
+Use the rig and skinning examples for multi-bone characters.
+[Bones, slots and FK poses](rig.md) · [Binding meshes and painting weights](skinning.md)
+
+<!-- example: keyed-triangle -->
+```python
+from dataclasses import replace
+from uuid import uuid4
+import zipzi
+from zipzi import values as v
+from zipzi.docs import recipes
+
+def keyed_triangle(session):
+    _, mesh_id, _ = recipes.create_scene(session)
+    part, bone, clip, track = (str(uuid4()) for _ in range(4))
+    with session.draft("Bind and key the triangle") as draft:
+        mesh, = draft.query(v.QueryObjects(addresses=(
+            v.ObjectAddress(kind=v.ObjectKind.MESH, id=mesh_id),
+        ))).records(v.Mesh)
+        draft.apply(
+            v.CommandCreatePart(value=v.Part(id=part, runtime_id="Actor", name="Actor",
+                                             parent_id="", enabled=True, draw_order=0)),
+            v.CommandPutMesh(value=replace(mesh, part_id=part)),
+            v.CommandCreateBoneSegment(part_id=v.PartId(value=part), spec=v.BoneSegmentSpec(
+                id=bone, name="Root", endpoints=((0, 0), (1, 0)), meshes=(mesh_id,),
+                context=v.ReparentContext(parameter_values={}, parameter_domain=(), edit_time_seconds=0))),
+            v.CommandMotion(edit=v.MotionEditCreate(id=clip, name="Slide", registration_id=str(uuid4()),
+                                                    destination=v.MotionContainerRoot())),
+        )
+        for time, value in ((0.0, 0.0), (0.5, 1.0)):
+            draft.apply(v.CommandMotionCurve(clip=clip, edit=v.MotionCurveEditWriteBoneKey(
+                bone=bone, channel=v.BoneChannel.X, track_id=track, key_id=str(uuid4()),
+                time=time, value=value)))
+    return clip, bone
+```
+
+## Change a handle and measure its effect
+
+`edit_bone_bezier` finds the bone and channel using paged track summaries. Give
+it the exact time of the key that **starts** the interval. It checks whether the
+host allows Bézier interpolation there, then uses the **end** key to address
+the handle. Conversion and handle movement share one Draft batch.
+Control time is in clip-local seconds. X and Y are translation offsets in
+model units, rotation is an offset in degrees, and SCALE_X and SCALE_Y are
+multipliers with a neutral value of 1.0.
+
+Sample the start, midpoint and end with `sample_clip_frames`. The example reads
+the world-space joint origin from both the published document and the Draft.
+An exception inside the Draft context cancels the edit. A successful publish
+returns the exact revision to use for rendering.
+
+<!-- example: check-bone-curve -->
+```python
+def shape_slide(session, clip, bone):
+    def positions(source):
+        report = recipes.sample_clip_frames(session, clip, (0, 7.5, 15),
+                                            bones=v.BoneSelection(ids=(bone,)), source=source)
+        return [frame["bones"][0]["world"]["origin"][0] for frame in report["frames"]]
+
+    base = session.version
+    before = positions(v.QuerySourcePublished(value=base))
+    with session.draft("Ease the slide", expected=base) as draft:
+        recipes.edit_bone_bezier(draft, clip, bone, v.BoneChannel.X, start_time=0.0,
+                                 handle=v.MotionBezierHandle.CONTROL1,
+                                 point=v.MotionPoint(time=0.1, value=0.9))
+        after = positions(v.QuerySourceDraft(value=draft.source))
+        assert after[0] == before[0] and after[2] == before[2]
+        assert after[1] > before[1]
+        publication = draft.publish()
+    return v.QuerySourcePublished(value=v.Version.from_wire(publication["version"]))
+```
+
+The midpoint check assumes this demo's original linear motion. For an existing
+rig, check the world position or axis that your edit should change. CPU clip
+sampling also accepts `skin_weights=` for inspecting deformation at selected
+vertices. Each selected bone has a `world` object with two-element XY arrays
+for `origin`, `x_axis` and `y_axis`. The axes follow the evaluated pose,
+including the bone's setup rotation. Each entry in
+`frame["skin_weights"]["vertices"]` has a model-space `position` with `x` and
+`y` fields and an `influences` list with `bone_id`, `weight` and `bind_local`.
+Use `sample_animation` for layered preview playback with activation times in seconds.
+
+Use `QueryMotionTracks` and `QueryMotionKeys` to discover authored key times.
+A final key has no outgoing interval. Imported sample-only intervals and locked
+tracks can reject conversion. Imported curves that fold back in time allow
+value edits at the existing control time. To read that time, query the clip by
+its `ObjectKind.MOTION` address with `QueryObjects` at the same source. Decode
+it with `.records(v.MotionClip)`. In `clip.skeletal.channels.scalars`, find the
+track by ID. In `track.curve.segments`, match `key_id` to the interval report's
+`end`. A Bézier segment's `spine_bezier[0]` and `spine_bezier[1]` hold the two
+`MotionPoint` controls with their authored times and values.
+Easing presets and Frame Step apply
+to ordinary curves. The host reports its reason for a rejected bone edit.
+
+With a Connected session, a lost reply can interrupt the edit, sample or render
+recipe. Catch `zipzi.OutcomeUnknown` inside the owning Runtime or Draft context
+and pass the original exception to `zipzi.recover_call`. Recovery finishes the
+same recipe, including resource cleanup. A recovered edit still belongs to its
+Draft and a recovered render returns the original publication receipt.
+[Recover a lost response](lifecycle.md#lost-responses-preserve-ownership-and-recover-the-original-call)
+
+## Preview and deliver the same revision
+
+Render the half-open authored range `[0, 16)` at 30 fps to include frames
+0 through 15. The preview frame index is relative to the output sequence.
+A fixed model-space rectangle keeps the camera still. Its coordinates are
+`(min_x, min_y, max_x, max_y)` with Y increasing upwards. The preview PNG is read
+on the client. The host writes the numbered PNGs and the MP4 to absolute
+destinations. This example uses a new directory on the local host.
+
+<!-- example: render-slide -->
+```python
+def render_slide(session, clip, source, directory):
+    settings = v.RenderSettings(
+        fps=v.RenderRate(num=30, den=1), range=v.RenderRangeAuthorFrames(start=0, end=16),
+        size=v.RenderSizePixels(width=320, height=240),
+        framing=v.RenderFramingFixedRoi(rect=(-0.5, -0.5, 2.5, 1.5)),
+    )
+    frames = v.RenderOutputFrames()
+    scene = v.RenderSceneClip(clip=clip)
+    capabilities = session.runtime.capabilities()
+    if "render_preview_v1" in capabilities:
+        with session.preview_render(scene, settings, frames, 7,
+                                    v.RenderPreviewViewFit(width=160, height=120), source=source) as job:
+            job.wait()
+            with job.blob() as blob:
+                (directory / "preview.png").write_bytes(recipes.read_all(blob))
+
+    if "render_plan_v1" not in capabilities:
+        return
+    if "render_frames_v1" in capabilities:
+        sequence = recipes.render_clip(session, clip, directory / "frames", settings, frames, source=source)
+        print(sequence.destination, sequence.plan.time.frame_count, sequence.durable, sequence.warnings)
+    if "render_movie_v1" in capabilities:
+        movie = v.RenderOutputMovie(codec=v.RenderCodec.H264, quality=v.RenderQuality.STANDARD,
+                                    background=(32, 32, 32))
+        receipt = recipes.render_clip(session, clip, directory / "slide.mp4", settings, movie, source=source)
+        print(receipt.destination, receipt.durable, receipt.warnings)
+```
+
+`render_clip` plans the selected output before publishing it. A rejected plan
+reports blocking issue codes. For advisories, alternatives and estimates, use
+`session.plan_render` directly. Movie backgrounds take three sRGB bytes (0–255).
+The 4:2:0 encoder needs even pixel width and height (`ENCODER_ALIGNMENT`).
+The default is `overwrite=False`. For an existing PNG directory,
+`overwrite=True` requires a valid Zipzi-managed sequence. The host rejects
+unmanaged directories with `UNMANAGED_DESTINATION`. Check the receipt for
+durability warnings.
+
+<!-- example: run-slide -->
+```python
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import mkdtemp
+
+@contextmanager
+def new_slide_session(runtime):
+    session = runtime.sessions.create()
+    try:
+        yield session
+    except zipzi.OutcomeUnknown:
+        raise  # Keep the owners available to recover the original call.
+    except Exception:
+        session.close(discard_modified=True)  # Only this demo's new document.
+        raise
+    else:
+        session.close()
+
+def run_slide(session, directory):
+    clip, bone = keyed_triangle(session)
+    source = shape_slide(session, clip, bone)
+    with session.save(directory / "slide.zipzi") as job:
+        saved = job.wait()
+        print(saved["path"], saved["durable"], saved["warnings"])
+    render_slide(session, clip, source, directory)
+
+if __name__ == "__main__":
+    with zipzi.local() as runtime, new_slide_session(runtime) as session:
+        run_slide(session, Path(mkdtemp(prefix="zipzi-slide-")).resolve())
+```
+
+Use `zipzi.connect()` with a running Editor to run the same steps on that host.
+`new_slide_session` closes the demo's document and releases its project path
+after success. If a reply is lost, retain `runtime` and `session`, recover the
+original call, then finish cleanup as described in the lifecycle guide.
+For an existing native project, select its session with `open_or_attach`.
+[Session ownership and recovery](lifecycle.md) · [Render method signatures](reference/runtime.md#zipzi-session-plan_render)

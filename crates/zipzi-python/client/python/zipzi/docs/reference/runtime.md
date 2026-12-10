@@ -463,7 +463,7 @@ def import_project(self, path: Path, format: v.ImportFormat, *, expected: v.Vers
     ...
 ```
 
-Import PSD, Model3 or Cubism from an absolute host path as an owned Job.
+Import PSD, Model3, Cubism or Spine from an absolute host path as an owned Job.
 
 Replaces content and resets history. The result includes resource diagnostics.
 
@@ -510,7 +510,7 @@ def plan_render(self, scene: v.RenderScene, render: v.RenderSettings, output: v.
     ...
 ```
 
-Plan a frozen render on the host and report its capabilities and issues.
+Inspect a frozen render with render_plan_v1, including blocking and advisory issues.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderPlan](values-sampling.md#zipzi-values-renderplan), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
@@ -523,7 +523,7 @@ def render_frames(self, destination: str | Path, scene: v.RenderScene, render: v
     ...
 ```
 
-Publish a numbered PNG sequence and its manifest to an absolute host directory.
+Publish numbered PNGs and their manifest to an absolute host directory with render_frames_v1.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutputFrames](values-sampling.md#zipzi-values-renderoutputframes), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
@@ -536,7 +536,7 @@ def preview_render(self, scene: v.RenderScene, render: v.RenderSettings, output:
     ...
 ```
 
-Render one planned frame as a PNG Job blob at fitted or original scale.
+Use render_preview_v1 to render one frame as a PNG Job blob at fitted or original scale.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutput](values-sampling.md#zipzi-values-renderoutput), [zipzi.values.RenderPreviewView](values-sampling.md#zipzi-values-renderpreviewview), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
@@ -549,7 +549,7 @@ def render_movie(self, destination: str | Path, scene: v.RenderScene, render: v.
     ...
 ```
 
-Encode and publish an MP4 to an absolute path on the host.
+Encode and publish an MP4 to an absolute host path with render_movie_v1 and a supported plan.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
