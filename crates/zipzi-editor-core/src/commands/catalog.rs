@@ -207,6 +207,8 @@ specs![
     (ExportRuntime, "menu.export_runtime", Document, false, []),
     #[serde(rename = "file.export-animation")]
     (ExportAnimation, "menu.export_animation", Document, false, []),
+    #[serde(rename = "file.preflight-spine")]
+    (PreflightSpine, "menu.preflight_spine", Document, false, []),
     #[serde(rename = "file.export-spine", alias = "ExportSpine")]
     (ExportSpine, "menu.export_spine", Document, false, []),
     #[serde(rename = "file.export-cubism")]

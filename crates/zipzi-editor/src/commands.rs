@@ -224,6 +224,7 @@ impl EditorView {
                 CommandId::ImportCubism => self.import(ImportKind::Cubism, window, cx),
                 CommandId::ExportRuntime
                 | CommandId::ExportCubism
+                | CommandId::PreflightSpine
                 | CommandId::ExportSpine
                 | CommandId::ExportPsd => self.open_export(command, window, cx),
                 CommandId::ExportAnimation => self.open_animation_export(window, cx),

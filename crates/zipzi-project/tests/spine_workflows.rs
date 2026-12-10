@@ -477,6 +477,7 @@ fn repeated_spine_transfers_keep_color_and_loop_period_stable_after_quantization
 
 #[test]
 fn published_legacy_spine_uses_42_report_and_restores_its_playback() {
+    use zipzi_contract::kernel::{QuerySource, SessionKey, Version};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("actor.json");
     let source = json!({
@@ -500,14 +501,27 @@ fn published_legacy_spine_uses_42_report_and_restores_its_playback() {
     let mut draft = model.document.builder();
     draft.replace_motion(motion).unwrap();
     let out = dir.path().join("out");
-    TransferSnapshot::new(
+    let snapshot = TransferSnapshot::new(
         draft.freeze().unwrap().state,
         model.resources,
         model.protected_paths,
     )
-    .unwrap()
-    .publish(TransferFormat::Spine, &out)
     .unwrap();
+    let source = QuerySource::Published(Version {
+        session: SessionKey::new(),
+        generation: 1,
+        revision: 1,
+    });
+    let preflight =
+        zipzi_spine::export::report(snapshot.document(), source, snapshot.spine_issues());
+    assert_eq!(
+        (
+            preflight.decision.as_str(),
+            preflight.target_version.as_str()
+        ),
+        ("ready", "4.2.43")
+    );
+    snapshot.publish(TransferFormat::Spine, &out).unwrap();
     let report: Value =
         serde_json::from_slice(&fs::read(out.join("export-report.json")).unwrap()).unwrap();
     assert_eq!(report["format"], "spine-4.2");
@@ -1768,5 +1782,187 @@ fn spine_clipping_survives_native_save_and_spine_export() {
             Some(0.)
         );
         actor = importer.import_spine(&entry).unwrap();
+    }
+}
+
+#[test]
+fn multi_island_spine_export_keeps_slots_weights_and_deforms() {
+    check_multi_island_export(false);
+}
+
+#[test]
+#[ignore = "requires the official Spine 4.3 TypeScript runtime and Node 24+"]
+fn multi_island_spine_export_matches_official_playback() {
+    check_multi_island_export(true);
+}
+
+fn check_multi_island_export(oracle: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let importer = ProjectImporter::default();
+    let png = importer
+        .resources
+        .prepare_rgba(2, 1, vec![255; 8].into())
+        .unwrap()
+        .read_asset()
+        .unwrap()
+        .bytes;
+    fs::write(dir.path().join("legs.png"), png).unwrap();
+    fs::write(
+        dir.path().join("actor.atlas"),
+        "legs.png\nsize: 2,1\nlegs\nbounds: 0,0,2,1\n",
+    )
+    .unwrap();
+    let input = json!({
+        "skeleton":{"spine":"4.3.26"}, "bones":[{"name":"root"},{"name":"left","parent":"root"},{"name":"right","parent":"root"}],
+        "slots":[{"name":"legs","bone":"root","attachment":"legs"}],
+        "skins":[{"name":"pair","attachments":{"legs":{"legs":{"type":"mesh","path":"legs",
+            "uvs":[0,0,0.25,0,0,1,0.75,0,1,0,1,1], "triangles":[0,1,2,3,4,5],
+            "vertices":[1,1,0,0,1,1,1,1,0,1,1,1,0,1,1,1,2,4,0,1,1,2,5,0,1,1,2,5,1,1]}}}},
+            {"name":"alternate","attachments":{"legs":{"legs":{"type":"mesh","path":"legs","name":"boot",
+            "uvs":[0,0,0.25,0,0,1],"triangles":[0,1,2],"vertices":[-2,0,-1,0,-2,1]}}}}],
+        "animations":{"move":{
+            "bones":{"left":{"translatex":[{},{"time":1,"value":-3}]},"right":{"translatex":[{},{"time":1,"value":3}]}},
+            "slots":{"legs":{"attachment":[{"name":"legs"},{"time":0.5},{"time":0.75,"name":"legs"}]}},
+            "attachments":{"pair":{"legs":{"legs":{"deform":[{},{"time":1,"vertices":[1,2,1,2,1,2,3,4,3,4,3,4]}]}}}}
+        }}
+    });
+    fs::write(dir.path().join("actor.json"), input.to_string()).unwrap();
+    let model = importer
+        .import_spine(&dir.path().join("actor.json"))
+        .unwrap();
+    let original = model.document.clone();
+    let output = dir.path().join("out");
+    let snapshot = TransferSnapshot::new(model.document, model.resources, vec![]).unwrap();
+    assert!(
+        snapshot.spine_issues().is_empty(),
+        "{:?}",
+        snapshot.spine_issues()
+    );
+    snapshot.publish(TransferFormat::Spine, &output).unwrap();
+    assert_eq!(original.mesh_order().len(), 2);
+    let skeleton: Value =
+        serde_json::from_slice(&fs::read(output.join("skeleton.json")).unwrap()).unwrap();
+    let slots = skeleton["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 2);
+    let skin = |name: &str| {
+        skeleton["skins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+    };
+    for (i, s) in slots.iter().enumerate() {
+        let name = s["name"].as_str().unwrap();
+        let attachment = &skin("pair")["attachments"][name]["legs"];
+        assert_eq!(
+            skin("alternate")["attachments"][name]["legs"]["type"],
+            if i == 0 { "mesh" } else { "point" }
+        );
+        assert_eq!(attachment["hull"], 3);
+        assert_eq!(attachment["triangles"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            attachment["path"],
+            skin("pair")["attachments"]["legs"]["legs"]["path"]
+        );
+        let bone = if i == 0 { "left" } else { "right" };
+        for vertex in attachment["vertices"].as_array().unwrap().chunks_exact(5) {
+            assert_eq!(vertex[0], 1);
+            assert_eq!(
+                skeleton["bones"][vertex[1].as_u64().unwrap() as usize]["name"],
+                bone
+            );
+            assert_eq!(vertex[4], 1.0);
+        }
+        let motion = &skeleton["animations"]["move"];
+        assert_eq!(
+            motion["slots"][name]["attachment"],
+            motion["slots"]["legs"]["attachment"]
+        );
+        let keys = &motion["attachments"]["pair"][name]["legs"]["deform"];
+        let values = keys[1]["vertices"].as_array().unwrap();
+        assert_eq!(values.len(), 6);
+        for pair in values.chunks_exact(2) {
+            assert_eq!(pair[0].as_f64(), Some(if i == 0 { 1. } else { 3. }));
+            assert_eq!(pair[1].as_f64(), Some(if i == 0 { 2. } else { 4. }));
+        }
+    }
+    if oracle {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let run = std::process::Command::new("node")
+            .current_dir(root)
+            .arg("crates/zipzi-spine/tests/support/spine_export_oracle.mjs")
+            .arg(dir.path().join("actor"))
+            .arg(output.join("skeleton"))
+            .arg(dir.path())
+            .arg("--islands")
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+    let reopened = importer
+        .import_spine(&output.join("skeleton.json"))
+        .unwrap();
+    assert_eq!(reopened.document.mesh_order().len(), 3);
+
+    // The PSD workflow animates standalone meshes. Import the same geometry with
+    // its redundant slot folded, then verify both exported slots have setup attachments.
+    let mut rigid_slot = input;
+    rigid_slot["skins"].as_array_mut().unwrap().truncate(1);
+    rigid_slot["skins"][0]["name"] = json!("default");
+    rigid_slot["animations"]["move"]
+        .as_object_mut()
+        .unwrap()
+        .remove("slots");
+    rigid_slot["animations"]["move"]
+        .as_object_mut()
+        .unwrap()
+        .remove("attachments");
+    fs::write(dir.path().join("actor.json"), rigid_slot.to_string()).unwrap();
+    let merged = importer
+        .import_spine_with_options(&dir.path().join("actor.json"), true)
+        .unwrap();
+    assert!(merged.document.slot_order().is_empty());
+    let encoded = zipzi_spine::export::build(&merged.document).unwrap();
+    let data: Value = serde_json::from_str(&encoded.skeleton).unwrap();
+    assert_eq!(data["slots"].as_array().unwrap().len(), 2);
+    for s in data["slots"].as_array().unwrap() {
+        assert_eq!(s["attachment"], s["name"]);
+        let name = s["name"].as_str().unwrap();
+        assert_eq!(data["skins"][0]["attachments"][name][name]["hull"], 3);
+    }
+}
+
+#[test]
+#[ignore = "requires the local Xingdengbao native projects"]
+fn xingdengbao_preflight_identifies_the_six_connected_meshes_with_holes() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local/xingdengbao");
+    let dir = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(dir.path(), ResourceStore::default());
+    for (file, blocked) in [
+        ("xingdengbao-idle.zipzi", false),
+        ("xingdengbao-idle-hair-v2.zipzi", true),
+        ("xingdengbao-idle-hair-v3.zipzi", true),
+    ] {
+        let saved = io.load(&root.join(file), || true).unwrap();
+        let snapshot = TransferSnapshot::new(saved.document, saved.resources, vec![]).unwrap();
+        let issues = snapshot.spine_issues();
+        if blocked {
+            assert_eq!(issues.len(), 6);
+            assert!(issues
+                .iter()
+                .all(|issue| issue.code == "SPINE_MESH_MULTIPLE_BOUNDARIES"
+                    && issue.details["boundary_count"] >= 2
+                    && snapshot.document().mesh(&issue.object_id).is_some()));
+        } else {
+            assert!(issues.is_empty());
+            snapshot
+                .publish(TransferFormat::Spine, &dir.path().join("actor"))
+                .unwrap();
+        }
     }
 }

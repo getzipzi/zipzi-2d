@@ -612,6 +612,63 @@ impl Runtime {
             })
         }
     }
+    pub fn request_preflight_export(
+        &mut self,
+        client: ClientId,
+        source: QuerySource,
+        format: ExportFormat,
+    ) -> Result<JobId> {
+        if !matches!(format, ExportFormat::Spine) {
+            return Err(error(
+                "UNSUPPORTED_FORMAT",
+                "Preflight is available for Spine exports",
+            ));
+        }
+        let snapshot = self.capture(client, source)?;
+        use zipzi_project::spine::export;
+        let estimate = export::inspection_workspace(snapshot.snapshot.document());
+        let limit = self.limits.result_bytes.min(estimate);
+        let leases = self.admit_job(TaskBudget {
+            workspace_bytes: estimate,
+            result_bytes: limit,
+        })?;
+        let workspace = leases.0.clone();
+        let run: Read = Box::new(move |snapshot, cancel| {
+            let doc = snapshot.snapshot.document();
+            let plan = export::plan_with_admission(
+                doc,
+                || !cancel.is_cancelled(),
+                || {
+                    workspace
+                        .ensure_at_least(export::estimate_workspace(doc).saturating_add(1 << 20))
+                },
+            )?;
+            cancel.check()?;
+            let report = zipzi_project::spine::export::report(
+                doc,
+                source,
+                plan.as_ref().err().map_or(&[], Vec::as_slice),
+            );
+            let mut out = Bytes {
+                data: Vec::new(),
+                limit,
+            };
+            out.json(&report)?;
+            Ok(out.data)
+        });
+        Ok(self.enqueue(
+            client,
+            source,
+            Task::Read {
+                snapshot,
+                run,
+                max_bytes: limit,
+            },
+            leases,
+            None,
+        ))
+    }
+
     pub fn request_export(
         &mut self,
         client: ClientId,

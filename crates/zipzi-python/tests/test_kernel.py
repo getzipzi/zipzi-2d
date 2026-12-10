@@ -305,6 +305,54 @@ class Values(unittest.TestCase):
 class Lifecycle(ObservationCases):
     factory = staticmethod(zipzi.local)
 
+    def test_spine_preflight_reads_published_and_draft_without_writing(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            before = session.info()
+            with session.preflight_export(v.ExportFormat.SPINE) as ready:
+                report = ready.wait(timeout=10)
+                self.assertEqual((report.decision, report.source), ("ready", session.source))
+                self.assertTrue(all(s.status == "passed" for s in report.stages))
+                self.assertEqual(ready.wait(), report)
+            with session.draft("Check untextured ring") as draft:
+                points = tuple(v.Vec2(x=x,y=y) for x,y in (
+                    (0,0),(1,0),(1,1),(0,1),(.25,.25),(.75,.25),(.75,.75),(.25,.75)))
+                faces = tuple(face for i in range(4) for j in [(i+1)%4]
+                              for face in [(i,j,j+4),(i,j+4,i+4)])
+                geometry = v.MeshGeometry(vertex_ids=tuple(range(8)), positions=points, uvs=points, triangles=faces)
+                draft.apply(v.CommandCreateMesh(spec=v.MeshCreateSpec(name="Ring",geometry=geometry)))
+                source = v.QuerySourceDraft(value=draft.source)
+                with session.preflight_export(v.ExportFormat.SPINE, source=source) as job:
+                    blocked = job.wait(timeout=10)
+                self.assertEqual((blocked.source, blocked.decision), (source, "blocked"))
+                issues = {issue.code:issue for issue in blocked.issues}
+                self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].details["boundary_count"],2)
+                self.assertEqual(issues["SPINE_MESH_MULTIPLE_BOUNDARIES"].object_name, "Ring")
+                self.assertIn("SPINE_MISSING_IMAGE", issues)
+                self.assertIn("skipped", [s.status for s in blocked.stages])
+                self.assertEqual(
+                    [i.stage for i in blocked.issues],
+                    ["resources", "mesh_layout"],
+                )
+                draft.cancel()
+            self.assertEqual(session.version.revision,before["version"]["revision"])
+
+    def test_spine_preflight_close_without_wait_skips_blob_read(self):
+        with self.factory() as runtime:
+            session = runtime.sessions.create()
+            job = session.preflight_export(v.ExportFormat.SPINE)
+            try:
+                deadline = time.monotonic() + 10
+                while True:
+                    status = runtime._call(v.OperationJob(job=job.id))
+                    if status["state"] == "succeeded":
+                        break
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.005)
+                job.blob = lambda: self.fail("close() must not download the preflight blob")  # type: ignore[method-assign]
+            finally:
+                job.close()
+
     def test_documented_bone_curve_changes_only_the_candidate_until_published(self):
         from zipzi.docs import recipes
 
@@ -2782,6 +2830,18 @@ class ConnectedLifecycle(Lifecycle,unittest.TestCase):
 
 
 class Recovery(unittest.TestCase):
+    def test_preflight_recovers_typed_report_after_lost_blob_reply(self):
+        with connected('read_blob_binary', ZIPZI_TEST_JOB_COUNT='1') as runtime:
+            session = runtime.sessions.create()
+            source = session.source
+            with session.preflight_export(v.ExportFormat.SPINE, source=source) as job:
+                with self.assertRaises(zipzi.OutcomeUnknown) as lost:
+                    job.wait(timeout=10)
+                report = zipzi.recover_call(lost.exception)
+                self.assertEqual((report.decision, report.source), ('ready', source))
+                self.assertEqual(job.wait(), report)
+            self.assertEqual(session.source, source)
+
     def test_outpaint_recovers_upload_and_publishes_complete_layer(self):
         from zipzi.docs.recipes import outpaint_psd_layer, read_all
 

@@ -1850,3 +1850,296 @@ fn export_uses_readable_deduplicated_texture_names_and_roundtrips_idempotently()
         vec!["images/leg_L.png"]
     );
 }
+
+#[test]
+fn export_splits_vertex_touching_islands_and_skips_unreferenced_slot_members() {
+    use zipzi_core::{
+        skeleton::*,
+        state::{AssetContent, AssetRecord, ResourceKey},
+        Mesh, SpaceParentId, Vec2,
+    };
+
+    let mut edit = document().builder();
+    let asset = "11111111-1111-4111-8111-111111111111".to_owned();
+    edit.create_asset(AssetRecord {
+        id: asset.clone(),
+        name: "atlas.png".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 4,
+            height: 4,
+        },
+    })
+    .unwrap();
+    let p = |x, y| Vec2::new(x, y);
+    let bowtie_id = "22222222-2222-4222-8222-222222222222".to_owned();
+    edit.create_mesh(Mesh {
+        id: bowtie_id.clone(),
+        runtime_id: "bowtie".into(),
+        name: "bowtie".into(),
+        part_id: PART.into(),
+        texture_asset_id: asset.clone().into(),
+        double_sided: true,
+        vertex_ids: vec![0, 1, 2, 3, 4],
+        base_positions: vec![p(0., 0.), p(1., 0.), p(0., 1.), p(-1., 0.), p(0., -1.)],
+        uvs: vec![
+            p(0.5, 0.5),
+            p(1., 0.5),
+            p(0.5, 1.),
+            p(0., 0.5),
+            p(0.5, 0.),
+        ],
+        triangles: vec![[0, 1, 2], [0, 3, 4]],
+        ..Default::default()
+    })
+    .unwrap();
+
+    // Put a 1-island mesh in the slot's skin and an unreferenced 2-island mesh in slot.members.
+    let bone_id = "33333333-3333-4333-8333-333333333333".to_owned();
+    let slot_id = "44444444-4444-4444-8444-444444444444".to_owned();
+    let ph_id = "55555555-5555-4555-8555-555555555555".to_owned();
+    let skin_id = "66666666-6666-4666-8666-666666666666".to_owned();
+    let used_mesh = "77777777-7777-4777-8777-777777777777".to_owned();
+    let unused_mesh = "88888888-8888-4888-8888-888888888888".to_owned();
+    edit.create_bone(
+        PART.into(),
+        Bone {
+            id: bone_id.clone(),
+            name: "root".into(),
+            parent_id: None,
+            length: 0.,
+            inherit: Default::default(),
+            setup: Default::default(),
+        },
+    )
+    .unwrap();
+    edit.create_mesh(Mesh {
+        id: used_mesh.clone(),
+        runtime_id: "used".into(),
+        name: "used".into(),
+        part_id: PART.into(),
+        parent_id: Some(SpaceParentId::Bone(bone_id.clone())),
+        texture_asset_id: asset.clone().into(),
+        double_sided: true,
+        vertex_ids: vec![0, 1, 2],
+        base_positions: vec![p(0., 0.), p(1., 0.), p(0., 1.)],
+        uvs: vec![p(0., 0.), p(1., 0.), p(0., 1.)],
+        triangles: vec![[0, 1, 2]],
+        ..Default::default()
+    })
+    .unwrap();
+    edit.create_mesh(Mesh {
+        id: unused_mesh.clone(),
+        runtime_id: "unused".into(),
+        name: "unused".into(),
+        part_id: PART.into(),
+        parent_id: Some(SpaceParentId::Bone(bone_id.clone())),
+        texture_asset_id: asset.into(),
+        double_sided: true,
+        vertex_ids: vec![0, 1, 2, 3, 4, 5],
+        base_positions: vec![
+            p(0., 0.),
+            p(1., 0.),
+            p(0., 1.),
+            p(2., 0.),
+            p(3., 0.),
+            p(2., 1.),
+        ],
+        uvs: vec![
+            p(0., 0.),
+            p(0.25, 0.),
+            p(0., 0.5),
+            p(0.5, 0.),
+            p(0.75, 0.),
+            p(0.5, 0.5),
+        ],
+        triangles: vec![[0, 1, 2], [3, 4, 5]],
+        ..Default::default()
+    })
+    .unwrap();
+    edit.create_slot(Slot {
+        id: slot_id.clone(),
+        draw_order: 0,
+        legacy_attachment_ties: false,
+        name: "badge".into(),
+        bone_id,
+        setup_placeholder_id: Some(ph_id.clone()),
+        color: [1., 1., 1., 1.],
+        dark_color: None,
+        placeholders: vec![Placeholder {
+            id: ph_id.clone(),
+            name: "badge".into(),
+        }],
+        members: Default::default(),
+    })
+    .unwrap();
+    edit.add_mesh_member(&slot_id, &used_mesh).unwrap();
+    edit.add_mesh_member(&slot_id, &unused_mesh).unwrap();
+    edit.create_skin(Skin {
+        id: skin_id.clone(),
+        name: "default".into(),
+        entries: vec![SkinEntry {
+            slot_id,
+            placeholder_id: ph_id,
+            target_id: used_mesh,
+        }],
+    })
+    .unwrap();
+    edit.set_default_skin(Some(skin_id)).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let package = zipzi_spine::export::build(&doc).unwrap();
+    let data: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+    let slot_names: Vec<_> = data["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert!(slot_names.contains(&"bowtie"));
+    assert!(slot_names.contains(&"bowtie-island-2"));
+    assert!(slot_names.contains(&"badge"));
+    assert!(!slot_names.contains(&"badge-island-2"));
+    for name in ["bowtie", "bowtie-island-2"] {
+        let mesh = &data["skins"][0]["attachments"][name][name];
+        assert_eq!(mesh["hull"], 3);
+        assert_eq!(mesh["triangles"].as_array().unwrap().len(), 3);
+    }
+}
+
+#[test]
+fn preflight_report_orders_stages_and_resolves_event_and_document_metadata() {
+    use zipzi_contract::kernel::{QuerySource, SessionKey, Version};
+    use zipzi_core::{
+        document::{MotionClip, MotionEvent},
+        skeleton::*,
+        Mesh, Vec2,
+    };
+
+    let base_ws = zipzi_spine::export::inspection_workspace(&document());
+    let mut edit = document().builder();
+    let p = |x, y| Vec2::new(x, y);
+    let pts = vec![
+        p(0., 0.),
+        p(1., 0.),
+        p(1., 1.),
+        p(0., 1.),
+        p(0.25, 0.25),
+        p(0.75, 0.25),
+        p(0.75, 0.75),
+        p(0.25, 0.75),
+    ];
+    let faces = (0..4u32)
+        .flat_map(|i| {
+            let j = (i + 1) % 4;
+            [[i, j, j + 4], [i, j + 4, i + 4]]
+        })
+        .collect();
+    edit.create_mesh(Mesh {
+        id: "11111111-1111-4111-8111-111111111111".into(),
+        runtime_id: "ring".into(),
+        name: "ring".into(),
+        part_id: PART.into(),
+        double_sided: false,
+        vertex_ids: (0..8).collect(),
+        base_positions: pts.clone(),
+        uvs: pts,
+        triangles: faces,
+        ..Default::default()
+    })
+    .unwrap();
+    let skin_id = "22222222-2222-4222-8222-222222222222".to_owned();
+    let bone_id = "33333333-3333-4333-8333-333333333333".to_owned();
+    edit.create_bone(
+        PART.into(),
+        Bone {
+            id: bone_id,
+            name: "root".into(),
+            parent_id: None,
+            length: 0.,
+            inherit: Default::default(),
+            setup: Default::default(),
+        },
+    )
+    .unwrap();
+    edit.create_skin(Skin {
+        id: skin_id.clone(),
+        name: "alt".into(),
+        entries: vec![],
+    })
+    .unwrap();
+    edit.set_default_skin(None).unwrap();
+    edit.set_setup_skins(vec![skin_id]).unwrap();
+    let clip_id = "44444444-4444-4444-8444-444444444444".to_owned();
+    let event_id = "55555555-5555-4555-8555-555555555555".to_owned();
+    edit.create_motion(MotionClip {
+        id: clip_id.clone(),
+        name: "idle".into(),
+        duration: 1.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: true,
+        fade_in: None,
+        fade_out: None,
+        track_order: Vec::new(),
+        tracks: Default::default(),
+        events: vec![MotionEvent {
+            id: event_id.clone(),
+            time: 0.25,
+            value: "ping".into(),
+            extensions: Default::default(),
+            skeletal: Some(SkeletalEventPayload {
+                int: 0,
+                float: 0.,
+                string: String::new(),
+                audio: None,
+                volume: None,
+                balance: None,
+                legacy_direct_only: true,
+                legacy_order: None,
+            }),
+        }]
+        .into(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: None,
+    })
+    .unwrap();
+    let doc = edit.freeze().unwrap().state;
+    assert!(zipzi_spine::export::inspection_workspace(&doc) > base_ws);
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    let source = QuerySource::Published(Version {
+        session: SessionKey::new(),
+        generation: 1,
+        revision: 1,
+    });
+    let report = zipzi_spine::export::report(&doc, source, &issues);
+    let stages: Vec<_> = report.issues.iter().map(|i| i.stage.as_str()).collect();
+    let rank = |s: &str| match s {
+        "scene" => 0,
+        "resources" => 1,
+        "mesh_layout" => 2,
+        "slot_skin" => 3,
+        "animation" => 4,
+        _ => 5,
+    };
+    assert!(
+        stages.windows(2).all(|w| rank(w[0]) <= rank(w[1])),
+        "{stages:?}"
+    );
+    let legacy_event = report
+        .issues
+        .iter()
+        .find(|i| i.code == "SPINE_LEGACY_EVENT")
+        .unwrap();
+    assert_eq!(legacy_event.object_kind.as_deref(), Some("motion_event"));
+    assert_eq!(legacy_event.object_name.as_deref(), Some("ping"));
+    assert_eq!(legacy_event.clip_id.as_deref(), Some(clip_id.as_str()));
+    let setup_skins = report
+        .issues
+        .iter()
+        .find(|i| i.code == "SPINE_SETUP_SKINS")
+        .unwrap();
+    assert_eq!(setup_skins.object_kind.as_deref(), Some("document"));
+}

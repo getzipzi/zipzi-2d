@@ -5,9 +5,19 @@ pub(super) fn collect(
     check: &impl Fn() -> Result<(), Status>,
 ) -> Result<Vec<SpineIssue>, Status> {
     let mut issues = Vec::new();
+    let clip_owner = std::cell::Cell::new(None::<&str>);
     let mut add = |id: &str, code, reason: String, suggestion| {
         issues.push(SpineIssue {
             code,
+            stage: match code {
+                "SPINE_MISSING_IMAGE" => "resources",
+                "SPINE_SLOT_BLEND"
+                | "SPINE_DEFAULT_PLACEHOLDER_COLLISION"
+                | "SPINE_SETUP_SKINS" => "slot_skin",
+                _ => "scene",
+            },
+            clip_id: clip_owner.get().map(str::to_owned),
+            details: Default::default(),
             object_id: id.to_owned(),
             message: reason,
             suggestion,
@@ -335,6 +345,7 @@ pub(super) fn collect(
     }
     for id in doc.motion_order() {
         check()?;
+        clip_owner.set(Some(id));
         let clip = doc.motion(id).unwrap();
         for event in &clip.events {
             if event
@@ -362,6 +373,7 @@ pub(super) fn collect(
             );
         }
     }
+    clip_owner.set(None);
     if let Some(p) = doc.pose() {
         use zipzi_core::document::PosePartRef;
         for entry in p.groups.iter().flat_map(|g| &g.entries) {

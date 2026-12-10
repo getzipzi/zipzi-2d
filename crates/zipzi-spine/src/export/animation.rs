@@ -24,10 +24,10 @@ pub(super) fn legacy_samples(segment: &ScalarSegment) -> &[zipzi_core::document:
         &segment.interior
     }
 }
-fn scalar(t: &ScalarTrack) -> Result<Value, Status> {
+fn scalar(t: &ScalarTrack) -> Result<Value, EncodeError> {
     let mut point = t.curve.initial;
     let mut keys = Vec::new();
-    for s in t.curve.segments.iter() {
+    for (i, s) in t.curve.segments.iter().enumerate() {
         let mut key = json!({"time":point.time,"value":point.value});
         if let Some(c) = curve(s) {
             key["curve"] = c;
@@ -37,7 +37,7 @@ fn scalar(t: &ScalarTrack) -> Result<Value, Status> {
             let mut prior = point.time;
             for p in &s.interior {
                 if p.time <= prior || p.time >= s.end.time {
-                    return Err(problem(&t.id, "Legacy curve samples reverse time"));
+                    return Err(problem(&t.id, "Legacy curve samples reverse time").at_segment(i));
                 }
                 keys.push(json!({"time":p.time,"value":p.value}));
                 prior = p.time;
@@ -63,7 +63,7 @@ enum GroupKind {
 }
 
 /// Spine stores one key grid for all components of a constraint or color.
-fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Value, Status> {
+fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Value, EncodeError> {
     let grid = times(
         components
             .iter()
@@ -132,7 +132,8 @@ fn grouped(id: &str, components: &[Component<'_>], kind: GroupKind) -> Result<Va
                             return Err(problem(
                                 &t.id,
                                 "Bezier component spans incompatible key grids",
-                            ));
+                            )
+                            .at_segment(n));
                         }
                         handles.extend([a.time, a.value, b.time, b.value]);
                         bezier = true;
@@ -186,11 +187,11 @@ fn constraint_tracks(
     c: &RigConstraint,
     tracks: &[&ScalarTrack],
     out: &mut Value,
-) -> Result<(), Status> {
+) -> Result<(), EncodeError> {
     use ConstraintChannel::*;
     let kind = constraints::kind(&c.kind);
     let mut emit =
-        |key: &str, channels: &[(ConstraintChannel, &str, f32, bool)]| -> Result<(), Status> {
+        |key: &str, channels: &[(ConstraintChannel, &str, f32, bool)]| -> Result<(), EncodeError> {
             let fields: Vec<_> = channels
                 .iter()
                 .map(|&(ch, name, base, discrete)| Component {
@@ -265,7 +266,7 @@ fn deforms(
     id: &str,
     ch: &SkeletalChannels,
     out: &mut Value,
-) -> Result<(), Status> {
+) -> Result<(), EncodeError> {
     let authored = ch.deforms.get(id).map_or(&[][..], |t| t.keys.as_slice());
     let source_id = map
         .doc
@@ -298,11 +299,14 @@ fn deforms(
     }
     let mesh = map.doc.mesh(id);
     let bound = mesh.map(BoundDeform::bind);
-    let (ids, skinning, order) = if let Some(m) = mesh {
+    let (ids, skinning, orders) = if let Some(m) = mesh {
         (
             &m.vertex_ids,
             m.skinning.as_deref(),
-            map.layouts[id].order.clone(),
+            map.layouts[id]
+                .iter()
+                .map(|l| l.order.clone())
+                .collect::<Vec<_>>(),
         )
     } else {
         let s = map
@@ -312,7 +316,7 @@ fn deforms(
         (
             &s.vertex_ids,
             s.skinning.as_ref(),
-            (0..s.vertices.len()).collect(),
+            vec![(0..s.vertices.len()).collect()],
         )
     };
     let weights_by_id: HashMap<_, _> = skinning
@@ -329,25 +333,30 @@ fn deforms(
             start
         })
         .collect();
-    let export_slots: Vec<Vec<(usize, f64)>> = if skinning.is_some() {
-        order
-            .iter()
-            .flat_map(|&i| {
-                let base = starts[i];
-                geometry::consolidate_vertex_influences(weights_by_id[&ids[i]])
-                    .into_iter()
-                    .map(move |inf| {
-                        inf.sources
+    let island_slots: Vec<Vec<Vec<(usize, f64)>>> = orders
+        .iter()
+        .map(|order| {
+            if skinning.is_some() {
+                order
+                    .iter()
+                    .flat_map(|&i| {
+                        let base = starts[i];
+                        geometry::consolidate_vertex_influences(weights_by_id[&ids[i]])
                             .into_iter()
-                            .map(|(j, w)| (base + j, w))
-                            .collect()
+                            .map(move |inf| {
+                                inf.sources
+                                    .into_iter()
+                                    .map(|(j, w)| (base + j, w))
+                                    .collect()
+                            })
                     })
-            })
-            .collect()
-    } else {
-        order.iter().map(|&i| vec![(i, 1.)]).collect()
-    };
-    let mut keys = Vec::new();
+                    .collect()
+            } else {
+                order.iter().map(|&i| vec![(i, 1.)]).collect()
+            }
+        })
+        .collect();
+    let mut island_keys = vec![Vec::new(); orders.len()];
     for (i, &time) in grid.iter().enumerate() {
         let mut values =
             sample_packed_deform(source, time, size)?.unwrap_or_else(|| vec![0.; size * 2]);
@@ -357,27 +366,7 @@ fn deforms(
                 *v += a;
             }
         }
-        let values: Vec<_> = export_slots
-            .iter()
-            .flat_map(|sources| {
-                if let &[(slot, 1.)] = sources.as_slice() {
-                    [values[slot * 2], values[slot * 2 + 1]]
-                } else {
-                    let mut xy = [0.; 2];
-                    for &(slot, weight) in sources {
-                        xy[0] += f64::from(values[slot * 2]) * weight;
-                        xy[1] += f64::from(values[slot * 2 + 1]) * weight;
-                    }
-                    [xy[0] as f32, xy[1] as f32]
-                }
-            })
-            .collect();
         let mut key = json!({"time":time});
-        if let Some(start) = values.iter().position(|v| *v != 0.) {
-            let end = values.iter().rposition(|v| *v != 0.).unwrap() + 1;
-            key["offset"] = json!(start);
-            key["vertices"] = json!(&values[start..end]);
-        }
         let next = grid.get(i + 1).copied();
         if let Some(end) = next {
             let n = source.partition_point(|k| k.time <= time);
@@ -422,14 +411,37 @@ fn deforms(
                 }
             }
         }
-        keys.push(key);
+        for (export_slots, keys) in island_slots.iter().zip(&mut island_keys) {
+            let values: Vec<_> = export_slots
+                .iter()
+                .flat_map(|sources| {
+                    if let &[(slot, 1.)] = sources.as_slice() {
+                        [values[slot * 2], values[slot * 2 + 1]]
+                    } else {
+                        let mut xy = [0.; 2];
+                        for &(slot, weight) in sources {
+                            xy[0] += f64::from(values[slot * 2]) * weight;
+                            xy[1] += f64::from(values[slot * 2 + 1]) * weight;
+                        }
+                        [xy[0] as f32, xy[1] as f32]
+                    }
+                })
+                .collect();
+            let mut island_key = key.clone();
+            if let Some(start) = values.iter().position(|v| *v != 0.) {
+                let end = values.iter().rposition(|v| *v != 0.).unwrap() + 1;
+                island_key["offset"] = json!(start);
+                island_key["vertices"] = json!(&values[start..end]);
+            }
+            keys.push(island_key);
+        }
     }
     let dest = map
         .destinations
         .get(id)
         .ok_or_else(|| problem(id, "Deform has no mapped skin attachment"))?;
-    for (skin, slot, name) in dest {
-        out["attachments"][skin][slot][name]["deform"] = json!(keys);
+    for (skin, slot, name, island) in dest {
+        out["attachments"][skin][slot][name]["deform"] = json!(island_keys[*island]);
     }
     Ok(())
 }
@@ -476,7 +488,7 @@ fn clip(
     events: &mut Value,
     timing_bone: &str,
     check: &impl Fn() -> Result<(), Status>,
-) -> Result<Value, Status> {
+) -> Result<Value, EncodeError> {
     let mut out = json!({});
     let mut last = 0f32;
     if let Some(motion) = &clip.skeletal {
@@ -559,6 +571,29 @@ fn clip(
             let s = map.doc.slot(&t.slot).unwrap();
             out["slots"][&s.name]["attachment"]=json!(t.keys.iter().map(|k|json!({"time":k.time,"name":k.placeholder_id.as_deref().map(|id|placeholder(s,id))})).collect::<Vec<_>>());
         }
+        for slot in map.doc.slot_order() {
+            let names = &map.slots[slot];
+            if names.len() == 1 {
+                continue;
+            }
+            if let Some(tracks) = out.get("slots").and_then(|s| s.get(&names[0])).cloned() {
+                for name in &names[1..] {
+                    let mut copy = tracks.clone();
+                    if let Some(keys) = copy.get_mut("attachment").and_then(Value::as_array_mut) {
+                        for key in keys {
+                            if key["name"].as_str().is_some_and(|k| {
+                                !map.island_placeholders
+                                    .get(name)
+                                    .is_some_and(|allowed| allowed.contains(k))
+                            }) {
+                                key["name"] = Value::Null;
+                            }
+                        }
+                    }
+                    out["slots"][name] = copy;
+                }
+            }
+        }
         for (id, t) in ch.physics_resets.iter().filter(|(_, t)| !t.keys.is_empty()) {
             out["physics"][&map.doc.skeletal_constraint(id).unwrap().name]["reset"] = json!(t
                 .keys
@@ -581,7 +616,7 @@ fn clip(
                 .enumerate()
                 .filter_map(|(i, id)| {
                     let offset = ranks[id] - i as i64;
-                    (offset != 0).then(|| json!({"slot":map.slots[id],"offset":offset}))
+                    (offset != 0).then(|| json!({"slot":id,"offset":offset}))
                 })
                 .collect();
             orders.push(json!({"time":k.time,"offsets":offsets}));
@@ -673,7 +708,7 @@ pub(super) fn encode(
     data: &mut Value,
     issues: &mut Vec<SpineIssue>,
     check: &impl Fn() -> Result<(), Status>,
-) -> Result<Vec<Value>, Status> {
+) -> Result<Vec<Value>, EncodeError> {
     let mut playback = Vec::new();
     let mut events = json!({});
     let mut timing_bone = format!("timing-{}", map.doc.id());
@@ -698,6 +733,8 @@ pub(super) fn encode(
             Err(status) => {
                 check()?;
                 let mut issue = SpineIssue::encoding(id, status);
+                issue.stage = "animation";
+                issue.clip_id = Some(id.clone());
                 issue.message = format!("Animation '{}' ({id}): {}", c.name, issue.message);
                 issues.push(issue);
             }

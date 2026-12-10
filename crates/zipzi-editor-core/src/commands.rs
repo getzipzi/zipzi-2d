@@ -402,7 +402,7 @@ impl Editor {
             ResetShortcuts | ShowShortcuts => true,
             Close => target,
             Save | SaveAs => target && !self.is_busy(),
-            ExportRuntime | ExportCubism | ExportSpine | ExportPsd => {
+            ExportRuntime | ExportCubism | PreflightSpine | ExportSpine | ExportPsd => {
                 target && !self.is_busy() && !self.exiting()
             }
             ExportAnimation => {
@@ -839,6 +839,7 @@ impl Editor {
             | ImportCubism
             | ExportRuntime
             | ExportAnimation
+            | PreflightSpine
             | ExportSpine
             | ExportCubism
             | ExportPsd

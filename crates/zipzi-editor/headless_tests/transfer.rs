@@ -320,6 +320,133 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
 }
 
 #[gpui_kit::test]
+fn spine_preflight_uses_review_without_requesting_a_destination(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    let before = harness
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
+    open(&harness, CommandId::PreflightSpine, cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("spine-preflight-summary").visible());
+        assert_eq!(
+            harness
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .history_lengths(),
+            before
+        );
+    })
+    .unwrap();
+    assert!(!cx.did_prompt_for_new_path());
+}
+
+#[gpui_kit::test]
+fn spine_preflight_rechecks_after_the_blocking_mesh_is_deleted(cx: &mut TestAppContext) {
+    use zipzi_core::document::{DeletionRequest, DeletionTarget};
+    let (document, assets) = super::document_fixture::sample_document_with_binding(true).unwrap();
+    let mesh = document.skeletal_document().mesh_order()[0].clone();
+    let harness = super::setup_with_document(cx, document, assets);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(harness.window, |_, window, cx| {
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::PreflightSpine, window, cx);
+            let doc = view.editor.document().unwrap();
+            let host = doc.runtime_host();
+            let client = host.client_id();
+            let mut rt = host.write();
+            let version = rt
+                .session_read(client, doc.runtime_session_id())
+                .unwrap()
+                .version();
+            let draft = rt.begin_draft(client, version).unwrap();
+            let (draft, _) = rt
+                .batch(client, draft, |cmd| {
+                    cmd.edit_deletion(
+                        &DeletionRequest {
+                            roots: vec![DeletionTarget::Mesh(mesh)],
+                            ..Default::default()
+                        },
+                        Default::default(),
+                        &Default::default(),
+                    )
+                })
+                .unwrap();
+            rt.publish(client, draft, "Remove mesh").unwrap();
+        });
+    })
+    .unwrap();
+    settle(cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("spine-export-issue-0").visible());
+        window.click("spine-export-issue-0", cx);
+        assert!(window.has_active_dialog(cx));
+        window.click("spine-recheck", cx);
+    })
+    .unwrap();
+    settle(cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("spine-preflight-summary").visible());
+        assert!(window.try_find("spine-recheck").is_none());
+        assert!(window.try_find("spine-export-issue-0").is_none());
+    })
+    .unwrap();
+    assert!(!cx.did_prompt_for_new_path());
+}
+
+#[gpui_kit::test]
+fn stale_spine_export_without_blockers_reexports_from_recheck_button(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(harness.window, |_, window, cx| {
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ExportSpine, window, cx);
+            let doc = view.editor.document().unwrap();
+            let host = doc.runtime_host();
+            let client = host.client_id();
+            let mut rt = host.write();
+            let version = rt
+                .session_read(client, doc.runtime_session_id())
+                .unwrap()
+                .version();
+            let draft = rt.begin_draft(client, version).unwrap();
+            let (draft, _) = rt
+                .batch(client, draft, |cmd| {
+                    cmd.create_part(zipzi_core::Part {
+                        id: "11111111-1111-4111-8111-111111111111".into(),
+                        runtime_id: "PartBody".into(),
+                        name: "body".into(),
+                        ..Default::default()
+                    })
+                })
+                .unwrap();
+            rt.publish(client, draft, "Add part").unwrap();
+        });
+    })
+    .unwrap();
+    settle(cx);
+    assert!(!cx.did_prompt_for_new_path());
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("spine-preflight-summary").visible());
+        assert!(window.find("spine-recheck").visible());
+        window.click("spine-recheck", cx);
+    })
+    .unwrap();
+    settle(cx);
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    settle(cx);
+}
+
+#[gpui_kit::test]
 fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppContext) {
     let (document, assets) = super::document_fixture::sample_document_with_binding(true).unwrap();
     let snapshot = document.transfer_snapshot().unwrap();

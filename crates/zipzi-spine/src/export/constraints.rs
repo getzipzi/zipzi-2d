@@ -14,7 +14,7 @@ pub(super) fn field<T: serde::Serialize>(key: T) -> String {
 pub(super) fn encode(
     doc: &DocumentState,
     data: &mut Value,
-) -> Result<HashMap<String, Properties>, Status> {
+) -> Result<HashMap<String, Properties>, EncodeError> {
     let mut properties = HashMap::new();
     let mut constraints = Vec::new();
     let mut reference = None;
@@ -145,7 +145,7 @@ pub(super) fn encode(
 }
 
 /// Keep editable constraints in the runtime that supports their applied-local semantics.
-pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String, Status> {
+pub(super) fn encode_legacy_42(rig: &Skeleton, mut root: Value) -> Result<String, EncodeError> {
     let check = |id: &str, feature: &str| {
         problem(
             id,

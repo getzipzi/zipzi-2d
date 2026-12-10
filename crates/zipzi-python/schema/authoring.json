@@ -8151,6 +8151,333 @@
         }
       ]
     },
+    "ExportPreflightIssue": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "code",
+          "rust_name": "code",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "stage",
+          "rust_name": "stage",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "severity",
+          "rust_name": "severity",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "object_id",
+          "rust_name": "object_id",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "object_kind",
+          "rust_name": "object_kind",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "object_name",
+          "rust_name": "object_name",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "clip_id",
+          "rust_name": "clip_id",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "related_ids",
+          "rust_name": "related_ids",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "message",
+          "rust_name": "message",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "suggestion",
+          "rust_name": "suggestion",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "details",
+          "rust_name": "details",
+          "shape": {
+            "kind": "string_map",
+            "value": {
+              "kind": "usize"
+            }
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_tasks::ExportPreflightIssue",
+      "transparent": false,
+      "tuple": false
+    },
+    "ExportPreflightReport": {
+      "doc": "Compatibility of an exact frozen source with the editable Spine exporter.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "schema_version",
+          "rust_name": "schema_version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "rules_version",
+          "rust_name": "rules_version",
+          "shape": {
+            "kind": "u32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "format",
+          "rust_name": "format",
+          "shape": {
+            "kind": "ref",
+            "name": "ExportFormat"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "target_version",
+          "rust_name": "target_version",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "source",
+          "rust_name": "source",
+          "shape": {
+            "kind": "ref",
+            "name": "QuerySource"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "content",
+          "rust_name": "content",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "decision",
+          "rust_name": "decision",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "mesh_count",
+          "rust_name": "mesh_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "clip_count",
+          "rust_name": "clip_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "blocker_count",
+          "rust_name": "blocker_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "total_issues",
+          "rust_name": "total_issues",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "returned_count",
+          "rust_name": "returned_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "truncated",
+          "rust_name": "truncated",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "stages",
+          "rust_name": "stages",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ExportPreflightStage"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "issues",
+          "rust_name": "issues",
+          "shape": {
+            "item": {
+              "kind": "ref",
+              "name": "ExportPreflightIssue"
+            },
+            "kind": "sequence"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_tasks::ExportPreflightReport",
+      "transparent": false,
+      "tuple": false
+    },
+    "ExportPreflightStage": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "stage",
+          "rust_name": "stage",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "status",
+          "rust_name": "status",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "",
+          "name": "prerequisite",
+          "rust_name": "prerequisite",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "blocker_count",
+          "rust_name": "blocker_count",
+          "shape": {
+            "kind": "usize"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::kernel_tasks::ExportPreflightStage",
+      "transparent": false,
+      "tuple": false
+    },
     "ExportSettings": {
       "doc": "Cubism output policy. A model unit corresponds to one canvas pixel; PPU\nconverts those lengths into Cubism runtime units only at the file boundary.",
       "fields": [
@@ -16116,6 +16443,34 @@
           "form": "record",
           "name": "render_animation",
           "rust_name": "RenderAnimation"
+        },
+        {
+          "doc": "Diagnose a frozen source without publishing files.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "QuerySource"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "format",
+              "rust_name": "format",
+              "shape": {
+                "kind": "ref",
+                "name": "ExportFormat"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "preflight_export",
+          "rust_name": "PreflightExport"
         },
         {
           "fields": [
@@ -30892,6 +31247,10 @@
     "BoneDependencyReport": {
       "kind": "ref",
       "name": "BoneDependencyReport"
+    },
+    "ExportPreflightReport": {
+      "kind": "ref",
+      "name": "ExportPreflightReport"
     },
     "InfluenceReport": {
       "kind": "ref",

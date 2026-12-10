@@ -2226,3 +2226,74 @@ fn observation_worker_returns_png_and_exact_frozen_source() {
         b"\x89PNG\r\n\x1a\n"
     );
 }
+
+#[test]
+fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
+    use zipzi_contract::kernel_tasks::{ExportFormat, ExportPreflightReport};
+    let (mut rt, client, session) = setup();
+    let draft = draft(&mut rt, client, session);
+    let source = QuerySource::Draft(draft);
+    let read = rt
+        .request_preflight_export(client, source, ExportFormat::Spine)
+        .unwrap();
+    let cancelled = rt
+        .request_preflight_export(client, source, ExportFormat::Spine)
+        .unwrap();
+    let work = rt.take_work(read).unwrap();
+    let cancel_work = rt.take_work(cancelled).unwrap();
+    rt.cancel_job(client, cancelled).unwrap();
+    rt.complete(cancel_work.run()).unwrap();
+    assert_eq!(
+        rt.job(client, cancelled).unwrap().state,
+        JobState::Cancelled
+    );
+    rt.release_job(client, cancelled).unwrap();
+    let (_, ()) = rt
+        .batch(client, draft, |cmd| {
+            cmd.create_mesh(zipzi_core::Mesh {
+                id: id(101),
+                runtime_id: "later".into(),
+                ..Default::default()
+            })
+        })
+        .unwrap();
+    assert_eq!(
+        code(rt.request_preflight_export(client, source, ExportFormat::Spine)),
+        "STALE_SOURCE"
+    );
+    rt.complete(work.run()).unwrap();
+    let result = rt
+        .job(client, read)
+        .unwrap()
+        .result
+        .as_ref()
+        .unwrap()
+        .as_ref()
+        .unwrap();
+    let JobValue::Read(blob) = result else {
+        panic!("expected frozen report")
+    };
+    let report: ExportPreflightReport = serde_json::from_slice(blob.bytes()).unwrap();
+    assert_eq!(report.source, source);
+    assert_eq!(report.decision, "ready");
+    assert!(rt.reservations.is_empty());
+    rt.release_job(client, read).unwrap();
+    let published = QuerySource::Published(version(&rt, client, session));
+    rt.limits.result_bytes = 8;
+    let limited = rt
+        .request_preflight_export(client, published, ExportFormat::Spine)
+        .unwrap();
+    let work = rt.take_work(limited).unwrap();
+    rt.complete(work.run()).unwrap();
+    assert_eq!(
+        rt.job(client, limited)
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap_err()
+            .code,
+        "RESULT_LIMIT"
+    );
+}

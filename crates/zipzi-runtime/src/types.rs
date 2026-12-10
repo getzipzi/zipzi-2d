@@ -20,6 +20,10 @@ pub struct ExportCapture {
 }
 
 impl ExportCapture {
+    pub fn source(&self) -> QuerySource {
+        self.source
+    }
+
     pub fn prepare_spine(&mut self, keep_running: impl Fn() -> bool) -> Result<()> {
         self.snapshot.prepare_spine(&self.budget, keep_running)
     }

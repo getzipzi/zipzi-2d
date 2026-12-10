@@ -299,6 +299,15 @@ mod manual_mesh;
 
 /// Follow the unique boundary loop of a consistently wound triangle mesh.
 pub fn triangle_boundary(triangles: &[[VertexId; 3]]) -> Result<Vec<VertexId>, Status> {
+    let mut loops = triangle_boundary_loops(triangles)?;
+    if loops.len() != 1 {
+        return Err(invalid("mesh has holes or separate regions"));
+    }
+    Ok(loops.pop().unwrap())
+}
+
+/// Return every closed oriented boundary, starting each loop at its smallest vertex ID.
+pub fn triangle_boundary_loops(triangles: &[[VertexId; 3]]) -> Result<Vec<Vec<VertexId>>, Status> {
     let mut incidence = BTreeMap::<Edge, Vec<(VertexId, VertexId)>>::new();
     for t in triangles {
         for i in 0..3 {
@@ -320,24 +329,25 @@ pub fn triangle_boundary(triangles: &[[VertexId; 3]]) -> Result<Vec<VertexId>, S
             return Err(invalid("mesh boundary branches"));
         }
     }
-    let start = *next.keys().min().unwrap();
-    let mut boundary = Vec::new();
-    let mut visited = BTreeSet::new();
-    let mut current = start;
-    loop {
-        if !visited.insert(current) {
-            return Err(invalid("mesh boundary repeats a vertex"));
+    let mut starts: Vec<_> = next.keys().copied().collect();
+    starts.sort_unstable();
+    let mut loops = Vec::new();
+    for start in starts {
+        if !next.contains_key(&start) {
+            continue;
         }
-        boundary.push(current);
-        current = *next
-            .get(&current)
-            .ok_or_else(|| invalid("mesh boundary is open"))?;
-        if current == start {
-            break;
+        let mut current = start;
+        let mut boundary = Vec::new();
+        loop {
+            boundary.push(current);
+            current = next
+                .remove(&current)
+                .ok_or_else(|| invalid("mesh boundary is open or repeats a vertex"))?;
+            if current == start {
+                break;
+            }
         }
+        loops.push(boundary);
     }
-    if boundary.len() != next.len() {
-        return Err(invalid("mesh has holes or separate regions"));
-    }
-    Ok(boundary)
+    Ok(loops)
 }

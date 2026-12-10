@@ -1,6 +1,29 @@
 # Spine 导出兼容性预检
 
-状态：设计提案，待实施。目标是在创作或提交 Draft 时回答三个问题：当前版本能否导出为 Zipzi 支持的 Spine 模型、已知阻塞位于哪个对象、还有哪些检查尚未完成。正常调用无须选择输出目录或写磁盘。
+状态：已实现，2026-12-10。Editor 在「文件 → 导出 → 检查 Spine 兼容性」检查当前工程版本。Python Local 和 Connected 用 `session.preflight_export(v.ExportFormat.SPINE, source=...)` 检查已发布版本或指定 Draft。宿主能力为 `spine_export_preflight_v1`。
+
+## 当前实现
+
+- 两个分开的无洞区域可以一起导出。每个岛对应一个 Spine mesh attachment 和一个可同时显示的 slot，新增 slot 与源 slot 相邻。导出器用原三角形、UV 和顶点索引映射权重及 deform 时间线，也处理换肤、附件切换、slot 颜色、绘制顺序及裁剪结束 slot。所有附件复用源纹理。转换仅发生在内存中的 Spine 输出。[附件布局](../../crates/zipzi-spine/src/export/geometry.rs) · [动画映射](../../crates/zipzi-spine/src/export/animation.rs)
+- 单个连通岛有多个边界环时，报告 `SPINE_MESH_MULTIPLE_BOUNDARIES`，附 mesh ID、名称、从零开始的岛序号和该岛的环数。分支边界和零面积 UV 外轮廓有各自的错误码。[拓扑检查](../../crates/zipzi-spine/src/export/geometry.rs)
+- `job.wait()` 返回 `ExportPreflightReport`。报告携带冻结的 source、content、目标版本、决定、各阶段的覆盖状态和全部阻塞。完整报告通过有预算的 Job blob 传输。检查被取消、请求来源已过期或预算不足时，调用返回作业错误。正式发布继续检查目标路径和写盘条件。[SDK 接口](../../crates/zipzi-python/client/python/zipzi/docs/reference/runtime.md#zipzi-session-preflight_export)
+- 给发布方的 ZIP 验收命令为 `uv run --locked python tools/validation/check_spine_package.py actor.zip`。工具记录 ZIP 的 SHA-256，独立检查官方 runtime 播放、atlas 页解码和 Editor 原图查找。4.3 使用仓库内官方 runtime，4.2 用 `--runtime-42 /path/to/spine-core.mjs` 指定对应的官方模块。设置 `ZIPZI_SPINE_EDITOR` 或传入 `--editor` 可执行授权版 Editor CLI 的实际导入。未运行的桌面检查在报告中显示 `not_run`。[交付包校验](../../tools/validation/check_spine_package.py)
+
+## 验收记录
+
+双岛夹具将两个岛分别绑到左右骨，叠加 deform 与附件开关，并在播放中切换到只有一个岛的皮肤再切回。官方 Spine 4.3 runtime 对照导出前后的 91 个采样帧，检查全部可见顶点的 UV 和世界坐标。常规工程测试还覆盖独立 Mesh 与有 slot 的 Mesh 两种来源。Editor 测试覆盖检查期间删除网格和重新检查。Connected 测试覆盖读取报告时断线并恢复。[导出回归](../../crates/zipzi-project/tests/spine_workflows.rs) · [Editor 回归](../../crates/zipzi-editor/headless_tests/transfer.rs)
+
+星灯堡原版（329 个 Mesh、1 个动作）通过预检。实际导出的 ZIP 经官方 runtime 播放 `normal`，329 张 atlas 页和所有 Editor 引用的原图均成功解码。两个后发版本 `idle-hair-v2`、`idle-hair-v3` 各报告 6 个带多环的连通网格。本机只安装 Spine Trial，未运行授权版 Spine Editor 的 CLI 导入。可用 `cargo test --locked -p zipzi-project --test spine_workflows xingdengbao_preflight -- --ignored` 重跑真实工程验收。
+
+本机 debug Local SDK 单次测量如下。耗时单位为毫秒，RSS 为每约 10 毫秒采样的宿主进程驻留内存最大值（MiB，包含已加载工程），报告大小为 Job blob 的实际字节数。
+
+| 来源 | 预检 / 正式导出耗时 | 预检 / 正式导出 RSS | 报告字节 |
+| --- | --- | --- | --- |
+| 星灯堡原版 | 125 / 1780 | 400 / 429 | 859 |
+| 星灯堡后发 v3（6 个阻塞） | 58 / 51 | 437 / 438 | 3281 |
+| 256 个缺图 Mesh | 22 / 6 | 439 / 445 | 78892 |
+
+下面保留原设计和验收依据。
 
 ## 已有能力与改动位置
 

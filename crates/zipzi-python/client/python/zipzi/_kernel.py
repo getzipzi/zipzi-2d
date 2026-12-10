@@ -676,6 +676,22 @@ class Session:
             lambda id: Job(self.runtime, id, lambda result: v.RenderReceipt.from_wire(result["receipt"])),
         )
 
+    def preflight_export(
+        self, format: v.ExportFormat, *, source: v.QuerySource | None = None,
+    ) -> Job[v.ExportPreflightReport]:
+        """Check a frozen published or Draft source for editable Spine export.
+
+        wait() returns all staged diagnostics, including blockers. No destination or
+        GPU is required. The full report is also available via job.blob().
+        """
+        info = self.runtime._backend.connection_info
+        if info is not None and "spine_export_preflight_v1" not in info.get("capabilities", ()):
+            raise SdkFailure("UNSUPPORTED_OPERATION", "This host does not advertise spine_export_preflight_v1")
+        return self.runtime._call(
+            v.OperationPreflightExport(source=source or self.source, format=format),
+            lambda id: _PreflightJob(self.runtime, id, _identity),
+        )
+
     def export(
         self,
         path: Path,
@@ -1090,7 +1106,7 @@ class Job[T]:
             yield self.cancel
             try:
                 while not self._resolved:
-                    yield self.wait
+                    yield partial(Job.wait, self)
             except SdkFailure:
                 if not self._resolved:
                     raise
@@ -1111,6 +1127,33 @@ class Job[T]:
     ) -> None:
         if not isinstance(error, OutcomeUnknown):
             self.close()
+
+
+class _PreflightJob(Job[v.ExportPreflightReport]):
+    _report: v.ExportPreflightReport | None = None
+
+    def wait(self, timeout: float | None = None) -> v.ExportPreflightReport:
+        if self._report is not None:
+            return self._report
+        return _run_steps(self._read_report(timeout))
+
+    def _read_report(self, timeout: float | None) -> Generator[Callable[[], Any], Any, v.ExportPreflightReport]:
+        wait = super().wait
+        yield partial(wait, timeout)
+        # A recovered status request may still describe running work.
+        while not self._resolved:
+            yield partial(wait, timeout)
+        blob: Blob = yield self.blob
+        try:
+            payload = bytearray()
+            for offset in range(0, blob.length, _BLOB_CHUNK_BYTES):
+                payload.extend((yield partial(blob.read, offset, min(_BLOB_CHUNK_BYTES, blob.length - offset))))
+            report = v.ExportPreflightReport.from_wire(json.loads(payload))
+        finally:
+            if not isinstance(sys.exception(), GeneratorExit):
+                yield blob.close
+        self._report = report
+        return report
 
 
 class Blob:

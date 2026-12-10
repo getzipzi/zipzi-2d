@@ -206,6 +206,7 @@ impl Protocol {
             "motion_track_queries",
             "slot_attachment_keys",
             "project_export",
+            "spine_export_preflight_v1",
         ];
         if cfg!(feature = "gpu-observation") {
             out.push("gpu_observation");
@@ -476,6 +477,9 @@ impl Protocol {
                 &destination,
                 overwrite
             )?),
+            PreflightExport { source, format } => {
+                json!(rt.request_preflight_export(client, source, format)?)
+            }
             Export {
                 source,
                 path,

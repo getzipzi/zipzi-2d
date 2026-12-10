@@ -108,6 +108,54 @@ class ExportFormat(StrEnum):
     CUBISM = 'cubism'
     SPINE = 'spine'
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExportPreflightIssue(Value):
+    """ExportPreflightIssue contract value.
+    """
+    _type = 'ExportPreflightIssue'
+    code: str
+    stage: str
+    severity: str
+    object_id: str
+    object_kind: str | None = None
+    object_name: str | None = None
+    clip_id: str | None = None
+    related_ids: tuple[str, ...]
+    message: str
+    suggestion: str
+    details: Mapping[str, int]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExportPreflightReport(Value):
+    """Compatibility of an exact frozen source with the editable Spine exporter.
+    """
+    _type = 'ExportPreflightReport'
+    schema_version: int
+    rules_version: int
+    format: ExportFormat
+    target_version: str
+    source: common.QuerySource
+    content: str
+    decision: str
+    mesh_count: int
+    clip_count: int
+    blocker_count: int
+    total_issues: int
+    returned_count: int
+    truncated: bool
+    stages: tuple[ExportPreflightStage, ...]
+    issues: tuple[ExportPreflightIssue, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ExportPreflightStage(Value):
+    """ExportPreflightStage contract value.
+    """
+    _type = 'ExportPreflightStage'
+    stage: str
+    status: str
+    prerequisite: str | None = None
+    blocker_count: int
+
 class ImportFormat(StrEnum):
     """Source file format accepted by `Session.import_project`.
     """
@@ -173,6 +221,14 @@ class OperationRenderAnimation(Operation):
     output: sampling.RenderOutput
     destination: str
     overwrite: bool = field(default_factory=lambda: _default(OperationRenderAnimation, 'overwrite'))
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class OperationPreflightExport(Operation):
+    """Diagnose a frozen source without publishing files.
+    """
+    _variant = 'preflight_export'
+    source: common.QuerySource
+    format: ExportFormat
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class OperationExport(Operation):
@@ -717,9 +773,10 @@ __all__ = [
     'CollectionTarget', 'CollectionTargetOrganization', 'CollectionTargetScene', 'CollectionTargetReferences',
     'CollectionTargetPose', 'CollectionTargetPhysics', 'CollectionTargetMotion', 'CollectionTargetMotionGroups',
     'CollectionTargetClips', 'CollectionTargetExpressions', 'CollectionTargetExpressionEntries', 'CollectionTargetResources',
-    'CollectionTargetAttachments', 'ExportFormat', 'ImportFormat', 'Operation',
-    'OperationSample', 'OperationObserve', 'OperationPlanRender', 'OperationPreviewRender',
-    'OperationRenderAnimation', 'OperationExport', 'OperationCreateBlob', 'OperationAppendBlobBinary',
+    'CollectionTargetAttachments', 'ExportFormat', 'ExportPreflightIssue', 'ExportPreflightReport',
+    'ExportPreflightStage', 'ImportFormat', 'Operation', 'OperationSample',
+    'OperationObserve', 'OperationPlanRender', 'OperationPreviewRender', 'OperationRenderAnimation',
+    'OperationPreflightExport', 'OperationExport', 'OperationCreateBlob', 'OperationAppendBlobBinary',
     'OperationSealBlob', 'OperationReadBlobBinary', 'OperationReleaseBlob', 'OperationReplaceImageBlob',
     'OperationReadImageBlob', 'OperationReadJobBlob', 'OperationEditorContext', 'OperationRuntimeCapabilities',
     'OperationRuntimeLimits', 'OperationListSessions', 'OperationCreateSession', 'OperationAttachSession',

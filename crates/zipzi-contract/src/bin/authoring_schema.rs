@@ -12,6 +12,7 @@ fn main() {
             "query_results":zipzi_contract::kernel_wire::QUERY_RESULTS,
             "transform":zipzi_contract::model::Transform::api_shape(),
             "observation_texture_planning":zipzi_contract::observation::ObservationTexturePlanning::api_shape(),
+            "ExportPreflightReport":zipzi_contract::kernel_tasks::ExportPreflightReport::api_shape(),
             "RenderPlan":zipzi_contract::render_export::RenderPlan::api_shape(),
             "RenderProgress":zipzi_contract::render_export::RenderProgress::api_shape(),
             "RenderReceipt":zipzi_contract::render_export::RenderReceipt::api_shape(),

@@ -421,6 +421,7 @@ impl EditorView {
                     item(CommandId::ExportAnimation),
                     item(CommandId::ExportRuntime),
                     item(CommandId::ExportCubism),
+                    item(CommandId::PreflightSpine),
                     item(CommandId::ExportSpine),
                     item(CommandId::ExportPsd),
                 ])),

@@ -558,6 +558,22 @@ Encode and publish an MP4 to an absolute host path with render_movie_v1 and a su
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.RenderOutputMovie](values-sampling.md#zipzi-values-renderoutputmovie), [zipzi.values.RenderReceipt](values-sampling.md#zipzi-values-renderreceipt), [zipzi.values.RenderScene](values-sampling.md#zipzi-values-renderscene), [zipzi.values.RenderSettings](values-sampling.md#zipzi-values-rendersettings)
 
+<a id="zipzi-session-preflight_export"></a>
+
+### zipzi.Session.preflight_export
+
+```python
+def preflight_export(self, format: v.ExportFormat, *, source: v.QuerySource | None=None) -> Job[v.ExportPreflightReport]:
+    ...
+```
+
+Check a frozen published or Draft source for editable Spine export.
+
+wait() returns all staged diagnostics, including blockers. No destination or
+GPU is required. The full report is also available via job.blob().
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ExportFormat](values-operations.md#zipzi-values-exportformat), [zipzi.values.ExportPreflightReport](values-operations.md#zipzi-values-exportpreflightreport), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
+
 <a id="zipzi-session-export"></a>
 
 ### zipzi.Session.export

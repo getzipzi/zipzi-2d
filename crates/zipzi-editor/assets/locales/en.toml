@@ -88,6 +88,7 @@ import_spine = "Spine (.json, .skel)…"
 import_psd = "PSD…"
 import_cubism = "Cubism Project…"
 export_runtime = "Live2D Runtime Model…"
+preflight_spine = "Check Spine compatibility…"
 export_spine = "Spine…"
 export_cubism = "Cubism Project…"
 export_psd = "Layered PSD…"
@@ -1160,6 +1161,10 @@ spine_alpha_hint = "Use the Spine-Unity defaults for unmarked pages, or match th
 
 [transfer]
 review_export = "Review the export diagnostics."
+spine_summary = "Spine %{version} · r%{revision} · %{meshes} meshes · %{clips} clips · %{count} blockers"
+spine_stale = "The document changed after capture. Check the current version again."
+spine_skipped = "Skipped stages · %{stages}"
+spine_filter = "Filter by object, clip, stage or code"
 spine_issues = "Spine export needs changes"
 psd_hint = "Exports the default parameter pose as one raster layer per ArtMesh. Rigging and animation are omitted; unsupported effects are reported after export."
 settings = "Export Settings"

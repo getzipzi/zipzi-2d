@@ -84,6 +84,7 @@ export = "エクスポート"
 import_model3 = "Live2Dモデル…"
 import_cubism = "Cubismプロジェクト…"
 export_runtime = "Live2Dランタイムモデル…"
+preflight_spine = "Spine 互換性を確認…"
 export_spine = "Spine…"
 export_cubism = "Cubismプロジェクト…"
 export_psd = "レイヤー付きPSD…"
@@ -1545,6 +1546,10 @@ spine_alpha_hint = "指定のないページには Spine-Unity の既定値、�
 
 [transfer]
 review_export = "書き出しの診断を確認してください。"
+spine_summary = "Spine %{version} · r%{revision} · メッシュ %{meshes} 個 · クリップ %{clips} 個 · 問題 %{count} 件"
+spine_stale = "確認中にドキュメントが変更されました。現在のバージョンで再確認してください。"
+spine_skipped = "未確認の段階 · %{stages}"
+spine_filter = "オブジェクト、クリップ、段階、コードで絞り込み"
 spine_issues = "Spine 書き出しに必要な修正"
 psd_hint = "デフォルトのパラメータ姿勢で、ArtMeshごとにラスターレイヤーを出力します。リグとアニメーションは含まれません。未対応の効果は出力後に通知されます。"
 settings = "エクスポート設定"

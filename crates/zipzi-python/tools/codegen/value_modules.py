@@ -86,6 +86,7 @@ SPECIAL = {
 
 FAMILIES = (
     ("Command", "commands"),
+    ("ExportPreflight", "operations"),
     ("Operation", "operations"),
     ("Query", "operations"),
     ("Parameter", "parameters"),

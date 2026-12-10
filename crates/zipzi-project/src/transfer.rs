@@ -40,6 +40,8 @@ fn spine_plan_bytes(plan: &SpinePlan) -> usize {
             |n, issue| {
                 n.saturating_add(issue.object_id.capacity())
                     .saturating_add(issue.message.capacity())
+                    .saturating_add(issue.clip_id.as_ref().map_or(0, String::capacity))
+                    .saturating_add(issue.details.expansion_bytes())
             },
         ),
     }
@@ -171,10 +173,15 @@ impl TransferSnapshot {
         let lease = if let Some(plan) = self.spine.get() {
             budget.reserve_transfer(spine_plan_bytes(plan))?
         } else {
-            let workspace =
-                zipzi_spine::export::estimate_workspace(&self.document).saturating_add(1 << 20);
-            let lease = budget.reserve_transfer(workspace)?;
-            let plan = zipzi_spine::export::plan_with_control(&self.document, keep_running)?;
+            let lease = budget
+                .reserve_transfer(zipzi_spine::export::inspection_workspace(&self.document))?;
+            let plan =
+                zipzi_spine::export::plan_with_admission(&self.document, keep_running, || {
+                    lease.ensure_at_least(
+                        zipzi_spine::export::estimate_workspace(&self.document)
+                            .saturating_add(1 << 20),
+                    )
+                })?;
             let retained = spine_plan_bytes(&plan);
             lease.ensure_at_least(retained)?;
             lease.shrink_to(retained);

@@ -101,4 +101,23 @@ function compareNativeFrames() {
 }
 
 if (mode === "--native-frames") compareNativeFrames();
-else compareSpineSources();
+else if (mode === "--islands") {
+    const actors = [load(source), load(exported)];
+    for (const actor of actors) actor.state.setAnimation(0, "move", true);
+    for (let frame = 0; frame <= 90; frame++) {
+        const poses = actors.map(({ state, skeleton }) => {
+            if (frame === 0 || frame === 12 || frame === 60) {
+                skeleton.setSkin(frame === 12 ? "alternate" : "pair");
+                if (frame === 0) skeleton.setupPoseSlots();
+            }
+            const dt = frame ? 1 / 60 : 0;
+            skeleton.update(dt);
+            state.update(dt);
+            state.apply(skeleton);
+            skeleton.updateWorldTransform(api.Physics.update);
+            return sample({skeleton}).slots.flatMap(slot => slot.vertices)
+                .sort((a,b) => a[0]-b[0] || a[1]-b[1]);
+        });
+        compare(poses[0], poses[1], "split vertices frame " + frame);
+    }
+} else compareSpineSources();

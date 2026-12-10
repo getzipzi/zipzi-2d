@@ -5,14 +5,10 @@ use zipzi_core::{Mesh, Vec2, VertexId};
 pub(super) struct Layout {
     pub order: Vec<usize>,
     hull: usize,
+    faces: Vec<usize>,
 }
 impl Layout {
-    pub fn new(mesh: &Mesh) -> Result<Self, Status> {
-        let mut boundary = match &mesh.meshing {
-            Some(m) => m.boundary.clone(),
-            None => zipzi_core::geometry::triangle_boundary(&mesh.triangles)
-                .map_err(|e| problem(&mesh.id, &e.message))?,
-        };
+    pub fn islands(mesh: &Mesh) -> Result<Vec<Self>, SpineIssue> {
         let indices: HashMap<_, _> = mesh
             .vertex_ids
             .iter()
@@ -20,6 +16,101 @@ impl Layout {
             .enumerate()
             .map(|(i, id)| (id, i))
             .collect();
+        let topology_issue = |code, message: String| SpineIssue {
+            code,
+            stage: "mesh_layout",
+            clip_id: None,
+            details: Default::default(),
+            object_id: mesh.id.clone(),
+            message,
+            suggestion: "Inspect the indicated mesh boundary before exporting to Spine.",
+        };
+        let faces = || (0..mesh.triangles.len()).collect::<Vec<_>>();
+        if let Some(boundary) = mesh.meshing.as_ref().map(|m| m.boundary.clone()) {
+            return Ok(vec![Self::component(
+                mesh,
+                &indices,
+                boundary,
+                faces(),
+                (0..mesh.vertex_ids.len()).collect(),
+            )?]);
+        }
+        // Partition the original triangles by shared edges so vertex-touching islands split cleanly.
+        let mut incident = HashMap::<(VertexId, VertexId), Vec<usize>>::new();
+        for (face, triangle) in mesh.triangles.iter().enumerate() {
+            for i in 0..3 {
+                let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
+                incident.entry((a.min(b), a.max(b))).or_default().push(face);
+            }
+        }
+        let mut visited = vec![false; mesh.triangles.len()];
+        let mut layouts = Vec::new();
+        for start in 0..visited.len() {
+            if visited[start] {
+                continue;
+            }
+            let mut pending = vec![start];
+            visited[start] = true;
+            let mut faces = Vec::new();
+            let mut vertices = Vec::new();
+            while let Some(face) = pending.pop() {
+                faces.push(face);
+                let triangle = mesh.triangles[face];
+                for i in 0..3 {
+                    let (a, b) = (triangle[i], triangle[(i + 1) % 3]);
+                    vertices.push(indices[&a]);
+                    if let Some(neighbors) = incident.get_mut(&(a.min(b), a.max(b))) {
+                        for neighbor in neighbors.drain(..) {
+                            if !std::mem::replace(&mut visited[neighbor], true) {
+                                pending.push(neighbor);
+                            }
+                        }
+                    }
+                }
+            }
+            faces.sort_unstable();
+            vertices.sort_unstable();
+            vertices.dedup();
+            let triangles: Vec<_> = faces.iter().map(|&i| mesh.triangles[i]).collect();
+            let mut boundaries = zipzi_core::geometry::triangle_boundary_loops(&triangles)
+                .map_err(|e| topology_issue("SPINE_MESH_INVALID_BOUNDARY", e.message))?;
+            if boundaries.len() != 1 {
+                let mut issue = topology_issue(
+                    "SPINE_MESH_MULTIPLE_BOUNDARIES",
+                    format!(
+                        "Connected island {} has {} boundary loops",
+                        layouts.len() + 1,
+                        boundaries.len()
+                    ),
+                );
+                issue
+                    .details
+                    .insert("boundary_count".into(), boundaries.len());
+                issue.details.insert("island_index".into(), layouts.len());
+                return Err(issue);
+            }
+            if layouts.is_empty() && faces.len() == mesh.triangles.len() {
+                vertices = (0..mesh.vertex_ids.len()).collect();
+            }
+            let boundary = boundaries.pop().unwrap();
+            layouts.push(Self::component(mesh, &indices, boundary, faces, vertices)?);
+        }
+        if layouts.is_empty() {
+            return Err(topology_issue(
+                "SPINE_MESH_INVALID_BOUNDARY",
+                "Mesh has no triangles".into(),
+            ));
+        }
+        Ok(layouts)
+    }
+
+    fn component(
+        mesh: &Mesh,
+        indices: &HashMap<VertexId, usize>,
+        mut boundary: Vec<VertexId>,
+        faces: Vec<usize>,
+        vertices: Vec<usize>,
+    ) -> Result<Self, SpineIssue> {
         // Clockwise in model space, clockwise in the original image (V up).
         let area: f64 = boundary
             .iter()
@@ -30,7 +121,15 @@ impl Layout {
             })
             .sum();
         if area == 0. {
-            return Err(problem(&mesh.id, "Degenerate UV hull"));
+            return Err(SpineIssue {
+                code: "SPINE_MESH_DEGENERATE_HULL",
+                stage: "mesh_layout",
+                clip_id: None,
+                details: Default::default(),
+                object_id: mesh.id.clone(),
+                message: "Degenerate UV hull".into(),
+                suggestion: "Inspect the UV coordinates of the mesh boundary.",
+            });
         }
         if area > 0. {
             boundary[1..].reverse();
@@ -39,22 +138,21 @@ impl Layout {
         let mut order: Vec<_> = boundary.iter().map(|v| indices[v]).collect();
         let outer: HashSet<_> = boundary.into_iter().collect();
         order.extend(
-            mesh.vertex_ids
-                .iter()
-                .enumerate()
-                .filter(|(_, v)| !outer.contains(v))
-                .map(|(i, _)| i),
+            vertices
+                .into_iter()
+                .filter(|&i| !outer.contains(&mesh.vertex_ids[i])),
         );
-        Ok(Self { order, hull })
+        Ok(Self { order, hull, faces })
     }
 
     pub fn attachment(
         &self,
         mesh: &Mesh,
+        weights: Option<&VertexWeights>,
         path: &str,
         image_size: [u32; 2],
         bones: &HashMap<String, usize>,
-    ) -> Result<Value, Status> {
+    ) -> Result<Value, EncodeError> {
         let indices: HashMap<_, _> = self
             .order
             .iter()
@@ -66,16 +164,16 @@ impl Layout {
             .iter()
             .flat_map(|&i| [mesh.uvs[i].x, 1. - mesh.uvs[i].y])
             .collect();
-        let triangles: Vec<_> = mesh
-            .triangles
+        let triangles: Vec<_> = self
+            .faces
             .iter()
-            .flatten()
+            .flat_map(|&face| &mesh.triangles[face])
             .map(|v| indices[v])
             .collect();
         let vertices = vertices(
             &mesh.vertex_ids,
             &mesh.base_positions,
-            mesh.skinning.as_deref(),
+            weights,
             &self.order,
             bones,
         );
@@ -179,20 +277,25 @@ pub(super) fn consolidate_vertex_influences(
         .collect()
 }
 
+pub(super) type VertexWeights<'a> = HashMap<VertexId, &'a [MeshSkinInfluence]>;
+
+pub(super) fn vertex_weights(skinning: &MeshSkinning) -> VertexWeights<'_> {
+    skinning
+        .vertices
+        .iter()
+        .map(|v| (v.vertex_id, v.influences.as_slice()))
+        .collect()
+}
+
 pub(super) fn vertices(
     ids: &[VertexId],
     positions: &[Vec2],
-    weights: Option<&MeshSkinning>,
+    weights: Option<&VertexWeights>,
     order: &[usize],
     bones: &HashMap<String, usize>,
 ) -> Vec<Value> {
     let mut out = Vec::new();
     if let Some(weights) = weights {
-        let weights: HashMap<_, _> = weights
-            .vertices
-            .iter()
-            .map(|v| (v.vertex_id, &v.influences))
-            .collect();
         for &i in order {
             let inf = consolidate_vertex_influences(weights[&ids[i]]);
             out.push(json!(inf.len()));
@@ -246,7 +349,7 @@ pub(super) fn control(
     v["vertices"] = json!(vertices(
         &shape.vertex_ids,
         &shape.vertices,
-        shape.skinning.as_ref(),
+        shape.skinning.as_ref().map(vertex_weights).as_ref(),
         &(0..shape.vertices.len()).collect::<Vec<_>>(),
         bones
     ));

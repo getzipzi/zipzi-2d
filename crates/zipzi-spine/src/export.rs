@@ -3,9 +3,11 @@ mod animation;
 mod constraints;
 mod geometry;
 mod inspect;
+mod preflight;
+pub use preflight::report;
 mod workspace;
 
-pub use workspace::{estimate_workspace, preflight_workspace};
+pub use workspace::{estimate_workspace, inspection_workspace, preflight_workspace};
 
 use geometry::Layout;
 use icu_normalizer::ComposingNormalizer;
@@ -20,6 +22,9 @@ use zipzi_core::{
 #[derive(Clone, Debug)]
 pub struct SpineIssue {
     pub code: &'static str,
+    pub stage: &'static str,
+    pub clip_id: Option<String>,
+    pub details: BTreeMap<String, usize>,
     pub object_id: String,
     pub message: String,
     pub suggestion: &'static str,
@@ -189,10 +194,36 @@ fn texture_page_path(
     }
 }
 
-fn problem(id: &str, message: &str) -> Status {
-    Status::error("SPINE_NOT_REPRESENTABLE", format!("{id}: {message}"))
+struct EncodeError {
+    object_id: Option<String>,
+    message: String,
+    segment_index: Option<usize>,
 }
-fn color(values: [f32; 4], id: &str) -> Result<String, Status> {
+
+impl EncodeError {
+    fn at_segment(mut self, index: usize) -> Self {
+        self.segment_index = Some(index);
+        self
+    }
+}
+
+impl From<Status> for EncodeError {
+    fn from(status: Status) -> Self {
+        Self {
+            object_id: None,
+            message: status.message,
+            segment_index: None,
+        }
+    }
+}
+fn problem(id: &str, message: &str) -> EncodeError {
+    EncodeError {
+        object_id: Some(id.into()),
+        message: message.into(),
+        segment_index: None,
+    }
+}
+fn color(values: [f32; 4], id: &str) -> Result<String, EncodeError> {
     let mut hex = String::new();
     for v in values {
         if !(0.0..=1.0).contains(&v) {
@@ -202,7 +233,7 @@ fn color(values: [f32; 4], id: &str) -> Result<String, Status> {
     }
     Ok(hex)
 }
-fn color_rgb(values: [f32; 3], id: &str) -> Result<String, Status> {
+fn color_rgb(values: [f32; 3], id: &str) -> Result<String, EncodeError> {
     let mut hex = String::new();
     for v in values {
         if !(0.0..=1.0).contains(&v) {
@@ -227,11 +258,12 @@ fn placeholder<'a>(slot: &'a Slot, id: &str) -> &'a str {
 
 struct Mapping<'a> {
     doc: &'a DocumentState,
-    slots: HashMap<String, String>,
+    slots: HashMap<String, Vec<String>>,
     setup: Vec<String>,
-    layouts: HashMap<String, Layout>,
+    island_placeholders: HashMap<String, HashSet<String>>,
+    layouts: HashMap<String, Vec<Layout>>,
     /// Every skin/slot/key that can instantiate each attachment.
-    destinations: HashMap<String, Vec<(String, String, String)>>,
+    destinations: HashMap<String, Vec<(String, String, String, usize)>>,
     frame: DrawableFrame,
 }
 
@@ -268,8 +300,8 @@ impl Mapping<'_> {
                         .into_iter()
                         .map(|p| p.0),
                 ),
-                Mesh(i) => order.push(frame.drawables[i].id.clone()),
-                Slot(i) => order.push(self.doc.slot_order()[i].clone()),
+                Mesh(i) => order.extend(self.slots[&frame.drawables[i].id].iter().cloned()),
+                Slot(i) => order.extend(self.slots[&self.doc.slot_order()[i]].iter().cloned()),
             }
         }
         Ok(order)
@@ -290,6 +322,14 @@ pub fn plan_with_control(
     doc: &DocumentState,
     keep_running: impl Fn() -> bool,
 ) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
+    plan_with_admission(doc, keep_running, || Ok(()))
+}
+
+pub fn plan_with_admission(
+    doc: &DocumentState,
+    keep_running: impl Fn() -> bool,
+    admit_encoding: impl FnOnce() -> Result<(), Status>,
+) -> Result<Result<SpineExport, Vec<SpineIssue>>, Status> {
     let check = || {
         if keep_running() {
             Ok(())
@@ -302,11 +342,11 @@ pub fn plan_with_control(
     let mut layouts = HashMap::new();
     for id in doc.mesh_order() {
         check()?;
-        match Layout::new(doc.mesh(id).unwrap()) {
+        match Layout::islands(doc.mesh(id).unwrap()) {
             Ok(layout) => {
                 layouts.insert(id.clone(), layout);
             }
-            Err(err) => issues.push(SpineIssue::encoding(id, err)),
+            Err(issue) => issues.push(issue),
         }
     }
     check()?;
@@ -315,41 +355,102 @@ pub fn plan_with_control(
     if layouts.len() != doc.mesh_order().len()
         || issues.iter().any(|i| i.code == "SPINE_MISSING_IMAGE")
     {
-        return Ok(Err(issues));
+        return Ok(Err(sorted_issues(issues)));
     }
-    let result = encode(doc, layouts, &mut issues, &check);
+    admit_encoding()?;
+    check()?;
+    let mut stage = "slot_skin";
+    let result = encode(doc, layouts, &mut issues, &check, &mut stage);
     check()?;
     Ok(match result {
         Ok(package) if issues.is_empty() => Ok(package),
-        Ok(_) => Err(issues),
+        Ok(_) => Err(sorted_issues(issues)),
         Err(e) => {
-            issues.push(SpineIssue::encoding(doc.id(), e));
-            Err(issues)
+            let mut issue = SpineIssue::encoding(doc.id(), e);
+            issue.stage = stage;
+            issues.push(issue);
+            Err(sorted_issues(issues))
         }
     })
 }
 
+fn stage_rank(stage: &str) -> u8 {
+    match stage {
+        "scene" => 0,
+        "resources" => 1,
+        "mesh_layout" => 2,
+        "slot_skin" => 3,
+        "animation" => 4,
+        "encoding" => 5,
+        _ => 6,
+    }
+}
+
+fn sorted_issues(mut issues: Vec<SpineIssue>) -> Vec<SpineIssue> {
+    issues.sort_by(|a, b| {
+        (
+            stage_rank(a.stage),
+            a.stage,
+            &a.object_id,
+            a.code,
+            &a.clip_id,
+            &a.message,
+        )
+            .cmp(&(
+                stage_rank(b.stage),
+                b.stage,
+                &b.object_id,
+                b.code,
+                &b.clip_id,
+                &b.message,
+            ))
+    });
+    issues.dedup_by(|a, b| {
+        a.stage == b.stage
+            && a.code == b.code
+            && a.object_id == b.object_id
+            && a.clip_id == b.clip_id
+            && a.message == b.message
+    });
+    issues
+}
+
 impl SpineIssue {
-    fn encoding(fallback: &str, status: Status) -> Self {
-        let (id, detail) = status
-            .message
-            .split_once(": ")
-            .unwrap_or((fallback, &status.message));
+    fn encoding(fallback: &str, error: EncodeError) -> Self {
         Self {
             code: "SPINE_ENCODING",
-            object_id: id.into(),
-            message: detail.into(),
+            stage: "encoding",
+            clip_id: None,
+            details: error
+                .segment_index
+                .map(|i| ("segment_index".into(), i))
+                .into_iter()
+                .collect(),
+            object_id: error.object_id.unwrap_or_else(|| fallback.into()),
+            message: error.message,
             suggestion: "Adjust the indicated geometry or timeline and export again.",
         }
     }
 }
 
+fn spine_version(doc: &DocumentState) -> (&'static str, &'static str) {
+    if doc
+        .rig()
+        .is_some_and(|r| r.constraints.iter().any(|c| c.legacy_spine_42))
+    {
+        ("4.2.43", "spine-4.2")
+    } else {
+        ("4.3.26", "spine-4.3")
+    }
+}
+
 fn encode(
     doc: &DocumentState,
-    layouts: HashMap<String, Layout>,
+    layouts: HashMap<String, Vec<Layout>>,
     issues: &mut Vec<SpineIssue>,
     check: &impl Fn() -> Result<(), Status>,
-) -> Result<SpineExport, Status> {
+    stage: &mut &'static str,
+) -> Result<SpineExport, EncodeError> {
     let empty = Skeleton::default();
     let rig = doc.rig().unwrap_or(&empty);
     let roots: Vec<_> = rig.bones.iter().filter(|b| b.parent_id.is_none()).collect();
@@ -407,13 +508,53 @@ fn encode(
         &mut frame,
     );
     if !status.is_ok() {
-        return Err(status);
+        return Err(status.into());
+    }
+    // Reserve every original slot name first so generated island slots cannot shadow it.
+    let mut skin_slot_pieces = HashMap::<&str, usize>::new();
+    for entry in rig.skins.iter().flat_map(|skin| &skin.entries) {
+        let count = layouts.get(&entry.target_id).map_or(1, Vec::len);
+        let max = skin_slot_pieces.entry(&entry.slot_id).or_insert(1);
+        *max = count.max(*max);
+    }
+    let mut groups = Vec::new();
+    for s in &rig.slots {
+        let count = skin_slot_pieces.get(s.id.as_str()).copied().unwrap_or(1);
+        groups.push((&s.id, s.name.clone(), count));
+    }
+    for id in doc
+        .mesh_order()
+        .iter()
+        .filter(|id| doc.slot_member(id).is_none())
+    {
+        let mesh = doc.mesh(id).unwrap();
+        let name = if mesh.name.is_empty() {
+            format!("mesh-{id}")
+        } else {
+            mesh.name.clone()
+        };
+        groups.push((id, name, layouts[id].len()));
+    }
+    let mut used: HashSet<_> = groups.iter().map(|(_, name, _)| name.clone()).collect();
+    let mut slots = HashMap::new();
+    for (id, name, count) in groups {
+        let mut names = vec![name.clone()];
+        let mut ordinal = 2;
+        while names.len() < count {
+            let candidate = format!("{name}-island-{ordinal}");
+            ordinal += 1;
+            if used.insert(candidate.clone()) {
+                names.push(candidate);
+            }
+        }
+        slots.insert(id.clone(), names);
     }
     let mut map = Mapping {
         doc,
         frame,
-        slots: HashMap::new(),
+        slots,
         setup: Vec::new(),
+        island_placeholders: HashMap::new(),
         destinations: HashMap::new(),
         layouts,
     };
@@ -444,17 +585,21 @@ fn encode(
             .next()
             .unwrap_or("normal");
         let mut v = json!({"name":s.name,"bone":doc.bone(&s.bone_id).unwrap().name,"color":color(s.color,&s.id)?,"blend":mode});
-        if let Some(dark) = s
-            .dark_color
-            .or_else(|| dark_animated_slots.contains(s.id.as_str()).then_some([0.; 3]))
-        {
+        if let Some(dark) = s.dark_color.or_else(|| {
+            dark_animated_slots
+                .contains(s.id.as_str())
+                .then_some([0.; 3])
+        }) {
             v["dark"] = json!(color_rgb(dark, &s.id)?);
         }
         if let Some(id) = &s.setup_placeholder_id {
             v["attachment"] = json!(placeholder(s, id));
         }
-        map.slots.insert(s.id.clone(), s.name.clone());
-        slot_defs.insert(s.id.clone(), v);
+        for name in &map.slots[&s.id] {
+            let mut def = v.clone();
+            def["name"] = json!(name);
+            slot_defs.insert(name.clone(), def);
+        }
     }
     let mut wrap_modes: HashMap<&str, (bool, bool)> = HashMap::new();
     for id in doc.mesh_order() {
@@ -494,17 +639,16 @@ fn encode(
                 path
             })
             .clone();
-        let layout = &map.layouts[id];
+        let layouts = &map.layouts[id];
         let AssetContent::Image { width, height, .. } = asset.content else {
             return Err(problem(asset_id, "Missing image"));
         };
-        let v = layout.attachment(m, &path, [width, height], &indices)?;
+        let weights = m.skinning.as_deref().map(geometry::vertex_weights);
+        let pieces = layouts
+            .iter()
+            .map(|layout| layout.attachment(m, weights.as_ref(), &path, [width, height], &indices))
+            .collect::<Result<Vec<_>, _>>()?;
         if doc.slot_member(id).is_none() {
-            let name = if m.name.is_empty() {
-                format!("mesh-{id}")
-            } else {
-                m.name.clone()
-            };
             let owner = doc
                 .hierarchy_order()
                 .mesh_bone_owners
@@ -514,19 +658,33 @@ fn encode(
                 .bone(m.parent())
                 .or_else(|| owner.and_then(|id| doc.bone(id)))
                 .map_or(root.as_str(), |b| b.name.as_str());
-            slot_defs.insert(
-                id.clone(),
-                json!({"name":name,"bone":bone,"attachment":name,"blend":blend(m)}),
-            );
-            map.slots.insert(id.clone(), name.clone());
-            skins
-                .entry("default".to_owned())
-                .or_insert_with(|| json!({"name":"default","attachments":{}}))["attachments"]
-                [&name][&name] = v.clone();
-            map.destinations
-                .insert(id.clone(), vec![("default".into(), name.clone(), name)]);
+            for (island, (name, attachment)) in map.slots[id].iter().zip(&pieces).enumerate() {
+                slot_defs.insert(
+                    name.clone(),
+                    json!({"name":name,"bone":bone,"attachment":name,"blend":blend(m)}),
+                );
+                skins
+                    .entry("default".to_owned())
+                    .or_insert_with(|| json!({"name":"default","attachments":{}}))["attachments"]
+                    [name][name] = attachment.clone();
+                map.destinations.entry(id.clone()).or_default().push((
+                    "default".into(),
+                    name.clone(),
+                    name.clone(),
+                    island,
+                ));
+            }
         }
-        attachments.insert(id.clone(), v);
+        attachments.insert(id.clone(), pieces);
+    }
+    // Spine falls back to the default skin when an attachment is absent. An
+    // explicit skin override with fewer islands must also override the extra slots.
+    let mut placeholder_pieces = HashMap::new();
+    for entry in rig.skins.iter().flat_map(|skin| &skin.entries) {
+        let count = map.layouts.get(&entry.target_id).map_or(1, Vec::len);
+        let key = (&entry.slot_id, &entry.placeholder_id);
+        let max = placeholder_pieces.entry(key).or_insert(1);
+        *max = count.max(*max);
     }
     for skin in &rig.skins {
         check()?;
@@ -558,16 +716,55 @@ fn encode(
             let s = doc.slot(&e.slot_id).unwrap();
             let key = placeholder(s, &e.placeholder_id);
             let (_, member) = doc.slot_member(&e.target_id).unwrap();
-            let mut a = match member {
-                SlotMember::Mesh { mesh_id, .. } => attachments[mesh_id].clone(),
-                SlotMember::Control { shape, .. } => geometry::control(shape, &indices, doc),
-            };
-            a["name"] = json!(member.name());
-            v["attachments"][&s.name][key] = a;
-            map.destinations
-                .entry(e.target_id.clone())
-                .or_default()
-                .push((name.into(), s.name.clone(), key.into()));
+            let count = placeholder_pieces[&(&e.slot_id, &e.placeholder_id)];
+            for (island, slot) in map.slots[&s.id][..count].iter().enumerate() {
+                let attachment = match member {
+                    SlotMember::Mesh { mesh_id, .. } => attachments[mesh_id].get(island).cloned(),
+                    SlotMember::Control { shape, .. } if island == 0 => {
+                        let mut value = geometry::control(shape, &indices, doc);
+                        if let ControlKind::Clipping {
+                            end_slot: Some(end),
+                            ..
+                        } = &shape.kind
+                        {
+                            value["end"] = json!(map.slots[end].last().unwrap());
+                        }
+                        Some(value)
+                    }
+                    _ => None,
+                };
+                if let Some(mut value) = attachment {
+                    if island > 0 {
+                        map.island_placeholders
+                            .entry(slot.clone())
+                            .or_default()
+                            .insert(key.into());
+                    }
+                    value["name"] = json!(member.name());
+                    v["attachments"][slot][key] = value;
+                    map.destinations
+                        .entry(e.target_id.clone())
+                        .or_default()
+                        .push((name.into(), slot.clone(), key.into(), island));
+                } else {
+                    // A Spine point has no pixels or deform timeline and prevents
+                    // an island from the previous/default skin showing through.
+                    v["attachments"][slot][key] = json!({"type":"point"});
+                }
+            }
+        }
+    }
+    for s in &rig.slots {
+        for slot in &map.slots[&s.id][1..] {
+            let def = slot_defs.get_mut(slot).unwrap().as_object_mut().unwrap();
+            let keys = map.island_placeholders.get(slot);
+            if def
+                .get("attachment")
+                .and_then(Value::as_str)
+                .is_some_and(|key| !keys.is_some_and(|keys| keys.contains(key)))
+            {
+                def.remove("attachment");
+            }
         }
     }
     let slots = map
@@ -577,17 +774,15 @@ fn encode(
         .collect::<Vec<_>>();
     let default = skins.remove("default");
     let skins: Vec<_> = default.into_iter().chain(skins.into_values()).collect();
-    let legacy = rig.constraints.iter().any(|c| c.legacy_spine_42);
-    let (version, format) = if legacy {
-        ("4.2.43", "spine-4.2")
-    } else {
-        ("4.3.26", "spine-4.3")
-    };
+    let (version, format) = spine_version(doc);
+    let legacy = version == "4.2.43";
     let mut data = json!({"skeleton":{"spine":version,"images":"images/"},"bones":bones,"slots":slots,"skins":skins});
     let properties = constraints::encode(doc, &mut data)?;
     check()?;
+    *stage = "animation";
     let playback = animation::encode(&map, &mut data, issues, check)?;
     check()?;
+    *stage = "encoding";
     let skeleton = if legacy {
         constraints::encode_legacy_42(rig, data)?
     } else {
@@ -625,7 +820,10 @@ mod texture_name_tests {
     #[test]
     fn sanitizes_readable_imported_and_reserved_names() {
         assert_eq!(sanitize_texture_stem("leg_L"), Some("leg_L".into()));
-        assert_eq!(sanitize_texture_stem("images/hair.png"), Some("hair".into()));
+        assert_eq!(
+            sanitize_texture_stem("images/hair.png"),
+            Some("hair".into())
+        );
         assert_eq!(sanitize_texture_stem("sub\\Body.PNG"), Some("Body".into()));
         assert_eq!(
             sanitize_texture_stem("Hair / Front (L)"),

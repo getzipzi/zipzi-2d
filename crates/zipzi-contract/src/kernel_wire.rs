@@ -304,6 +304,11 @@ pub enum Operation {
         #[serde(default)]
         overwrite: bool,
     },
+    /// Diagnose a frozen source without publishing files.
+    PreflightExport {
+        source: QuerySource,
+        format: crate::kernel_tasks::ExportFormat,
+    },
     Export {
         source: QuerySource,
         path: std::path::PathBuf,

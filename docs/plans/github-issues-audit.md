@@ -8,7 +8,7 @@
 
 ## 一、总览与结论速查
 
-| Issue | 状态 | 作者 / 时间 | 核心结论 | 当前代码状态 |
+| Issue | 状态 | 作者 / 时间 | 核心结论 | 原核查基线的代码状态 |
 | --- | --- | --- | --- | --- |
 | [#2 功能建议：让 AI Agent 按路径后台打开 `.zipzi` 工程并获取会话](https://github.com/getzipzi/zipzi-2d/issues/2) | **OPEN**（已回复） | `backtime1993` (2026-12-08) | `zipzi-editor` 命令行参数 `--no-window <path>` 确实会弹窗抢焦点（Zipzi 无独立 CLI 工具）；**Python SDK 其实已具备无窗口冷启动和后台加载能力**，暂不建议新增协议 API，优先通过文档、`describe` 提示与 `recipes.py` 防 Agent 犯错 | 已回复 Issue；仓库内 SDK 文档与代码暂未改动 |
 | [#3 Spine 交付工作流：建模、导出和 Spine 编辑器之间往返太多](https://github.com/getzipzi/zipzi-2d/issues/3) | **CLOSED**（作者自闭） | `putx8` (2026-12-08 创建，15h 后 12-09 02:24 UTC 自行关闭) | **并非因已修复而关闭**（0 评论、无关联 commit/PR）。清单中的 **7 大类问题全部在代码中核实存在，且绝大多数已通过脚本直接复现** | 除第 5 项在本地工作区未提交改动中部分改善外，其余均未修复 |
@@ -79,6 +79,8 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
 
 ### 3.1 问题 #1：Spine 编辑器导入规则缺少预检（`preflight_export`）
 
+**后续处理（2026-12-10）**：已接入 Editor 和 Python，只读 Job 支持 published 与 Draft。实际接口、包校验和验收见[实施记录](spine-export-preflight.md)。下方为原始核查。
+
 - **代码核实**：
   - 预检设计文档 [spine-export-preflight.md](spine-export-preflight.md) 状态仍为**“设计提案，待实施”**。
   - [inspect.rs](../../crates/zipzi-spine/src/export/inspect.rs) 和 [export.rs](../../crates/zipzi-spine/src/export.rs) 目前仅检查 deformer、背面剔除、遮罩/混合模式、缺图、命名冲突、插槽父骨、网格单边界等，**完全不检查单个顶点上的重复骨骼影响项**。
@@ -106,6 +108,8 @@ Issue 作者分析的 `zipzi-editor` 命令行启动参数路径完全准确（�
     2. **迁移层优化**：在 `mesh_topology.rs` 迁移时，当无独立 per-influence deform 依赖（或同步合并 deform 位移）时直接按 `bone_id` 合并，避免内部数据膨胀 3 倍。
 
 ### 3.3 问题 #3：缺少拆分多岛网格的工具，手动修复踩坑多（**已复现**）
+
+**后续处理（2026-12-10）**：导出 Spine 时自动将每个无洞连通岛映射为独立附件和相邻 slot，保留原绑定及其动画。原生 Mesh 与 Live2D 导入继续允许多岛。下方为修复前的复现。
 
 - **代码核实与复现**：
   - 当一个图层包含两个分离连通区域（如两条腿）时，Spine 导出在 `Layout::new` 调用 `triangle_boundary`（[geometry.rs](../../crates/zipzi-spine/src/export/geometry.rs#L13-L14)），实测报错：

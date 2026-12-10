@@ -87,6 +87,7 @@ import_spine = "Spine (.json, .skel)…"
 import_psd = "PSD…"
 import_cubism = "Cubism 工程…"
 export_runtime = "Live2D 运行时模型…"
+preflight_spine = "检查 Spine 兼容性…"
 export_spine = "Spine…"
 export_cubism = "Cubism 工程…"
 export_psd = "分层 PSD…"
@@ -1159,6 +1160,10 @@ spine_alpha_hint = "未标注的图集页可使用 Spine-Unity 默认设置，�
 
 [transfer]
 review_export = "请检查导出诊断。"
+spine_summary = "Spine %{version} · r%{revision} · %{meshes} 个网格 · %{clips} 个剪辑 · %{count} 个阻塞"
+spine_stale = "文档在检查期间已更改。请重新检查当前版本。"
+spine_skipped = "因前置检查失败而跳过的阶段 · %{stages}"
+spine_filter = "按对象、剪辑、阶段或错误代码筛选"
 spine_issues = "Spine 导出需要修改"
 psd_hint = "按默认参数姿态导出，每个 ArtMesh 为一个栅格图层。不包含绑定与动画；不支持的效果会在导出后提示。"
 settings = "导出设置"

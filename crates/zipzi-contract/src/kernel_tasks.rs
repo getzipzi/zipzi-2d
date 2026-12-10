@@ -93,3 +93,46 @@ pub enum ExportFormat {
     /// Spine 4.3 output directory with `skeleton.json`, atlas and texture images.
     Spine,
 }
+
+/// Compatibility of an exact frozen source with the editable Spine exporter.
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct ExportPreflightReport {
+    pub schema_version: u32,
+    pub rules_version: u32,
+    pub format: ExportFormat,
+    pub target_version: String,
+    pub source: crate::kernel::QuerySource,
+    pub content: crate::kernel::ContentId,
+    pub decision: String,
+    pub mesh_count: usize,
+    pub clip_count: usize,
+    pub blocker_count: usize,
+    pub total_issues: usize,
+    pub returned_count: usize,
+    pub truncated: bool,
+    pub stages: Vec<ExportPreflightStage>,
+    pub issues: Vec<ExportPreflightIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct ExportPreflightStage {
+    pub stage: String,
+    pub status: String,
+    pub prerequisite: Option<String>,
+    pub blocker_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+pub struct ExportPreflightIssue {
+    pub code: String,
+    pub stage: String,
+    pub severity: String,
+    pub object_id: String,
+    pub object_kind: Option<String>,
+    pub object_name: Option<String>,
+    pub clip_id: Option<String>,
+    pub related_ids: Vec<String>,
+    pub message: String,
+    pub suggestion: String,
+    pub details: std::collections::BTreeMap<String, usize>,
+}
