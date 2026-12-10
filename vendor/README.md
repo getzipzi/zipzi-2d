@@ -27,6 +27,7 @@ upstream README and files needed by relative test paths are also retained.
 
 | Patch | Purpose |
 | --- | --- |
+| [trackpad-cancellation.patch](trackpad-cancellation.patch) | Preserves native macOS cancellation for two-finger scrolling and pinch gestures. |
 | [project-file-dialogs.patch](project-file-dialogs.patch) | Adds native extension filters and normalizes save names before Replace on macOS and Windows. |
 | [project-save-confirmation.patch](project-save-confirmation.patch) | Follows the file-dialog patch: macOS normalizes a missing suffix before native replacement confirmation, prompts explicitly for other suffixes, and preserves the confirmed filename. |
 | [gpui-diagnostics.patch](gpui-diagnostics.patch) | Adds opt-in cross-platform CPU frame timing. |
@@ -42,6 +43,7 @@ upstream README and files needed by relative test paths are also retained.
 | [list-layout-reparent.patch](list-layout-reparent.patch) | Compares actual Taffy children without a duplicate child-list cache. |
 | [kit-workspace.patch](kit-workspace.patch) | Defines the reduced Kit workspace and pinned sibling dependencies. |
 | [compact-menu.patch](compact-menu.patch) | Adds compact menu sizing and inherits the parent size in submenus. |
+| [xsmall-dialog-controls.patch](xsmall-dialog-controls.patch) | Adds XSmall popup rows and lets a dialog set its close-button size. Apply after the compact menu patch. |
 | [compact-tooltip.patch](compact-tooltip.patch) | Adjusts tooltip sizing, wrapping and per-window identity handling. |
 | [disabled-input-display.patch](disabled-input-display.patch) | Lets a disabled single-line input display formatted text while preserving its editing buffer. |
 | [dock-handle-line.patch](dock-handle-line.patch) | Allows persistent dock resize lines to be hidden without disabling resizing. |

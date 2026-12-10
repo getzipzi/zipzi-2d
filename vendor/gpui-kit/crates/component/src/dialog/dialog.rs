@@ -206,6 +206,7 @@ pub(crate) struct DialogProps {
     max_width: Option<Pixels>,
     margin_top: Option<Pixels>,
     close_button: bool,
+    close_button_size: crate::Size,
 
     overlay: bool,
     overlay_closable: bool,
@@ -224,6 +225,7 @@ impl Default for DialogProps {
             keyboard: true,
             overlay_visible: false,
             close_button: true,
+            close_button_size: crate::Size::Small,
             overlay_closable: true,
             entrance: DialogEntrance::default(),
         }
@@ -466,6 +468,12 @@ impl Dialog {
     /// Sets the false to hide close icon, default: true
     pub fn close_button(mut self, close_button: bool) -> Self {
         self.props.close_button = close_button;
+        self
+    }
+
+    /// Set the size of the title bar's close button.
+    pub fn close_button_size(mut self, size: crate::Size) -> Self {
+        self.props.close_button_size = size;
         self
     }
 
@@ -790,14 +798,15 @@ impl RenderOnce for Dialog {
                                             let top = (paddings.top - px(10.)).max(px(8.));
                                             let right = (paddings.right - px(10.)).max(px(8.));
 
+                                            let size = self.props.close_button_size;
                                             gpui_base::DialogClose::new()
                                                 .absolute()
                                                 .top(top)
                                                 .right(right)
-                                                .trigger(|button| {
+                                                .trigger(move |button| {
                                                     Button::new("close")
                                                         .with_base(button)
-                                                        .small()
+                                                        .with_size(size)
                                                         .ghost()
                                                         .icon(IconName::Close)
                                                 })

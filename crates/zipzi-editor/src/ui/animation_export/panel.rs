@@ -2,9 +2,9 @@ use super::*;
 use crate::ui::color_picker::ColorField;
 use gpui_kit::{
     assets::IconName,
-    base::{Disableable, StyledExt},
+    base::Disableable,
     component::{
-        ActiveTheme,
+        ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         dialog::DialogFooter,
@@ -23,7 +23,9 @@ fn field(
     disabled: bool,
     unit: &'static str,
 ) -> Input {
-    compact::input(Input::new(state).id(id))
+    Input::new(state)
+        .id(id)
+        .xsmall()
         .when(!unit.is_empty(), |el| el.suffix(unit))
         .disabled(disabled)
 }
@@ -56,7 +58,7 @@ fn choice<T: Copy + Eq + 'static>(
             choices
                 .as_ref()
                 .iter()
-                .fold(compact::menu(menu), |menu, (value, label)| {
+                .fold(menu.xsmall(), |menu, (value, label)| {
                     let value = *value;
                     let owner = owner.clone();
                     menu.item(
@@ -154,6 +156,7 @@ impl ExportDialog {
             .when(self.output.is_none(), |el| {
                 el.child(
                     Checkbox::new("render-transparent")
+                        .xsmall()
                         .label(t!("render_export.transparent").into_owned())
                         .checked(self.transparent)
                         .disabled(disabled)
@@ -205,13 +208,6 @@ impl ExportDialog {
                         &self.fields.height,
                         "×",
                     ),
-                    cx,
-                ))
-            })
-            .when(self.size_mode == SizeMode::MotionBounds, |el| {
-                el.child(row(
-                    "render_export.scale",
-                    field("render-scale", &self.fields.scale, disabled, "×"),
                     cx,
                 ))
             })
@@ -306,7 +302,7 @@ impl ExportDialog {
                 })
             })
             .when(
-                self.size_mode != SizeMode::MotionBounds && self.output_rect.is_none(),
+                self.size_mode != SizeMode::MotionBounds && self.framing == CanvasFraming::AutoFit,
                 |el| {
                     el.child(row(
                         "render_export.padding",
@@ -325,6 +321,7 @@ impl ExportDialog {
                     ))
                     .child(
                         Checkbox::new("render-exact-loop")
+                            .xsmall()
                             .label(t!("render_export.exact_loop").into_owned())
                             .checked(self.exact_loop)
                             .disabled(disabled)
@@ -339,12 +336,24 @@ impl ExportDialog {
 
     fn framing_panel(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
         let manual = self.size_mode != SizeMode::MotionBounds;
-        let enabled = manual
-            && !self.selecting_destination()
-            && self.plan.as_ref().is_some_and(|p| p.view.is_some());
+        let enabled = !self.selecting_destination()
+            && (!manual || self.plan.as_ref().is_some_and(|p| p.view.is_some()));
         let background = (self.output.is_some() || !self.transparent).then_some(self.background);
-        self.calibration
-            .update(cx, |cal, cx| cal.set_appearance(enabled, background, cx));
+        let step = (self.size_mode == SizeMode::Custom).then_some(if self.output.is_some() {
+            2
+        } else {
+            1
+        });
+        self.calibration.update(cx, |cal, cx| {
+            cal.set_appearance(
+                (!manual).then_some(self.bounds_density),
+                enabled,
+                manual && enabled && self.framing != CanvasFraming::AutoFit,
+                step,
+                background,
+                cx,
+            )
+        });
         div()
             .min_w_0()
             .w(width)
@@ -353,45 +362,7 @@ impl ExportDialog {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .relative()
-                    .child(self.calibration.clone())
-                    .when(manual, |stage| {
-                        let label = t!("render_export.auto_fit");
-                        let size = compact::rem(24.);
-                        stage.child(
-                            div()
-                                .absolute()
-                                .top(compact::rem(8.))
-                                .right(compact::rem(8.))
-                                .child(
-                                    compact::button(Button::new("render-fit"))
-                                        .size(size)
-                                        .min_w(size)
-                                        .p_0()
-                                        .icon(IconName::Scan)
-                                        .tooltip(label.clone())
-                                        .accessibility_label(label)
-                                        .disabled(
-                                            self.selecting_destination()
-                                                || self.output_rect.is_none(),
-                                        )
-                                        .on_click(cx.listener(|panel, _, _, cx| {
-                                            panel.output_rect = None;
-                                            panel.invalidate(cx);
-                                        })),
-                                ),
-                        )
-                    }),
-            )
-            .when(manual, |panel| {
-                panel.child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t!("render_export.calibrate_hint")),
-                )
-            })
+            .child(self.calibration.clone())
     }
 }
 
@@ -417,7 +388,7 @@ impl Render for ExportDialog {
 
 pub(super) struct ExportFooter {
     pub(super) view: Entity<ExportDialog>,
-    pub(super) _subscription: Subscription,
+    pub(super) _subscriptions: [Subscription; 2],
 }
 
 impl Render for ExportFooter {
@@ -434,11 +405,10 @@ impl Render for ExportFooter {
         } else {
             panel.message.clone().or_else(|| {
                 panel.plan.as_ref().and_then(|p| {
-                    p.view.map(|view| {
+                    p.view.map(|_| {
+                        let [width, height] = panel.calibration.read(cx).output_pixels;
                         format!(
-                            "{} × {} · {} {} · {:.2} s",
-                            view.width,
-                            view.height,
+                            "{width} × {height} · {} {} · {:.2} s",
                             p.time.frame_count,
                             t!("render_export.frames"),
                             p.time.display_seconds

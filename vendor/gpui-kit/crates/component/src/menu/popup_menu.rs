@@ -1248,6 +1248,7 @@ impl PopupMenu {
 
         let (item_height, radius) = match self.size {
             // Keep compact rows proportional to the window's UI font scale.
+            Size::XSmall => (window.rem_size() * 1.125, options.radius.half()),
             Size::Small => (window.rem_size() * 1.25, options.radius.half()),
             _ => (px(26.), options.radius),
         };
@@ -1255,7 +1256,9 @@ impl PopupMenu {
         let this = MenuItemElement::new(ix)
             .relative()
             .text_sm()
-            .when(self.size == Size::Small, |this| this.text_xs())
+            .when(matches!(self.size, Size::XSmall | Size::Small), |this| {
+                this.text_xs()
+            })
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)

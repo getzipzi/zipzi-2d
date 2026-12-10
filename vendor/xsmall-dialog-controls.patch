@@ -1,0 +1,74 @@
+diff --git a/vendor/gpui-kit/crates/component/src/dialog/dialog.rs b/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
+index 35d1ab8d..1181facf 100644
+--- a/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
++++ b/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
+@@ -206,6 +206,7 @@ pub(crate) struct DialogProps {
+     max_width: Option<Pixels>,
+     margin_top: Option<Pixels>,
+     close_button: bool,
++    close_button_size: crate::Size,
+ 
+     overlay: bool,
+     overlay_closable: bool,
+@@ -224,6 +225,7 @@ impl Default for DialogProps {
+             keyboard: true,
+             overlay_visible: false,
+             close_button: true,
++            close_button_size: crate::Size::Small,
+             overlay_closable: true,
+             entrance: DialogEntrance::default(),
+         }
+@@ -469,6 +471,12 @@ impl Dialog {
+         self
+     }
+ 
++    /// Set the size of the title bar's close button.
++    pub fn close_button_size(mut self, size: crate::Size) -> Self {
++        self.props.close_button_size = size;
++        self
++    }
++
+     /// Set the top offset of the dialog, defaults to None, will use the 1/10 of the viewport height.
+     pub fn margin_top(mut self, margin_top: impl Into<Pixels>) -> Self {
+         self.props.margin_top = Some(margin_top.into());
+@@ -790,14 +798,15 @@ impl RenderOnce for Dialog {
+                                             let top = (paddings.top - px(10.)).max(px(8.));
+                                             let right = (paddings.right - px(10.)).max(px(8.));
+ 
++                                            let size = self.props.close_button_size;
+                                             gpui_base::DialogClose::new()
+                                                 .absolute()
+                                                 .top(top)
+                                                 .right(right)
+-                                                .trigger(|button| {
++                                                .trigger(move |button| {
+                                                     Button::new("close")
+                                                         .with_base(button)
+-                                                        .small()
++                                                        .with_size(size)
+                                                         .ghost()
+                                                         .icon(IconName::Close)
+                                                 })
+diff --git a/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs b/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
+index 3cffc0ae..27f4e98f 100644
+--- a/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
++++ b/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
+@@ -1248,6 +1248,7 @@ impl PopupMenu {
+ 
+         let (item_height, radius) = match self.size {
+             // Keep compact rows proportional to the window's UI font scale.
++            Size::XSmall => (window.rem_size() * 1.125, options.radius.half()),
+             Size::Small => (window.rem_size() * 1.25, options.radius.half()),
+             _ => (px(26.), options.radius),
+         };
+@@ -1255,7 +1256,9 @@ impl PopupMenu {
+         let this = MenuItemElement::new(ix)
+             .relative()
+             .text_sm()
+-            .when(self.size == Size::Small, |this| this.text_xs())
++            .when(matches!(self.size, Size::XSmall | Size::Small), |this| {
++                this.text_xs()
++            })
+             .py_0()
+             .px(INNER_PADDING)
+             .rounded(radius)

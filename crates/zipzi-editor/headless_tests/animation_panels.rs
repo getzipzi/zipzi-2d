@@ -28,7 +28,8 @@ fn animation_export_opens_through_document_command_without_editing(cx: &mut Test
         assert!(window.try_find("render-bitrate").is_none());
         window.click("render-advanced", cx);
         window.render_frame(cx);
-        assert!(window.try_find("render-padding").is_some());
+        assert!(window.try_find("render-padding").is_none());
+        assert_eq!(window.find("render-content-zoom").value(), Some("100.0"));
     })
     .unwrap();
     for (id, index, visible) in [

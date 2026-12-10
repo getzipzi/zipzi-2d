@@ -15,6 +15,7 @@ use super::slide_number_input::{
     SlideNumberChange, SlideNumberGesture, SlideNumberInput, SlideNumberOptions,
 };
 use color::Hsv;
+use gpui_kit::component::Size as ControlSize;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{prelude::*, *};
 
@@ -41,6 +42,7 @@ enum Surface {
 }
 
 pub(crate) struct ColorPickerState {
+    input_size: ControlSize,
     color: Rgba,
     hsv: Hsv,
     original: (Rgba, Hsv),
@@ -86,9 +88,20 @@ impl ColorPickerState {
 
     /// Enable `alpha` for RGBA controls; RGB controls preserve the supplied alpha.
     pub fn new(color: Rgba, alpha: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_input_size(color, alpha, ControlSize::Small, window, cx)
+    }
+
+    pub fn with_input_size(
+        color: Rgba,
+        alpha: bool,
+        input_size: ControlSize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let hsv = Hsv::from_rgb(color, Hsv::default());
         let inputs = std::array::from_fn(|_| cx.new(|cx| InputState::new(window, cx)));
         let mut this = Self {
+            input_size,
             color,
             hsv,
             original: (color, hsv),
@@ -145,13 +158,18 @@ impl ColorPickerState {
         for i in 0..4 {
             let options = this.number_options(i);
             let number = cx.new(|cx| {
-                SlideNumberInput::new(
+                let input = SlideNumberInput::new(
                     this.inputs[i + 2].clone(),
                     "Color channel",
                     options,
                     window,
                     cx,
-                )
+                );
+                if input_size == ControlSize::XSmall {
+                    input.xsmall()
+                } else {
+                    input
+                }
             });
             this._events.push(cx.subscribe(
                 &number,

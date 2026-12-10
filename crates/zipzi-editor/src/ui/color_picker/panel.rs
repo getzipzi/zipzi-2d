@@ -3,7 +3,7 @@ use crate::{t, ui::compact};
 use gpui_kit::IntoElement;
 use gpui_kit::base::{Tab, Tabs};
 use gpui_kit::component::{
-    ActiveTheme, Disableable,
+    ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     input::Input,
     tooltip::ManagedTooltipExt,
@@ -452,6 +452,7 @@ pub(super) fn render(
                         .min_w_0()
                         .child(
                             compact::input(Input::new(&this.inputs[1]))
+                                .with_size(this.input_size)
                                 .map(|input| {
                                     Styled::h(input, compact::rem(compact::NUMBER_CONTROL))
                                 })

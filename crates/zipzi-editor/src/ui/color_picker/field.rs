@@ -2,7 +2,7 @@ use super::*;
 use crate::ui::compact;
 use gpui_kit::IntoElement;
 use gpui_kit::component::{
-    ActiveTheme, Disableable, button::Button, input::Input, popover::Popover,
+    ActiveTheme, Disableable, Sizable, button::Button, input::Input, popover::Popover,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -122,8 +122,15 @@ impl RenderOnce for ColorField {
                         compact::button(Button::new(self.id.clone()))
                             .disabled(disabled)
                             .accessibility_label(label.clone())
-                            .w(compact::rem(24.))
-                            .h(compact::rem(compact::NUMBER_CONTROL))
+                            .map(|button| {
+                                if state.input_size == ControlSize::XSmall {
+                                    button.size_5().p_0()
+                                } else {
+                                    button
+                                        .w(compact::rem(24.))
+                                        .h(compact::rem(compact::NUMBER_CONTROL))
+                                }
+                            })
                             .child(
                                 panel::swatch(color)
                                     .size(compact::rem(14.))
@@ -145,8 +152,17 @@ impl RenderOnce for ColorField {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        compact::input(Input::new(&input))
-                            .map(|input| Styled::h(input, compact::rem(compact::NUMBER_CONTROL)))
+                        Input::new(&input)
+                            .map(|input| {
+                                if state.input_size == ControlSize::XSmall {
+                                    input.xsmall()
+                                } else {
+                                    Styled::h(
+                                        compact::input(input),
+                                        compact::rem(compact::NUMBER_CONTROL),
+                                    )
+                                }
+                            })
                             .disabled(disabled)
                             .aria_label(label)
                             .font_family(".AppleSystemUIFontMonospaced")

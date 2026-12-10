@@ -546,10 +546,64 @@ pub(crate) fn export_framing(directory: &std::path::Path) -> anyhow::Result<()> 
         assert!(window.find("render-frame-body").visible());
         assert!(window.find("render-write").visible());
     })?;
-    let image = h.cx.capture_screenshot(h.window)?;
-    save(
-        &h.dialog_image(&image)?,
-        directory,
-        "animation-export-zh-CN.png",
-    )
+    for (control, filename) in [
+        ("render-artwork", "animation-export-zh-CN.png"),
+        ("render-crop", "animation-export-crop-zh-CN.png"),
+        ("render-view-pixels", "animation-export-pixels-zh-CN.png"),
+    ] {
+        h.cx.update_window(h.window, |_, window, cx| {
+            window.click(control, cx);
+        })?;
+        h.cx.run_until_parked();
+        h.cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            let ready = match control {
+                "render-artwork" => window.find(("render-artwork-corner", 3usize)).visible(),
+                "render-crop" => window.find(("render-frame-corner", 5usize)).visible(),
+                _ => window.find("render-native-pixels").visible(),
+            };
+            assert!(ready);
+        })?;
+        let image = h.cx.capture_screenshot(h.window)?;
+        save(&h.dialog_image(&image)?, directory, filename)?;
+        if control == "render-crop" {
+            use gpui_kit::{InputEvent as _, ScrollDelta, ScrollWheelEvent};
+            h.cx.update_window(h.window, |_, window, cx| {
+                let frame = window.find("render-frame-body").bounds();
+                let anchor =
+                    frame.origin + point(frame.size.width * 0.81, frame.size.height * 0.30);
+                window.dispatch_event(
+                    ScrollWheelEvent {
+                        position: anchor,
+                        delta: ScrollDelta::Lines(point(0., 8.)),
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })?;
+            h.cx.run_until_parked();
+            h.cx.advance_clock(Duration::from_millis(250));
+            h.cx.run_until_parked();
+            h.cx.update_window(h.window, |_, window, cx| window.render_frame(cx))?;
+            let image = h.cx.capture_screenshot(h.window)?;
+            save(
+                &h.dialog_image(&image)?,
+                directory,
+                "animation-export-crop-detail-zh-CN.png",
+            )?;
+            h.cx.update_window(h.window, |_, window, cx| {
+                window.hover("render-view-fit", cx);
+            })?;
+            h.cx.run_until_parked();
+            h.cx.advance_clock(Duration::from_secs(1));
+            let image = h.capture()?;
+            save(
+                &h.dialog_image(&image)?,
+                directory,
+                "animation-export-fit-tooltip-zh-CN.png",
+            )?;
+        }
+    }
+    Ok(())
 }

@@ -1,0 +1,50 @@
+diff --git a/vendor/gpui-fast-macos/src/events.rs b/vendor/gpui-fast-macos/src/events.rs
+index 71bcb105..32d12dfd 100644
+--- a/vendor/gpui-fast-macos/src/events.rs
++++ b/vendor/gpui-fast-macos/src/events.rs
+@@ -18,6 +18,15 @@ use core_graphics::event::CGKeyCode;
+ use objc::{msg_send, sel, sel_impl};
+ use std::{borrow::Cow, ffi::c_void};
+ 
++fn touch_phase(phase: NSEventPhase) -> TouchPhase {
++    match phase {
++        NSEventPhase::NSEventPhaseMayBegin | NSEventPhase::NSEventPhaseBegan => TouchPhase::Started,
++        NSEventPhase::NSEventPhaseEnded => TouchPhase::Ended,
++        NSEventPhase::NSEventPhaseCancelled => TouchPhase::Cancelled,
++        _ => TouchPhase::Moved,
++    }
++}
++
+ const BACKSPACE_KEY: u16 = 0x7f;
+ const SPACE_KEY: u16 = b' ' as u16;
+ const ENTER_KEY: u16 = 0x0d;
+@@ -235,13 +244,7 @@ pub(crate) unsafe fn platform_input_from_native(
+                 }
+             }
+             NSEventType::NSEventTypeMagnify => window_height.map(|window_height| {
+-                let phase = match native_event.phase() {
+-                    NSEventPhase::NSEventPhaseMayBegin | NSEventPhase::NSEventPhaseBegan => {
+-                        TouchPhase::Started
+-                    }
+-                    NSEventPhase::NSEventPhaseEnded => TouchPhase::Ended,
+-                    _ => TouchPhase::Moved,
+-                };
++                let phase = touch_phase(native_event.phase());
+ 
+                 let magnification = native_event.magnification() as f32;
+ 
+@@ -256,13 +259,7 @@ pub(crate) unsafe fn platform_input_from_native(
+                 })
+             }),
+             NSEventType::NSScrollWheel => window_height.map(|window_height| {
+-                let phase = match native_event.phase() {
+-                    NSEventPhase::NSEventPhaseMayBegin | NSEventPhase::NSEventPhaseBegan => {
+-                        TouchPhase::Started
+-                    }
+-                    NSEventPhase::NSEventPhaseEnded => TouchPhase::Ended,
+-                    _ => TouchPhase::Moved,
+-                };
++                let phase = touch_phase(native_event.phase());
+ 
+                 let raw_data = point(
+                     native_event.scrollingDeltaX() as f32,

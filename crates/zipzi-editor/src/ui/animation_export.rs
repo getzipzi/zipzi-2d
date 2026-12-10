@@ -1,7 +1,8 @@
 mod calibration;
 mod panel;
+mod pixel_view;
 use crate::status::TaskOutcome;
-use calibration::{Calibration, ReferenceArea, ReferenceKey};
+use calibration::{Calibration, FrameChange, ReferenceArea, ReferenceKey};
 
 use super::{
     color_picker::{ColorPickerEvent, ColorPickerState},
@@ -69,7 +70,6 @@ impl ExportMotion {
 struct Fields {
     width: Entity<InputState>,
     height: Entity<InputState>,
-    scale: Entity<InputState>,
     fps: Entity<InputState>,
     seconds: [Entity<InputState>; 2],
     frames: [Entity<InputState>; 2],
@@ -81,6 +81,8 @@ struct Fields {
 #[derive(Clone, Deserialize, Serialize)]
 struct Preferences {
     size: RenderSize,
+    #[serde(default)]
+    custom_size: bool,
     output: RenderOutput,
 }
 
@@ -91,6 +93,7 @@ impl Default for Preferences {
                 width: 1920,
                 height: 1080,
             },
+            custom_size: false,
             output: RenderOutput::Movie {
                 codec: RenderCodec::H264,
                 quality: RenderQuality::High,
@@ -114,6 +117,14 @@ struct Request {
 enum Purpose {
     Plan,
     Reference,
+    Pixels([u32; 4]),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CanvasFraming {
+    Native { motion: Option<[f32; 4]> },
+    AutoFit,
+    Manual([f32; 4]),
 }
 
 struct ExportDialog {
@@ -124,8 +135,10 @@ struct ExportDialog {
     background: [u8; 3],
     calibration: Entity<Calibration>,
     pending_reference: Option<ReferenceArea>,
+    refresh_view_pending: bool,
     range: RangeKind,
-    output_rect: Option<[f32; 4]>,
+    framing: CanvasFraming,
+    bounds_density: f32,
     size_mode: SizeMode,
     advanced: bool,
     output: Option<RenderCodec>,
@@ -195,8 +208,16 @@ impl EditorView {
                 cx,
             )
         });
+        let calibration = view.read(cx).calibration.clone();
         let footer = cx.new(|cx| panel::ExportFooter {
-            _subscription: cx.observe(&view, |_, _, cx| cx.notify()),
+            _subscriptions: [
+                cx.observe(&view, |_, _, cx| cx.notify()),
+                cx.subscribe(&calibration, |_, _, change, cx| {
+                    if matches!(change, FrameChange::Dimensions(_)) {
+                        cx.notify();
+                    }
+                }),
+            ],
             view: view.clone(),
         });
         let plan = view.downgrade();
@@ -207,6 +228,7 @@ impl EditorView {
                 .w(compact::scaled(868., cx))
                 .text_size(compact::rem(compact::BODY))
                 .overlay_closable(false)
+                .close_button_size(gpui_kit::component::Size::XSmall)
                 .close_button(!view.read(cx).selecting_destination())
                 .child(view.clone())
                 .footer(footer.clone())
@@ -284,7 +306,6 @@ impl ExportDialog {
         let fields = Fields {
             width: field(width.to_string()),
             height: field(height.to_string()),
-            scale: field(scale.unwrap_or(1.).to_string()),
             fps: field(fps.to_string()),
             seconds: [
                 field("0".into()),
@@ -299,8 +320,15 @@ impl ExportDialog {
             ),
             cycles: field("1".into()),
         };
-        let color =
-            cx.new(|cx| ColorPickerState::new(crate::theme::rgb8(background), false, window, cx));
+        let color = cx.new(|cx| {
+            ColorPickerState::with_input_size(
+                crate::theme::rgb8(background),
+                false,
+                gpui_kit::component::Size::XSmall,
+                window,
+                cx,
+            )
+        });
         subscriptions.push(cx.subscribe(&color, |this: &mut Self, _, event, cx| {
             if let ColorPickerEvent::Commit(value) = event {
                 let rgb = crate::theme::to_rgb8(*value);
@@ -317,13 +345,54 @@ impl ExportDialog {
                 }
             })
             .detach();
-            Calibration::default()
+            Calibration::new(window, cx)
         });
-        subscriptions.push(cx.subscribe(
+        subscriptions.push(cx.subscribe_in(
             &calibration,
-            |this: &mut Self, _, rect: &[f32; 4], cx| {
-                this.output_rect = Some(*rect);
-                this.invalidate(cx);
+            window,
+            |this: &mut Self, _, change: &FrameChange, window, cx| {
+                match change {
+                    FrameChange::Inspect => this.refresh_pixels(cx),
+                    FrameChange::RefreshView => {
+                        this.refresh_view_pending = true;
+                        this.refresh_view_if_idle(cx);
+                    }
+                    FrameChange::RestoreFraming => {
+                        this.framing = CanvasFraming::AutoFit;
+                        this.calibration.update(cx, |cal, cx| cal.clear(cx));
+                        this.invalidate(cx);
+                    }
+                    FrameChange::BeginCrop => {
+                        let [w, h] = this.calibration.read(cx).output_pixels;
+                        this.fields
+                            .width
+                            .update(cx, |input, cx| input.set_value(w.to_string(), window, cx));
+                        this.fields
+                            .height
+                            .update(cx, |input, cx| input.set_value(h.to_string(), window, cx));
+                        this.size_mode = SizeMode::Custom;
+                        cx.notify();
+                    }
+                    FrameChange::Dimensions(size) => {
+                        for (field, value) in [&this.fields.width, &this.fields.height]
+                            .into_iter()
+                            .zip(size)
+                        {
+                            let text = value.to_string();
+                            if field.read(cx).value().as_ref() != text.as_str() {
+                                field.update(cx, |input, cx| input.set_value(text, window, cx));
+                            }
+                        }
+                    }
+                    FrameChange::BoundsDensity(density) => {
+                        this.bounds_density = *density;
+                        this.invalidate(cx);
+                    }
+                    FrameChange::Commit(rect) => {
+                        this.framing = CanvasFraming::Manual(*rect);
+                        this.invalidate(cx);
+                    }
+                }
             },
         ));
         Self {
@@ -334,12 +403,14 @@ impl ExportDialog {
             background,
             calibration,
             pending_reference: None,
+            refresh_view_pending: false,
             range: RangeKind::Full,
-            output_rect: None,
+            framing: CanvasFraming::Native { motion: None },
+            bounds_density: 1.,
             size_mode: match (scale, width, height) {
                 (Some(_), _, _) => SizeMode::MotionBounds,
-                (_, 1920, 1080) => SizeMode::Hd,
-                (_, 3840, 2160) => SizeMode::Uhd,
+                (_, 1920, 1080) if !preferences.custom_size => SizeMode::Hd,
+                (_, 3840, 2160) if !preferences.custom_size => SizeMode::Uhd,
                 _ => SizeMode::Custom,
             },
             advanced: false,
@@ -371,6 +442,9 @@ impl ExportDialog {
     fn select_motion(&mut self, selected: usize, window: &mut Window, cx: &mut Context<Self>) {
         let follow_fps =
             self.fields.fps.read(cx).value().trim() == self.motions[self.selected].fps.to_string();
+        if matches!(self.framing, CanvasFraming::Native { .. }) {
+            self.framing = CanvasFraming::Native { motion: None };
+        }
         self.selected = selected;
         let motion = &self.motions[selected];
         let end = motion.end_frame();
@@ -456,7 +530,7 @@ impl ExportDialog {
                 height: number(&self.fields.height, "render_export.height", cx)?,
             },
             SizeMode::MotionBounds => RenderSize::Density {
-                pixels_per_unit: number(&self.fields.scale, "render_export.scale", cx)?,
+                pixels_per_unit: self.bounds_density,
             },
         };
         let range = match self.range {
@@ -476,13 +550,27 @@ impl ExportDialog {
                 end: number(&self.fields.frames[1], "render_export.end", cx)?,
             },
         };
-        let framing = if self.size_mode == SizeMode::MotionBounds {
-            RenderFraming::AutoFit { padding_model: 0. }
-        } else if let Some(rect) = self.output_rect {
-            RenderFraming::FixedRoi { rect }
-        } else {
-            RenderFraming::AutoFit {
-                padding_model: number(&self.fields.padding, "render_export.padding", cx)?,
+        let framing = match size {
+            RenderSize::Density { .. } => RenderFraming::AutoFit { padding_model: 0. },
+            RenderSize::Pixels { width, height } => {
+                let cal = self.calibration.read(cx);
+                let rect = match self.framing {
+                    CanvasFraming::Native { motion } => {
+                        motion.map(|roi| calibration::native_frame(roi, width, height))
+                    }
+                    CanvasFraming::Manual(rect) => cal.resized_frame(width, height).or(Some(rect)),
+                    CanvasFraming::AutoFit => cal.resized_frame(width, height),
+                };
+                match rect {
+                    Some(rect) => RenderFraming::FixedRoi { rect },
+                    None => RenderFraming::AutoFit {
+                        padding_model: if self.framing == CanvasFraming::AutoFit {
+                            number(&self.fields.padding, "render_export.padding", cx)?
+                        } else {
+                            0.
+                        },
+                    },
+                }
             }
         };
         let output = match self.output {
@@ -560,7 +648,13 @@ impl ExportDialog {
         cx.notify();
     }
 
-    fn prepare_reference(&mut self, cx: &mut Context<Self>) {
+    fn refresh_view_if_idle(&mut self, cx: &mut Context<Self>) {
+        if self.active.is_none() && std::mem::take(&mut self.refresh_view_pending) {
+            self.prepare_reference(false, cx);
+        }
+    }
+
+    fn prepare_reference(&mut self, new_plan: bool, cx: &mut Context<Self>) {
         let (Some(plan), Some(mut request)) = (&self.plan, self.request.clone()) else {
             return;
         };
@@ -573,13 +667,18 @@ impl ExportDialog {
             clip: clip.clone(),
             time: plan.time.start_seconds,
         };
-        let reused = self
-            .calibration
-            .update(cx, |cal, cx| cal.set_frame(&key, view.roi, cx));
-        if reused {
+        let Some(reference) = self.calibration.update(cx, |cal, cx| {
+            if new_plan {
+                let overview = match self.framing {
+                    CanvasFraming::Native { motion } => motion,
+                    _ => None,
+                };
+                cal.set_frame(&key, view, overview, cx);
+            }
+            cal.reference_for_view(key)
+        }) else {
             return;
-        }
-        let reference = ReferenceArea::around(key, view.roi);
+        };
         // A single pose on an independent, padded model-space surface.
         // The output frame can move over this image without another render.
         request.render.fps = RenderRate { num: 1, den: 1 };
@@ -600,12 +699,29 @@ impl ExportDialog {
         self.start(&request, Purpose::Reference, cx);
     }
 
+    fn refresh_pixels(&mut self, cx: &mut Context<Self>) {
+        if self.active.is_none()
+            && self.plan.as_ref().is_some_and(|p| p.view.is_some())
+            && let Some(region) = self.calibration.read(cx).pixels.pending()
+            && let Some(request) = self.request.clone()
+        {
+            self.start(&request, Purpose::Pixels(region), cx);
+        }
+    }
+
     fn start(&mut self, request: &Request, purpose: Purpose, cx: &mut Context<Self>) -> bool {
         let entered = self.enter(request, purpose);
         let (job, work) = match entered {
             Ok(entered) => entered,
             Err(e) => {
-                self.message = Some(e.to_string());
+                if let Purpose::Pixels(region) = purpose {
+                    self.calibration.update(cx, |cal, cx| {
+                        cal.pixels.fail(region, e.to_string());
+                        cx.notify();
+                    });
+                } else {
+                    self.message = Some(e.to_string());
+                }
                 cx.notify();
                 return false;
             }
@@ -637,6 +753,15 @@ impl ExportDialog {
         } = request.clone();
         let job = match purpose {
             Purpose::Plan => rt.request_render_plan(client, source, scene, render, output),
+            Purpose::Pixels(region) => rt.request_render_preview(
+                client,
+                source,
+                scene,
+                render,
+                output,
+                0,
+                RenderPreviewView::Original { region },
+            ),
             Purpose::Reference => rt.request_render_preview(
                 client,
                 source,
@@ -665,7 +790,7 @@ impl ExportDialog {
         }
         self.active = None;
         if (purpose == Purpose::Plan && self.request.is_none())
-            || (purpose == Purpose::Reference && self.plan.is_none())
+            || (purpose != Purpose::Plan && self.plan.is_none())
         {
             if self.replan_ready {
                 self.plan(cx);
@@ -673,10 +798,50 @@ impl ExportDialog {
             cx.notify();
             return;
         }
+        if let Purpose::Pixels(region) = purpose {
+            let image = match result {
+                Ok(JobValue::Read(blob)) => {
+                    decode_reference(blob.bytes()).map_err(|error| error.to_string())
+                }
+                Err(error) => Err(error.to_string()),
+                _ => Err(t!("render_export.invalid_result").into_owned()),
+            };
+            self.calibration.update(cx, |cal, cx| {
+                match image {
+                    Ok(image) => cal.pixels.receive(region, image),
+                    Err(error) => cal.pixels.fail(region, error),
+                }
+                cx.notify();
+            });
+            self.refresh_view_if_idle(cx);
+            self.refresh_pixels(cx);
+            cx.notify();
+            return;
+        }
         match result {
             Ok(JobValue::RenderPlan(plan)) => {
+                if let (Some(view), Some(request)) = (plan.view, &self.request) {
+                    // Locate the motion before centering the initial canvas at native density.
+                    // Only the fixed, full-resolution plan may be presented or exported.
+                    if matches!(self.framing, CanvasFraming::Native { motion: None })
+                        && matches!(request.render.size, RenderSize::Pixels { .. })
+                        && matches!(request.render.framing, RenderFraming::AutoFit { .. })
+                    {
+                        self.framing = CanvasFraming::Native {
+                            motion: Some(view.roi),
+                        };
+                        self.plan(cx);
+                        return;
+                    }
+                    if !matches!(self.framing, CanvasFraming::Native { .. })
+                        && let RenderFraming::FixedRoi { rect } = request.render.framing
+                    {
+                        self.framing = CanvasFraming::Manual(rect);
+                    }
+                }
                 self.plan = Some(plan);
-                self.prepare_reference(cx);
+                self.refresh_view_pending = false;
+                self.prepare_reference(true, cx);
             }
             Ok(JobValue::Read(blob)) => match decode_reference(blob.bytes()) {
                 Ok(image) => {
@@ -689,6 +854,10 @@ impl ExportDialog {
             },
             Err(error) => self.message = Some(error.to_string()),
             _ => self.message = Some(t!("render_export.invalid_result").into_owned()),
+        }
+        if self.message.is_none() {
+            self.refresh_view_if_idle(cx);
+            self.refresh_pixels(cx);
         }
         cx.notify();
     }
@@ -771,6 +940,7 @@ impl ExportDialog {
             Ok(()) => {
                 let prefs = Preferences {
                     size: request.render.size,
+                    custom_size: self.size_mode == SizeMode::Custom,
                     output: request.output,
                 };
                 if let Err(error) = cx
