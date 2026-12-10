@@ -910,15 +910,23 @@ fn native_elbow_with_static_background_sparse_deforms_and_order_roundtrips() {
         .map(|id| read.mesh(id).unwrap())
         .find(|m| m.name == "cuff")
         .unwrap();
-    let five = roundtrip_cuff
-        .skinning
-        .as_ref()
-        .unwrap()
-        .vertices
-        .iter()
-        .find(|v| v.influences.len() == 5)
+    // Native vertex 52 carries four duplicate forearm influences (including a zero-weight
+    // entry); Spine export consolidates duplicate bones per vertex so Spine Editor accepts it.
+    let exported_verts = result["skins"][0]["attachments"]["cuff"]["cuff"]["vertices"]
+        .as_array()
         .unwrap();
-    assert_eq!(five.influences[4].bind.weight, 0.);
+    assert_unique_spine_vertex_bones(exported_verts, 3);
+    for vertex in &roundtrip_cuff.skinning.as_ref().unwrap().vertices {
+        assert_eq!(vertex.influences.len(), 2);
+        let unique: std::collections::HashSet<_> = vertex
+            .influences
+            .iter()
+            .map(|i| i.bind.bone_id.as_str())
+            .collect();
+        assert_eq!(unique.len(), 2);
+        assert!((vertex.influences[0].bind.weight - 0.25).abs() < 1e-6);
+        assert!((vertex.influences[1].bind.weight - 0.75).abs() < 1e-6);
+    }
     let native = SkeletalClip::bind_motion(&original, &motion).unwrap();
     let capture = |doc: &DocumentState, clip: &SkeletalClip, t| {
         elbow_frame(doc, clip, Some(t))
@@ -1068,6 +1076,648 @@ fn spine_42_preserves_recovered_no_scale_rotation_for_later_constraints() {
             assert_eq!(json["skeleton"]["spine"], "4.2.43");
             assert_eq!(json["transform"][0]["target"], "target");
             doc = import(&exported.skeleton);
+        }
+    }
+}
+
+fn assert_unique_spine_vertex_bones(vertices: &[serde_json::Value], vertex_count: usize) {
+    let mut cursor = 0usize;
+    for vertex in 0..vertex_count {
+        let count = vertices[cursor].as_u64().expect("influence count") as usize;
+        cursor += 1;
+        let mut seen = std::collections::HashSet::with_capacity(count);
+        for _ in 0..count {
+            let bone = vertices[cursor].as_u64().expect("bone index");
+            assert!(
+                seen.insert(bone),
+                "vertex {vertex} repeats bone index {bone} in {vertices:?}"
+            );
+            cursor += 4;
+        }
+    }
+    assert_eq!(cursor, vertices.len());
+}
+
+#[test]
+fn export_preserves_five_distinct_bone_influences_including_zero_weight() {
+    use zipzi_core::{
+        skeleton::*,
+        state::{AssetContent, AssetRecord, ResourceKey},
+        Mesh, Vec2,
+    };
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut base = document().builder();
+    let asset = id();
+    base.create_asset(AssetRecord {
+        id: asset.clone(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 2,
+            height: 2,
+        },
+    })
+    .unwrap();
+    let mut edit = base.clone();
+    let bones: Vec<_> = (0..5).map(|_| id()).collect();
+    for (i, bone) in bones.iter().enumerate() {
+        edit.create_bone(
+            PART.into(),
+            Bone {
+                id: bone.clone(),
+                name: format!("b{i}"),
+                parent_id: (i > 0).then(|| bones[0].clone()),
+                length: 4.,
+                inherit: Default::default(),
+                setup: BoneLocal {
+                    x: i as f32 * 2.,
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    }
+    let vertex_ids = vec![1, 2, 3];
+    let positions = vec![Vec2::new(0., 0.), Vec2::new(4., 0.), Vec2::new(0., 4.)];
+    let skinning = MeshSkinning::from(vec![
+        WeightedVertex {
+            vertex_id: 1,
+            influences: vec![
+                BoneInfluence {
+                    bone_id: bones[0].clone(),
+                    local: Vec2::new(0., 0.),
+                    weight: 0.25,
+                },
+                BoneInfluence {
+                    bone_id: bones[1].clone(),
+                    local: Vec2::new(-2., 0.),
+                    weight: 0.25,
+                },
+                BoneInfluence {
+                    bone_id: bones[2].clone(),
+                    local: Vec2::new(-4., 0.),
+                    weight: 0.25,
+                },
+                BoneInfluence {
+                    bone_id: bones[3].clone(),
+                    local: Vec2::new(-6., 0.),
+                    weight: 0.25,
+                },
+                BoneInfluence {
+                    bone_id: bones[4].clone(),
+                    local: Vec2::new(-8., 0.),
+                    weight: 0.,
+                },
+            ],
+        },
+        WeightedVertex {
+            vertex_id: 2,
+            influences: vec![BoneInfluence {
+                bone_id: bones[0].clone(),
+                local: Vec2::new(4., 0.),
+                weight: 1.,
+            }],
+        },
+        WeightedVertex {
+            vertex_id: 3,
+            influences: vec![BoneInfluence {
+                bone_id: bones[0].clone(),
+                local: Vec2::new(0., 4.),
+                weight: 1.,
+            }],
+        },
+    ]);
+    edit.create_mesh(Mesh {
+        id: id(),
+        name: "five".into(),
+        runtime_id: "five".into(),
+        part_id: PART.into(),
+        texture_asset_id: asset.clone().into(),
+        vertex_ids,
+        base_positions: positions,
+        uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+        triangles: vec![[1, 2, 3]],
+        skinning: Some(skinning.into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let package = zipzi_spine::export::build(&doc).unwrap();
+    let result: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+    let verts = result["skins"][0]["attachments"]["five"]["five"]["vertices"]
+        .as_array()
+        .unwrap();
+    assert_unique_spine_vertex_bones(verts, 3);
+    let pages = package
+        .images
+        .keys()
+        .map(|path| {
+            (
+                std::path::Path::new(path)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                zipzi_spine::ResolvedRegion::whole_image(asset.clone()),
+            )
+        })
+        .collect();
+    zipzi_spine::import_mesh_setup(&mut base, PART.into(), &package.skeleton, &pages).unwrap();
+    let roundtrip = base.freeze().unwrap().state;
+    let mesh = roundtrip.mesh(&roundtrip.mesh_order()[0]).unwrap();
+    let five = mesh
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertices
+        .iter()
+        .find(|v| v.influences.len() == 5)
+        .unwrap();
+    assert_eq!(five.influences[4].bind.weight, 0.);
+}
+
+#[test]
+fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes() {
+    use std::collections::BTreeMap;
+    use zipzi_animation::skeletal::SkeletalClip;
+    use zipzi_core::{
+        document::{MotionClip, MotionPoint},
+        skeleton::*,
+        state::{AssetContent, AssetRecord, ResourceKey},
+        Mesh, Vec2,
+    };
+    let id = || uuid::Uuid::new_v4().to_string();
+    let mut base = document().builder();
+    let asset = id();
+    base.create_asset(AssetRecord {
+        id: asset.clone(),
+        name: "tile".into(),
+        content: AssetContent::Image {
+            resource: ResourceKey::new(),
+            width: 2,
+            height: 2,
+        },
+    })
+    .unwrap();
+    let mut edit = base.clone();
+    let (root, child, zero) = (id(), id(), id());
+    for (bone, name, parent, setup) in [
+        (&root, "root", None, BoneLocal::default()),
+        (
+            &child,
+            "child",
+            Some(root.clone()),
+            BoneLocal {
+                x: 6.,
+                y: 2.,
+                scale_x: 1.5,
+                scale_y: 0.75,
+                ..Default::default()
+            },
+        ),
+        (
+            &zero,
+            "zero",
+            Some(root.clone()),
+            BoneLocal {
+                x: -3.,
+                ..Default::default()
+            },
+        ),
+    ] {
+        edit.create_bone(
+            PART.into(),
+            Bone {
+                id: bone.clone(),
+                name: name.into(),
+                parent_id: parent,
+                length: 5.,
+                inherit: Default::default(),
+                setup,
+            },
+        )
+        .unwrap();
+    }
+    let mesh_id = id();
+    let slot_id = id();
+    let ph_mesh = id();
+    let ph_box = id();
+    let box_id = id();
+    let skin_id = id();
+    // Vertex 10 carries duplicate influences for both `child` (positive weights 0.25 + 0.50)
+    // and `zero` (two zero-weight entries); vertex 20 carries duplicate `root` influences.
+    let mesh_skinning = MeshSkinning {
+        vertices: vec![
+            MeshSkinVertex {
+                vertex_id: 10,
+                influences: vec![
+                    MeshSkinInfluence {
+                        id: 0,
+                        bind: BoneInfluence {
+                            bone_id: root.clone(),
+                            local: Vec2::new(1., 2.),
+                            weight: 0.25,
+                        },
+                    },
+                    MeshSkinInfluence {
+                        id: 1,
+                        bind: BoneInfluence {
+                            bone_id: child.clone(),
+                            local: Vec2::new(-2., 1.),
+                            weight: 0.25,
+                        },
+                    },
+                    MeshSkinInfluence {
+                        id: 2,
+                        bind: BoneInfluence {
+                            bone_id: child.clone(),
+                            local: Vec2::new(4., -5.),
+                            weight: 0.5,
+                        },
+                    },
+                    MeshSkinInfluence {
+                        id: 3,
+                        bind: BoneInfluence {
+                            bone_id: zero.clone(),
+                            local: Vec2::new(1., 0.),
+                            weight: 0.,
+                        },
+                    },
+                    MeshSkinInfluence {
+                        id: 4,
+                        bind: BoneInfluence {
+                            bone_id: zero.clone(),
+                            local: Vec2::new(5., 2.),
+                            weight: 0.,
+                        },
+                    },
+                ],
+            },
+            MeshSkinVertex {
+                vertex_id: 20,
+                influences: vec![
+                    MeshSkinInfluence {
+                        id: 0,
+                        bind: BoneInfluence {
+                            bone_id: root.clone(),
+                            local: Vec2::new(8., 0.),
+                            weight: 0.4,
+                        },
+                    },
+                    MeshSkinInfluence {
+                        id: 1,
+                        bind: BoneInfluence {
+                            bone_id: root.clone(),
+                            local: Vec2::new(12., 2.),
+                            weight: 0.6,
+                        },
+                    },
+                ],
+            },
+            MeshSkinVertex {
+                vertex_id: 30,
+                influences: vec![MeshSkinInfluence {
+                    id: 0,
+                    bind: BoneInfluence {
+                        bone_id: child.clone(),
+                        local: Vec2::new(0., 4.),
+                        weight: 1.,
+                    },
+                }],
+            },
+        ]
+        .into(),
+    };
+    edit.create_mesh(Mesh {
+        id: mesh_id.clone(),
+        name: "dup".into(),
+        runtime_id: "dup".into(),
+        part_id: PART.into(),
+        texture_asset_id: asset.clone().into(),
+        vertex_ids: vec![10, 20, 30],
+        base_positions: vec![Vec2::new(0., 0.), Vec2::new(10., 0.), Vec2::new(0., 10.)],
+        uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+        triangles: vec![[10, 20, 30]],
+        skinning: Some(mesh_skinning.into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let control_weights = vec![
+        WeightedVertex {
+            vertex_id: 1,
+            influences: vec![
+                BoneInfluence {
+                    bone_id: child.clone(),
+                    local: Vec2::new(0., 0.),
+                    weight: 0.25,
+                },
+                BoneInfluence {
+                    bone_id: child.clone(),
+                    local: Vec2::new(4., 8.),
+                    weight: 0.75,
+                },
+            ],
+        },
+        WeightedVertex {
+            vertex_id: 2,
+            influences: vec![BoneInfluence {
+                bone_id: root.clone(),
+                local: Vec2::new(2., 0.),
+                weight: 1.,
+            }],
+        },
+        WeightedVertex {
+            vertex_id: 3,
+            influences: vec![BoneInfluence {
+                bone_id: root.clone(),
+                local: Vec2::new(0., 2.),
+                weight: 1.,
+            }],
+        },
+    ];
+    edit.create_slot(Slot {
+        id: slot_id.clone(),
+        name: "s".into(),
+        bone_id: root.clone(),
+        color: [1.; 4],
+        dark_color: None,
+        placeholders: vec![
+            Placeholder {
+                id: ph_mesh.clone(),
+                name: "dup".into(),
+            },
+            Placeholder {
+                id: ph_box.clone(),
+                name: "bbox".into(),
+            },
+        ],
+        setup_placeholder_id: Some(ph_mesh.clone()),
+        members: Default::default(),
+        draw_order: 0,
+        legacy_attachment_ties: false,
+    })
+    .unwrap();
+    edit.add_mesh_member(&slot_id, &mesh_id).unwrap();
+    edit.create_control_shape(
+        &slot_id,
+        box_id.clone(),
+        "bbox".into(),
+        ControlShape {
+            kind: ControlKind::BoundingBox,
+            vertex_ids: vec![1, 2, 3],
+            vertices: vec![Vec2::new(0., 0.), Vec2::new(2., 0.), Vec2::new(0., 2.)],
+            skinning: None,
+        },
+        Some(control_weights),
+    )
+    .unwrap();
+    edit.create_skin(Skin {
+        id: skin_id.clone(),
+        name: "default".into(),
+        entries: vec![
+            SkinEntry {
+                slot_id: slot_id.clone(),
+                placeholder_id: ph_mesh.clone(),
+                target_id: mesh_id.clone(),
+            },
+            SkinEntry {
+                slot_id: slot_id.clone(),
+                placeholder_id: ph_box.clone(),
+                target_id: box_id.clone(),
+            },
+        ],
+    })
+    .unwrap();
+    let mut channels = SkeletalChannels::default();
+    channels.scalars.push(ScalarTrack {
+        id: id(),
+        initial_key_id: id(),
+        target: child.clone(),
+        channel: Channel::Bone(BoneChannel::Rotation),
+        curve: ScalarCurve {
+            initial: MotionPoint {
+                time: 0.,
+                value: 0.,
+            },
+            segments: vec![ScalarSegment {
+                key_id: id(),
+                end: MotionPoint {
+                    time: 1.,
+                    value: 75.,
+                },
+                interior: vec![],
+                stepped: false,
+                spine_bezier: None,
+            }]
+            .into(),
+        },
+    });
+    // Packed source_deforms: 8 unmerged influence slots for mesh_id (5 + 2 + 1)
+    channels.source_deforms.insert(
+        mesh_id.clone(),
+        SkeletalKeyTrack {
+            id: id(),
+            keys: vec![
+                DeformKey {
+                    id: id(),
+                    time: 0.,
+                    offset: 0,
+                    values: vec![
+                        // v10: root, child#1, child#2, zero#1, zero#2
+                        1., 0., 2., -1., -4., 5., 9., 9., -3., 1.,
+                        // v20: root#1, root#2
+                        0.5, 1., -1.5, 2.,
+                        // v30: child
+                        0., 0.,
+                    ]
+                    .into(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: None,
+                },
+                DeformKey {
+                    id: id(),
+                    time: 1.,
+                    offset: 0,
+                    values: vec![
+                        0., 2., 6., 3., 0., -3., 1., 1., 1., 1., 2., -2., 4., 1., 1., -1.,
+                    ]
+                    .into(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: None,
+                },
+            ]
+            .into(),
+        },
+    );
+    // Authored per-influence deform offsets on duplicate child influences of v10
+    channels.deforms.insert(
+        mesh_id.clone(),
+        SkeletalKeyTrack {
+            id: id(),
+            keys: vec![
+                DeformKey {
+                    id: id(),
+                    time: 0.,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: Some(
+                        vec![
+                            MeshInfluenceOffset {
+                                vertex_id: 10,
+                                influence_id: 1,
+                                offset: Vec2::new(-1., 2.),
+                            },
+                            MeshInfluenceOffset {
+                                vertex_id: 10,
+                                influence_id: 2,
+                                offset: Vec2::new(2., -1.),
+                            },
+                        ]
+                        .into(),
+                    ),
+                },
+                DeformKey {
+                    id: id(),
+                    time: 0.5,
+                    offset: 0,
+                    values: Default::default(),
+                    interpolation: None,
+                    vertex_offsets: None,
+                    influence_offsets: Some(
+                        vec![
+                            MeshInfluenceOffset {
+                                vertex_id: 10,
+                                influence_id: 1,
+                                offset: Vec2::new(3., 0.),
+                            },
+                            MeshInfluenceOffset {
+                                vertex_id: 10,
+                                influence_id: 2,
+                                offset: Vec2::new(0., 6.),
+                            },
+                        ]
+                        .into(),
+                    ),
+                },
+            ]
+            .into(),
+        },
+    );
+    // Packed source_deforms on weighted ControlShape (4 unmerged slots: 2 + 1 + 1)
+    channels.source_deforms.insert(
+        box_id.clone(),
+        SkeletalKeyTrack {
+            id: id(),
+            keys: vec![DeformKey {
+                id: id(),
+                time: 0.,
+                offset: 0,
+                values: vec![4., 0., 0., 4., 1., 1., 0., 0.].into(),
+                interpolation: None,
+                vertex_offsets: None,
+                influence_offsets: None,
+            }]
+            .into(),
+        },
+    );
+    let motion_id = id();
+    edit.create_motion(MotionClip {
+        id: motion_id.clone(),
+        name: "anim".into(),
+        duration: 1.,
+        fps: 30.,
+        looping: false,
+        restricted_beziers: true,
+        fade_in: None,
+        fade_out: None,
+        track_order: Vec::new(),
+        tracks: Default::default(),
+        events: Default::default(),
+        extensions: Default::default(),
+        meta_extensions: Default::default(),
+        opaque_source_ids: None,
+        opaque_source_content_hash: None,
+        skeletal: Some(SkeletalMotion {
+            binding_name: "anim".into(),
+            channels: channels.into(),
+        }),
+    })
+    .unwrap();
+    let original = edit.freeze().unwrap().state;
+    let package = zipzi_spine::export::build(&original).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+
+    // Both mesh and control shape must have zero duplicate bones per vertex in Spine JSON.
+    let mesh_verts = json["skins"][0]["attachments"]["s"]["dup"]["vertices"]
+        .as_array()
+        .unwrap();
+    assert_unique_spine_vertex_bones(mesh_verts, 3);
+    let box_verts = json["skins"][0]["attachments"]["s"]["bbox"]["vertices"]
+        .as_array()
+        .unwrap();
+    assert_unique_spine_vertex_bones(box_verts, 3);
+    // Control shape vertex 1 merged child(0.25, (0,0)) + child(0.75, (4,8)) -> child(1.0, (3,6))
+    // and deform (0.25*(4,0) + 0.75*(0,4)) = (1, 3).
+    assert_eq!(box_verts[0], 1);
+    assert!((box_verts[2].as_f64().unwrap() - 3.).abs() < 1e-5);
+    assert!((box_verts[3].as_f64().unwrap() - 6.).abs() < 1e-5);
+    let box_deform = json["animations"]["anim"]["attachments"]["default"]["s"]["bbox"]["deform"][0]
+        ["vertices"]
+        .as_array()
+        .unwrap();
+    assert!((box_deform[0].as_f64().unwrap() - 1.).abs() < 1e-5);
+    assert!((box_deform[1].as_f64().unwrap() - 3.).abs() < 1e-5);
+
+    // Re-import exported Spine JSON and check exact animated vertex parity across poses.
+    let pages = package
+        .images
+        .keys()
+        .map(|path| {
+            (
+                std::path::Path::new(path)
+                    .file_stem()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                zipzi_spine::ResolvedRegion::whole_image(asset.clone()),
+            )
+        })
+        .collect();
+    let imported = zipzi_spine::import_animation_with_options(
+        &mut base,
+        PART.into(),
+        package.skeleton.as_bytes(),
+        &pages,
+        false,
+    )
+    .unwrap();
+    let roundtrip = base.freeze().unwrap().state;
+    let native_clip = SkeletalClip::bind_motion(&original, &motion_id).unwrap();
+    let capture = |doc: &DocumentState, clip: &SkeletalClip, t| {
+        let mut pts: BTreeMap<(u32, u32), Vec2> = BTreeMap::new();
+        let frame = elbow_frame(doc, clip, Some(t));
+        let d = &frame.drawables[0];
+        for (uv, p) in d.uvs.iter().zip(&d.positions) {
+            pts.insert((uv.x.to_bits(), uv.y.to_bits()), *p);
+        }
+        pts
+    };
+    for t in [0., 0.25, 0.5, 0.75, 1.] {
+        let src = capture(&original, &native_clip, t);
+        let dst = capture(&roundtrip, &imported["anim"], t);
+        assert_eq!(src.len(), dst.len());
+        for (uv, a) in src {
+            let b = dst[&uv];
+            assert!(
+                (a.x - b.x).hypot(a.y - b.y) < 1e-4,
+                "mismatch at t={t}: {a:?} vs {b:?}"
+            );
         }
     }
 }

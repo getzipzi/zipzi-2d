@@ -315,33 +315,62 @@ fn deforms(
             (0..s.vertices.len()).collect(),
         )
     };
-    let influence_counts: HashMap<_, _> = skinning
+    let weights_by_id: HashMap<_, _> = skinning
         .into_iter()
         .flat_map(|s| &s.vertices)
-        .map(|v| (v.vertex_id, v.influences.len()))
+        .map(|v| (v.vertex_id, v.influences.as_slice()))
         .collect();
     let mut size = 0;
-    let ranges: Vec<_> = ids
+    let starts: Vec<_> = ids
         .iter()
         .map(|id| {
             let start = size;
-            size += 2 * influence_counts.get(id).copied().unwrap_or(1);
-            start..size
+            size += weights_by_id.get(id).map_or(1, |inf| inf.len());
+            start
         })
         .collect();
+    let export_slots: Vec<Vec<(usize, f64)>> = if skinning.is_some() {
+        order
+            .iter()
+            .flat_map(|&i| {
+                let base = starts[i];
+                geometry::consolidate_vertex_influences(weights_by_id[&ids[i]])
+                    .into_iter()
+                    .map(move |inf| {
+                        inf.sources
+                            .into_iter()
+                            .map(|(j, w)| (base + j, w))
+                            .collect()
+                    })
+            })
+            .collect()
+    } else {
+        order.iter().map(|&i| vec![(i, 1.)]).collect()
+    };
     let mut keys = Vec::new();
     for (i, &time) in grid.iter().enumerate() {
         let mut values =
-            sample_packed_deform(source, time, size / 2)?.unwrap_or_else(|| vec![0.; size]);
+            sample_packed_deform(source, time, size)?.unwrap_or_else(|| vec![0.; size * 2]);
         let authored_at = |t| bound.as_ref().and_then(|b| b.sample(authored, t));
         if let Some(add) = authored_at(time) {
             for (v, a) in values.iter_mut().zip(add) {
                 *v += a;
             }
         }
-        let values: Vec<_> = order
+        let values: Vec<_> = export_slots
             .iter()
-            .flat_map(|&i| values[ranges[i].clone()].iter().copied())
+            .flat_map(|sources| {
+                if let &[(slot, 1.)] = sources.as_slice() {
+                    [values[slot * 2], values[slot * 2 + 1]]
+                } else {
+                    let mut xy = [0.; 2];
+                    for &(slot, weight) in sources {
+                        xy[0] += f64::from(values[slot * 2]) * weight;
+                        xy[1] += f64::from(values[slot * 2 + 1]) * weight;
+                    }
+                    [xy[0] as f32, xy[1] as f32]
+                }
+            })
             .collect();
         let mut key = json!({"time":time});
         if let Some(start) = values.iter().position(|v| *v != 0.) {

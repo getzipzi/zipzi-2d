@@ -3,8 +3,8 @@ use super::*;
 use crate::evaluation::EvaluationModel;
 use crate::model_validation::conversion::{ConversionControl, ConversionLimits, ConversionWork};
 use crate::skeleton::{
-    AttachmentSequence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence, MeshSkinVertex,
-    MeshSkinning, MeshVertexOffset, SequenceFrame,
+    AttachmentSequence, BoneInfluence, DeformKey, MeshInfluenceOffset, MeshSkinInfluence,
+    MeshSkinVertex, MeshSkinning, MeshVertexOffset, SequenceFrame,
 };
 
 /// Complete identity map and optional interpolation sources for new or moved vertices.
@@ -22,6 +22,7 @@ pub(crate) struct MeshTopologyChanges {
 }
 
 type InfluenceAddress = (VertexId, u32);
+type SeededInfluences = HashMap<InfluenceAddress, Vec<(InfluenceAddress, f64)>>;
 
 struct VertexSources<'a> {
     transfer: &'a MeshTopologyTransfer,
@@ -102,20 +103,15 @@ impl<'a> VertexSources<'a> {
     }
 }
 
-/// New influences carry distinct identities, including when two inputs use the
-/// same bone. Their mass is scaled by the vertex interpolation coefficient.
+/// Interpolated vertices combine influences targeting the same bone into a
+/// single bind point so repeated topology edits do not multiply same-bone
+/// influences. Retained unseeded vertices keep their authored influences.
 fn skinning(
     old: &Mesh,
     mesh: &Mesh,
     sources: &VertexSources<'_>,
     control: &ConversionControl,
-) -> Result<
-    (
-        Option<Arc<MeshSkinning>>,
-        HashMap<InfluenceAddress, InfluenceAddress>,
-    ),
-    Status,
-> {
+) -> Result<(Option<Arc<MeshSkinning>>, SeededInfluences), Status> {
     let Some(binding) = &old.skinning else {
         return Ok((None, HashMap::new()));
     };
@@ -161,25 +157,103 @@ fn skinning(
                 ),
             ));
         }
-        let mut influences = Vec::new();
+        struct BoneGroup<'a> {
+            bone_id: &'a str,
+            retained_id: Option<u32>,
+            entries: Vec<(VertexId, &'a MeshSkinInfluence, f64)>,
+        }
+        let mut groups: Vec<BoneGroup<'_>> = Vec::new();
+        let mut by_bone: HashMap<&str, usize> = HashMap::new();
+        for (source, weight) in sources.iter(id) {
+            for old_influence in &vertices[&source].influences {
+                let bone_id = old_influence.bind.bone_id.as_str();
+                let group = if let Some(&slot) = by_bone.get(bone_id) {
+                    &mut groups[slot]
+                } else {
+                    let slot = groups.len();
+                    by_bone.insert(bone_id, slot);
+                    groups.push(BoneGroup {
+                        bone_id,
+                        retained_id: None,
+                        entries: Vec::new(),
+                    });
+                    &mut groups[slot]
+                };
+                if previous == Some(&source) && group.retained_id.is_none() {
+                    group.retained_id = Some(old_influence.id);
+                }
+                group.entries.push((source, old_influence, weight));
+            }
+        }
+        let mut influences = Vec::with_capacity(groups.len());
         let mut fresh = previous
             .and_then(|vertex| vertices[vertex].influences.iter().map(|i| i.id).max())
             .map_or(0, |max| u64::from(max) + 1);
-        for (source, weight) in sources.iter(id) {
-            for old_influence in &vertices[&source].influences {
-                let next = if previous == Some(&source) {
-                    old_influence.id
+        for group in groups {
+            let next = if let Some(retained_id) = group.retained_id {
+                retained_id
+            } else {
+                let id = u32::try_from(fresh)
+                    .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &mesh.id))?;
+                fresh += 1;
+                id
+            };
+            let (local, weight, inputs) = if group.entries.len() == 1 {
+                let (source, old_influence, source_weight) = group.entries[0];
+                let bind = &old_influence.bind;
+                (
+                    bind.local,
+                    (f64::from(bind.weight) * source_weight) as f32,
+                    vec![((source, old_influence.id), 1.)],
+                )
+            } else {
+                let total_weight: f64 = group
+                    .entries
+                    .iter()
+                    .map(|(_, old_influence, source_weight)| {
+                        f64::from(old_influence.bind.weight) * source_weight
+                    })
+                    .sum();
+                let mut local = [0.; 2];
+                let mut inputs = Vec::with_capacity(group.entries.len());
+                if total_weight > 0. {
+                    for &(source, old_influence, source_weight) in &group.entries {
+                        let scaled = f64::from(old_influence.bind.weight) * source_weight;
+                        if scaled != 0. {
+                            let alpha = scaled / total_weight;
+                            local[0] += f64::from(old_influence.bind.local.x) * alpha;
+                            local[1] += f64::from(old_influence.bind.local.y) * alpha;
+                            inputs.push(((source, old_influence.id), alpha));
+                        }
+                    }
                 } else {
-                    let id = u32::try_from(fresh)
-                        .map_err(|_| Status::error("AUTHORING_CAPACITY_OVERFLOW", &mesh.id))?;
-                    fresh += 1;
-                    id
-                };
-                let mut bind = old_influence.bind.clone();
-                bind.weight = (f64::from(bind.weight) * weight) as f32;
-                seeded.insert((id, next), (source, old_influence.id));
-                influences.push(MeshSkinInfluence { id: next, bind });
-            }
+                    let total_source: f64 = group
+                        .entries
+                        .iter()
+                        .map(|&(_, _, source_weight)| source_weight)
+                        .sum();
+                    for &(source, old_influence, source_weight) in &group.entries {
+                        let alpha = source_weight / total_source;
+                        local[0] += f64::from(old_influence.bind.local.x) * alpha;
+                        local[1] += f64::from(old_influence.bind.local.y) * alpha;
+                        inputs.push(((source, old_influence.id), alpha));
+                    }
+                }
+                (
+                    Vec2::new(local[0] as f32, local[1] as f32),
+                    total_weight as f32,
+                    inputs,
+                )
+            };
+            seeded.insert((id, next), inputs);
+            influences.push(MeshSkinInfluence {
+                id: next,
+                bind: BoneInfluence {
+                    bone_id: group.bone_id.to_owned(),
+                    local,
+                    weight,
+                },
+            });
         }
         result.push(MeshSkinVertex {
             vertex_id: id,
@@ -263,7 +337,7 @@ fn referenced(key: &DeformKey, vertex_id: VertexId) -> Status {
 fn remap_addressed(
     key: &mut DeformKey,
     sources: &VertexSources<'_>,
-    seeded_influences: &HashMap<InfluenceAddress, InfluenceAddress>,
+    seeded_influences: &SeededInfluences,
     remove_content: bool,
 ) -> Result<(), Status> {
     if let Some(samples) = &key.vertex_offsets {
@@ -319,14 +393,24 @@ fn remap_addressed(
                 None => (),
             }
         }
-        for (&(vertex_id, influence_id), address) in seeded_influences {
-            if let Ok(index) =
-                samples.binary_search_by_key(address, |p| (p.vertex_id, p.influence_id))
-            {
+        for (&(vertex_id, influence_id), inputs) in seeded_influences {
+            let mut xy = [0., 0.];
+            let mut present = false;
+            for &(address, weight) in inputs {
+                if let Ok(index) =
+                    samples.binary_search_by_key(&address, |p| (p.vertex_id, p.influence_id))
+                {
+                    let p = samples[index].offset;
+                    xy[0] += f64::from(p.x) * weight;
+                    xy[1] += f64::from(p.y) * weight;
+                    present = true;
+                }
+            }
+            if present {
                 next.push(MeshInfluenceOffset {
                     vertex_id,
                     influence_id,
-                    offset: samples[index].offset,
+                    offset: Vec2::new(xy[0] as f32, xy[1] as f32),
                 });
             }
         }
@@ -350,7 +434,7 @@ impl PackedLayout {
         old: &Mesh,
         mesh: &Mesh,
         sources: &VertexSources<'_>,
-        seeded: &HashMap<InfluenceAddress, InfluenceAddress>,
+        seeded: &SeededInfluences,
     ) -> Self {
         if let (Some(old_binding), Some(new_binding)) = (&old.skinning, &mesh.skinning) {
             let old_by_vertex: HashMap<_, _> = old_binding
@@ -376,11 +460,14 @@ impl PackedLayout {
                 .iter()
                 .flat_map(|id| {
                     new_by_vertex[id].influences.iter().map(|i| {
-                        let input = seeded
-                            .get(&(*id, i.id))
-                            .copied()
-                            .unwrap_or_else(|| (sources.retained[id], i.id));
-                        vec![(indices[&input], 1.)]
+                        if let Some(inputs) = seeded.get(&(*id, i.id)) {
+                            inputs
+                                .iter()
+                                .map(|&(address, weight)| (indices[&address], weight))
+                                .collect()
+                        } else {
+                            vec![(indices[&(sources.retained[id], i.id)], 1.)]
+                        }
                     })
                 })
                 .collect();

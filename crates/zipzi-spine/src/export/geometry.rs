@@ -106,6 +106,79 @@ impl Layout {
         )
     }
 }
+/// One bone's consolidated bind entry for Spine export, plus the blend weights
+/// combining its source influence indices when a vertex carries duplicate bones.
+pub(super) struct ExportInfluence<'a> {
+    pub bone_id: &'a str,
+    pub local: Vec2,
+    pub weight: f32,
+    pub sources: Vec<(usize, f64)>,
+}
+
+pub(super) fn consolidate_vertex_influences(
+    influences: &[MeshSkinInfluence],
+) -> Vec<ExportInfluence<'_>> {
+    let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut by_bone: HashMap<&str, usize> = HashMap::new();
+    for (index, influence) in influences.iter().enumerate() {
+        let bone_id = influence.bind.bone_id.as_str();
+        if let Some(&slot) = by_bone.get(bone_id) {
+            groups[slot].1.push(index);
+        } else {
+            let slot = groups.len();
+            by_bone.insert(bone_id, slot);
+            groups.push((bone_id, vec![index]));
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(bone_id, indices)| {
+            if indices.len() == 1 {
+                let index = indices[0];
+                let bind = &influences[index].bind;
+                return ExportInfluence {
+                    bone_id,
+                    local: bind.local,
+                    weight: bind.weight,
+                    sources: vec![(index, 1.)],
+                };
+            }
+            let total: f64 = indices
+                .iter()
+                .map(|&index| f64::from(influences[index].bind.weight))
+                .sum();
+            let mut local = [0.; 2];
+            let mut sources = Vec::with_capacity(indices.len());
+            if total > 0. {
+                for index in indices {
+                    let bind = &influences[index].bind;
+                    let w = f64::from(bind.weight);
+                    if w != 0. {
+                        let alpha = w / total;
+                        local[0] += f64::from(bind.local.x) * alpha;
+                        local[1] += f64::from(bind.local.y) * alpha;
+                        sources.push((index, alpha));
+                    }
+                }
+            } else {
+                let alpha = 1. / indices.len() as f64;
+                for index in indices {
+                    let bind = &influences[index].bind;
+                    local[0] += f64::from(bind.local.x) * alpha;
+                    local[1] += f64::from(bind.local.y) * alpha;
+                    sources.push((index, alpha));
+                }
+            }
+            ExportInfluence {
+                bone_id,
+                local: Vec2::new(local[0] as f32, local[1] as f32),
+                weight: total as f32,
+                sources,
+            }
+        })
+        .collect()
+}
+
 pub(super) fn vertices(
     ids: &[VertexId],
     positions: &[Vec2],
@@ -121,12 +194,11 @@ pub(super) fn vertices(
             .map(|v| (v.vertex_id, &v.influences))
             .collect();
         for &i in order {
-            let inf = weights[&ids[i]];
+            let inf = consolidate_vertex_influences(weights[&ids[i]]);
             out.push(json!(inf.len()));
             for v in inf {
-                let v = &v.bind;
                 out.extend([
-                    json!(bones[&v.bone_id]),
+                    json!(bones[v.bone_id]),
                     json!(v.local.x),
                     json!(v.local.y),
                     json!(v.weight),

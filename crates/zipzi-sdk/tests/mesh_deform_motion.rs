@@ -1067,7 +1067,13 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         .position(|&id| id == inserted)
         .unwrap();
     let skin = updated.skinning.as_ref().unwrap().vertex(inserted).unwrap();
-    assert_eq!(skin.influences.len(), 4);
+    assert_eq!(skin.influences.len(), 2);
+    let unique_bones: std::collections::HashSet<_> = skin
+        .influences
+        .iter()
+        .map(|i| i.bind.bone_id.as_str())
+        .collect();
+    assert_eq!(unique_bones.len(), skin.influences.len());
     assert!((skin.influences.iter().map(|i| i.bind.weight).sum::<f32>() - 1.).abs() < 1e-6);
     let channels = &edited
         .motion(&clip)
@@ -1161,6 +1167,32 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
     });
     let moved = session.snapshot().document();
     assert_eq!(moved.mesh(&mesh).unwrap().vertex_ids, updated.vertex_ids);
+    let moved_first = moved
+        .mesh(&mesh)
+        .unwrap()
+        .skinning
+        .as_ref()
+        .unwrap()
+        .vertex(first)
+        .unwrap();
+    assert_eq!(moved_first.influences.len(), 2);
+    assert_eq!(
+        moved_first
+            .influences
+            .iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>(),
+        old_geometry
+            .skinning
+            .as_ref()
+            .unwrap()
+            .vertex(first)
+            .unwrap()
+            .influences
+            .iter()
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+    );
     for time in [0., 0.5, 0.75, 1.] {
         let previous = frame(&edited, time);
         let actual = frame(moved, time);
@@ -1228,4 +1260,292 @@ fn manual_topology_interpolates_weighted_mesh_keys_and_replays_after_undo() {
         .all(|offset| offset.vertex_id != first));
     let current = frame(deleted, 0.75);
     assert_eq!(current.positions, frame(&baseline, 0.75).positions[1..]);
+}
+
+fn assert_spine_vertices_have_unique_bones(vertices: &[serde_json::Value], vertex_count: usize) {
+    let mut cursor = 0usize;
+    for vertex in 0..vertex_count {
+        let count = vertices[cursor].as_u64().expect("influence count") as usize;
+        cursor += 1;
+        let mut seen = std::collections::HashSet::with_capacity(count);
+        for _ in 0..count {
+            let bone = vertices[cursor].as_u64().expect("bone index");
+            assert!(
+                seen.insert(bone),
+                "vertex {vertex} repeats bone index {bone} in {vertices:?}"
+            );
+            cursor += 4;
+        }
+    }
+    assert_eq!(cursor, vertices.len());
+}
+
+#[test]
+fn remesh_merges_same_bone_influences_across_repeated_edits_and_exports_clean_spine() {
+    use std::collections::{HashMap, HashSet};
+
+    let mut session = session();
+    let resources = ResourceStore::default();
+    image(&mut session, &resources, [255; 4]);
+    let source = serde_json::json!({
+        "skeleton":{"spine":"4.3.26"},
+        "bones":[
+            {"name":"root"},
+            {"name":"child","parent":"root","x":10},
+            {"name":"zero","parent":"root","y":5}
+        ],
+        "slots":[{"name":"quad","bone":"root","attachment":"tile"}],
+        "skins":[{"name":"default","attachments":{"quad":{"tile":{
+            "type":"mesh",
+            "uvs":[0,0, 1,0, 1,1, 0,1],
+            "triangles":[0,1,2, 0,2,3],
+            "vertices":[
+                3, 0,0,0,0.8, 1,-10,0,0.2, 2,0,-5,0.0,
+                3, 0,10,0,0.2, 1,0,0,0.8, 2,10,-5,0.0,
+                3, 0,10,10,0.3, 1,0,10,0.7, 2,10,5,0.0,
+                3, 0,0,10,0.7, 1,-10,10,0.3, 2,0,5,0.0
+            ]
+        }}}}],
+        "animations":{"bend":{
+            "bones":{"child":{"rotate":[{"time":0,"value":0},{"time":1,"value":60}]}},
+            "attachments":{"default":{"quad":{"tile":{"deform":[
+                {"time":0,"vertices":[1,0, 2,0, 0,0,  0,1, -1,0, 0,0]},
+                {"time":1,"vertices":[3,1, 4,2, 0,0,  2,0,  1,2, 0,0]}
+            ]}}}}
+        }}
+    });
+    edit(&mut session, |commands| {
+        commands.import_spine_fk(
+            id(2).into(),
+            &source.to_string(),
+            "p.png\nsize: 1,1\ntile\nbounds: 0,0,1,1",
+            &HashMap::from([("p.png".into(), id(4))]),
+        )?;
+        Ok(())
+    });
+    let doc0 = session.snapshot().document().clone();
+    let mesh_id = doc0
+        .rig()
+        .unwrap()
+        .members()
+        .next()
+        .unwrap()
+        .mesh_id()
+        .unwrap()
+        .to_owned();
+    let clip_id = doc0.motion_order()[0].clone();
+    let orig_mesh = doc0.mesh(&mesh_id).unwrap();
+    let v0 = orig_mesh.vertex_ids[0];
+    let v1 = orig_mesh.vertex_ids[1];
+    let v2 = orig_mesh.vertex_ids[2];
+    let v3 = orig_mesh.vertex_ids[3];
+
+    // Add authored per-influence deform offsets on two vertices sharing bones.
+    edit(&mut session, |commands| {
+        commands.edit_motion_curve(
+            &clip_id,
+            MotionCurveEdit::WriteMeshInfluenceDeformKey {
+                mesh: mesh_id.clone(),
+                vertex_id: v0,
+                influence_id: 0,
+                track_id: id(60),
+                key_id: id(63),
+                time: 0.,
+                offset: Vec2::new(0.5, -0.5),
+            },
+        )?;
+        commands.edit_motion_curve(
+            &clip_id,
+            MotionCurveEdit::WriteMeshInfluenceDeformKey {
+                mesh: mesh_id.clone(),
+                vertex_id: v0,
+                influence_id: 0,
+                track_id: id(60),
+                key_id: id(61),
+                time: 0.5,
+                offset: Vec2::new(2., -1.),
+            },
+        )?;
+        commands.edit_motion_curve(
+            &clip_id,
+            MotionCurveEdit::WriteMeshInfluenceDeformKey {
+                mesh: mesh_id.clone(),
+                vertex_id: v2,
+                influence_id: 1,
+                track_id: id(60),
+                key_id: id(62),
+                time: 0.5,
+                offset: Vec2::new(-1.5, 3.),
+            },
+        )
+    });
+    let baseline = session.snapshot().document().clone();
+    let eval_mesh = |doc: &zipzi_core::state::DocumentState, time: f32| {
+        let mut frame = DrawableFrame::default();
+        SkeletalClip::bind_motion(doc, &clip_id)
+            .unwrap()
+            .evaluate(
+                time,
+                None,
+                &Default::default(),
+                &mut FrameEvaluator::default(),
+                &mut frame,
+            )
+            .unwrap();
+        let drawable = frame
+            .drawables
+            .into_iter()
+            .find(|d| d.id == mesh_id)
+            .unwrap();
+        let m = doc.mesh(&mesh_id).unwrap();
+        m.vertex_ids
+            .iter()
+            .copied()
+            .zip(drawable.positions.iter().copied())
+            .collect::<HashMap<_, _>>()
+    };
+
+    // First remesh: add center vertex at midpoint of v0-v2 diagonal.
+    let center = 100u32;
+    let base_mesh = baseline.mesh(&mesh_id).unwrap();
+    let mid_pos = Vec2::new(
+        0.5 * (base_mesh.base_positions[0].x + base_mesh.base_positions[2].x),
+        0.5 * (base_mesh.base_positions[0].y + base_mesh.base_positions[2].y),
+    );
+    let mid_uv = Vec2::new(
+        0.5 * (base_mesh.uvs[0].x + base_mesh.uvs[2].x),
+        0.5 * (base_mesh.uvs[0].y + base_mesh.uvs[2].y),
+    );
+    edit(&mut session, |commands| {
+        commands.remesh(
+            &mesh_id,
+            zipzi_sdk::MeshGeometry {
+                vertex_ids: vec![v0, v1, v2, v3, center],
+                positions: vec![
+                    base_mesh.base_positions[0],
+                    base_mesh.base_positions[1],
+                    base_mesh.base_positions[2],
+                    base_mesh.base_positions[3],
+                    mid_pos,
+                ],
+                uvs: vec![
+                    base_mesh.uvs[0],
+                    base_mesh.uvs[1],
+                    base_mesh.uvs[2],
+                    base_mesh.uvs[3],
+                    mid_uv,
+                ],
+                triangles: vec![
+                    [v0, v1, center],
+                    [v1, v2, center],
+                    [v2, v3, center],
+                    [v3, v0, center],
+                ],
+                meshing: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+
+    // Second remesh: subdivide again inside (v0, v1, center) to confirm no multiplicative blowup.
+    let after_first = session.snapshot().document().clone();
+    let first_mesh = after_first.mesh(&mesh_id).unwrap();
+    let sub = 101u32;
+    let sub_pos = Vec2::new(
+        (first_mesh.base_positions[0].x
+            + first_mesh.base_positions[1].x
+            + first_mesh.base_positions[4].x)
+            / 3.,
+        (first_mesh.base_positions[0].y
+            + first_mesh.base_positions[1].y
+            + first_mesh.base_positions[4].y)
+            / 3.,
+    );
+    let sub_uv = Vec2::new(
+        (first_mesh.uvs[0].x + first_mesh.uvs[1].x + first_mesh.uvs[4].x) / 3.,
+        (first_mesh.uvs[0].y + first_mesh.uvs[1].y + first_mesh.uvs[4].y) / 3.,
+    );
+    edit(&mut session, |commands| {
+        commands.remesh(
+            &mesh_id,
+            zipzi_sdk::MeshGeometry {
+                vertex_ids: vec![v0, v1, v2, v3, center, sub],
+                positions: vec![
+                    first_mesh.base_positions[0],
+                    first_mesh.base_positions[1],
+                    first_mesh.base_positions[2],
+                    first_mesh.base_positions[3],
+                    first_mesh.base_positions[4],
+                    sub_pos,
+                ],
+                uvs: vec![
+                    first_mesh.uvs[0],
+                    first_mesh.uvs[1],
+                    first_mesh.uvs[2],
+                    first_mesh.uvs[3],
+                    first_mesh.uvs[4],
+                    sub_uv,
+                ],
+                triangles: vec![
+                    [v0, v1, sub],
+                    [v1, center, sub],
+                    [center, v0, sub],
+                    [v1, v2, center],
+                    [v2, v3, center],
+                    [v3, v0, center],
+                ],
+                meshing: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(())
+    });
+
+    let after_second = session.snapshot().document().clone();
+    let skinning = after_second.mesh(&mesh_id).unwrap().skinning.as_ref().unwrap();
+    for v in &skinning.vertices {
+        assert_eq!(v.influences.len(), 3, "vertex {} should have 3 unique bones", v.vertex_id);
+        let unique: HashSet<_> = v.influences.iter().map(|i| i.bind.bone_id.as_str()).collect();
+        assert_eq!(unique.len(), 3, "duplicate bone on vertex {}", v.vertex_id);
+        let total: f32 = v.influences.iter().map(|i| i.bind.weight).sum();
+        assert!((total - 1.).abs() < 1e-5, "weight sum {total} on vertex {}", v.vertex_id);
+    }
+
+    // Evaluated positions of interpolated vertices must match exact barycentric combinations.
+    for time in [0., 0.25, 0.5, 0.75, 1.] {
+        let base_pts = eval_mesh(&baseline, time);
+        let remeshed_pts = eval_mesh(&after_second, time);
+        let exp_center = Vec2::new(
+            0.5 * (base_pts[&v0].x + base_pts[&v2].x),
+            0.5 * (base_pts[&v0].y + base_pts[&v2].y),
+        );
+        let exp_sub = Vec2::new(
+            (base_pts[&v0].x + base_pts[&v1].x + exp_center.x) / 3.,
+            (base_pts[&v0].y + base_pts[&v1].y + exp_center.y) / 3.,
+        );
+        assert!(
+            (remeshed_pts[&center].x - exp_center.x).hypot(remeshed_pts[&center].y - exp_center.y)
+                < 1e-4,
+            "center mismatch at {time}: {:?} vs {:?}",
+            remeshed_pts[&center],
+            exp_center
+        );
+        assert!(
+            (remeshed_pts[&sub].x - exp_sub.x).hypot(remeshed_pts[&sub].y - exp_sub.y) < 1e-4,
+            "sub mismatch at {time}: {:?} vs {:?}",
+            remeshed_pts[&sub],
+            exp_sub
+        );
+    }
+
+    // Export to Spine JSON and verify zero duplicate bone indices per vertex.
+    let exported = zipzi_spine::export::build(&after_second).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&exported.skeleton).unwrap();
+    let verts = json["skins"][0]["attachments"]["quad"]["tile"]["vertices"]
+        .as_array()
+        .unwrap();
+    assert_spine_vertices_have_unique_bones(verts, 6);
 }
