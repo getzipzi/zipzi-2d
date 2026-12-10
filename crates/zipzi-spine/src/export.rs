@@ -51,6 +51,121 @@ pub struct SpineExport {
     pub playback: Vec<Value>,
 }
 
+fn sanitize_texture_stem(raw: &str) -> Option<String> {
+    // Strip any imported directory prefix and image extension (e.g. "images/hair.png")
+    // so Spine export -> import -> export stays idempotent without discarding layer
+    // names that happen to contain slashes (e.g. "Hair / Front").
+    let has_image_ext = raw
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|base| base.rsplit_once('.'))
+        .is_some_and(|(prefix, ext)| {
+            !prefix.is_empty()
+                && matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "bmp" | "tga"
+                )
+        });
+    let stem = if has_image_ext {
+        let basename = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+        basename.rsplit_once('.').map_or(basename, |(prefix, _)| prefix)
+    } else {
+        raw
+    };
+    let mut cleaned = String::new();
+    let mut last_replaced = false;
+    for ch in stem.chars().take(64) {
+        let safe = if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') {
+            last_replaced = false;
+            ch
+        } else {
+            if last_replaced {
+                continue;
+            }
+            last_replaced = true;
+            '_'
+        };
+        if cleaned.len() + safe.len_utf8() > 120 {
+            break;
+        }
+        cleaned.push(safe);
+    }
+    let trimmed = cleaned.trim_matches(['.', '_', '-']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let head = trimmed.split('.').next().unwrap_or(trimmed);
+    let reserved = matches!(
+        head.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    Some(if reserved {
+        format!("tex_{trimmed}")
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+fn texture_page_path(
+    asset_id: &str,
+    asset_name: &str,
+    mesh_name: &str,
+    repeat: bool,
+    both_wrap_modes: bool,
+    used: &mut HashSet<String>,
+) -> String {
+    let stem = sanitize_texture_stem(asset_name)
+        .or_else(|| sanitize_texture_stem(mesh_name))
+        .unwrap_or_else(|| "tex".into());
+    let base = if both_wrap_modes {
+        format!("{stem}-{}", if repeat { "repeat" } else { "clamp" })
+    } else {
+        stem
+    };
+    if used.insert(base.to_lowercase()) {
+        return base;
+    }
+    let short: String = asset_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
+    let short = if short.is_empty() { "dup" } else { &short };
+    let mut candidate = format!("{base}-{short}");
+    if !used.insert(candidate.to_lowercase()) {
+        let mut suffix = 2u32;
+        loop {
+            candidate = format!("{base}-{short}-{suffix}");
+            if used.insert(candidate.to_lowercase()) {
+                break;
+            }
+            suffix += 1;
+        }
+    }
+    candidate
+}
+
 fn problem(id: &str, message: &str) -> Status {
     Status::error("SPINE_NOT_REPRESENTABLE", format!("{id}: {message}"))
 }
@@ -318,7 +433,20 @@ fn encode(
         map.slots.insert(s.id.clone(), s.name.clone());
         slot_defs.insert(s.id.clone(), v);
     }
+    let mut wrap_modes: HashMap<&str, (bool, bool)> = HashMap::new();
+    for id in doc.mesh_order() {
+        let m = doc.mesh(id).unwrap();
+        let asset_id = m.texture_asset_id.resolved_id().unwrap();
+        let entry = wrap_modes.entry(asset_id).or_default();
+        if m.texture_repeat.unwrap_or(true) {
+            entry.0 = true;
+        } else {
+            entry.1 = true;
+        }
+    }
     let mut attachments = HashMap::new();
+    let mut page_paths: HashMap<(&str, bool), String> = HashMap::new();
+    let mut used_paths: HashSet<String> = HashSet::new();
     let mut pages = BTreeMap::new();
     let mut skins = BTreeMap::new();
     for id in doc.mesh_order() {
@@ -326,10 +454,25 @@ fn encode(
         let m = doc.mesh(id).unwrap();
         let asset_id = m.texture_asset_id.resolved_id().unwrap();
         let repeat = m.texture_repeat.unwrap_or(true);
-        let path = format!("tex-{asset_id}-{}", if repeat { "repeat" } else { "clamp" });
-        pages.insert(path.clone(), (asset_id, repeat));
+        let asset = doc.asset(asset_id).unwrap();
+        let path = page_paths
+            .entry((asset_id, repeat))
+            .or_insert_with(|| {
+                let both_wrap_modes = wrap_modes[asset_id] == (true, true);
+                let path = texture_page_path(
+                    asset_id,
+                    &asset.name,
+                    &m.name,
+                    repeat,
+                    both_wrap_modes,
+                    &mut used_paths,
+                );
+                pages.insert(path.clone(), (asset_id, repeat));
+                path
+            })
+            .clone();
         let layout = &map.layouts[id];
-        let AssetContent::Image { width, height, .. } = doc.asset(asset_id).unwrap().content else {
+        let AssetContent::Image { width, height, .. } = asset.content else {
             return Err(problem(asset_id, "Missing image"));
         };
         let v = layout.attachment(m, &path, [width, height], &indices)?;
@@ -449,4 +592,55 @@ fn encode(
         images,
         playback,
     })
+}
+
+#[cfg(test)]
+mod texture_name_tests {
+    use super::{sanitize_texture_stem, texture_page_path};
+    use std::collections::HashSet;
+
+    #[test]
+    fn sanitizes_readable_imported_and_reserved_names() {
+        assert_eq!(sanitize_texture_stem("leg_L"), Some("leg_L".into()));
+        assert_eq!(sanitize_texture_stem("images/hair.png"), Some("hair".into()));
+        assert_eq!(sanitize_texture_stem("sub\\Body.PNG"), Some("Body".into()));
+        assert_eq!(
+            sanitize_texture_stem("Hair / Front (L)"),
+            Some("Hair_Front_L".into())
+        );
+        assert_eq!(sanitize_texture_stem("../CON"), Some("tex_CON".into()));
+        assert_eq!(sanitize_texture_stem("前发.png"), Some("前发".into()));
+        assert_eq!(sanitize_texture_stem("CON"), Some("tex_CON".into()));
+        assert_eq!(sanitize_texture_stem("con.1.png"), Some("tex_con.1".into()));
+        assert_eq!(sanitize_texture_stem("///...***"), None);
+    }
+
+    #[test]
+    fn deduplicates_case_collisions_fallbacks_and_mixed_wrap_modes() {
+        let mut used = HashSet::new();
+        assert_eq!(
+            texture_page_path("11111111-aaaa", "leg_L.png", "m", false, false, &mut used),
+            "leg_L"
+        );
+        assert_eq!(
+            texture_page_path("22222222-bbbb", "LEG_L", "m", false, false, &mut used),
+            "LEG_L-22222222"
+        );
+        assert_eq!(
+            texture_page_path("33333333-cccc", "", "arm_R", false, false, &mut used),
+            "arm_R"
+        );
+        assert_eq!(
+            texture_page_path("44444444-dddd", "***", "???", false, false, &mut used),
+            "tex"
+        );
+        assert_eq!(
+            texture_page_path("55555555-eeee", "tile.png", "m", true, true, &mut used),
+            "tile-repeat"
+        );
+        assert_eq!(
+            texture_page_path("55555555-eeee", "tile.png", "m", false, true, &mut used),
+            "tile-clamp"
+        );
+    }
 }

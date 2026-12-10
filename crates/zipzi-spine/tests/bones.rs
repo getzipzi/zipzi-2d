@@ -1721,3 +1721,132 @@ fn export_consolidates_duplicate_bone_influences_with_deforms_and_control_shapes
         }
     }
 }
+
+#[test]
+fn export_uses_readable_deduplicated_texture_names_and_roundtrips_idempotently() {
+    use zipzi_core::{
+        state::{AssetContent, AssetRecord, ResourceKey},
+        Mesh, Vec2,
+    };
+    let mut base = document().builder();
+    let mut edit = base.clone();
+    let leg_a = "11111111-0000-4000-8000-000000000001".to_owned();
+    let leg_b = "22222222-0000-4000-8000-000000000002".to_owned();
+    let unnamed = "33333333-0000-4000-8000-000000000003".to_owned();
+    let shared = "44444444-0000-4000-8000-000000000004".to_owned();
+    for (id, name) in [
+        (&leg_a, "leg_L.png"),
+        (&leg_b, "LEG_L"),
+        (&unnamed, ""),
+        (&shared, "tile.png"),
+    ] {
+        let record = AssetRecord {
+            id: id.clone(),
+            name: name.into(),
+            content: AssetContent::Image {
+                resource: ResourceKey::new(),
+                width: 4,
+                height: 4,
+            },
+        };
+        edit.create_asset(record.clone()).unwrap();
+        if id == &leg_a {
+            base.create_asset(AssetRecord {
+                name: "images/leg_L.png".into(),
+                ..record
+            })
+            .unwrap();
+        }
+    }
+    let add_mesh = |edit: &mut zipzi_core::state::DocumentBuilder,
+                    id: &str,
+                    name: &str,
+                    asset: &str,
+                    repeat: Option<bool>| {
+        edit.create_mesh(Mesh {
+            id: id.into(),
+            name: name.into(),
+            runtime_id: name.into(),
+            part_id: PART.into(),
+            texture_asset_id: asset.to_owned().into(),
+            texture_repeat: repeat,
+            vertex_ids: vec![1, 2, 3],
+            base_positions: vec![Vec2::new(0., 0.), Vec2::new(2., 0.), Vec2::new(0., 2.)],
+            uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+            triangles: vec![[1, 2, 3]],
+            ..Default::default()
+        })
+        .unwrap();
+    };
+    add_mesh(
+        &mut edit,
+        "10000000-0000-4000-8000-000000000001",
+        "leg_L",
+        &leg_a,
+        Some(false),
+    );
+    add_mesh(
+        &mut edit,
+        "10000000-0000-4000-8000-000000000002",
+        "leg_alt",
+        &leg_b,
+        Some(false),
+    );
+    add_mesh(
+        &mut edit,
+        "10000000-0000-4000-8000-000000000003",
+        "arm_R",
+        &unnamed,
+        Some(false),
+    );
+    add_mesh(
+        &mut edit,
+        "10000000-0000-4000-8000-000000000004",
+        "tile_rep",
+        &shared,
+        Some(true),
+    );
+    add_mesh(
+        &mut edit,
+        "10000000-0000-4000-8000-000000000005",
+        "tile_clp",
+        &shared,
+        Some(false),
+    );
+    let doc = edit.freeze().unwrap().state;
+    let package = zipzi_spine::export::build(&doc).unwrap();
+    assert_eq!(
+        package.images.keys().cloned().collect::<Vec<_>>(),
+        vec![
+            "images/LEG_L-22222222.png",
+            "images/arm_R.png",
+            "images/leg_L.png",
+            "images/tile-clamp.png",
+            "images/tile-repeat.png",
+        ]
+    );
+    let skeleton: serde_json::Value = serde_json::from_str(&package.skeleton).unwrap();
+    let attachments = &skeleton["skins"][0]["attachments"];
+    assert_eq!(attachments["leg_L"]["leg_L"]["path"], "leg_L");
+    assert_eq!(attachments["leg_alt"]["leg_alt"]["path"], "LEG_L-22222222");
+    assert_eq!(attachments["arm_R"]["arm_R"]["path"], "arm_R");
+    assert_eq!(attachments["tile_rep"]["tile_rep"]["path"], "tile-repeat");
+    assert_eq!(attachments["tile_clp"]["tile_clp"]["path"], "tile-clamp");
+    assert!(package.atlas.contains("images/leg_L.png\n"));
+    assert!(package.atlas.contains("\nleg_L\nbounds: 0,0,4,4\n"));
+
+    // Exporting a single mesh whose asset was imported with path "images/leg_L.png"
+    // keeps "images/leg_L.png" without accumulating prefixes.
+    add_mesh(
+        &mut base,
+        "10000000-0000-4000-8000-000000000010",
+        "leg_L",
+        &leg_a,
+        Some(false),
+    );
+    let reexported = zipzi_spine::export::build(&base.freeze().unwrap().state).unwrap();
+    assert_eq!(
+        reexported.images.keys().cloned().collect::<Vec<_>>(),
+        vec!["images/leg_L.png"]
+    );
+}
