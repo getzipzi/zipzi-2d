@@ -44,10 +44,6 @@ impl TaskState {
             _ => None,
         }
     }
-
-    pub(super) fn is_working(self) -> bool {
-        self != Self::Queued
-    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -246,10 +242,8 @@ impl TaskActivity {
                         return false;
                     };
                     if task.progress != progress {
-                        let working_changed =
-                            task.state().is_working() != progress.state.is_working();
                         task.progress = progress;
-                        if bar.tasks_open || summary_visible || working_changed {
+                        if bar.tasks_open || summary_visible {
                             cx.notify();
                         }
                     }

@@ -3,8 +3,7 @@ use gpui::Bounds;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, ElementId, Hsla, IntoElement, ParentElement,
-    Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, canvas, ease_in_out, px,
-    relative,
+    Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, canvas, px, relative,
 };
 use gpui_base::{Progress as BaseProgress, Transition, transition};
 use instant::Duration;
@@ -42,8 +41,8 @@ impl ProgressCircle {
 
     /// Enable indeterminate loading animation.
     ///
-    /// When `loading` is `true`, the `value` is ignored and an infinite
-    /// rotating arc animation is shown instead.
+    /// When `loading` is `true`, a rotating arc indicates indeterminate progress.
+    /// With reduced motion, the arc stays visible in its starting position.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -69,7 +68,7 @@ impl ProgressCircle {
         self
     }
 
-    /// Render the arc canvas. `start_value` and `end_value` are in 0.0–100.0 percentage.
+    /// Render the arc canvas. One full turn spans 100 units.
     /// The progress arc is skipped when `end_value <= 0`.
     fn render_circle(start_value: f32, end_value: f32, color: Hsla) -> impl IntoElement {
         struct PrepaintState {
@@ -185,9 +184,8 @@ impl RenderOnce for ProgressCircle {
                         "progress-circle-loading",
                         Animation::new(Duration::from_secs(1)).repeat(),
                         move |this, delta| {
-                            let end = ease_in_out(delta) * 100.;
-                            let start = ease_in_out(((delta - 0.5) / 0.5).clamp(0., 1.)) * 100.;
-                            this.child(Self::render_circle(start, end, color))
+                            let start = delta * 100.;
+                            this.child(Self::render_circle(start, start + 30., color))
                         },
                     )
                     .into_any_element()

@@ -385,8 +385,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         assert!(window.try_find("app-status-tasks").is_some());
         assert!(window.try_find("app-status-message").is_some());
         assert!(window.try_find("app-status-task-count").is_some());
-        assert!(window.try_find("app-status-task-queued").is_some());
-        assert!(window.try_find("app-status-task-running").is_none());
+        assert!(window.try_find("app-status-task-ring").is_some());
     })
     .unwrap();
     cx.background_executor
@@ -426,7 +425,8 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     cx.run_until_parked();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("app-status-tasks").is_some());
+        assert!(window.try_find("app-status-task-ring").is_some());
+        assert!(window.try_find("app-status-task-count").is_none());
         harness.view.update(cx, |view, cx| {
             view.set_status_message("Still visible after the job finishes", cx);
         });
@@ -442,8 +442,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     });
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("app-status-task-running").is_some());
-        assert!(window.try_find("app-status-task-queued").is_none());
+        assert!(window.try_find("app-status-task-ring").is_some());
         harness.view.update(cx, |view, cx| {
             assert!(view.editor.finish_load(first_completion).is_err());
             assert!(view.editor.finish_load(second_completion).is_err());
@@ -451,7 +450,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         });
         window.render_frame(cx);
         assert!(window.try_find("app-status-tasks").is_some());
-        assert!(window.try_find("app-status-task-running").is_none());
+        assert!(window.try_find("app-status-task-ring").is_none());
         assert_eq!(
             bar.read(cx).displayed_message(),
             Some(("Still visible after the job finishes", false))

@@ -111,7 +111,7 @@ fn status_tasks_show_concurrent_rows_and_keep_recent_results(cx: &mut TestAppCon
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-task-count").is_some());
-        assert!(window.try_find("app-status-task-running").is_some());
+        assert!(window.try_find("app-status-task-ring").is_some());
         window.click("app-status-tasks", cx);
     })
     .unwrap();

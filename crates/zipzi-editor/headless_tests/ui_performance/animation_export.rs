@@ -274,7 +274,7 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
                         }
                         assert!(!window.has_active_dialog(cx));
                         assert!(window.try_find("app-status-tasks").is_some());
-                        assert!(window.try_find("app-status-task-running").is_some());
+                        assert!(window.try_find("app-status-task-ring").is_some());
                         assert!(window.try_find("app-status-task-count").is_none());
                         window.click("app-status-tasks", cx);
                         window.render_frame(cx);
@@ -1089,7 +1089,7 @@ fn status_task_monitor_cancels_only_the_selected_export(cx: &mut TestAppContext)
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-task-count").is_some());
-        assert!(window.try_find("app-status-task-running").is_some());
+        assert!(window.try_find("app-status-task-ring").is_some());
         window.click("app-status-tasks", cx);
         window.render_frame(cx);
         window
@@ -1140,7 +1140,7 @@ fn status_task_monitor_cancels_only_the_selected_export(cx: &mut TestAppContext)
             assert!(window.try_find("status-task-list").is_none());
             assert!(window.try_find("app-status-task-count").is_none());
             assert_eq!(
-                window.try_find("app-status-task-running").is_some(),
+                window.try_find("app-status-task-ring").is_some(),
                 index == 0
             );
             assert!(window.try_find("app-status-tasks").is_some());

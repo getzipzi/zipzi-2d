@@ -12,7 +12,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         popover::Popover,
         progress::{Progress, ProgressCircle},
-        spinner::Spinner,
         tooltip::Tooltip,
     },
     prelude::*,
@@ -29,7 +28,6 @@ impl StatusBar {
         }
         let source = cx.weak_entity();
         let content = source.clone();
-        let working = self.tasks.iter().any(|task| task.state().is_working());
         let percent = match self.tasks.as_slice() {
             [task] => task.state().percentage(),
             _ => None,
@@ -53,42 +51,22 @@ impl StatusBar {
                 (Some(count.to_string()), detail)
             }
         };
-        let ring_color = cx.theme().progress_bar;
-        let indicator = if let Some(value) = percent {
-            ProgressCircle::new("status-task-progress-ring")
-                .small()
-                .color(ring_color)
-                .value(value)
-                .accessibility_label(detail.clone())
-                .into_any_element()
-        } else if working {
-            div()
-                .id("app-status-task-running")
-                .test_support()
-                .flex()
-                .items_center()
-                .child(
-                    Spinner::new()
-                        .icon(Icon::new(IconName::LoaderCircle))
-                        .xsmall()
-                        .color(ring_color),
-                )
-                .into_any_element()
-        } else if self.tasks.is_empty() {
+        let indicator = if self.tasks.is_empty() {
             Icon::new(IconName::ListTodo)
                 .xsmall()
                 .text_color(cx.theme().muted_foreground)
                 .into_any_element()
         } else {
             div()
-                .id("app-status-task-queued")
+                .id("app-status-task-ring")
                 .test_support()
                 .flex()
-                .items_center()
                 .child(
-                    Icon::new(IconName::Circle)
-                        .xsmall()
-                        .text_color(cx.theme().muted_foreground),
+                    ProgressCircle::new("status-task-progress-ring")
+                        .size(compact::rem(14.))
+                        .loading(percent.is_none())
+                        .value(percent.unwrap_or_default())
+                        .accessibility_label(detail.clone()),
                 )
                 .into_any_element()
         };

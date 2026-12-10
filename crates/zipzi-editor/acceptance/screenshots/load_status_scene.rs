@@ -66,7 +66,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let task = window.find("app-status-tasks").bounds();
             let problems = window.find("app-status-problems").bounds();
             let viewport = window.viewport_size();
-            anyhow::ensure!(window.try_find("app-status-task-running").is_some());
+            anyhow::ensure!(window.try_find("app-status-task-ring").is_some());
             anyhow::ensure!(window.try_find("app-status-task-count").is_some());
             anyhow::ensure!(task.right() <= problems.left());
             anyhow::ensure!(panel.left() >= gpui_kit::px(0.) && panel.right() <= viewport.width);
