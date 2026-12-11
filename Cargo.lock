@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "cubism-matrix-zipzi"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -9425,7 +9425,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-animation"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9439,7 +9439,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-api-derive"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9448,7 +9448,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-cmo3"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -9466,7 +9466,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-contract"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9477,7 +9477,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-core"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "png 0.17.16",
  "robust",
@@ -9492,7 +9492,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-editor"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -9532,7 +9532,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-editor-core"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -9553,7 +9553,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-editor-render"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "anyhow",
  "gpui-fast",
@@ -9577,7 +9577,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-live2d"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9588,7 +9588,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-moc3"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "cc",
  "serde",
@@ -9601,7 +9601,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-moc3-psd"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "ag-psd",
  "zipzi-core",
@@ -9610,7 +9610,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-observe"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "cosmic-text",
  "kurbo 0.13.1",
@@ -9632,7 +9632,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-observe-backend"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "zipzi-render-d3d11",
  "zipzi-render-metal",
@@ -9641,7 +9641,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-project"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "libc",
  "png 0.17.16",
@@ -9668,7 +9668,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-project-preview"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -9680,7 +9680,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-psd"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "ag-psd",
  "png 0.17.16",
@@ -9693,7 +9693,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-python"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "pyo3",
  "serde",
@@ -9706,7 +9706,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-render"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "bytemuck",
  "zipzi-core",
@@ -9714,7 +9714,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-render-d3d11"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "anyhow",
  "windows 0.62.2",
@@ -9725,7 +9725,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-render-metal"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "bytemuck",
  "metal",
@@ -9736,7 +9736,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-render-wgpu"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "bytemuck",
  "png 0.17.16",
@@ -9748,7 +9748,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-runtime"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
@@ -9779,7 +9779,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-sdk"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "flate2",
  "geo",
@@ -9804,7 +9804,7 @@ dependencies = [
 
 [[package]]
 name = "zipzi-spine"
-version = "0.8.0-alpha.3"
+version = "0.9.0-alpha.1"
 dependencies = [
  "icu_normalizer",
  "serde",
