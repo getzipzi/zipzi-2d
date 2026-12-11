@@ -15,6 +15,16 @@ from . import scene as scene
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BoneOverlay(Value):
     """Draw the sampled skeleton over the same view as the artwork.
+
+    Fields:
+    selection: Choose which bones to draw and include in picking.
+    labels: Place bone names near pivots when label space is available.
+    axes: Draw the evaluated X and Y axes at each pivot.
+    skeleton_only: Draw the skeleton on a transparent background.
+    include_hidden: Include bones marked hidden in their authored display settings.
+    include_inactive: Include bones inactive in the sampled pose.
+    color_by_chain: Assign bones without an authored color a color by chain in the complete rig, consistently across views and poses.
+    pickable: Include screen-space bone pick targets and single-frame replay settings in the observation packet header for offline picking and chain preview.
     """
     _type = 'BoneOverlay'
     selection: BoneSelection = field(default_factory=lambda: _default(BoneOverlay, 'selection'))
@@ -23,10 +33,16 @@ class BoneOverlay(Value):
     skeleton_only: bool = field(default_factory=lambda: _default(BoneOverlay, 'skeleton_only'))
     include_hidden: bool = field(default_factory=lambda: _default(BoneOverlay, 'include_hidden'))
     include_inactive: bool = field(default_factory=lambda: _default(BoneOverlay, 'include_inactive'))
+    color_by_chain: bool = field(default_factory=lambda: _default(BoneOverlay, 'color_by_chain'))
+    pickable: bool = field(default_factory=lambda: _default(BoneOverlay, 'pickable'))
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BoneSelection(Value):
     """Select bones in authored order. Omit IDs for all bones; an empty selection selects none.
+
+    Fields:
+    ids: Stable bone IDs. Omit for all bones or use an empty list to select none.
+    include_descendants: Include all descendants of each selected ID, across forks.
     """
     _type = 'BoneSelection'
     ids: tuple[str, ...] | None = None
@@ -288,6 +304,7 @@ class ObservationView(Value):
     quality: Include per-mesh evaluated quality and approximate source-alpha coverage.
     Uses default parameters of the same source as reference; checks requested frames only.
     skin_weights: Paint selected bind weights below topology. The frame header carries exact aggregate statistics.
+    bones: Draw evaluated bones in the artwork's pixel mapping. Enable BoneOverlay.pickable to resolve PNG coordinates to bone IDs.
     """
     _type = 'ObservationView'
     texture_policy: ObservationTexturePolicy = field(default_factory=lambda: _default(ObservationView, 'texture_policy'))

@@ -137,7 +137,7 @@ Related: [zipzi.values.DependencyEdge](values-common.md#zipzi-values-dependencye
 class BoneDisplay(Value)
 ```
 
-Editor-only display attributes from the authored skeleton.
+Authored display attributes for the viewport and bone observations.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |

@@ -3,6 +3,8 @@
 A bone supplies a coordinate system. A slot on that bone lists candidate meshes
 and controls. To select a member, Zipzi looks up the slot's current placeholder
 in the active skins. Two skins can map the same placeholder to different meshes.
+To find an existing bone ID by clicking its joint or shaft in a PNG, see
+[pixel picking and chain preview](guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
 This example gives an arm two sleeves. Start with a session, the ID of an
 existing Part (`part_id`), and the IDs of two meshes in that Part

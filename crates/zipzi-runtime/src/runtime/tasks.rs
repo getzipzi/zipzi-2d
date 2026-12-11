@@ -45,6 +45,35 @@ impl Write for Bytes {
         Ok(())
     }
 }
+#[cfg(feature = "gpu-observation")]
+fn observation_pose(input: &SampleInput, index: usize) -> SampleInput {
+    match input {
+        SampleInput::Parameters { values } => SampleInput::Parameters {
+            values: vec![values[index].clone()],
+        },
+        SampleInput::Clip { clip, times, unit } => SampleInput::Clip {
+            clip: clip.clone(),
+            times: vec![times[index]],
+            unit: *unit,
+        },
+        SampleInput::Animation {
+            times,
+            motions,
+            expressions,
+            inputs,
+            physics,
+            stabilized_start,
+        } => SampleInput::Animation {
+            times: vec![times[index]],
+            motions: motions.clone(),
+            expressions: expressions.clone(),
+            inputs: inputs.clone(),
+            physics: *physics,
+            stabilized_start: *stabilized_start,
+        },
+    }
+}
+
 fn validate(input: &SampleInput) -> Result<usize> {
     let count = match input {
         SampleInput::Clip { times, .. } => {
@@ -450,6 +479,11 @@ impl Runtime {
                     "Observation dimensions must be 1..4096",
                 ));
             }
+            let pick_view = view
+                .bones
+                .as_ref()
+                .is_some_and(|b| b.pickable)
+                .then(|| view.clone());
             let request = RenderRequest {
                 width: view.width,
                 height: view.height,
@@ -553,7 +587,7 @@ impl Runtime {
                     let frame = observer.render_controlled(&resolved, request.clone(), &control).map_err(observation_error)?;
                     cancel.check()?;
                     let png = frame.png_bytes().map_err(observation_error)?;
-                    let mut header = Bytes::new(1 << 20);
+                    let mut header = Bytes::new(if pick_view.is_some() { limit.saturating_sub(out.data.len() + png.len() + 4) } else { 1 << 20 });
                     let roi = frame.view.visible_roi;
                     let mut metadata = serde_json::json!({
                         "source": source,
@@ -598,6 +632,11 @@ impl Runtime {
                     }
                     if let Some(count) = frame.selected_bone_count {
                         metadata["bones"] = serde_json::json!({"selected_count": count, "options": request.bones});
+                    }
+                    if let (Some(targets), Some(view)) = (frame.bone_pick_targets, &pick_view) {
+                        metadata["bones"]["picking"] = serde_json::json!({
+                            "targets": targets, "pose": observation_pose(&input, index), "view": view,
+                        });
                     }
                     if let Some(weights) = &frame.skin_weights {
                         metadata["skin_weights"] = serde_json::json!(weights);

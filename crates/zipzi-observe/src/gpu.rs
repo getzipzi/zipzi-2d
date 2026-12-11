@@ -68,6 +68,7 @@ pub struct ObservedFrame {
     pub drawable_bounds: Vec<DrawableBounds>,
     pub diagnostics: Option<serde_json::Value>,
     pub selected_bone_count: Option<usize>,
+    pub bone_pick_targets: Option<Vec<crate::BonePickTarget>>,
     pub skin_weights: Option<crate::SkinWeightReport>,
     pub textures: Vec<ObservedTexture>,
     pub quality: Vec<zipzi_sdk::MeshQuality>,
@@ -591,7 +592,7 @@ impl Observer {
             .map(|o| input.selected_bones(o))
             .transpose()?;
         if let Some(records) = &bones {
-            digest.update(b"bone-overlay-v2");
+            digest.update(b"bone-overlay-v4");
             digest.update(
                 serde_json::to_vec(&(&request.bones, records))
                     .map_err(|e| error("OVERLAY_OPTIONS", e.to_string()))?,
@@ -686,7 +687,7 @@ impl Observer {
                 overlay,
             )?;
         }
-        if let (Some(records), Some(overlay)) = (&bones, &request.bones) {
+        let bone_pick_targets = if let (Some(records), Some(overlay)) = (&bones, &request.bones) {
             crate::topology::draw_bones(
                 &mut rgba,
                 &request,
@@ -694,8 +695,10 @@ impl Observer {
                 records,
                 overlay,
                 &mut self.bone_fonts,
-            )?;
-        }
+            )?
+        } else {
+            None
+        };
         let mut textures: Vec<_> = self
             .textures
             .iter()
@@ -723,6 +726,7 @@ impl Observer {
             drawable_bounds,
             diagnostics,
             selected_bone_count: bones.as_ref().map(Vec::len),
+            bone_pick_targets,
             skin_weights,
             textures,
             quality: if request.quality { quality } else { vec![] },

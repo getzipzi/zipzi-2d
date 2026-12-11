@@ -256,7 +256,9 @@ pub struct ObservationTextureReport {
 )]
 #[serde(default, deny_unknown_fields)]
 pub struct BoneSelection {
+    /// Stable bone IDs. Omit for all bones or use an empty list to select none.
     pub ids: Option<Vec<String>>,
+    /// Include all descendants of each selected ID, across forks.
     pub include_descendants: bool,
 }
 
@@ -273,12 +275,23 @@ pub struct BoneSelection {
 )]
 #[serde(default, deny_unknown_fields)]
 pub struct BoneOverlay {
+    /// Choose which bones to draw and include in picking.
     pub selection: BoneSelection,
+    /// Place bone names near pivots when label space is available.
     pub labels: bool,
+    /// Draw the evaluated X and Y axes at each pivot.
     pub axes: bool,
+    /// Draw the skeleton on a transparent background.
     pub skeleton_only: bool,
+    /// Include bones marked hidden in their authored display settings.
     pub include_hidden: bool,
+    /// Include bones inactive in the sampled pose.
     pub include_inactive: bool,
+    /// Assign bones without an authored color a color by chain in the complete rig, consistently across views and poses.
+    pub color_by_chain: bool,
+    /// Include screen-space bone pick targets and single-frame replay settings in the observation packet header for offline picking and chain preview.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pickable: bool,
 }
 
 /// Authored weights painted over one mesh in its evaluated pose.
@@ -371,6 +384,7 @@ pub struct ObservationView {
     /// Paint selected bind weights below topology. The frame header carries exact aggregate statistics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin_weights: Option<ObservationSkinWeights>,
+    /// Draw evaluated bones in the artwork's pixel mapping. Enable BoneOverlay.pickable to resolve PNG coordinates to bone IDs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bones: Option<BoneOverlay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

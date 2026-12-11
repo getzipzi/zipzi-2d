@@ -11,6 +11,8 @@ geometry, query a scene and save your changes. To build a character, start with
 For an executable example that edits a bone curve, measures the pose at frame
 7.5 and exports PNG frames or an MP4, follow the [clip workflow](docs/animation.md).
 Its functions ship in [the recipes module](docs/recipes.py).
+To identify a bone in a rendered image and isolate its chain, follow the
+[pixel picking example](docs/guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
 The [generated API reference](docs/reference/index.md) lists public methods,
 overloads, response shapes and domain values, including field defaults and

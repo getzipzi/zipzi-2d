@@ -53,7 +53,7 @@ class BoneDependencyReport(Value):
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class BoneDisplay(Value):
-    """Editor-only display attributes from the authored skeleton.
+    """Authored display attributes for the viewport and bone observations.
 
     Fields:
     color: Packed RGBA in most-to-least significant byte order.

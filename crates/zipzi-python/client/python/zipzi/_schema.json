@@ -1954,7 +1954,7 @@
       "tuple": false
     },
     "BoneDisplay": {
-      "doc": "Editor-only display attributes from the authored skeleton.",
+      "doc": "Authored display attributes for the viewport and bone observations.",
       "fields": [
         {
           "default": null,
@@ -2173,7 +2173,7 @@
             "ids": null,
             "include_descendants": false
           },
-          "doc": "",
+          "doc": "Choose which bones to draw and include in picking.",
           "name": "selection",
           "rust_name": "selection",
           "shape": {
@@ -2184,7 +2184,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Place bone names near pivots when label space is available.",
           "name": "labels",
           "rust_name": "labels",
           "shape": {
@@ -2194,7 +2194,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Draw the evaluated X and Y axes at each pivot.",
           "name": "axes",
           "rust_name": "axes",
           "shape": {
@@ -2204,7 +2204,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Draw the skeleton on a transparent background.",
           "name": "skeleton_only",
           "rust_name": "skeleton_only",
           "shape": {
@@ -2214,7 +2214,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Include bones marked hidden in their authored display settings.",
           "name": "include_hidden",
           "rust_name": "include_hidden",
           "shape": {
@@ -2224,9 +2224,29 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Include bones inactive in the sampled pose.",
           "name": "include_inactive",
           "rust_name": "include_inactive",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Assign bones without an authored color a color by chain in the complete rig, consistently across views and poses.",
+          "name": "color_by_chain",
+          "rust_name": "color_by_chain",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        },
+        {
+          "default": false,
+          "doc": "Include screen-space bone pick targets and single-frame replay settings in the observation packet header for offline picking and chain preview.",
+          "name": "pickable",
+          "rust_name": "pickable",
           "shape": {
             "kind": "bool"
           },
@@ -2503,7 +2523,7 @@
       "fields": [
         {
           "default": null,
-          "doc": "",
+          "doc": "Stable bone IDs. Omit for all bones or use an empty list to select none.",
           "name": "ids",
           "rust_name": "ids",
           "shape": {
@@ -2519,7 +2539,7 @@
         },
         {
           "default": false,
-          "doc": "",
+          "doc": "Include all descendants of each selected ID, across forks.",
           "name": "include_descendants",
           "rust_name": "include_descendants",
           "shape": {
@@ -16127,7 +16147,7 @@
         },
         {
           "default": null,
-          "doc": "",
+          "doc": "Draw evaluated bones in the artwork's pixel mapping. Enable BoneOverlay.pickable to resolve PNG coordinates to bone IDs.",
           "name": "bones",
           "rust_name": "bones",
           "shape": {

@@ -502,7 +502,9 @@ def observe(self, input: v.SampleInput, view: v.ObservationView, *, source: v.Qu
 Render frozen input into a Job blob; requires gpu_observation capability.
 
 Each packet is a 4-byte big-endian JSON-header length, header, then png_bytes
-PNG bytes. Headers identify the source. See docs/recipes.py for decoding.
+PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
+For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
+the decoded (header, png) pair for zipzi.inspection.pick_bones.
 
 Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.values.ObservationView](values-sampling.md#zipzi-values-observationview), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource), [zipzi.values.SampleInput](values-sampling.md#zipzi-values-sampleinput)
 

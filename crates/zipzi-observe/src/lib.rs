@@ -22,6 +22,7 @@ mod diagnostics;
 mod digest;
 #[cfg(feature = "gpu")]
 mod gpu;
+mod overlay_bones;
 #[cfg(feature = "gpu")]
 mod project_preview;
 #[cfg(feature = "gpu")]
@@ -33,7 +34,7 @@ mod quality;
 #[cfg(feature = "gpu")]
 mod topology;
 #[cfg(feature = "gpu")]
-pub use topology::{SkinWeightReport, WeightBone};
+pub use topology::{BonePickTarget, SkinWeightReport, WeightBone};
 mod view;
 #[cfg(feature = "gpu")]
 pub use gpu::{
@@ -478,7 +479,6 @@ pub struct ObservationError {
     pub asset_id: Option<String>,
 }
 
-#[cfg(feature = "gpu")]
 impl ObservationError {
     fn from_sdk_status(status: zipzi_sdk::Status) -> Self {
         Self {
@@ -617,19 +617,19 @@ impl ObservationInput {
     fn selected_bones(
         &self,
         overlay: &zipzi_contract::observation::BoneOverlay,
-    ) -> Result<Vec<zipzi_sdk::observed_bones::ObservedBone<'_>>, ObservationError> {
+    ) -> Result<Vec<overlay_bones::OverlayBone<'_>>, ObservationError> {
         let pose = self.rig_pose.as_ref().ok_or_else(|| ObservationError {
             code: "POSE_CAPTURE_REQUIRED".into(),
             message: "Capture the skeletal pose before drawing bones".into(),
             asset_id: None,
         })?;
-        zipzi_sdk::observed_bones::sample(&self.document, pose, &overlay.selection).map_err(|s| {
-            ObservationError {
-                code: s.code,
-                message: s.message,
-                asset_id: None,
-            }
-        })
+        let bones = zipzi_sdk::observed_bones::sample(&self.document, pose, &overlay.selection)
+            .map_err(ObservationError::from_sdk_status)?;
+        Ok(overlay_bones::with_display(
+            bones,
+            self.document.rig(),
+            overlay.color_by_chain,
+        ))
     }
 
     /// Evaluate a detached authoring snapshot; no live session is consulted.

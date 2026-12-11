@@ -588,7 +588,9 @@ class Session:
         """Render frozen input into a Job blob; requires gpu_observation capability.
 
         Each packet is a 4-byte big-endian JSON-header length, header, then png_bytes
-        PNG bytes. Headers identify the source. See docs/recipes.py for decoding."""
+        PNG bytes. Decode the blob with zipzi.docs.recipes.observation_packets.
+        For pixel picking, set view.bones to BoneOverlay(pickable=True) and keep
+        the decoded (header, png) pair for zipzi.inspection.pick_bones."""
         return self.runtime._call(
             v.OperationObserve(source=source or self.source, input=input, view=view),
             lambda id: Job(self.runtime, id, _freeze),

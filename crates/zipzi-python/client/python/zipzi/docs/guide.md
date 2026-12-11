@@ -14,6 +14,7 @@ New users: start with [installation and first run](getting-started.md), then
 | Create a bone chain, switch a skin or key an FK pose | [Bones, slots and skins](rig.md) |
 | Bind artwork or adjust individual vertex weights | [Skinning and vertex weights](skinning.md) |
 | Shape a bone curve, verify a subframe and deliver frames or a movie | [Runnable clip workflow](animation.md) |
+| Identify a bone in an observation PNG and redraw its chain | [Pick a bone by pixel](#pick-a-bone-from-a-png-and-preview-its-chain) |
 | Inspect the deformation driving a visible result | [Bone and weight diagnostics](#inspect-a-posed-mesh-and-its-driving-bones) |
 
 ## Generate and preview a PSD layer mesh
@@ -521,11 +522,108 @@ order. The PNG header reports the mesh's binding, original minimum and maximum
 summed weights, positive vertex count, and visibility. A blue-to-red overlay
 uses the fixed 0–1 scale. Numeric summaries retain values outside that scale.
 
+### Pick a bone from a PNG and preview its chain
+
+Start with a `session` containing a rig. Local and Connected use the same calls;
+the session's host must support pickable bone overlays and advertise
+`gpu_observation`. The base Python client can pick from a saved packet offline.
+Rendering the overview and the chain preview uses the GPU host.
+
+**Capture.** The following ROI and dimensions frame the setup pose of
+`char000202`. For another rig, supply its model-space bounds or use
+`zipzi.inspection.observe_framed` with `SpatialQueryBoneBounds`. Save the
+complete Job blob for picking and the PNG for viewing. Run the example in a
+working directory where you want the files.
+
+```python
+from pathlib import Path
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
+
+pose = v.SampleInputParameters(values=({},))
+view = v.ObservationView(width=850, height=1230, roi=(-650, -649, 323, 759),
+                         bones=v.BoneOverlay(pickable=True))
+with session.observe(pose, view, source=session.source) as job:
+    job.wait()
+    with job.blob() as blob:
+        payload = read_all(blob)
+(packet,) = observation_packets(payload)
+Path("rig.packet").write_bytes(payload)
+Path("rig.png").write_bytes(packet[1])
+```
+
+**Pick.** Use the frame corresponding to the displayed PNG. The saved blob
+contains the header alongside the image bytes. This example picks a skirt
+joint in the 850 × 1230 overview. Coordinates start at the top left, with X
+increasing right and Y down. For a resized preview, subtract the displayed
+image's top-left offset (including any margins), then multiply each coordinate
+by the original dimension divided by the displayed image dimension.
+
+```python
+from pathlib import Path
+from zipzi.docs.recipes import observation_packets
+from zipzi.inspection import pick_bones
+
+packet = observation_packets(Path("rig.packet").read_bytes())[0]
+hits = pick_bones(packet, 581, 725, radius_px=5)
+for hit in hits:
+    print(hit.name, hit.bone_id, hit.parent_id, hit.part, hit.distance_px)
+```
+
+At this joint the candidates include `Skirt_down_center8` and its parent
+`Skirt_down_center7`. Handles take priority over intersecting shafts. The radius
+adds tolerance around their hit geometry; a controller uses its enclosing disk.
+A valid point with no nearby bone returns `()`. Out-of-bounds coordinates or a
+packet captured without `pickable=True` raise `ValueError`.
+
+**Preview.** Choose the intended candidate by name and parent when bones
+overlap. Pass its ID to the same session to replay the packet's pose and view.
+
+```python
+from zipzi.inspection import preview_bone_chain
+
+hit = next((h for h in hits if h.name == "Skirt_down_center8"), None)
+if hit is not None:
+    header, png = preview_bone_chain(session, packet, hit.bone_id)
+    print(header["bones"]["options"]["selection"]["ids"])
+    Path("chain.png").write_bytes(png)
+```
+
+The skirt preview contains bones 8, 9 and 10. Replay follows the sole child in
+the packet's displayed bone selection and stops at a fork or leaf. To render a
+whole subtree, use `BoneSelection(ids=(hit.bone_id,), include_descendants=True)`
+in a fresh observation. Picking stays available after edits. If the published
+revision or Draft sequence has changed, capture a fresh overview and pick again
+before requesting a preview.
+
+**Close-up.** The chain preview keeps the overview's framing so you can compare
+it with the original. To inspect the same chain at a larger scale, frame its
+selected roots and tips. This continues the example using the original pose.
+
+```python
+from dataclasses import replace
+from zipzi.inspection import observe_framed
+
+if hit is not None:
+    chain = v.BoneSelection(ids=tuple(header["bones"]["options"]["selection"]["ids"]))
+    detail = replace(view, width=512, height=512, padding_model=12,
+                     bones=v.BoneOverlay(selection=chain, pickable=True))
+    source = v.QuerySource.from_wire(header["source"])
+    for _, closeup in observe_framed(session, pose, detail,
+                                     v.SpatialQueryBoneBounds(selection=chain), source=source):
+        if closeup is not None:
+            Path("chain-closeup.png").write_bytes(closeup[1])
+```
+
+To pick again in the close-up, pass `closeup` and coordinates from that PNG to
+`pick_bones`. Each frame and crop has its own pixel mapping.
+[Picking API](reference/inspection.md#zipzi-inspection-pick_bones) · [Bone overlay options](reference/values-sampling.md#zipzi-values-boneoverlay)
+
 ### Observation examples
 
 | Example | Input and result |
 | --- | --- |
-| 01 · Bone chain | `ObservationView.bones = BoneOverlay(selection=chain)` overlays the solved chain and joints. Labels, axes and visibility are options on this layer. |
+| 01 · Bone chain | `ObservationView.bones = BoneOverlay(selection=chain)` overlays the solved chain and joints. Tapered shafts, open pivots and authored controls stay visible in full-body views and grow as the ROI tightens, up to a screen-space limit. Set `color_by_chain=True` to distinguish uncolored branches. Chain colors follow the full rig across poses, ROI crops and selections. Explicit bone colors take priority. |
 | 05 · Single-bone weights | `ObservationSkinWeights(mesh_id=mesh_id, bone_id=bone_id)` shows one bone’s influence on the evaluated mesh. |
 | 09 · Isolated artwork | `ObservationDiagnostics(isolate=(v.ObjectTargetPart(value=part_id),))` selects color draws and preserves mask and Offscreen dependencies. |
 | 26 · Whole-mesh weights | `ObservationSkinWeights(mesh_id=mesh_id)` mixes the editor’s bone colors at each vertex and interpolates across the evaluated triangles. The packet header identifies each color by bone ID. |

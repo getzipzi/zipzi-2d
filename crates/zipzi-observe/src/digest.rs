@@ -161,7 +161,7 @@ impl ResolvedObservation {
             request["diagnostics_v1"] = serde_json::json!(diag);
         }
         if let Some(bones) = bone_overlay {
-            request["bones_v2"] = bones;
+            request["bones_v4"] = bones;
         }
         if let Some(selection) = skin_weights {
             request["skin_weights_v2"] = serde_json::json!(selection);

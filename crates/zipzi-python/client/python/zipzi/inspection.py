@@ -1,6 +1,6 @@
 """Diagnostics over frozen Session jobs and observation packets.
 
-Framing, geometry comparison and interval scanning use only the base client.
+Bone picking, framing, geometry comparison and interval scanning use the base client.
 Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
 require the optional `zipzi[inspection]` Pillow dependency.
 """
@@ -8,7 +8,7 @@ require the optional `zipzi[inspection]` Pillow dependency.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from io import BytesIO
 import json
 import math
@@ -38,6 +38,115 @@ def _one(pose: v.SampleInput, index: int) -> v.SampleInput:
     if isinstance(pose, v.SampleInputParameters):
         return replace(pose, values=(pose.values[index],))
     raise ValueError("Unsupported pose type")
+
+
+@dataclass(frozen=True)
+class BonePixelHit:
+    """One candidate from the selected frame, identified by bone_id, name and optional parent_id.
+
+    part is "handle" for a pivot or controller and "shaft" for a bone body.
+    distance_px is measured to the pivot center or clipped shaft centerline in PNG pixels."""
+
+    bone_id: str
+    name: str
+    parent_id: str | None
+    part: str
+    distance_px: float
+
+
+def _bone_picking(packet: Packet) -> Mapping[str, Any]:
+    data = packet[0].get("bones", {}).get("picking")
+    if data is None:
+        raise ValueError("Observe with BoneOverlay(pickable=True) to pick bones from this packet")
+    return data
+
+
+def pick_bones(
+    packet: Packet, x: float, y: float, *, radius_px: float = 5.0,
+) -> tuple[BonePixelHit, ...]:
+    """Find visible bone candidates in original PNG pixels, measured from the top left.
+
+    Pass the decoded (header, png) pair captured with BoneOverlay(pickable=True).
+    Picking runs offline. Handles (including a controller's enclosing disk)
+    rank before shafts underneath. Overlaps return multiple candidates, ordered by
+    proximity within each group, then topmost draw order. The radius adds tolerance
+    outside the geometry. An empty tuple means no hit. Text and axis guides are ignored.
+    """
+    header = packet[0]
+    data = _bone_picking(packet)
+    if not (0 <= x < header["width"] and 0 <= y < header["height"]):
+        raise ValueError("Point lies outside the original observation PNG")
+    if not math.isfinite(radius_px) or radius_px < 0:
+        raise ValueError("radius_px must be finite and nonnegative")
+    ranked = []
+    for order, target in enumerate(data["targets"]):
+        ox, oy = target["root"]
+        tx, ty = target["tip"]
+        dx, dy = x - ox, y - oy
+        distance = math.hypot(dx, dy)
+        gap = max(0.0, distance - target["handle_radius"])
+        rank = (0 if gap == 0 else 2, gap, distance)
+        part = "handle"
+        if target["shaft"] is not None and gap > 0:
+            start, end, shoulder, width = target["shaft"]
+            length = math.hypot(tx - ox, ty - oy)
+            ux, uy = (tx - ox) / length, (ty - oy) / length
+            along = dx * ux + dy * uy
+            station = min(end, max(start, along))
+            across = abs(dy * ux - dx * uy)
+            taper = min(station / shoulder, (length - station) / (length - shoulder))
+            shaft_gap = math.hypot(along - station, max(0.0, across - width * taper - 0.7))
+            shaft_distance = math.hypot(along - station, across)
+            shaft_rank = (1 if shaft_gap == 0 else 2, shaft_gap, shaft_distance)
+            if shaft_rank < rank:
+                rank, part, distance = shaft_rank, "shaft", shaft_distance
+        if rank[1] <= radius_px:
+            hit = BonePixelHit(target["bone_id"], target["name"], target["parent_id"], part, distance)
+            ranked.append((rank, -order, hit))
+    return tuple(hit for _, _, hit in sorted(ranked, key=lambda entry: entry[:2]))
+
+
+def preview_bone_chain(session: Session, packet: Packet, bone_id: str) -> Packet:
+    """Redraw the picked bone and its unbranched child chain on the original artwork.
+
+    Follows the sole displayed child until a leaf or fork. Uses this packet's exact
+    pose, view and published or Draft source. A stale source fails through observe().
+    Returns (header, png). Read header["bones"]["options"]["selection"]["ids"]
+    for the ordered chain. A different session or unknown target ID raises ValueError.
+    """
+    data = _bone_picking(packet)
+    targets = data["targets"]
+    if not any(t["bone_id"] == bone_id for t in targets):
+        raise ValueError("bone_id is not a pick target in this packet")
+    children: dict[str, list[str]] = {}
+    for target in targets:
+        parent = target["parent_id"]
+        if parent is not None:
+            children.setdefault(parent, []).append(target["bone_id"])
+    ids = [bone_id]
+    seen = {bone_id}
+    while len(next_ids := children.get(ids[-1], [])) == 1:
+        child = next_ids[0]
+        if child in seen:
+            raise ValueError("Cycle in observation bone hierarchy")
+        ids.append(child)
+        seen.add(child)
+    source = v.QuerySource.from_wire(packet[0]["source"])
+    if isinstance(source, v.QuerySourcePublished):
+        owner = source.value.session
+    elif isinstance(source, v.QuerySourceDraft):
+        owner = source.value.base.session
+    else:
+        raise ValueError("Unsupported observation source")
+    if owner != session.id:
+        raise ValueError("Observation belongs to a different session")
+    pose = v.SampleInput.from_wire(data["pose"])
+    view = v.ObservationView.from_wire(data["view"])
+    if view.bones is None:
+        raise ValueError("Missing bone overlay in observation view")
+    overlay = replace(view.bones, selection=v.BoneSelection(ids=tuple(ids)))
+    (preview,) = observation_packets(_payload(session.observe(pose, replace(view, bones=overlay), source=source)))
+    return preview
 
 
 def observe_framed(
@@ -693,6 +802,9 @@ def compare_geometry(
 __all__ = [
     "Packet",
     "Bounds",
+    "BonePixelHit",
+    "pick_bones",
+    "preview_bone_chain",
     "observe_framed",
     "vertex_weight_pies",
     "compare_packets",

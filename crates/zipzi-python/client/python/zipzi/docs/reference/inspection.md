@@ -6,12 +6,15 @@
 
 Diagnostics over frozen Session jobs and observation packets.
 
-Framing, geometry comparison and interval scanning use only the base client.
+Bone picking, framing, geometry comparison and interval scanning use the base client.
 Image annotation and comparison (`vertex_weight_pies` and `compare_packets`)
 require the optional `zipzi[inspection]` Pillow dependency.
 
 - [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet)
 - [zipzi.inspection.Bounds](inspection.md#zipzi-inspection-bounds)
+- [zipzi.inspection.BonePixelHit](inspection.md#zipzi-inspection-bonepixelhit)
+- [zipzi.inspection.pick_bones](inspection.md#zipzi-inspection-pick_bones)
+- [zipzi.inspection.preview_bone_chain](inspection.md#zipzi-inspection-preview_bone_chain)
 - [zipzi.inspection.observe_framed](inspection.md#zipzi-inspection-observe_framed)
 - [zipzi.inspection.vertex_weight_pies](inspection.md#zipzi-inspection-vertex_weight_pies)
 - [zipzi.inspection.compare_packets](inspection.md#zipzi-inspection-compare_packets)
@@ -34,6 +37,64 @@ type Packet = tuple[Mapping[str, Any], bytes]
 ```python
 type Bounds = tuple[float, float, float, float]
 ```
+
+<a id="zipzi-inspection-bonepixelhit"></a>
+
+## zipzi.inspection.BonePixelHit
+
+```python
+class BonePixelHit
+```
+
+One candidate from the selected frame, identified by bone_id, name and optional parent_id.
+
+part is "handle" for a pivot or controller and "shaft" for a bone body.
+distance_px is measured to the pivot center or clipped shaft centerline in PNG pixels.
+
+| Field | Type |
+| --- | --- |
+| `bone_id` | `str` |
+| `name` | `str` |
+| `parent_id` | `str \| None` |
+| `part` | `str` |
+| `distance_px` | `float` |
+
+<a id="zipzi-inspection-pick_bones"></a>
+
+## zipzi.inspection.pick_bones
+
+```python
+def pick_bones(packet: Packet, x: float, y: float, *, radius_px: float=5.0) -> tuple[BonePixelHit, ...]:
+    ...
+```
+
+Find visible bone candidates in original PNG pixels, measured from the top left.
+
+Pass the decoded (header, png) pair captured with BoneOverlay(pickable=True).
+Picking runs offline. Handles (including a controller's enclosing disk)
+rank before shafts underneath. Overlaps return multiple candidates, ordered by
+proximity within each group, then topmost draw order. The radius adds tolerance
+outside the geometry. An empty tuple means no hit. Text and axis guides are ignored.
+
+Related: [zipzi.inspection.BonePixelHit](inspection.md#zipzi-inspection-bonepixelhit), [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet)
+
+<a id="zipzi-inspection-preview_bone_chain"></a>
+
+## zipzi.inspection.preview_bone_chain
+
+```python
+def preview_bone_chain(session: Session, packet: Packet, bone_id: str) -> Packet:
+    ...
+```
+
+Redraw the picked bone and its unbranched child chain on the original artwork.
+
+Follows the sole displayed child until a leaf or fork. Uses this packet's exact
+pose, view and published or Draft source. A stale source fails through observe().
+Returns (header, png). Read header["bones"]["options"]["selection"]["ids"]
+for the ordered chain. A different session or unknown target ID raises ValueError.
+
+Related: [zipzi.Session](runtime.md#zipzi-session), [zipzi.inspection.Packet](inspection.md#zipzi-inspection-packet)
 
 <a id="zipzi-inspection-observe_framed"></a>
 

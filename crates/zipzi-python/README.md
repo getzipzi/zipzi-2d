@@ -60,6 +60,9 @@ normal result size bound and omit geometry and image bytes.
 source/content and ordered frames. `session.observe(input, view)` returns packets:
 a four-byte big-endian JSON-header length, that header, then `png_bytes` bytes of
 PNG, repeated for each sample. The first header includes the shared texture report.
+For a runnable example that saves the packet, identifies a bone at a PNG pixel
+and renders its chain at two scales, see the
+[bone picking workflow](client/python/zipzi/docs/guide.md#pick-a-bone-from-a-png-and-preview-its-chain).
 
 The [clip authoring workflow](client/python/zipzi/docs/animation.md) edits a
 bone Bézier interval, samples its Draft at a fractional frame and renders the

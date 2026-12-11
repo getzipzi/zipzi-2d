@@ -394,6 +394,7 @@ impl Canvas<'_> {
 }
 
 mod bones;
+pub use bones::BonePickTarget;
 pub(crate) use bones::{draw_bones, BoneFonts};
 mod skin_weights;
 pub(crate) use skin_weights::draw_weights;

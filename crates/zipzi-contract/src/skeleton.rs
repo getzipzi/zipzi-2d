@@ -10,7 +10,7 @@ pub use relations::SkeletalNode;
 
 use crate::model::{PartId, Vec2, VertexId};
 
-/// Editor-only display attributes from the authored skeleton.
+/// Authored display attributes for the viewport and bone observations.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, zipzi_api_derive::ApiShape)]
 #[serde(default)]
 pub struct BoneDisplay {

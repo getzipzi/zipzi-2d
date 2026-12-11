@@ -310,6 +310,44 @@ class ObservationCases:
                 self.assertNotEqual(overlay, blank)
                 self.assertNotEqual(header["input_sha256"], clean["input_sha256"])
                 self.assertEqual(header["bones"]["selected_count"], 2)
+                from zipzi.inspection import pick_bones, preview_bone_chain
+
+                pick_view = replace(view, bones=v.BoneOverlay(selection=chain, pickable=True))
+                packet = render(pick_view)
+                self.assertEqual(packet[1], render(replace(view, bones=v.BoneOverlay(selection=chain)))[1])
+                with self.assertRaisesRegex(ValueError, "pickable"):
+                    pick_bones((clean, blank), 0, 0)
+                for x, y, radius in [(80, 0, 1), (0, -1, 0), (0, 0, -1), (0, 0, float("nan"))]:
+                    with self.assertRaises(ValueError):
+                        pick_bones(packet, x, y, radius_px=radius)
+                self.assertEqual(pick_bones(packet, 1, 1), ())
+                # The child's pivot sits exactly on the parent's tip in this view.
+                hits = pick_bones(packet, 48, 32)
+                self.assertEqual([h.bone_id for h in hits], [fore, upper])
+                self.assertEqual((hits[0].parent_id, hits[0].part, hits[0].distance_px), (upper, "handle", 0))
+                self.assertEqual(pick_bones(packet, 32, 32, radius_px=0)[0].part, "shaft")
+                sub_header, sub_png = preview_bone_chain(session, packet, fore)
+                self.assertEqual(sub_header["bones"]["options"]["selection"]["ids"], [fore])
+                self.assertEqual(sub_header["view"], packet[0]["view"])
+                self.assertEqual(sub_png, render(replace(view, bones=v.BoneOverlay(selection=v.BoneSelection(ids=(fore,)))))[1])
+                self.assertEqual(preview_bone_chain(session, packet, upper)[1], packet[1])
+                with self.assertRaisesRegex(ValueError, "not a pick target"):
+                    preview_bone_chain(session, packet, str(uuid4()))
+                # A fork terminates a chain, even when its child lies off screen.
+                with session.draft("Branch for picking") as fork:
+                    fork.apply(v.CommandCreateBone(
+                        part_id=v.PartId(value=part), bone=v.Bone(id=str(uuid4()), parent_id=upper,
+                        name="Branch", length=1, inherit=v.Inherit.NORMAL, setup=replace(setup, x=32)),
+                    ))
+                    source = v.QuerySourceDraft(value=fork.source)
+                    with session.observe(pose, pick_view, source=source) as job:
+                        job.wait()
+                        with job.blob() as blob:
+                            (branched,) = observation_packets(read_all(blob))
+                    fork_preview, _ = preview_bone_chain(session, branched, upper)
+                    self.assertEqual(fork_preview["source"], source.to_wire())
+                    self.assertEqual(fork_preview["bones"]["options"]["selection"]["ids"], [upper])
+                    fork.cancel()
                 from PIL import Image
                 from io import BytesIO
 
@@ -327,30 +365,42 @@ class ObservationCases:
                     mapping = projection["view"]
                     ox, oy = mapping["offset"]
                     with Image.open(BytesIO(diagram)) as pixels:
-                        for x, y in (wrist["world"]["origin"], wrist["tip"]):
-                            self.assertEqual(
-                                pixels.getpixel(
-                                    (
-                                        round(x * mapping["scale"] + ox),
-                                        round(oy - y * mapping["scale"]),
-                                    )
-                                )[:3],
-                                (255, 186, 55),
-                            )
-                # The horizontal upper arm has a solid, outlined shaft that tapers towards its tip.
-                header, png = render(replace(view, width=400, height=240,
-                                             bones=v.BoneOverlay(selection=chain, skeleton_only=True)))
+                        def projected(point):
+                            x, y = point
+                            return round(x * mapping["scale"] + ox), round(oy - y * mapping["scale"])
+
+                        # The connected elbow has one open pivot; the shaft ends at the fingertip.
+                        x, y = projected(wrist["world"]["origin"])
+                        self.assertEqual(pixels.getpixel((x, y))[3], 0)
+                        self.assertIsNotNone(pixels.crop((x - 4, y - 4, x + 5, y + 5)).getbbox())
+                        x, y = projected(wrist["tip"])
+                        self.assertIsNotNone(pixels.crop((x - 1, y - 1, x + 2, y + 2)).getbbox())
+                layer = v.BoneOverlay(selection=chain, skeleton_only=True)
+                diagram_view = replace(view, width=400, height=240, bones=layer)
+                header, png = render(diagram_view)
+                ox, oy = header["view"]["offset"]
+                scale = header["view"]["scale"]
                 with Image.open(BytesIO(png)) as image:
-                    ox, oy = header["view"]["offset"]
-                    scale = header["view"]["scale"]
-                    def cross_section(x):
-                        return [image.getpixel((round(ox + x * scale), round(oy) + dy))
-                                for dy in range(-12, 13)]
-                    thick, thin = cross_section(0.25), cross_section(1.6)
-                    gold, outline = (255, 186, 55, 255), (34, 28, 38, 255)
-                    self.assertGreaterEqual(thick.count(gold), 7)
-                    self.assertGreater(thick.count(gold), thin.count(gold))
-                    self.assertIn(outline, thick)
+                    def shaft_width(x):
+                        col = round(ox + x * scale)
+                        return sum(image.getpixel((col, round(oy) + dy))[3] > 0 for dy in range(-12, 13))
+
+                    self.assertTrue(10 <= shaft_width(0.25) <= 20)
+                    self.assertGreater(shaft_width(0.25), shaft_width(1.6))
+                    alpha = image.getpixel((round(ox + 0.25 * scale), round(oy)))[3]
+                    self.assertTrue(160 <= alpha < 210)
+
+                # A filtered child's color is the same as in the full chain.
+                colors = replace(layer, color_by_chain=True)
+                _, both = render(replace(diagram_view, bones=colors))
+                child_layer = replace(colors, selection=v.BoneSelection(ids=(fore,)))
+                _, child = render(replace(diagram_view, bones=child_layer))
+                with Image.open(BytesIO(both)) as all_pixels, Image.open(BytesIO(child)) as child_pixels:
+                    at = (round(ox + 2 * scale), round(oy - 0.25 * scale))
+                    self.assertEqual(all_pixels.getpixel(at), child_pixels.getpixel(at))
+                    red, green, _, alpha = child_pixels.getpixel(at)
+                    self.assertGreater(alpha, 0)
+                    self.assertGreater(green, red)
             with session.draft("Mirrored zero-length wrist") as draft:
                 draft.apply(
                     v.CommandPutBone(
@@ -420,6 +470,13 @@ class ObservationCases:
                         display=v.BoneDisplay(hidden=True),
                     ),
                 )
+            if "gpu_observation" in runtime.capabilities():
+                from zipzi import SdkFailure
+
+                self.assertEqual(pick_bones(packet, 48, 32)[0].bone_id, fore)
+                with self.assertRaises(SdkFailure) as stale:
+                    preview_bone_chain(session, packet, fore)
+                self.assertEqual(stale.exception.code, "STALE_SOURCE")
             only_fore = v.BoneSelection(ids=(fore,))
             (child,) = sample(only_fore)["bones"]
             self.assertEqual(
@@ -436,15 +493,55 @@ class ObservationCases:
                 )
                 m = header["view"]
                 with Image.open(BytesIO(visible)) as pixels:
-                    self.assertEqual(
-                        pixels.getpixel(
-                            (
-                                round(m["offset"][0] - 3 * m["scale"]),
-                                round(m["offset"][1]),
-                            )
-                        ),
-                        (255, 186, 55, 255),
+                    x = round(m["offset"][0] - 3 * m["scale"])
+                    y = round(m["offset"][1])
+                    self.assertIsNotNone(pixels.crop((x - 1, y - 1, x + 2, y + 2)).getbbox())
+
+                # An authored zero-length controller keeps its color, size and rotation.
+                def controller(display):
+                    with session.draft("Style wrist controller") as draft:
+                        draft.apply(v.CommandPutBone(
+                            bone=v.Bone(id=fore, parent_id=upper, name="Wrist", length=0,
+                                        inherit=v.Inherit.NORMAL, setup=replace(setup, x=2)),
+                            display=display,
+                        ))
+                    return render(replace(reflected, bones=replace(layer, color_by_chain=True)))
+
+                style = v.BoneDisplay(icon="arrowRight", color=0xFF2030FF)
+                h1, horizontal = controller(style)
+                h2, vertical = controller(replace(style, icon_rotation=90))
+                _, large = controller(replace(style, icon_size=2))
+                for data, is_horizontal in [(horizontal, True), (vertical, False)]:
+                    with Image.open(BytesIO(data)) as pixels:
+                        left, top, right, bottom = pixels.getbbox()
+                        self.assertEqual(right - left > bottom - top, is_horizontal)
+                        self.assertTrue(any(
+                            red > 2 * green and alpha > 128
+                            for red, green, _, alpha in pixels.get_flattened_data()
+                        ))
+                self.assertNotEqual(h1["input_sha256"], h2["input_sha256"])
+                with Image.open(BytesIO(horizontal)) as small, Image.open(BytesIO(large)) as big:
+                    self.assertGreater(big.crop(big.getbbox()).width, small.crop(small.getbbox()).width)
+                # Frame the same controller at a fixed PNG size. Tightening the ROI
+                # enlarges the handle, while extreme zoom leaves the artwork visible.
+                controller(style)
+                widths = []
+                for span in (640, 160, 16):
+                    half_height = span * 0.3
+                    view = replace(
+                        reflected, width=400, height=240, bones=layer,
+                        roi=(-2 - span / 2, -half_height, -2 + span / 2, half_height),
                     )
+                    with Image.open(BytesIO(render(view)[1])) as pixels:
+                        left, _, right, _ = pixels.getbbox()
+                        widths.append(right - left)
+                overview, close_up, extreme = widths
+                self.assertGreaterEqual(overview, 10)
+                self.assertGreater(close_up, 1.5 * overview)
+                self.assertEqual(extreme, close_up)
+                for invisible in [replace(style, icon_size=0), replace(style, color=0xFF203000)]:
+                    with Image.open(BytesIO(controller(invisible)[1])) as pixels:
+                        self.assertIsNone(pixels.getbbox())
 
     def test_skin_weight_packets_and_vertex_details_share_the_frozen_mesh(self):
         import json
@@ -1185,27 +1282,33 @@ class ObservationCases:
                     selection=v.BoneSelection(ids=(optional["bone_id"],)),
                     skeleton_only=True,
                 )
+                from zipzi.inspection import pick_bones, preview_bone_chain
                 for include in (False, True):
                     view = v.ObservationView(
                         width=40,
                         height=40,
                         roi=(-2, -2, 2, 2),
-                        bones=replace(layer, include_inactive=include),
+                        bones=replace(layer, include_inactive=include, pickable=True),
                     )
-                    with session.observe(replace(pose, times=(0.7,)), view) as job:
+                    with session.observe(pose, view) as job:
                         job.wait()
                         with job.blob() as blob:
-                            ((header, png),) = observation_packets(read_all(blob))
+                            header, png = observation_packets(read_all(blob))[-1]
                     x, y = optional["world"]["origin"]
                     scale = header["view"]["scale"]
                     ox, oy = header["view"]["offset"]
+                    hits = pick_bones((header, png), ox + x * scale, oy - y * scale)
+                    self.assertEqual([h.bone_id for h in hits], [optional["bone_id"]] if include else [])
+                    if hits:
+                        single, replay_png = preview_bone_chain(session, (header, png), hits[0].bone_id)
+                        self.assertEqual(single["time"], header["time"])
+                        self.assertEqual(replay_png, png)
                     with Image.open(BytesIO(png)) as image:
-                        self.assertEqual(
-                            image.getpixel(
-                                (round(ox + x * scale), round(oy - y * scale))
-                            ),
-                            (176, 176, 176, 255) if include else (0, 0, 0, 0),
-                        )
+                        cx, cy = round(ox + x * scale), round(oy - y * scale)
+                        marker = image.crop((cx - 6, cy - 6, cx + 7, cy + 7))
+                        self.assertEqual(marker.getbbox() is not None, include)
+                        if include:
+                            self.assertTrue(any(r == g == b and a > 80 for r, g, b, a in marker.get_flattened_data()))
 
                 expression = str(uuid4())
                 with session.draft("Set playback fades and an expression activation") as draft:

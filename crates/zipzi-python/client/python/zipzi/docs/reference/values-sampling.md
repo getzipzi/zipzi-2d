@@ -89,12 +89,14 @@ Draw the sampled skeleton over the same view as the artwork.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` |  |
-| `labels` | `bool` | `false` |  |
-| `axes` | `bool` | `false` |  |
-| `skeleton_only` | `bool` | `false` |  |
-| `include_hidden` | `bool` | `false` |  |
-| `include_inactive` | `bool` | `false` |  |
+| `selection` | `BoneSelection` | `{"ids": null, "include_descendants": false}` | Choose which bones to draw and include in picking. |
+| `labels` | `bool` | `false` | Place bone names near pivots when label space is available. |
+| `axes` | `bool` | `false` | Draw the evaluated X and Y axes at each pivot. |
+| `skeleton_only` | `bool` | `false` | Draw the skeleton on a transparent background. |
+| `include_hidden` | `bool` | `false` | Include bones marked hidden in their authored display settings. |
+| `include_inactive` | `bool` | `false` | Include bones inactive in the sampled pose. |
+| `color_by_chain` | `bool` | `false` | Assign bones without an authored color a color by chain in the complete rig, consistently across views and poses. |
+| `pickable` | `bool` | `false` | Include screen-space bone pick targets and single-frame replay settings in the observation packet header for offline picking and chain preview. |
 
 Related: [zipzi.values.BoneSelection](values-sampling.md#zipzi-values-boneselection)
 
@@ -110,8 +112,8 @@ Select bones in authored order. Omit IDs for all bones; an empty selection selec
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `ids` | `tuple[str, ...] \| None` | `null` (`None`) |  |
-| `include_descendants` | `bool` | `false` |  |
+| `ids` | `tuple[str, ...] \| None` | `null` (`None`) | Stable bone IDs. Omit for all bones or use an empty list to select none. |
+| `include_descendants` | `bool` | `false` | Include all descendants of each selected ID, across forks. |
 
 <a id="zipzi-values-observationcontentidentity"></a>
 
@@ -442,7 +444,7 @@ Output dimensions and Y-up model-space region for GPU observation.
 | `topology` | `TopologyOverlay \| None` | `null` (`None`) | Optional topology overlay in the same frozen Source and ROI mapping. It ignores<br>masks and occlusion; None preserves the ordinary GPU image. |
 | `quality` | `bool` | `false` | Include per-mesh evaluated quality and approximate source-alpha coverage.<br>Uses default parameters of the same source as reference; checks requested frames only. |
 | `skin_weights` | `ObservationSkinWeights \| None` | `null` (`None`) | Paint selected bind weights below topology. The frame header carries exact aggregate statistics. |
-| `bones` | `BoneOverlay \| None` | `null` (`None`) |  |
+| `bones` | `BoneOverlay \| None` | `null` (`None`) | Draw evaluated bones in the artwork's pixel mapping. Enable BoneOverlay.pickable to resolve PNG coordinates to bone IDs. |
 | `diagnostics` | `ObservationDiagnostics \| None` | `null` (`None`) |  |
 
 Related: [zipzi.values.BoneOverlay](values-sampling.md#zipzi-values-boneoverlay), [zipzi.values.ObservationDiagnostics](values-sampling.md#zipzi-values-observationdiagnostics), [zipzi.values.ObservationSkinWeights](values-sampling.md#zipzi-values-observationskinweights), [zipzi.values.ObservationTexturePolicy](values-sampling.md#zipzi-values-observationtexturepolicy), [zipzi.values.TopologyOverlay](values-sampling.md#zipzi-values-topologyoverlay)
