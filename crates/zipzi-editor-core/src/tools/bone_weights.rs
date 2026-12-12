@@ -12,6 +12,112 @@ use zipzi_core::skeleton::{
 };
 use zipzi_sdk::skin_weights::{mixed_weight_rgba, weight_bone_color};
 
+impl crate::EditorCommand {
+    pub(crate) fn is_weight_command(&self) -> bool {
+        matches!(
+            self,
+            Self::SetBoneBrushSettings(_)
+                | Self::SetWeightBone(_)
+                | Self::SetBoneWeightMode(_)
+                | Self::ToggleWeightBinding
+                | Self::StartWeightIslandBinding
+                | Self::UpdateWeightBindings
+                | Self::AutoBoneWeights
+                | Self::PruneBoneWeights { .. }
+        )
+    }
+}
+
+impl crate::DocumentSession {
+    pub(crate) fn execute_weight_command(
+        &mut self,
+        command: crate::EditorCommand,
+        animation: bool,
+    ) -> Result<()> {
+        use crate::{EditorCommand::*, document::WeightBindingEdit};
+        let tools = if animation {
+            &mut self.animation.tools
+        } else {
+            &mut self.modeling.tools
+        };
+        match command {
+            SetBoneBrushSettings(settings) => {
+                tools.brush_tools.presets.bone = settings.validate()?;
+                return Ok(());
+            }
+            SetWeightBone(id) => {
+                ensure!(
+                    tools.pick_weight_bone(&self.document, &id, false),
+                    "Choose a bone bound to this mesh"
+                );
+                return Ok(());
+            }
+            SetBoneWeightMode(mode) => {
+                tools.bone_weights.mode = mode;
+                return Ok(());
+            }
+            _ => {}
+        }
+        ensure!(
+            tools.active == ToolId::BoneWeights,
+            "Select the weight tool"
+        );
+        let edit = match command {
+            ToggleWeightBinding | StartWeightIslandBinding => {
+                let Some(pick) = &tools.bone_weights.binding else {
+                    return tools.start_binding(
+                        &self.document,
+                        matches!(command, StartWeightIslandBinding),
+                    );
+                };
+                if pick.chosen.is_empty() {
+                    tools.bone_weights.binding = None;
+                    return Ok(());
+                }
+                ensure!(
+                    pick.current(&self.document, tools.weight_mesh(&self.document)),
+                    "Mesh binding changed"
+                );
+                let bones = pick.chosen.clone();
+                match &pick.island_seeds {
+                    Some(seeds) => WeightBindingEdit::Islands(seeds.clone(), bones),
+                    None => WeightBindingEdit::Bind(bones),
+                }
+            }
+            _ => {
+                ensure!(
+                    tools.bone_weights.binding.is_none(),
+                    "Finish choosing bones first"
+                );
+                match command {
+                    UpdateWeightBindings => WeightBindingEdit::Update,
+                    PruneBoneWeights {
+                        max_influences,
+                        threshold,
+                    } => WeightBindingEdit::Prune(max_influences, threshold),
+                    AutoBoneWeights => WeightBindingEdit::Auto,
+                    _ => unreachable!("weight tool command"),
+                }
+            }
+        };
+        let object = tools
+            .weight_mesh(&self.document)
+            .ok_or_else(|| anyhow!("Select one mesh"))?
+            .clone();
+        // Binding commands always use the setup scene, including from a posed Animation frame.
+        let scene = self.scene()?.1;
+        let tools = if animation {
+            &mut self.animation.tools
+        } else {
+            &mut self.modeling.tools
+        };
+        self.document
+            .edit_weight_bindings(&scene, &object, edit, &tools.components)?;
+        tools.bone_weights.binding = None;
+        Ok(())
+    }
+}
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoneWeightMode {
     #[default]
@@ -38,6 +144,7 @@ pub struct BoneWeightControls {
     pub mode: BoneWeightMode,
     pub selected: usize,
     pub uniform: Option<f32>,
+    selected_ids: HashSet<zipzi_core::VertexId>,
 }
 
 #[derive(Debug)]
@@ -51,38 +158,124 @@ pub(crate) struct BindSelection {
 }
 
 impl BindSelection {
-    pub(super) fn current(&self, document: &Document) -> bool {
-        self.version == document.session.version()
-            && selected_mesh(document).is_some_and(|m| m.id == self.mesh)
+    fn can_pick(&self, id: &str) -> bool {
+        self.available.contains(id) && !self.bound.contains(id)
+    }
+
+    fn bone_hits<'a>(
+        &self,
+        states: &crate::ObjectStateIndex,
+        frame: &'a CanvasFrame,
+        point: ViewportPoint,
+    ) -> impl Iterator<Item = &'a ObjectRef> {
+        frame
+            .geometry
+            .skeleton
+            .hits(
+                point,
+                frame.transform,
+                states,
+                move |bone| self.can_pick(&bone.id) && frame.geometry.in_isolation_scope(bone),
+                false,
+            )
+            .map(|(bone, ..)| &bone.object)
+    }
+
+    pub(super) fn hit_bone<'a>(
+        &self,
+        document: &Document,
+        frame: &'a CanvasFrame,
+        point: ViewportPoint,
+    ) -> Option<&'a ObjectRef> {
+        self.bone_hits(&document.object_state_index(), frame, point)
+            .next()
+    }
+
+    pub(crate) fn candidates(
+        &self,
+        document: &Document,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+    ) -> Vec<crate::PickCandidate> {
+        self.bone_hits(&document.object_state_index(), frame, point)
+            .map(|object| crate::PickCandidate {
+                label: format!("{} · {:?}", frame.geometry.index.name(object), object.kind),
+                object: object.clone(),
+            })
+            .collect()
+    }
+
+    pub(super) fn current(&self, document: &Document, target: Option<&ObjectRef>) -> bool {
+        self.version == document.session.version() && target.is_some_and(|m| m.id == self.mesh)
     }
 }
 
-fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
-    match document.context().selections.as_slice() {
+fn selected_mesh(selection: &[ObjectRef]) -> Option<&ObjectRef> {
+    match selection {
         [mesh] if mesh.kind == ObjectKind::Mesh => Some(mesh),
         _ => None,
     }
 }
 
+fn can_bind_mesh(document: &Document, object: &ObjectRef) -> bool {
+    let model = document.model();
+    model.mesh(&object.id).is_some_and(|mesh| {
+        !mesh.vertex_ids.is_empty()
+            && (mesh.skinning.is_some()
+                || model.bone_order().iter().any(|id| {
+                    model
+                        .bone_record(id)
+                        .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
+                }))
+    })
+}
+
 impl crate::Editor {
+    pub fn can_bind_selected_mesh(&self) -> bool {
+        self.document().is_some_and(|document| {
+            selected_mesh(self.workspace_selection())
+                .is_some_and(|mesh| can_bind_mesh(document, mesh))
+        })
+    }
+
     /// Identifies a change of paint target without recomputing per-vertex controls.
     /// The explicit pick can be absent or belong to the previous mesh.
     pub fn weight_edit_target(&self) -> Option<(&str, Option<&str>)> {
-        let session = self.active_session()?;
-        let tools = &session.modeling.tools;
+        let tools = self.weight_tools()?;
         if tools.active != ToolId::BoneWeights || tools.bone_weights.binding.is_some() {
             return None;
         }
         Some((
-            &selected_mesh(&session.document)?.id,
+            &selected_mesh(self.workspace_selection())?.id,
             tools.bone_weights.active_bone.as_deref(),
         ))
     }
 }
 
 impl ToolController {
+    pub(crate) fn sync_weight_selection(&mut self, selection: &[ObjectRef]) {
+        let target = selected_mesh(selection).map_or(&[][..], std::slice::from_ref);
+        if self.bone_weights.animation_selection.as_deref() != Some(target) {
+            self.clear_selection();
+            self.bone_weights.binding = None;
+            self.bone_weights.pending_mesh = None;
+            self.bone_weights.animation_selection = Some(target.to_vec());
+        }
+    }
+
+    pub(crate) fn weight_mesh<'a>(&'a self, document: &'a Document) -> Option<&'a ObjectRef> {
+        selected_mesh(
+            self.bone_weights
+                .animation_selection
+                .as_deref()
+                .unwrap_or(&document.context().selections),
+        )
+    }
+
     pub(crate) fn start_binding(&mut self, document: &Document, islands: bool) -> Result<()> {
-        let object = selected_mesh(document).ok_or_else(|| anyhow!("Select a mesh"))?;
+        let object = self
+            .weight_mesh(document)
+            .ok_or_else(|| anyhow!("Select a mesh"))?;
         document.ensure_editable(std::slice::from_ref(object))?;
         let model = document.model();
         let mesh = model
@@ -136,11 +329,11 @@ impl ToolController {
     }
 
     pub(crate) fn bone_weight_controls(&self, document: &Document) -> Option<BoneWeightControls> {
-        let object = selected_mesh(document)?;
+        let object = self.weight_mesh(document)?;
         self.weight_controls_for(&document.model(), object)
     }
 
-    fn weight_controls_for(
+    pub(super) fn weight_controls_for(
         &self,
         model: &zipzi_core::state::DocumentState,
         object: &ObjectRef,
@@ -182,12 +375,28 @@ impl ToolController {
             })
             .or_else(|| bones.first().map(|b| &b.0))?
             .clone();
-        let ids: HashSet<_> = self
-            .components
-            .iter()
-            .filter(|c| &c.object == object)
-            .map(|c| c.id)
-            .collect();
+        // The toolbar and pies use the same provisional IDs. Keep the actual
+        // component selection (and therefore the brush mask) intact until release.
+        let preview = match &self.gesture {
+            Some(Gesture::BoneWeights(gesture)) if gesture.press.dragged => gesture
+                .edit
+                .as_ref()
+                .filter(|edit| edit.marquee && &edit.mesh == object)
+                .map(|edit| (gesture, edit)),
+            _ => None,
+        };
+        let mut ids = HashSet::new();
+        if preview.is_none_or(|(_, edit)| edit.append) {
+            ids.extend(
+                self.components
+                    .iter()
+                    .filter(|c| &c.object == object)
+                    .map(|c| c.id),
+            );
+        }
+        if let Some((gesture, edit)) = preview {
+            ids.extend(edit.marquee_hits(&gesture.press));
+        }
         let mut values = skin
             .vertices
             .iter()
@@ -202,6 +411,7 @@ impl ToolController {
             active,
             mode: self.bone_weights.mode.with_alt(self.alt),
             selected: ids.len(),
+            selected_ids: ids,
             uniform,
         })
     }
@@ -213,11 +423,11 @@ impl ToolController {
         allow_unbound: bool,
     ) -> bool {
         let model = document.model();
-        let Some(mesh) = selected_mesh(document).and_then(|r| model.mesh(&r.id)) else {
+        let Some(mesh) = self.weight_mesh(document).and_then(|r| model.mesh(&r.id)) else {
             return false;
         };
         if let Some(pick) = &mut self.bone_weights.binding {
-            if pick.available.contains(id) && !pick.bound.contains(id) {
+            if pick.can_pick(id) {
                 if let Some(index) = pick.chosen.iter().position(|b| b == id) {
                     pick.chosen.remove(index);
                 } else {
@@ -248,13 +458,34 @@ impl ToolController {
         true
     }
 
-    pub(super) fn weight_bone_hit(
+    /// Direct handles and bone controls sit above the artwork, even when another
+    /// mesh covers it. Hover and press use the same displayed pose and priority.
+    pub(super) fn weight_control_hit(
         &self,
         document: &Document,
         frame: &CanvasFrame,
         controls: &BoneWeightControls,
         point: ViewportPoint,
-    ) -> Option<ObjectRef> {
+    ) -> Option<HitTarget> {
+        let object = self.weight_mesh(document)?;
+        let locks = document.object_state_index();
+        if !frame.geometry.mesh_points_available(object, &locks) {
+            return None;
+        }
+        if controls.mode == BoneWeightMode::Direct
+            && let Some(mesh) = frame.geometry.mesh(&object.id)
+            && let Some((id, _)) = mesh
+                .vertex_hits(point, frame.transform)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+        {
+            return Some(HitTarget::Component(ComponentRef {
+                object: object.clone(),
+                id,
+            }));
+        }
+        if self.alt || self.shift {
+            return None;
+        }
         let visibility = self.deformer_visibility_for(frame);
         frame
             .geometry
@@ -262,7 +493,7 @@ impl ToolController {
             .hits(
                 point,
                 frame.transform,
-                &document.object_state_index(),
+                &locks,
                 |bone| {
                     frame.geometry.in_isolation_scope(bone)
                         && controls.colors.contains_key(&bone.id)
@@ -271,7 +502,26 @@ impl ToolController {
                 false,
             )
             .next()
-            .map(|(bone, ..)| bone.object.clone())
+            .map(|(bone, ..)| HitTarget::Object(bone.object.clone()))
+    }
+
+    pub(super) fn weight_mesh_hit(
+        &self,
+        document: &Document,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+    ) -> Option<HitTarget> {
+        if self.alt || self.shift {
+            return None;
+        }
+        // Pass no preferred selection so the top visible, unlocked mesh wins overlaps.
+        let mesh = frame.geometry.selectable_mesh_at(
+            frame.transform.to_model(point),
+            &[],
+            &document.object_state_index(),
+        )?;
+        (Some(&mesh) != self.weight_mesh(document) && can_bind_mesh(document, &mesh))
+            .then_some(HitTarget::Object(mesh))
     }
 
     pub(super) fn begin_weight_gesture(
@@ -284,16 +534,62 @@ impl ToolController {
         if document.session.observed_version() != document.session.version() {
             return None;
         }
-        let object = selected_mesh(document)?.clone();
-        if !frame.geometry.in_isolation_scope(&object)
-            || !frame.geometry.mesh_visible(&object.id)
-            || document
-                .ensure_editable(std::slice::from_ref(&object))
-                .is_err()
+        let controls = self.bone_weight_controls(document);
+        let hit = if primary {
+            None
+        } else {
+            controls
+                .as_ref()
+                .and_then(|c| self.weight_control_hit(document, frame, c, press.point))
+                .or_else(|| self.weight_mesh_hit(document, frame, press.point))
+        };
+        let direct = self.bone_weights.mode == BoneWeightMode::Direct;
+        let marquee = primary || (direct && !matches!(hit, Some(HitTarget::Component(_))));
+        let pick_on_click = match hit {
+            Some(HitTarget::Component(component)) => {
+                if !self.components.contains(&component) {
+                    self.components = vec![component];
+                }
+                None
+            }
+            Some(HitTarget::Object(bone)) if direct && bone.kind == ObjectKind::Bone => {
+                self.pick_weight_bone(document, &bone.id, false);
+                return None;
+            }
+            Some(HitTarget::Object(target)) => Some(target),
+            _ => None,
+        };
+        // An unbound mesh has no stroke to start, but must still allow switching back.
+        let edit = controls.and_then(|controls| {
+            self.weight_edit(document, frame, press.point, controls, marquee, primary)
+        });
+        if edit.is_none() && pick_on_click.is_none() {
+            return None;
+        }
+        Some(Gesture::BoneWeights(WeightGesture {
+            press,
+            version: document.session.version(),
+            pick_on_click,
+            edit,
+        }))
+    }
+
+    fn weight_edit(
+        &self,
+        document: &Document,
+        frame: &CanvasFrame,
+        point: ViewportPoint,
+        controls: BoneWeightControls,
+        marquee: bool,
+        append: bool,
+    ) -> Option<WeightEdit> {
+        let object = self.weight_mesh(document)?.clone();
+        if !frame
+            .geometry
+            .mesh_points_available(&object, &document.object_state_index())
         {
             return None;
         }
-        let controls = self.bone_weight_controls(document)?;
         let model = document.model();
         let skin = model.mesh(&object.id)?.skinning.clone()?;
         let scene_mesh = frame.geometry.mesh(&object.id)?;
@@ -307,33 +603,6 @@ impl ToolController {
             .iter()
             .map(|v| positions.get(&v.vertex_id).copied())
             .collect::<Option<_>>()?;
-        let bone_at_press = (!primary && !press.alt && !press.shift)
-            .then(|| self.weight_bone_hit(document, frame, &controls, press.point))
-            .flatten()
-            .map(|bone| bone.id);
-        let mut marquee = primary;
-        if controls.mode == BoneWeightMode::Direct && !primary {
-            let near = points
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (i, crate::picking::distance2(*p, press.point)))
-                .filter(|(_, d)| *d <= 36.)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((i, _)) = near {
-                let component = ComponentRef {
-                    object: object.clone(),
-                    id: skin.vertices[i].vertex_id,
-                };
-                if !self.components.contains(&component) {
-                    self.components = vec![component];
-                }
-            } else if let Some(bone) = bone_at_press {
-                self.pick_weight_bone(document, &bone, false);
-                return None;
-            } else {
-                marquee = true;
-            }
-        }
         let ids: HashSet<_> = self
             .components
             .iter()
@@ -358,43 +627,45 @@ impl ToolController {
         } else {
             None
         };
-        Some(Gesture::BoneWeights(WeightGesture {
+        Some(WeightEdit {
             mesh: object,
-            previous: press.point,
-            version: document.session.version(),
-            press,
+            previous: point,
             base_mode: self.bone_weights.mode,
             segment_mode: controls.mode,
-            pick_on_click: bone_at_press.filter(|_| controls.mode != BoneWeightMode::Direct),
             active: controls.active,
             settings: self.brush_tools.presets.bone,
             peak: vec![0.; points.len()],
             points,
             eligible,
             new_bone_worlds,
-            candidate: (*skin).clone(),
+            // A mesh click or marquee never needs a writable copy of the skin.
+            candidate: skin.clone(),
             baseline: skin,
             marquee,
-            append: primary,
-        }))
+            append,
+        })
     }
 }
 
 pub(super) struct WeightGesture {
     pub press: Press,
-    mesh: ObjectRef,
     version: zipzi_sdk::Version,
+    pick_on_click: Option<ObjectRef>,
+    edit: Option<WeightEdit>,
+}
+
+struct WeightEdit {
+    mesh: ObjectRef,
     base_mode: BoneWeightMode,
     segment_mode: BoneWeightMode,
     active: String,
-    pub(super) pick_on_click: Option<String>,
     settings: BrushSelectionSettings,
     points: Vec<ViewportPoint>,
     eligible: Vec<bool>,
     peak: Vec<f32>,
     new_bone_worlds: Option<HashMap<String, BoneWorld>>,
     baseline: Arc<MeshSkinning>,
-    candidate: MeshSkinning,
+    candidate: Arc<MeshSkinning>,
     previous: ViewportPoint,
     marquee: bool,
     append: bool,
@@ -409,54 +680,112 @@ impl WeightGesture {
             && v.scene >= self.press.version.scene
     }
     pub fn selection_operation(&self) -> Option<CanvasSelectionOperation> {
-        self.marquee.then_some(if self.append {
+        let edit = self.edit.as_ref()?;
+        edit.marquee.then_some(if edit.append {
             CanvasSelectionOperation::Add
         } else {
             CanvasSelectionOperation::Replace
         })
     }
     pub fn kind(&self) -> CanvasGestureKind {
-        if self.marquee {
-            CanvasGestureKind::BoxSelect
-        } else if self.base_mode == BoneWeightMode::Direct {
-            CanvasGestureKind::Move
-        } else {
-            CanvasGestureKind::BrushWeights
+        match &self.edit {
+            Some(edit) if !edit.marquee && edit.base_mode == BoneWeightMode::Direct => {
+                CanvasGestureKind::Move
+            }
+            Some(edit) if !edit.marquee => CanvasGestureKind::BrushWeights,
+            _ => CanvasGestureKind::BoxSelect,
         }
     }
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
-        if self.marquee && self.press.dragged {
+        if self.selection_operation().is_some() && self.press.dragged {
             out.marquee = Some((self.press.point, self.press.current));
         }
     }
     pub fn update(&mut self, d: &mut Document) -> Result<bool> {
         ensure!(self.current(d), "Mesh changed during the weight edit");
-        if self.marquee {
-            return Ok(false);
-        }
+        // Leave the first sample at the press until a drag wins. The first
+        // stroke segment then covers the entire distance, including the threshold.
         if self.pick_on_click.is_some() {
             if !self.press.dragged {
                 return Ok(false);
             }
             self.pick_on_click = None;
         }
-        let current = self.press.current;
-        let mode = self.base_mode.with_alt(self.press.alt);
+        match &mut self.edit {
+            Some(edit) if !edit.marquee => edit.update(d, &self.press),
+            _ => Ok(false),
+        }
+    }
+    pub fn take_click(&mut self) -> Option<(ObjectRef, Option<String>)> {
+        let target = self.pick_on_click.take()?;
+        Some((target, self.edit.as_ref().map(|edit| edit.active.clone())))
+    }
+    pub fn finish(&self, d: &mut Document, components: &mut Vec<ComponentRef>) -> Result<()> {
+        let Some(edit) = &self.edit else {
+            return Ok(());
+        };
+        if edit.marquee {
+            let operation = if edit.append {
+                region::SelectionOperation::Add
+            } else {
+                region::SelectionOperation::Replace
+            };
+            let hits = edit.marquee_hits(&self.press).map(|id| ComponentRef {
+                object: edit.mesh.clone(),
+                id,
+            });
+            operation.apply(components, hits.collect());
+        } else if d.has_bone_weight_edit() {
+            d.finish_edit()?;
+        }
+        Ok(())
+    }
+    pub fn cancel(&self, d: &mut Document, c: &mut Vec<ComponentRef>) -> bool {
+        c.clone_from(&self.press.components);
+        if d.has_bone_weight_edit() {
+            d.cancel_edit();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl WeightEdit {
+    fn marquee_hits(&self, press: &Press) -> impl Iterator<Item = zipzi_core::VertexId> {
+        let area = SelectionRegion::rectangle(press.point, press.current);
+        self.points
+            .iter()
+            .zip(&self.baseline.vertices)
+            .filter_map(move |(&p, v)| {
+                let hit = if press.dragged {
+                    area.contains(p)
+                } else {
+                    crate::picking::distance2(p, press.point)
+                        <= crate::canvas_style::POINT_HIT_RADIUS.powi(2)
+                };
+                hit.then_some(v.vertex_id)
+            })
+    }
+
+    fn update(&mut self, d: &mut Document, press: &Press) -> Result<bool> {
+        let current = press.current;
+        let mode = self.base_mode.with_alt(press.alt);
         if mode != self.segment_mode {
             // A modifier changes the cursor immediately. Only paint when the pointer moves.
             if current == self.previous {
                 return Ok(false);
             }
             self.segment_mode = mode;
-            self.baseline = Arc::new(self.candidate.clone());
+            self.baseline = self.candidate.clone();
             self.peak.fill(0.);
         }
-        if mode == BoneWeightMode::Direct && !self.press.dragged {
+        if mode == BoneWeightMode::Direct && !press.dragged {
             return Ok(false);
         }
         if let Some(worlds) = self.new_bone_worlds.take() {
-            bind_unbound_bone(&mut self.candidate, &self.active, &worlds)?;
-            self.baseline = Arc::new(self.candidate.clone());
+            bind_unbound_bone(Arc::make_mut(&mut self.candidate), &self.active, &worlds)?;
+            self.baseline = self.candidate.clone();
         }
         let mut changed = false;
         for (i, &p) in self.points.iter().enumerate() {
@@ -466,7 +795,7 @@ impl WeightGesture {
             let source = &self.baseline.vertices[i];
             let old = bone_weight(source, &self.active);
             let target = if mode == BoneWeightMode::Direct {
-                old + (self.press.point.y - current.y) / 100.
+                old + (press.point.y - current.y) / 100.
             } else {
                 let mut brush = self.settings;
                 brush.weight = 1.;
@@ -485,51 +814,15 @@ impl WeightGesture {
             let mut next = source.clone();
             assign_weight(&mut next, &self.active, target)?;
             if self.candidate.vertices[i] != next {
-                self.candidate.vertices[i] = next;
+                Arc::make_mut(&mut self.candidate).vertices[i] = next;
                 changed = true;
             }
         }
         self.previous = current;
         if changed {
-            d.preview_bone_weights(&self.mesh.id, self.candidate.clone())?;
+            d.preview_bone_weights(&self.mesh.id, (*self.candidate).clone())?;
         }
         Ok(changed)
-    }
-    pub fn finish(&self, d: &mut Document, components: &mut Vec<ComponentRef>) -> Result<()> {
-        if self.marquee {
-            if !self.append {
-                components.clear();
-            }
-            let area = SelectionRegion::rectangle(self.press.point, self.press.current);
-            for (i, &p) in self.points.iter().enumerate() {
-                let hit = if self.press.dragged {
-                    area.contains(p)
-                } else {
-                    crate::picking::distance2(p, self.press.point) <= 36.
-                };
-                if hit {
-                    let c = ComponentRef {
-                        object: self.mesh.clone(),
-                        id: self.baseline.vertices[i].vertex_id,
-                    };
-                    if !components.contains(&c) {
-                        components.push(c);
-                    }
-                }
-            }
-        } else if d.has_bone_weight_edit() {
-            d.finish_edit()?;
-        }
-        Ok(())
-    }
-    pub fn cancel(&self, d: &mut Document, c: &mut Vec<ComponentRef>) -> bool {
-        c.clone_from(&self.press.components);
-        if d.has_bone_weight_edit() {
-            d.cancel_edit();
-            true
-        } else {
-            false
-        }
     }
 }
 
@@ -551,7 +844,7 @@ impl ToolController {
     ) {
         out.handles.clear();
         out.feedback.glue_labels.clear();
-        let Some(object) = selected_mesh(d) else {
+        let Some(object) = self.weight_mesh(d) else {
             return;
         };
         if !f.geometry.in_isolation_scope(object) || !f.geometry.mesh_visible(&object.id) {
@@ -567,12 +860,6 @@ impl ToolController {
         let Some(mesh) = f.geometry.mesh(&object.id) else {
             return;
         };
-        let selected: HashSet<_> = self
-            .components
-            .iter()
-            .filter(|c| &c.object == object)
-            .map(|c| c.id)
-            .collect();
         let vertices: HashMap<_, _> = mesh
             .vertices
             .iter()
@@ -608,7 +895,7 @@ impl ToolController {
             values.insert(v.vertex_id, (p, mixed_weight_rgba(&slices)));
             out.weight_pies.push(WeightPie {
                 position: p,
-                selected: selected.contains(&v.vertex_id),
+                selected: controls.selected_ids.contains(&v.vertex_id),
                 slices,
             });
         }

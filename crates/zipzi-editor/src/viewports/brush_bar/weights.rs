@@ -40,8 +40,12 @@ impl BrushSelectionBar {
             .gap_y(compact::rem(4.))
             .text_size(compact::rem(11.));
         if !can_bind {
+            let hint = t!("editor.weight_select_mesh").into_owned();
             return row
-                .child(t!("editor.weight_select_mesh").into_owned())
+                .id("weight-select-mesh")
+                .test_support()
+                .aria_label(hint.clone())
+                .child(hint)
                 .into_any_element();
         }
         let label = t!(if picking {
@@ -69,7 +73,7 @@ impl BrushSelectionBar {
             } else {
                 t!("editor.weight_picked_bones", count = count).into_owned()
             };
-            return row.child(bind).child(hint).into_any_element();
+            return row.child(hint).child(bind).into_any_element();
         }
         let Some(controls) = editor.bone_weight_controls() else {
             return row.child(bind).into_any_element();

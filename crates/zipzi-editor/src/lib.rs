@@ -348,12 +348,16 @@ impl EditorView {
         }
     }
 
-    fn refresh_motion_candidate(&mut self, input: u64, cx: &mut Context<Self>) {
+    fn request_animation_candidate(&mut self, input: u64) {
         if let Some(worker) = &mut self.presentation.animation_worker
             && let Some(request) = self.editor.animation_request()
         {
             worker.send_for_input(request, input);
         }
+    }
+
+    fn refresh_motion_candidate(&mut self, input: u64, cx: &mut Context<Self>) {
+        self.request_animation_candidate(input);
         self.invalidate_panels(invalidation::ScopedChange::MotionCandidate, cx);
     }
 

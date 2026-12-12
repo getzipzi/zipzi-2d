@@ -145,13 +145,34 @@ impl Editor {
             objects.iter().all(|r| index.get(r).is_some()),
             "Object no longer exists"
         );
+        if self.active_tool() == crate::ToolId::BoneWeights {
+            self.cancel_animation_weight_stroke();
+            let session = self.active_session_mut().unwrap();
+            if let [bone] = objects.as_slice()
+                && bone.kind == ObjectKind::Bone
+                && session
+                    .animation
+                    .tools
+                    .pick_weight_bone(&session.document, &bone.id, true)
+            {
+                return Ok(());
+            }
+        }
         self.set_animation_workspace_selection(objects, true);
         Ok(())
     }
 
-    fn set_animation_workspace_selection(&mut self, objects: Vec<ObjectRef>, reveal: bool) {
+    pub(crate) fn set_animation_workspace_selection(
+        &mut self,
+        objects: Vec<ObjectRef>,
+        reveal: bool,
+    ) {
+        self.cancel_animation_weight_stroke();
         let primary = objects.last().cloned();
         let animation = &mut self.active_session_mut().unwrap().animation;
+        if animation.tools.active == crate::ToolId::BoneWeights {
+            animation.tools.sync_weight_selection(&objects);
+        }
         if let Some(target) = crate::CanvasObjectTarget::primary(primary.as_ref()) {
             animation.selection_target = target;
         }

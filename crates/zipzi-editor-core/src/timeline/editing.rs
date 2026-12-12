@@ -1088,6 +1088,8 @@ impl Editor {
         true
     }
     pub fn cancel_timeline_edit(&mut self) {
+        // Transport changes and new key edits release any gesture pinned to the old pose.
+        self.cancel_animation_weight_stroke();
         if self
             .pose_drag
             .as_ref()

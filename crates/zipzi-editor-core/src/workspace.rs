@@ -355,6 +355,34 @@ impl Editor {
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
         let policy = command.policy();
+        if self.entry(id)?.context == crate::EditingContext::Animation
+            && command.is_weight_command()
+        {
+            self.ensure_animation_target(id)?;
+            ensure!(
+                self.active_tool() == crate::ToolId::BoneWeights
+                    && !self.viewport_interaction_active()
+                    && self.timeline_edit().is_none()
+                    && !self.document().unwrap().has_pending_edit(),
+                "Finish editing before changing setup weights"
+            );
+            let session = self.active_session_mut().unwrap();
+            let generation = session.document.model_generation();
+            session.execute_weight_command(command, true)?;
+            if generation != session.document.model_generation() {
+                session.invalidate_scene();
+                session.reconcile_animation();
+            }
+            return Ok(());
+        }
+        if let Some(token) = self.viewport_interaction.filter(|t| {
+            t.binding.document == id && t.kind == crate::ViewportInteractionKind::AnimationWeights
+        }) {
+            self.cancel_viewport_interaction(token);
+            if matches!(command, EditorCommand::Undo | EditorCommand::Redo) {
+                return Ok(());
+            }
+        }
         if policy.clears_bone_chain
             && self
                 .bone_chain
@@ -434,7 +462,7 @@ impl Editor {
         if self.editing_context() == Some(crate::EditingContext::Animation) {
             return self
                 .active_session()
-                .map_or(crate::ToolId::Select, |s| s.animation.selection_tool);
+                .map_or(crate::ToolId::Select, |s| s.animation.tools.active);
         }
         self.active
             .and_then(|id| self.entry(id).ok())
@@ -455,45 +483,32 @@ impl Editor {
             s.modeling.tools.brush_tools.selection_mode
         })
     }
+    pub(crate) fn weight_tools(&self) -> Option<&crate::ToolController> {
+        let session = self.active_session()?;
+        Some(
+            if self.editing_context() == Some(crate::EditingContext::Animation) {
+                &session.animation.tools
+            } else {
+                &session.modeling.tools
+            },
+        )
+    }
     pub fn bone_brush_settings(&self) -> crate::BrushSelectionSettings {
-        self.active_session().map_or_else(Default::default, |s| {
-            s.modeling.tools.brush_tools.presets.bone
-        })
+        self.weight_tools()
+            .map_or_else(Default::default, |tools| tools.brush_tools.presets.bone)
     }
     pub fn picking_weight_bones(&self) -> bool {
         self.weight_binding_count().is_some()
     }
     pub fn weight_binding_count(&self) -> Option<usize> {
-        self.active_session()?
-            .modeling
-            .tools
+        self.weight_tools()?
             .bone_weights
             .binding
             .as_ref()
             .map(|pick| pick.chosen.len())
     }
-    pub fn can_bind_selected_mesh(&self) -> bool {
-        let Some(s) = self.active_session() else {
-            return false;
-        };
-        let [object] = s.document.context().selections.as_slice() else {
-            return false;
-        };
-        let model = s.document.model();
-        model.mesh(&object.id).is_some_and(|mesh| {
-            !mesh.vertex_ids.is_empty()
-                && (mesh.skinning.is_some()
-                    || model.bone_order().iter().any(|id| {
-                        model
-                            .bone_record(id)
-                            .is_some_and(|b| b.part_id.as_str() == mesh.part_id)
-                    }))
-        })
-    }
-
     pub fn bone_weight_controls(&self) -> Option<crate::BoneWeightControls> {
-        let s = self.active_session()?;
-        s.modeling.tools.bone_weight_controls(&s.document)
+        self.weight_tools()?.bone_weight_controls(self.document()?)
     }
     pub fn glue_brush_settings(&self) -> crate::BrushSelectionSettings {
         self.active_session().map_or_else(Default::default, |s| {
@@ -768,10 +783,13 @@ impl Editor {
             .is_some_and(|session| session.modeling.tools.warp.whole)
     }
     pub fn cancel_gesture(&mut self) {
-        if let Some(token) = self
-            .viewport_interaction
-            .filter(|t| t.kind == crate::ViewportInteractionKind::AnimationSelection)
-        {
+        if let Some(token) = self.viewport_interaction.filter(|t| {
+            matches!(
+                t.kind,
+                crate::ViewportInteractionKind::AnimationSelection
+                    | crate::ViewportInteractionKind::AnimationWeights
+            )
+        }) {
             self.cancel_viewport_interaction(token);
             return;
         }
@@ -791,6 +809,9 @@ impl Editor {
     }
     pub fn gesture_active(&self) -> bool {
         self.animation_selection.is_some()
+            || self
+                .active_session()
+                .is_some_and(|s| s.animation.weight_frame.is_some())
             || self
                 .active
                 .and_then(|id| self.entry(id).ok())

@@ -79,23 +79,9 @@ impl ToolController {
                 self.shift = shift;
                 self.pointer = Some((frame.version.binding, point));
                 if let Some(pick) = &self.bone_weights.binding {
-                    let hit = frame
-                        .geometry
-                        .skeleton
-                        .hits(
-                            point,
-                            frame.transform,
-                            &document.object_state_index(),
-                            |b| {
-                                pick.available.contains(&b.id)
-                                    && frame.geometry.in_isolation_scope(b)
-                            },
-                            false,
-                        )
-                        .next()
-                        .map(|(b, ..)| b.object.id.clone());
-                    if let Some(id) = hit {
-                        self.pick_weight_bone(document, &id, true);
+                    self.hovered_binding = Some(frame.version.binding);
+                    if let Some(bone) = pick.hit_bone(document, frame, point) {
+                        self.pick_weight_bone(document, &bone.id, true);
                     }
                     return Ok(false);
                 }
@@ -152,10 +138,16 @@ impl ToolController {
                     )
                 } else {
                     self.hovered_binding = Some(frame.version.binding);
-                    self.hovered = self
-                        .pick_glue_label(document, frame, point)
-                        .map(crate::HitTarget::Object)
-                        .or_else(|| self.canvas_hit(document, frame, point));
+                    // Cache artwork hits on pointer moves. The overlay resolves the live controls.
+                    self.hovered = if self.bone_weights.binding.is_some() {
+                        None
+                    } else if self.active == ToolId::BoneWeights {
+                        self.weight_mesh_hit(document, frame, point)
+                    } else {
+                        self.pick_glue_label(document, frame, point)
+                            .map(crate::HitTarget::Object)
+                            .or_else(|| self.canvas_hit(document, frame, point))
+                    };
                     Ok(false)
                 }
             }
@@ -188,13 +180,26 @@ impl ToolController {
                     super::gesture::Gesture::Select(_) | super::gesture::Gesture::Lasso(_)
                 ) && gesture.press().operation
                     == super::region::SelectionOperation::Replace;
-                gesture.finish(document, &mut self.components, &mut self.component_weights)?;
                 if let Gesture::BoneWeights(g) = gesture
-                    && let Some(bone) = g.pick_on_click.take()
+                    && let Some((target, active)) = g.take_click()
                 {
-                    self.pick_weight_bone(document, &bone, false);
-                } else if matches!(gesture, Gesture::BoneWeights(_)) && model_changed {
-                    self.bone_weights.pending_mesh = None;
+                    if target.kind == crate::ObjectKind::Mesh {
+                        if let Some(selection) = &mut self.bone_weights.animation_selection {
+                            *selection = vec![target];
+                        } else {
+                            document.select_canvas_objects(vec![target])?;
+                        }
+                        self.components.clear();
+                        self.bone_weights.pending_mesh = None;
+                        self.bone_weights.active_bone = active;
+                    } else {
+                        self.pick_weight_bone(document, &target.id, false);
+                    }
+                } else {
+                    gesture.finish(document, &mut self.components, &mut self.component_weights)?;
+                    if matches!(gesture, Gesture::BoneWeights(_)) && model_changed {
+                        self.bone_weights.pending_mesh = None;
+                    }
                 }
                 if replace_selection {
                     self.component_weights.clear();

@@ -1,9 +1,7 @@
 //! Weight references belong to the panel only. They never enter the document hierarchy.
 use super::*;
 use crate::ui::compact;
-use zipzi_editor_core::{
-    CanvasFrame, EditingContext, ObjectIndex, ObjectKind, OverlaySnapshot, RelationKind,
-};
+use zipzi_editor_core::{CanvasFrame, ObjectIndex, ObjectKind, OverlaySnapshot, RelationKind};
 
 #[derive(Default)]
 pub(super) struct Influences {
@@ -118,9 +116,7 @@ impl HierarchyTreePanel {
             return;
         };
         let editor = &owner.read(cx).editor;
-        let target = editor
-            .weight_edit_target()
-            .filter(|_| editor.editing_context() == Some(EditingContext::Modeling));
+        let target = editor.weight_edit_target();
         if self
             .influences
             .target
@@ -213,6 +209,7 @@ impl HierarchyTreePanel {
             return;
         };
         if !self.show_influences()
+            || owner.editor.picking_weight_bones()
             || owner.editor.active_id() != self.document_id
             || !owner.editor.has_presented_frame(Some(frame.version))
             || !frame.geometry.mesh_visible(mesh_id)

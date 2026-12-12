@@ -362,22 +362,25 @@ impl ToolController {
     }
 
     fn overlay_selection<'a>(
-        &self,
+        &'a self,
         document: &'a Document,
         scene: &crate::CanvasScene,
     ) -> std::borrow::Cow<'a, [ObjectRef]> {
+        let selection = self
+            .bone_weights
+            .animation_selection
+            .as_deref()
+            .unwrap_or(&document.context().selections);
         if scene.isolation_scope.is_some() {
             std::borrow::Cow::Owned(
-                document
-                    .context()
-                    .selections
+                selection
                     .iter()
                     .filter(|object| scene.in_isolation_scope(object))
                     .cloned()
                     .collect(),
             )
         } else {
-            std::borrow::Cow::Borrowed(&document.context().selections)
+            std::borrow::Cow::Borrowed(selection)
         }
     }
 

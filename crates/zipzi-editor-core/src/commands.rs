@@ -252,9 +252,7 @@ impl Editor {
                     && self.active_tool() == crate::ToolId::BrushSelect
             }
             BoneWeightsTool => {
-                !animation_navigation
-                    && !self.manual_active()
-                    && self.active_tool() == crate::ToolId::BoneWeights
+                !self.manual_active() && self.active_tool() == crate::ToolId::BoneWeights
             }
             GlueTool => {
                 !animation_navigation
@@ -609,10 +607,9 @@ impl Editor {
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
-            BoneWeightsTool => {
-                modeling && target && !self.is_busy() && self.can_bind_selected_mesh()
+            SelectTool | LassoTool | BoneWeightsTool => {
+                (modeling || animation_canvas) && target && !self.is_busy()
             }
-            SelectTool | LassoTool => (modeling || animation_canvas) && target && !self.is_busy(),
             BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
@@ -727,7 +724,15 @@ impl Editor {
                     if let Some(token) = self.viewport_interaction {
                         self.cancel_viewport_interaction(token);
                     }
-                    self.active_session_mut().unwrap().animation.selection_tool = tool;
+                    let session = self.active_session_mut().unwrap();
+                    let animation = &mut session.animation;
+                    animation.tools.set_tool(tool, &mut session.document);
+                    if tool == crate::ToolId::BoneWeights {
+                        animation.playback.pause();
+                        animation
+                            .tools
+                            .sync_weight_selection(&animation.playback.selection.selected_objects);
+                    }
                 } else {
                     self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
                 }

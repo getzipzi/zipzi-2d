@@ -96,6 +96,7 @@ pub struct ViewportSurface {
     pub(crate) focus: FocusHandle,
     pub(crate) viewport: zipzi_editor_core::ViewportId,
     mode: SurfaceMode,
+    brush_bar: Option<Entity<brush_bar::BrushSelectionBar>>,
     object_menu: Option<
         fn(
             &WeakEntity<EditorView>,
@@ -134,7 +135,6 @@ struct ModelingState {
         std::time::Instant,
     )>,
     brush_frame_pending: bool,
-    brush_bar: Option<Entity<brush_bar::BrushSelectionBar>>,
 }
 
 #[derive(Default)]
@@ -164,7 +164,6 @@ impl ViewportSurface {
                     mesh_input: Default::default(),
                     brush_tick: None,
                     brush_frame_pending: false,
-                    brush_bar: None,
                 }),
                 zipzi_editor_core::ViewportKind::Animation => {
                     SurfaceMode::Animation(AnimationState::default())
@@ -250,6 +249,7 @@ impl ViewportSurface {
                 owner,
                 viewport,
                 mode,
+                brush_bar: None,
                 object_menu: None,
                 focus,
                 toolbar,
@@ -292,7 +292,7 @@ impl ViewportSurface {
 
     #[cfg(test)]
     pub(crate) fn brush_bar_id(&self) -> Option<EntityId> {
-        self.modeling()?.brush_bar.as_ref().map(Entity::entity_id)
+        self.brush_bar.as_ref().map(Entity::entity_id)
     }
 
     fn cursor_preview_button(&self) -> Option<MouseButton> {
@@ -395,10 +395,16 @@ impl Render for ViewportSurface {
                 owner.latch_ready_preview(frame, Some(window), cx)
             });
         }
+        // Keep the animation workspace light until the weight controls are needed.
+        if self.brush_bar.is_none()
+            && self.kind() == zipzi_editor_core::ViewportKind::Animation
+            && owner.read(cx).editor.active_tool() == ToolId::BoneWeights
+        {
+            self.prepare_brush_bar(window, cx);
+        }
         let dialog = window.has_active_dialog(cx);
         let state = owner.read(cx);
-        let painting = self.kind() == zipzi_editor_core::ViewportKind::Modeling
-            && !dialog
+        let painting = !dialog
             && !state.modal
             && !state.editor.manual_active()
             && state.editor.active_tool().uses_brush();

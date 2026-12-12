@@ -21,6 +21,56 @@ pub(super) fn expected(c: Color) -> [u8; 4] {
 }
 
 #[test]
+fn weight_selection_rings_preserve_pies_and_cover_unselected_neighbors() -> anyhow::Result<()> {
+    use zipzi_editor_core::WeightPie;
+
+    let mut render = super::bone_renderer()?;
+    let pie = |x, selected| WeightPie {
+        position: p(x, 16.),
+        selected,
+        slices: vec![(if selected { 0x05bfff } else { 0xff0000 }, 1.)],
+    };
+    let snapshot = OverlaySnapshot {
+        geometry: zipzi_editor_core::OverlayGeometry {
+            editing_bone_weights: true,
+            weight_pies: vec![
+                pie(16., true),
+                pie(44., true),
+                // A later unselected vertex overlaps the second white rim.
+                pie(53., false),
+            ],
+            ..Default::default()
+        }
+        .into(),
+        ..Default::default()
+    };
+    let list = CanvasDrawList::new(
+        &snapshot,
+        [64., 32.],
+        CanvasPalette::new(true),
+        CanvasOptions::default(),
+    )?;
+    let bytes = render(
+        OverlayViewport {
+            extent: [256, 128],
+            scale: 4.,
+            origin: [0.; 2],
+        },
+        Arc::new(list),
+    )?;
+    let sample = |x: f32| pixel(&bytes, 256, (x * 4.) as u32, 64);
+    let ink = [33, 23, 18, 255];
+    for center in [16., 44.] {
+        assert_eq!(sample(center + 4.5), [255, 191, 5, 255]);
+        assert_eq!(sample(center + 5.5), ink);
+        assert_eq!(sample(center + 7.), [255; 4]);
+        assert_eq!(sample(center + 8.5), ink);
+        assert_eq!(sample(center - 9.75), [0; 4]);
+    }
+    Ok(())
+}
+
+#[test]
 fn ik_reticle_has_a_translucent_center_and_four_red_ticks() -> anyhow::Result<()> {
     use zipzi_editor_core::{OverlayBone, canvas_style::BoneScreenSize};
 

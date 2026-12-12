@@ -41,6 +41,16 @@ impl ToolController {
         frame: &CanvasFrame,
         create_bones: Option<&crate::viewport::BoneChain>,
     ) -> OverlaySnapshot {
+        self.overlay_for_model(document, frame, create_bones, &document.model())
+    }
+
+    pub(crate) fn overlay_for_model(
+        &self,
+        document: &Document,
+        frame: &CanvasFrame,
+        create_bones: Option<&crate::viewport::BoneChain>,
+        model: &zipzi_core::state::DocumentState,
+    ) -> OverlaySnapshot {
         if let Some(manual) = &self.manual {
             return manual.overlay(document, frame, self.shift, self.alt);
         }
@@ -50,10 +60,9 @@ impl ToolController {
         #[cfg(feature = "bench-instrumentation")]
         let _span = zipzi_core::benchmark::span("overlay.total");
 
-        let model = document.model();
         let weight_controls = (self.active == tools::ToolId::BoneWeights
             && self.bone_weights.binding.is_none())
-        .then(|| self.bone_weight_controls(document))
+        .then(|| self.weight_controls_for(model, self.weight_mesh(document)?))
         .flatten();
         let deformer_handles = !matches!(
             self.active,
@@ -63,15 +72,30 @@ impl ToolController {
             .then(|| self.warp_selection_gizmo(document, frame))
             .flatten();
         let selection = self.overlay_selection(document, &frame.geometry);
+        let weight_hover = self
+            .pointer
+            .filter(|(binding, _)| *binding == frame.version.binding && self.gesture.is_none())
+            .and_then(|(_, p)| {
+                if let Some(pick) = &self.bone_weights.binding {
+                    return pick
+                        .hit_bone(document, frame, p)
+                        .cloned()
+                        .map(HitTarget::Object);
+                }
+                self.weight_control_hit(document, frame, weight_controls.as_ref()?, p)
+            });
+        // A mesh cached before entering the bone picker must not appear on a miss.
+        let hovered = self.hovered.as_ref().filter(|_| {
+            self.bone_weights.binding.is_none()
+                && self.hovered_binding == Some(frame.version.binding)
+                && (self.active != tools::ToolId::BoneWeights || (!self.shift && !self.alt))
+        });
         let view = ModelingOverlay {
             document,
             frame,
-            model: &model,
+            model,
             selection: selection.as_ref(),
-            hovered: self
-                .hovered
-                .as_ref()
-                .filter(|_| self.hovered_binding == Some(frame.version.binding)),
+            hovered: weight_hover.as_ref().or(hovered),
             visibility: self.deformer_visibility_for(frame),
             warp_selection: warp_selection.as_ref(),
             deformer_handles,
@@ -167,18 +191,7 @@ impl ToolController {
                 }
             }
             let mut endpoints = std::collections::HashMap::new();
-            let hovered_bone = if let Some(controls) = weight_controls {
-                self.pointer
-                    .filter(|(binding, _)| {
-                        *binding == frame.version.binding
-                            && self.gesture.is_none()
-                            && !self.alt
-                            && !self.shift
-                    })
-                    .and_then(|(_, p)| self.weight_bone_hit(document, frame, controls, p))
-            } else {
-                hovered_target.map(|hit| hit.object().clone())
-            };
+            let hovered_bone = hovered_target.map(HitTarget::object);
             for bone in &scene.skeleton.bones {
                 let object = &bone.object;
                 let selected = if let Some(pick) = &self.bone_weights.binding {
@@ -200,8 +213,7 @@ impl ToolController {
                     && scene.in_isolation_scope(object)
                     && states.state(object).visible()
                 {
-                    let mut shape =
-                        bone.overlay(t, selected, hovered_bone.as_ref() == Some(object));
+                    let mut shape = bone.overlay(t, selected, hovered_bone == Some(object));
                     shape.display_color = view.display_color(object);
                     if let Some(controls) = weight_controls
                         && let Some(&rgb) = controls.colors.get(&object.id)

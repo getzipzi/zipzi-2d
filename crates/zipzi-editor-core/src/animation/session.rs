@@ -94,6 +94,17 @@ impl AnimationSession {
         self.frames.source = None;
         self.rebuild();
     }
+    pub(crate) fn weight_preview_changed(&mut self, continuing: bool) {
+        // Let completed samples from the same drag reach the screen in request
+        // order. Starting, committing and rolling back still reject stale frames.
+        if continuing {
+            self.frames.source = None;
+            self.frames.mark_target_dirty();
+            self.error = None;
+        } else {
+            self.property_preview_changed();
+        }
+    }
 
     pub(crate) fn pause(&mut self) {
         self.playing = false;

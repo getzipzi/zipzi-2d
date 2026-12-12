@@ -17,7 +17,11 @@ impl ViewportSurface {
             && editor.viewport_interaction_binding() != Some(binding)
         {
             target.idle_escape = if kind == zipzi_editor_core::ViewportKind::Animation {
-                (!editor.cursor_physics_active()).then_some(CommandId::Deselect)
+                (!editor.cursor_physics_active()).then_some(if editor.picking_weight_bones() {
+                    CommandId::CancelGesture
+                } else {
+                    CommandId::Deselect
+                })
             } else if editor.bone_chain_active_for(binding) || editor.picking_weight_bones() {
                 Some(CommandId::CancelGesture)
             } else {
@@ -94,7 +98,9 @@ impl ViewportSurface {
         if self.interaction.is_some_and(|t| {
             matches!(
                 t.kind,
-                ViewportInteractionKind::Pose | ViewportInteractionKind::AnimationSelection
+                ViewportInteractionKind::Pose
+                    | ViewportInteractionKind::AnimationSelection
+                    | ViewportInteractionKind::AnimationWeights
             )
         }) && event
             .pressed_button
@@ -307,18 +313,17 @@ impl ViewportSurface {
                     return;
                 }
             }
-            let resize_brush = self.kind() == zipzi_editor_core::ViewportKind::Modeling
-                && self.owner.upgrade().is_some_and(|owner| {
-                    let state = owner.read(cx);
-                    matches!(
-                        state.editor.active_tool(),
-                        ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
-                    ) && !state.editor.manual_active()
-                        && !crate::settings::primary_modifier(event.modifiers)
-                        && self.binding(&state.editor).is_some_and(|binding| {
-                            state.input_router.brush_size_key.get() == Some(binding)
-                        })
-                });
+            let resize_brush = self.owner.upgrade().is_some_and(|owner| {
+                let state = owner.read(cx);
+                matches!(
+                    state.editor.active_tool(),
+                    ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
+                ) && !state.editor.manual_active()
+                    && !crate::settings::primary_modifier(event.modifiers)
+                    && self.binding(&state.editor).is_some_and(|binding| {
+                        state.input_router.brush_size_key.get() == Some(binding)
+                    })
+            });
             self.input(
                 if resize_brush {
                     CanvasInput::BrushResizeDown {
@@ -391,7 +396,14 @@ impl ViewportSurface {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.interaction.is_some() && self.navigation.pan.is_none() {
+        if self.navigation.pan.is_none()
+            && (self.interaction.is_some()
+                || self.kind() == zipzi_editor_core::ViewportKind::Animation
+                    && self
+                        .owner
+                        .upgrade()
+                        .is_some_and(|v| v.read(cx).editor.active_tool() == ToolId::BoneWeights))
+        {
             self.input(
                 CanvasInput::ModifiersChanged {
                     shift: event.modifiers.shift,

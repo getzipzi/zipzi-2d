@@ -66,9 +66,11 @@ impl ToolController {
     ) {
         let scene = &frame.geometry;
         let t = frame.transform;
-        let selection: Vec<_> = document
-            .context()
-            .selections
+        let selection: Vec<_> = self
+            .bone_weights
+            .animation_selection
+            .as_deref()
+            .unwrap_or(&document.context().selections)
             .iter()
             .filter(|object| scene.in_isolation_scope(object))
             .cloned()

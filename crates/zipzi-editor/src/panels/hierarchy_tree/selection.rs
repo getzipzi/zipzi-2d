@@ -73,8 +73,12 @@ impl HierarchyTreePanel {
             return;
         }
         let bone = self.rows[index].influence_bone.clone();
-        if bone.is_some()
-            && (state.constraint_draft().is_some() || state.editor.weight_binding_count().is_some())
+        let picking_bones = state.editor.picking_weight_bones();
+        if (bone.is_some() && state.constraint_draft().is_some())
+            || (picking_bones
+                && reference
+                    .as_ref()
+                    .is_none_or(|r| r.kind != zipzi_editor_core::ObjectKind::Bone))
         {
             return;
         }
@@ -93,6 +97,10 @@ impl HierarchyTreePanel {
             .or_else(|| selection.last().cloned())
             .or(reference.clone());
         let objects = reference.as_ref().map(|reference| {
+            // The binding picker toggles a single bone without replacing the mesh selection.
+            if picking_bones {
+                return vec![reference.clone()];
+            }
             let anchor_index = if modifiers.shift {
                 self.selection
                     .anchor_key
@@ -125,8 +133,6 @@ impl HierarchyTreePanel {
                     objects.len() == 1
                         && !modifiers.shift
                         && !modifiers.secondary()
-                        && state.editor.editing_context()
-                            == Some(zipzi_editor_core::EditingContext::Modeling)
                         && state.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
                 });
                 let result = (|| {

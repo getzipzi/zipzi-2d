@@ -111,6 +111,11 @@ impl Editor {
     /// Explicitly selected components, independent of inspector defaults or hover.
     pub fn canvas_components(&self) -> &[ComponentRef] {
         if self.editing_context() == Some(crate::EditingContext::Animation) {
+            if self.active_tool() == ToolId::BoneWeights {
+                return self
+                    .active_session()
+                    .map_or(&[], |s| &s.animation.tools.components);
+            }
             return self.animation().map_or(&[], |a| &a.selection.vertices);
         }
         let Some(session) = self.active_session() else {

@@ -3,6 +3,8 @@ pub const POINT_RADIUS: f32 = 3.;
 /// Secondary Warp lattice controls stay smaller than primary editing handles.
 pub const WARP_GRID_POINT_RADIUS: f32 = 2.5;
 pub const POINT_HIT_RADIUS: f32 = 6.;
+/// Fixed outer radius for selected weight vertices, independent of picking.
+pub const WEIGHT_RING_RADIUS: f32 = 9.;
 pub const LINE_HIT_RADIUS: f32 = 3.;
 pub const FRAME_PADDING: f32 = 6.;
 pub const IDLE_LINE_WIDTH: f32 = 0.5;

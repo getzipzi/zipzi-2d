@@ -71,8 +71,8 @@ pub(super) fn render_secondary(
         ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
     ) {
         return canvas
-            .modeling()
-            .and_then(|state| state.brush_bar.clone())
+            .brush_bar
+            .clone()
             .map(|bar| bar.into_any_element())
             .unwrap_or_else(|| div().into_any_element());
     }

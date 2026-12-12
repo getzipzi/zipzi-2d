@@ -72,10 +72,13 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
     let (doc, dir) = support::sample_document()?;
     let mut editor = crate::support::editor_from_document(doc);
     support::attach_viewports(&mut editor);
+    assert!(!editor.can_bind_selected_mesh());
+    assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
     for id in [CommandId::Motions, CommandId::Expressions] {
         assert!(!editor.command_available(editor.command(id)));
     }
     editor.set_workspace(WorkspaceKind::Animation)?;
+    assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
     for id in [CommandId::Motions, CommandId::Expressions] {
         assert!(editor.command_available(editor.command(id)));
     }
@@ -103,6 +106,7 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
         CommandId::Save,
         CommandId::ExportPsd,
         CommandId::GlueTool,
+        CommandId::BoneWeightsTool,
         CommandId::LassoTool,
         CommandId::ZoomIn,
         CommandId::CreatePart,

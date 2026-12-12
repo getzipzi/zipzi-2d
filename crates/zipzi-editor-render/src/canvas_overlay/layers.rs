@@ -1,4 +1,7 @@
 use super::*;
+use zipzi_editor_core::WeightPie;
+
+const WEIGHT_INK: u32 = 0x121721;
 
 impl Builder {
     pub(super) fn weight_fills(&mut self, overlay: &OverlaySnapshot) {
@@ -314,37 +317,7 @@ impl Builder {
                 );
             }
         }
-        for pie in &overlay.weight_pies {
-            let center = pt(pie.position);
-            let r = if pie.selected { 6. } else { 4.5 };
-            let total: f32 = pie.slices.iter().map(|(_, w)| w).sum();
-            if total <= 0. {
-                continue;
-            }
-            self.marker(
-                center,
-                [r + 1.; 2],
-                r + 1.,
-                0.,
-                if pie.selected { p.deformer } else { p.hollow },
-                p.mesh,
-            );
-            let mut from = -std::f32::consts::FRAC_PI_2;
-            for &(rgb, weight) in &pie.slices {
-                let arc = std::f32::consts::TAU * weight / total;
-                let steps = (arc * r / 2.).ceil().max(1.) as usize;
-                let point = |angle: f32| [center[0] + r * angle.cos(), center[1] + r * angle.sin()];
-                for i in 0..steps {
-                    self.triangle(
-                        center,
-                        point(from + arc * i as f32 / steps as f32),
-                        point(from + arc * (i + 1) as f32 / steps as f32),
-                        rgb_color(rgb, 1.),
-                    );
-                }
-                from += arc;
-            }
-        }
+        self.weight_markers(&overlay.weight_pies, p);
         for h in &overlay.handles {
             if h.movement {
                 // The application paints Kit's standard Move SVG above this surface.
@@ -424,6 +397,69 @@ impl Builder {
                     p,
                 ),
             }
+        }
+    }
+
+    fn weight_markers(&mut self, pies: &[WeightPie], palette: CanvasPalette) {
+        let selection = pies.iter().any(|pie| pie.selected);
+        for pie in pies.iter().filter(|pie| !pie.selected) {
+            if pie.slices.is_empty() {
+                continue;
+            }
+            let (radius, backing, opacity) = if selection {
+                (4.1, rgb_color(0x212533, 0.78), 0.78)
+            } else {
+                (4.5, palette.hollow, 1.)
+            };
+            self.marker(
+                pt(pie.position),
+                [radius + 1.; 2],
+                radius + 1.,
+                0.,
+                backing,
+                [0.; 4],
+            );
+            self.weight_slices(pie, radius, opacity);
+        }
+        if !selection {
+            return;
+        }
+        // Draw the selection one layer at a time. No neighboring outline can
+        // overpaint a selected vertex's weight colors, even at low zoom.
+        let ink = rgb_color(WEIGHT_INK, 1.);
+        let selected = pies.iter().filter(|pie| pie.selected);
+        for (r, color) in [(style::WEIGHT_RING_RADIUS, ink), (8., [1.; 4]), (6., ink)] {
+            for pie in selected.clone() {
+                self.marker(pt(pie.position), [r; 2], r, 0., color, [0.; 4]);
+            }
+        }
+        for pie in selected {
+            self.weight_slices(pie, 5., 1.);
+        }
+    }
+
+    fn weight_slices(&mut self, pie: &WeightPie, r: f32, opacity: f32) {
+        let total: f32 = pie.slices.iter().map(|(_, w)| w).sum();
+        if total <= 0. {
+            return;
+        }
+        let center = pt(pie.position);
+        let point = |angle: f32| [center[0] + r * angle.cos(), center[1] + r * angle.sin()];
+        let mut from = -std::f32::consts::FRAC_PI_2;
+        for &(rgb, weight) in &pie.slices {
+            let arc = std::f32::consts::TAU * weight / total;
+            let steps = (arc * r / 2.).ceil().max(1.) as usize;
+            let group = self.triangle_group();
+            for i in 0..steps {
+                self.triangle_in_group(
+                    center,
+                    point(from + arc * i as f32 / steps as f32),
+                    point(from + arc * (i + 1) as f32 / steps as f32),
+                    rgb_color(rgb, opacity),
+                    group,
+                );
+            }
+            from += arc;
         }
     }
 

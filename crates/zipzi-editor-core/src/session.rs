@@ -26,7 +26,8 @@ impl DocumentSession {
     pub fn from_document(document: Document) -> Self {
         Self {
             animation: AnimationContext {
-                selection_tool: crate::ToolId::Select,
+                tools: Default::default(),
+                weight_frame: None,
                 selection_target: Default::default(),
                 playback: crate::AnimationSession::new(&document),
                 timeline: Default::default(),
@@ -61,6 +62,14 @@ impl DocumentSession {
             self.animation.playback.selection = selection;
         }
         self.animation.playback.reconcile(&self.document);
+        if self.animation.tools.active == crate::ToolId::BoneWeights {
+            self.animation
+                .tools
+                .sync_weight_selection(&self.animation.playback.selection.selected_objects);
+            if self.animation.weight_frame.is_none() {
+                self.animation.tools.reconcile(&mut self.document);
+            }
+        }
         self.animation.timeline.reconcile(
             &self.document,
             self.animation
@@ -368,7 +377,8 @@ impl DocumentSession {
         let is_lock = effect == E::Locks;
         let parameter_preview = effect == E::ParameterPreview;
         let is_preview = matches!(effect, E::ParameterPreview | E::PosePreview);
-        let invalidate = !matches!(effect, E::Selection | E::Context | E::Finish) || had_pending;
+        let mut invalidate =
+            !matches!(effect, E::Selection | E::Context | E::Finish) || had_pending;
         let mut lock_history = false;
         let result = match command {
             EditorCommand::CreateParameter(draft) => {
@@ -409,54 +419,15 @@ impl DocumentSession {
                 expected_version,
             } => self.document.delete_parameter_group(&id, expected_version),
             EditorCommand::ToggleWeightBinding | EditorCommand::StartWeightIslandBinding => {
-                ensure!(
-                    self.modeling.tools.active == crate::ToolId::BoneWeights,
-                    "Select the weight tool"
-                );
-                let Some(pick) = &self.modeling.tools.bone_weights.binding else {
-                    return self.modeling.tools.start_binding(
-                        &self.document,
-                        matches!(command, EditorCommand::StartWeightIslandBinding),
-                    );
-                };
-                if pick.chosen.is_empty() {
-                    self.modeling.tools.bone_weights.binding = None;
-                    return Ok(());
-                }
-                let bones = pick.chosen.clone();
-                let edit = match &pick.island_seeds {
-                    Some(seeds) => {
-                        crate::document::WeightBindingEdit::Islands(seeds.clone(), bones)
-                    }
-                    None => crate::document::WeightBindingEdit::Bind(bones),
-                };
-                let scene = self.scene()?.1;
-                self.document.edit_weight_bindings(&scene, edit, &[])?;
-                self.modeling.tools.bone_weights.binding = None;
-                Ok(())
+                let result = self.execute_weight_command(command, false);
+                // Opening the bone picker changes only the overlay. Keep the displayed
+                // frame valid for the first click until a binding actually changes.
+                invalidate = had_pending || self.document.model_generation() != model_generation;
+                result
             }
             EditorCommand::UpdateWeightBindings
             | EditorCommand::AutoBoneWeights
-            | EditorCommand::PruneBoneWeights { .. } => {
-                ensure!(
-                    self.modeling.tools.active == crate::ToolId::BoneWeights
-                        && self.modeling.tools.bone_weights.binding.is_none(),
-                    "Finish choosing bones first"
-                );
-                let edit = match command {
-                    EditorCommand::UpdateWeightBindings => {
-                        crate::document::WeightBindingEdit::Update
-                    }
-                    EditorCommand::PruneBoneWeights {
-                        max_influences,
-                        threshold,
-                    } => crate::document::WeightBindingEdit::Prune(max_influences, threshold),
-                    _ => crate::document::WeightBindingEdit::Auto,
-                };
-                let scene = self.scene()?.1;
-                self.document
-                    .edit_weight_bindings(&scene, edit, &self.modeling.tools.components)
-            }
+            | EditorCommand::PruneBoneWeights { .. } => self.execute_weight_command(command, false),
             EditorCommand::GenerateMeshGrid {
                 object,
                 options,
@@ -687,6 +658,9 @@ impl DocumentSession {
             self.modeling
                 .tools
                 .retain_history_selection(&self.document, &before, &after);
+            self.animation
+                .tools
+                .retain_history_selection(&self.document, &before, &after);
         }
         self.modeling.tools.reconcile(&mut self.document);
         if invalidate
@@ -726,23 +700,9 @@ impl DocumentSession {
                 self.modeling.tools.brush_tools.presets.selection = settings.validate()?;
                 Ok(())
             }
-            EditorCommand::SetBoneBrushSettings(settings) => {
-                self.modeling.tools.brush_tools.presets.bone = settings.validate()?;
-                Ok(())
-            }
-            EditorCommand::SetWeightBone(id) => {
-                ensure!(
-                    self.modeling
-                        .tools
-                        .pick_weight_bone(&self.document, &id, false),
-                    "Choose a bone bound to this mesh"
-                );
-                Ok(())
-            }
-            EditorCommand::SetBoneWeightMode(mode) => {
-                self.modeling.tools.bone_weights.mode = mode;
-                Ok(())
-            }
+            EditorCommand::SetBoneBrushSettings(_)
+            | EditorCommand::SetWeightBone(_)
+            | EditorCommand::SetBoneWeightMode(_) => self.execute_weight_command(command, false),
             EditorCommand::SetGlueBrushSettings(settings) => {
                 self.modeling.tools.brush_tools.presets.glue = settings.validate()?;
                 Ok(())

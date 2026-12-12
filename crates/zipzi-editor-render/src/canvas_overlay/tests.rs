@@ -6,6 +6,76 @@ fn p(x: f32, y: f32) -> ViewportPoint {
 }
 
 #[test]
+fn weight_selection_keeps_all_selected_slices_above_rings_in_both_themes() {
+    use zipzi_editor_core::WeightPie;
+    let mut overlay = OverlaySnapshot::default();
+    overlay.editing_bone_weights = true;
+    overlay.weight_pies = [20., 29., 38.]
+        .map(|x| WeightPie {
+            position: p(x, 20.),
+            selected: false,
+            slices: vec![(0xff0000, 0.25), (0x00ff00, 0.75)],
+        })
+        .into();
+    for dark in [false, true] {
+        let palette = CanvasPalette::new(dark);
+        let draw = |overlay| {
+            CanvasDrawList::new(overlay, [60.; 2], palette, CanvasOptions::default()).unwrap()
+        };
+        let mut selected = overlay.clone();
+        let plain = draw(&overlay);
+        assert_eq!(plain.primitives[0].geometry[2], 5.5);
+        assert_eq!(plain.primitives[0].color, palette.hollow);
+        selected.weight_pies[0].selected = true;
+        selected.weight_pies[1].selected = true;
+        let list = draw(&selected);
+        let markers: Vec<_> = list
+            .primitives
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.kind() == PrimitiveKind::Marker)
+            .collect();
+        assert_eq!(
+            markers
+                .iter()
+                .map(|(_, p)| p.geometry[2])
+                .collect::<Vec<_>>(),
+            [5.1, 9., 9., 8., 8., 6., 6.]
+        );
+        assert_eq!(markers[0].1.geometry[0], 38.);
+        assert_eq!(markers[0].1.color[3], 0.78);
+        let slices = &list.primitives[markers.last().unwrap().0 + 1..];
+        for x in [20., 29.] {
+            for rgb in [0xff0000, 0x00ff00] {
+                assert!(slices.iter().any(|s| s.kind() == PrimitiveKind::Triangle
+                    && s.geometry[0] == x
+                    && s.color == rgb_color(rgb, 1.)));
+            }
+        }
+    }
+}
+
+#[test]
+fn weight_marquee_matches_standard_selection_in_both_themes() {
+    let mut overlay = OverlaySnapshot::default();
+    overlay.marquee = Some((p(40., 50.), p(10., 10.)));
+    let mut weights = overlay.clone();
+    weights.editing_bone_weights = true;
+    for dark in [false, true] {
+        let draw = |snapshot| {
+            CanvasDrawList::new(
+                snapshot,
+                [60.; 2],
+                CanvasPalette::new(dark),
+                CanvasOptions::default(),
+            )
+            .unwrap()
+        };
+        assert_eq!(draw(&weights).primitives, draw(&overlay).primitives);
+    }
+}
+
+#[test]
 fn mesh_ownership_colors_distinguish_lines_and_selected_and_unselected_points() {
     use zipzi_editor_core::{ObjectKind, ObjectRef, OverlayMeshStyle};
     let snapshot = OverlaySnapshot {

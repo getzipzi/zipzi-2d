@@ -51,7 +51,11 @@ impl Editor {
         if binding.kind == ViewportKind::Animation {
             return self.viewport_interaction.is_some_and(|token| {
                 token.binding == binding
-                    && token.kind == crate::ViewportInteractionKind::AnimationSelection
+                    && matches!(
+                        token.kind,
+                        crate::ViewportInteractionKind::AnimationSelection
+                            | crate::ViewportInteractionKind::AnimationWeights
+                    )
                     && self.viewport_interaction_valid(token)
             });
         }
@@ -174,6 +178,9 @@ impl Editor {
         };
         let frame = self.displayed_modeling_frame(version.binding).unwrap();
         let session = self.active_session().unwrap();
+        if let Some(pick) = &session.modeling.tools.bone_weights.binding {
+            return pick.candidates(session.document(), frame, point);
+        }
         frame.geometry.candidates_for(
             point,
             frame.transform,

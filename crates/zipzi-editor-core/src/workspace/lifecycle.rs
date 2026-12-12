@@ -130,6 +130,7 @@ impl Editor {
                 && matches!(
                     token.kind,
                     crate::ViewportInteractionKind::AnimationSelection
+                        | crate::ViewportInteractionKind::AnimationWeights
                         | crate::ViewportInteractionKind::CursorPreview
                         | crate::ViewportInteractionKind::CreateBone
                         | crate::ViewportInteractionKind::Pose

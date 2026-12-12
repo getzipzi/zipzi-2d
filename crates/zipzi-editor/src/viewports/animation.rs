@@ -16,7 +16,7 @@ impl AnimationViewport {
             owner,
             viewport,
             zipzi_editor_core::ViewportKind::Animation,
-            toolbar::ToolbarRegistry::selection(),
+            toolbar::ToolbarRegistry::animation(),
             window,
             cx,
         );
@@ -58,6 +58,8 @@ impl AnimationViewport {
         }
         if owner.editor.cursor_physics_active() {
             content.controls = Some(Self::cursor_preview_hint);
+        } else if owner.editor.active_tool() == ToolId::BoneWeights {
+            content.controls = Some(modeling_toolbar::render_secondary);
         }
         content
     }
@@ -124,7 +126,10 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
-                use zipzi_editor_core::ViewportInteractionKind::{AnimationSelection, Pose};
+                use zipzi_editor_core::ViewportInteractionKind::{
+                    AnimationSelection, AnimationWeights, Pose,
+                };
+                let weights = owner.editor.active_tool() == ToolId::BoneWeights;
                 let selecting = self
                     .interaction
                     .is_some_and(|t| t.kind == AnimationSelection);
@@ -137,6 +142,9 @@ impl ViewportSurface {
                 ) && self.interaction.is_some()
                     && owner.editor.timeline_edit().is_some();
                 let result = match input {
+                    CanvasInput::BrushResizeDown { point } if weights => {
+                        owner.editor.begin_brush_size_gesture(binding, point)
+                    }
                     CanvasInput::Down {
                         point,
                         shift,
@@ -158,6 +166,29 @@ impl ViewportSurface {
                             .editor
                             .begin_canvas_gesture(binding, point, shift, alt, primary)
                     }
+                    input if self.interaction.is_some_and(|t| t.kind == AnimationWeights) => {
+                        let token = self.interaction.unwrap();
+                        if matches!(input, CanvasInput::Move { .. } | CanvasInput::Up { .. }) {
+                            let modifiers = window.modifiers();
+                            owner.editor.update_canvas_gesture_with_modifiers(
+                                token,
+                                input,
+                                modifiers.shift,
+                                modifiers.alt,
+                            )
+                        } else {
+                            owner.editor.update_canvas_gesture(token, input)
+                        }
+                    }
+                    CanvasInput::ModifiersChanged { shift, alt } if weights => {
+                        let _ = owner
+                            .editor
+                            .update_canvas_modifiers(binding, shift, alt, false);
+                        if let Some(bar) = &self.brush_bar {
+                            App::notify(cx, bar.entity_id());
+                        }
+                        return true;
+                    }
                     input
                         if self
                             .interaction
@@ -175,6 +206,10 @@ impl ViewportSurface {
                             CanvasInput::Move { point, .. } => Some(point),
                             _ => None,
                         };
+                        if weights {
+                            let _ = owner.editor.hover_canvas(binding, point);
+                            return true;
+                        }
                         let changed = owner.editor.hover_animation_object(binding, point);
                         if changed {
                             crate::workspace::status_bar::StatusBar::sync(
@@ -190,6 +225,22 @@ impl ViewportSurface {
                 match result {
                     Ok(update) => {
                         self.interaction = update.capture;
+                        if weights {
+                            if let Some(bar) = &self.brush_bar {
+                                App::notify(cx, bar.entity_id());
+                            }
+                            if update.capture.is_some() {
+                                if update.model_changed {
+                                    owner.request_animation_candidate(frame_trace::current_input());
+                                }
+                                return true;
+                            }
+                            if matches!(input, CanvasInput::Up { .. }) && !update.model_changed {
+                                owner.reveal_canvas_selection(window, cx);
+                            }
+                            owner.redraw(cx);
+                            return false;
+                        }
                         if update.capture.is_some_and(|t| t.kind == AnimationSelection) {
                             // A press or drag only changes the viewport overlay. Wait
                             // for release before refreshing the document panels.

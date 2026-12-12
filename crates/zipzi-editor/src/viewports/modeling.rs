@@ -144,9 +144,8 @@ impl ViewportSurface {
     pub(crate) fn prepare_brush_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let owner = self.owner.clone();
         let viewport = self.viewport;
-        let state = self.modeling_mut().expect("Modeling viewport");
-        if state.brush_bar.is_none() {
-            state.brush_bar = Some(brush_bar::BrushSelectionBar::new(
+        if self.brush_bar.is_none() {
+            self.brush_bar = Some(brush_bar::BrushSelectionBar::new(
                 owner, viewport, window, cx,
             ));
             cx.notify();
@@ -360,12 +359,15 @@ impl ViewportSurface {
                     .editor
                     .document()
                     .is_some_and(|doc| doc.has_pending_edit());
-            let before_selection = matches!(input, CanvasInput::Down { .. }).then(|| {
-                owner
-                    .editor
-                    .document()
-                    .and_then(|doc| doc.context().selection.clone())
-            });
+            let weight_release = matches!(input, CanvasInput::Up { .. })
+                && owner.editor.active_tool() == ToolId::BoneWeights;
+            let before_selection = (matches!(input, CanvasInput::Down { .. }) || weight_release)
+                .then(|| {
+                    owner
+                        .editor
+                        .document()
+                        .and_then(|doc| doc.context().selection.clone())
+                });
             // Mouse-up carries the current key state even if Cmd/Ctrl changed during capture.
             if matches!(input, CanvasInput::Up { .. })
                 && self.interaction.is_some_and(|t| {
@@ -395,10 +397,16 @@ impl ViewportSurface {
                     owner.sync_viewport_notice(cx);
                     let previous = self.interaction;
                     self.interaction = update.capture;
+                    let newly_selected = before_selection.and_then(|before| {
+                        let selected = owner.editor.document()?.context().selection.as_ref()?;
+                        (Some(selected) != before.as_ref()).then_some(selected.kind)
+                    });
+                    let selected_weight_mesh = weight_release
+                        && newly_selected == Some(zipzi_editor_core::ObjectKind::Mesh);
                     if matches!(input, CanvasInput::Down { .. } | CanvasInput::Up { .. })
                         && update.capture.is_none()
                         && !update.model_changed
-                        && owner.editor.active_tool() == ToolId::Select
+                        && (owner.editor.active_tool() == ToolId::Select || selected_weight_mesh)
                         && !owner.editor.manual_active()
                     {
                         owner.reveal_canvas_selection(window, cx);
@@ -420,19 +428,8 @@ impl ViewportSurface {
                     if let Some(demand) = &release_demand {
                         demand.trace(trace, "mesh_scene_release");
                     }
-                    let selected_glue = before_selection.is_some_and(|previous| {
-                        owner
-                            .editor
-                            .document()
-                            .and_then(|doc| doc.context().selection.as_ref())
-                            .is_some_and(|selected| {
-                                selected.kind == zipzi_editor_core::ObjectKind::Glue
-                                    && Some(selected) != previous.as_ref()
-                            })
-                    });
                     if owner.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
-                        && let Some(bar) =
-                            self.modeling().and_then(|state| state.brush_bar.as_ref())
+                        && let Some(bar) = self.brush_bar.as_ref()
                     {
                         App::notify(cx, bar.entity_id());
                     }
@@ -455,7 +452,8 @@ impl ViewportSurface {
                         } else {
                             ModelingRefresh::Surface
                         }
-                    } else if selected_glue
+                    } else if newly_selected == Some(zipzi_editor_core::ObjectKind::Glue)
+                        || selected_weight_mesh
                         || pose.is_some()
                         || self.interaction.is_some_and(|token| {
                             token.kind == zipzi_editor_core::ViewportInteractionKind::Pose

@@ -77,6 +77,10 @@ impl AnimationSelectionGesture {
 impl Editor {
     pub(crate) fn set_animation_vertices(&mut self, vertices: Vec<ComponentRef>) {
         let session = &mut self.active_session_mut().unwrap().animation;
+        if session.tools.active == ToolId::BoneWeights {
+            session.tools.components = vertices;
+            return;
+        }
         let selection = &mut session.playback.selection;
         if let Some(primary) = vertices.last() {
             selection.inspected = Some(primary.object.clone());
@@ -117,12 +121,15 @@ impl Editor {
         let frame = self
             .animation_selection_frame(binding)
             .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
-        self.select_animation_region(
-            &frame,
-            self.animation_region_scope(),
-            SelectionOperation::Replace,
-            None,
-        )
+        let scope = if self.active_tool() == ToolId::BoneWeights {
+            if self.bone_weight_controls().is_none() {
+                return Ok(());
+            }
+            SelectionScope::Points
+        } else {
+            self.animation_region_scope()
+        };
+        self.select_animation_region(&frame, scope, SelectionOperation::Replace, None)
     }
 
     fn select_animation_region(

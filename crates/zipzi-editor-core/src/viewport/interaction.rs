@@ -8,6 +8,7 @@ pub enum ViewportInteractionKind {
     CreateBone,
     Modeling,
     AnimationSelection,
+    AnimationWeights,
     Pose,
     CursorPreview,
 }
@@ -105,6 +106,15 @@ impl Editor {
                 ViewportInteractionKind::CreateBone => self.bone_chain_active_for(token.binding),
                 ViewportInteractionKind::Modeling => self.gesture_active_for(token.binding),
                 ViewportInteractionKind::AnimationSelection => self.animation_selection.is_some(),
+                ViewportInteractionKind::AnimationWeights => {
+                    self.active_session().is_some_and(|s| {
+                        s.animation.tools.active == crate::ToolId::BoneWeights
+                            && s.animation
+                                .weight_frame
+                                .as_ref()
+                                .is_some_and(|f| f.version.binding == token.binding)
+                    })
+                }
                 ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
             }
@@ -114,6 +124,9 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
+        if token.kind == ViewportInteractionKind::AnimationWeights {
+            self.release_animation_weights(token.binding);
+        }
         if token.kind == ViewportInteractionKind::AnimationSelection {
             self.animation_selection = None;
         }
@@ -148,6 +161,9 @@ impl Editor {
         match token.kind {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
             ViewportInteractionKind::AnimationSelection => self.active_tool().selection_hints(),
+            ViewportInteractionKind::AnimationWeights => self
+                .active_session()
+                .map_or(&[], |s| s.animation.tools.interaction_hints()),
             ViewportInteractionKind::CreateBone
             | ViewportInteractionKind::CursorPreview
             | ViewportInteractionKind::Pose => &[],
@@ -209,6 +225,11 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.sync_runtime()?;
+        if binding.kind == ViewportKind::Animation
+            && self.active_tool() == crate::ToolId::BoneWeights
+        {
+            return self.begin_animation_weights(binding, input);
+        }
         if let CanvasInput::Down {
             point,
             shift,
@@ -290,6 +311,10 @@ impl Editor {
         if token.kind == ViewportInteractionKind::AnimationSelection {
             return self.update_animation_selection(token, input);
         }
+        if token.kind == ViewportInteractionKind::AnimationWeights {
+            self.validate_canvas_gesture_update(token, input)?;
+            return self.update_animation_weights(token, input);
+        }
         if token.kind == ViewportInteractionKind::Pose {
             self.sync_runtime()?;
             return self.update_pose_gesture(token, input);
@@ -321,6 +346,14 @@ impl Editor {
             matches!(input, CanvasInput::Move { .. } | CanvasInput::Up { .. }),
             "Pointer modifier updates require a move or release"
         );
+        if token.kind == ViewportInteractionKind::AnimationWeights {
+            self.active_session_mut()
+                .unwrap()
+                .animation
+                .tools
+                .set_gesture_modifiers(shift, alt);
+            return self.update_animation_weights(token, input);
+        }
         self.active_session_mut()
             .unwrap()
             .modeling
@@ -336,7 +369,10 @@ impl Editor {
     ) -> Result<()> {
         ensure!(
             self.viewport_interaction_valid(token)
-                && token.kind == ViewportInteractionKind::Modeling,
+                && matches!(
+                    token.kind,
+                    ViewportInteractionKind::Modeling | ViewportInteractionKind::AnimationWeights
+                ),
             "Interaction owner changed"
         );
         ensure!(
@@ -355,6 +391,17 @@ impl Editor {
         binding: ViewportBinding,
         point: Option<crate::ViewportPoint>,
     ) -> Result<()> {
+        if binding.kind == ViewportKind::Animation
+            && self.active_tool() == crate::ToolId::BoneWeights
+        {
+            return self.hover_animation_weights(
+                binding,
+                point.map_or(CanvasInput::Leave, |point| CanvasInput::Move {
+                    point,
+                    left_down: false,
+                }),
+            );
+        }
         self.validate_modeling_binding(binding)?;
         if self.viewport_interaction_active() {
             return Ok(());
@@ -378,6 +425,12 @@ impl Editor {
         alt: bool,
         primary: bool,
     ) -> Result<()> {
+        if binding.kind == ViewportKind::Animation
+            && self.active_tool() == crate::ToolId::BoneWeights
+        {
+            return self
+                .hover_animation_weights(binding, CanvasInput::ModifiersChanged { shift, alt });
+        }
         self.validate_modeling_binding(binding)?;
         self.sync_bone_pick_modifier(primary);
         if self.viewport_interaction_active() {

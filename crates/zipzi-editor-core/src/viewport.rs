@@ -5,6 +5,7 @@ pub(crate) use bone_chain::BoneChain;
 mod interaction;
 mod objects;
 mod selection;
+mod weights;
 pub(crate) use selection::AnimationSelectionGesture;
 mod pose;
 pub use interaction::*;

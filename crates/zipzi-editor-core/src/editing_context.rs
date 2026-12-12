@@ -22,7 +22,9 @@ pub(crate) struct ModelingContext {
     pub(crate) active_viewport: Option<crate::ViewportId>,
 }
 pub(crate) struct AnimationContext {
-    pub(crate) selection_tool: crate::ToolId,
+    pub(crate) tools: ToolController,
+    /// Keep the displayed pose pinned for the duration of a setup-weight stroke.
+    pub(crate) weight_frame: Option<crate::CanvasFrame>,
     pub(crate) selection_target: crate::CanvasObjectTarget,
     pub(crate) playback: AnimationSession,
     pub(crate) timeline: crate::timeline::TimelineSession,

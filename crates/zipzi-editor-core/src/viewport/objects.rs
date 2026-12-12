@@ -37,6 +37,25 @@ impl AnimationPick<'_> {
     }
 }
 
+impl AnimationCanvasGeometry {
+    fn canvas_frame(
+        &self,
+        id: AnimationViewportIdentity,
+        transform: ViewportTransform,
+    ) -> Option<CanvasFrame> {
+        Some(CanvasFrame {
+            version: FrameVersion {
+                binding: id.binding,
+                scene: id.content.preview_generation,
+                viewport: id.viewport_revision,
+                request: id.request,
+            },
+            transform,
+            geometry: self.meshes.clone()?,
+        })
+    }
+}
+
 impl Editor {
     pub fn animation_object_frame(
         &self,
@@ -56,16 +75,7 @@ impl Editor {
             .viewport_presentation(identity.binding.viewport)?
             .animation_geometry
             .as_ref()?;
-        Some(CanvasFrame {
-            version: FrameVersion {
-                binding: identity.binding,
-                scene: identity.content.preview_generation,
-                viewport: identity.viewport_revision,
-                request: identity.request,
-            },
-            transform: *transform,
-            geometry: geometry.meshes.clone()?,
-        })
+        geometry.canvas_frame(identity, *transform)
     }
 
     pub(super) fn animation_visibility(&self, binding: ViewportBinding) -> DeformerVisibility {
@@ -89,6 +99,12 @@ impl Editor {
         else {
             return Vec::new();
         };
+        if let Some(pick) = self
+            .active_session()
+            .and_then(|s| s.animation.tools.bone_weights.binding.as_ref())
+        {
+            return pick.candidates(document, frame, point);
+        }
         frame.geometry.candidates_for(
             point,
             frame.transform,
@@ -228,6 +244,21 @@ impl Editor {
         else {
             return out;
         };
+        if self.active_tool() == ToolId::BoneWeights && !self.cursor_physics_active() {
+            // The image can trail the live draft by a frame. Colors and positions
+            // must come from the same presented sample.
+            if let Some(frame) = geometry.canvas_frame(identity, *transform) {
+                let session = self.active_session().unwrap();
+                out = session.animation.tools.overlay_for_model(
+                    &session.document,
+                    &frame,
+                    None,
+                    &geometry.model,
+                );
+                out.origin_crosshair = Some(transform.to_viewport(ModelPoint::default()));
+            }
+            return out;
+        }
         if let Some(gesture) = &self.animation_selection {
             gesture.overlay(identity, &mut out);
         }

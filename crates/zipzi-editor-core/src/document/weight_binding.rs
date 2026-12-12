@@ -14,13 +14,11 @@ impl Document {
     pub(crate) fn edit_weight_bindings(
         &mut self,
         scene: &CanvasScene,
+        object: &crate::ObjectRef,
         edit: WeightBindingEdit,
         components: &[ComponentRef],
     ) -> Result<()> {
         self.ensure_authoring_idle()?;
-        let [object] = self.context().selections.as_slice() else {
-            anyhow::bail!("Select one mesh")
-        };
         self.ensure_editable(std::slice::from_ref(object))?;
         let before = self.model();
         let mesh = before

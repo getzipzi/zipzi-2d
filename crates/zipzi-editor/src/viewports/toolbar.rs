@@ -96,6 +96,20 @@ impl ToolbarRegistry {
         registry
     }
 
+    fn weight_item() -> ToolbarItemConfig {
+        ToolbarItemConfig {
+            id: "tool_bone_weights",
+            icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/bone-weights.svg")),
+            command: CommandId::BoneWeightsTool,
+        }
+    }
+
+    pub(crate) fn animation() -> Self {
+        let mut registry = Self::selection();
+        registry.register(Self::weight_item()).unwrap();
+        registry
+    }
+
     pub(crate) fn with_defaults() -> Self {
         let mut registry = Self::selection();
         for item in [
@@ -114,11 +128,7 @@ impl ToolbarRegistry {
                 icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/glue-weights.svg")),
                 command: CommandId::GlueTool,
             },
-            ToolbarItemConfig {
-                id: "tool_bone_weights",
-                icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/bone-weights.svg")),
-                command: CommandId::BoneWeightsTool,
-            },
+            Self::weight_item(),
             ToolbarItemConfig {
                 id: "draw-bone-chain",
                 icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/draw-bone-chain.svg")),

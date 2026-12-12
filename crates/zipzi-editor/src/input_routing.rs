@@ -16,6 +16,7 @@ use std::{
 };
 pub(crate) use target::command_at;
 pub(crate) use target::{InputTarget, LocalTarget};
+use zipzi_editor_core::CommandId;
 
 #[derive(Default)]
 pub(crate) struct InputRouter {
@@ -93,21 +94,22 @@ impl EditorView {
             let target = snapshot.facts.focused.or(snapshot.facts.hovered);
             if let Some(LocalTarget::Viewport(binding)) = target.map(|t| t.local) {
                 let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key == "space"
+                    && !modifiers.modified()
+                    && self.editor.picking_weight_bones()
+                    && !self.editor.cursor_physics_active()
+                    && !self.editor.manual_for_viewport(binding.viewport)
+                {
+                    let result = self.editor.execute(EditorCommand::ToggleWeightBinding);
+                    self.complete_edit(result, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if binding.kind == zipzi_editor_core::ViewportKind::Modeling
                     && !modifiers.control
                     && !modifiers.platform
                     && !self.editor.manual_for_viewport(binding.viewport)
                 {
-                    if event.keystroke.key == "space"
-                        && !modifiers.shift
-                        && !modifiers.alt
-                        && self.editor.picking_weight_bones()
-                    {
-                        let result = self.editor.execute(EditorCommand::ToggleWeightBinding);
-                        self.complete_edit(result, cx);
-                        cx.stop_propagation();
-                        return;
-                    }
                     let direction = match event.keystroke.key.as_str() {
                         "left" => Some((-1., 0.)),
                         "right" => Some((1., 0.)),
@@ -165,41 +167,31 @@ impl EditorView {
             return;
         }
         // Holding the configured unmodified brush shortcut arms brush sizing.
-        if !event.keystroke.modifiers.modified()
-            && let KeyDecision::Invoke {
-                id:
-                    zipzi_editor_core::CommandId::BrushSelectTool
-                    | zipzi_editor_core::CommandId::GlueTool,
-                target: Some(LocalTarget::Viewport(binding)),
-            } = &decision
-            && binding.kind == zipzi_editor_core::ViewportKind::Modeling
+        if let KeyDecision::Invoke {
+            id: id @ (CommandId::BrushSelectTool | CommandId::GlueTool),
+            target: Some(LocalTarget::Viewport(binding)),
+        } = &decision
+            && (binding.kind == zipzi_editor_core::ViewportKind::Modeling
+                || (*id == CommandId::BrushSelectTool
+                    && self.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
+                    && !self.editor.cursor_physics_active()))
         {
-            self.input_router.brush_size_key.set(Some(*binding));
-            self.input_router
-                .brush_size_trigger
-                .replace(Some(event.keystroke.key.to_string()));
-        }
-        if matches!(&decision, KeyDecision::Invoke { target: Some(LocalTarget::Viewport(binding)), .. }
-            if binding.kind == zipzi_editor_core::ViewportKind::Modeling)
-            && matches!(
-                (&decision, self.editor.active_tool()),
+            if !event.keystroke.modifiers.modified() {
+                self.input_router.brush_size_key.set(Some(*binding));
+                self.input_router
+                    .brush_size_trigger
+                    .replace(Some(event.keystroke.key.to_string()));
+            }
+            if matches!(
+                (*id, self.editor.active_tool()),
                 (
-                    KeyDecision::Invoke {
-                        id: zipzi_editor_core::CommandId::BrushSelectTool,
-                        ..
-                    },
+                    CommandId::BrushSelectTool,
                     zipzi_editor_core::ToolId::BrushSelect | zipzi_editor_core::ToolId::BoneWeights
-                ) | (
-                    KeyDecision::Invoke {
-                        id: zipzi_editor_core::CommandId::GlueTool,
-                        ..
-                    },
-                    zipzi_editor_core::ToolId::Glue
-                )
-            )
-        {
-            cx.stop_propagation();
-            return;
+                ) | (CommandId::GlueTool, zipzi_editor_core::ToolId::Glue)
+            ) {
+                cx.stop_propagation();
+                return;
+            }
         }
         self.execute_key_decision(decision, snapshot.capture, window, cx);
     }

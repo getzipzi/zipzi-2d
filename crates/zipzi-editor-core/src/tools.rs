@@ -101,6 +101,8 @@ pub(crate) struct BrushTools {
 #[derive(Default)]
 pub(crate) struct BoneWeightTool {
     pub(crate) mode: BoneWeightMode,
+    // An empty Animation selection must never fall back to the Modeling mesh.
+    animation_selection: Option<Vec<ObjectRef>>,
     active_bone: Option<String>,
     // Only a bone explicitly picked in the hierarchy may be painted before it is bound.
     pending_mesh: Option<String>,
@@ -420,13 +422,13 @@ impl ToolController {
             .bone_weights
             .binding
             .as_ref()
-            .is_some_and(|pick| !pick.current(document))
+            .is_some_and(|pick| !pick.current(document, self.weight_mesh(document)))
         {
             self.bone_weights.binding = None;
         }
         if self.bone_weights.pending_mesh.as_ref().is_some_and(|mesh| {
-            !matches!(document.context().selections.as_slice(),
-                [object] if object.kind == ObjectKind::Mesh && &object.id == mesh)
+            self.weight_mesh(document)
+                .is_none_or(|object| &object.id != mesh)
         }) {
             self.bone_weights.pending_mesh = None;
         }
@@ -440,9 +442,14 @@ impl ToolController {
         }
         let locks = document.object_state_index();
         let model = document.model();
+        let selection = self
+            .bone_weights
+            .animation_selection
+            .as_deref()
+            .unwrap_or(&document.context().selections);
         self.components.retain(|c| {
             !locks.is_locked(&c.object)
-                && document.context().selections.contains(&c.object)
+                && selection.contains(&c.object)
                 && match c.object.kind {
                     ObjectKind::Mesh => model.mesh(&c.object.id).is_some(),
                     ObjectKind::Deformer => {
