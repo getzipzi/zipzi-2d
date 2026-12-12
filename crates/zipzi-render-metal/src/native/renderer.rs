@@ -1,12 +1,13 @@
 //! Persistent scene, view, and geometry state for the Metal renderer.
 use super::context::{validate_target, MAX_TEXTURE_DIMENSION};
-use super::geometry::{pack_buffers, MeshBuffers};
+use super::geometry::{upload_buffer, MeshBuffers};
 use super::mask::{CachedMask, MaskCacheKey};
 use super::pipeline::{sampler, Pipelines};
 use super::{MetalContext, MetalTargetConfig, MetalTextureCatalog};
 use metal::{CommandQueue, Device, SamplerState, Texture};
 use std::{collections::HashMap, sync::Arc};
 use zipzi_core::{evaluation::DrawableFrame, Status, Vec2};
+use zipzi_render::geometry::{upload_slabs, validate_buffer_sizes, Changes};
 use zipzi_render::gpu::{append_vertices_for, quad_indices, quad_vertices, Vertex};
 use zipzi_render::{surface_layout_bounds, Affine2, ScenePlan, ViewportConfig};
 
@@ -101,107 +102,55 @@ impl MetalRenderer {
     ) -> Result<(), Status> {
         let frame = zipzi_render::clip_render_geometry(frame)?;
         let max_buffer = self.device.max_buffer_length();
-        for drawable in &frame.drawables {
-            let vertex_bytes = (drawable.positions.len() as u64)
-                .saturating_mul(std::mem::size_of::<Vertex>() as u64);
-            let index_bytes =
-                (drawable.indices.len() as u64).saturating_mul(std::mem::size_of::<u32>() as u64);
-            if vertex_bytes > max_buffer
-                || index_bytes > max_buffer
-                || drawable.indices.len() > u32::MAX as usize
-            {
-                return Err(Status::error(
-                    "GPU_BUFFER_LIMIT",
-                    format!("{} exceeds the Metal mesh buffer limit.", drawable.id),
-                ));
-            }
-        }
-        // ScenePlan finishes all fallible validation before changing its
-        // published scene, so a successful update can reuse its allocations.
+        validate_buffer_sizes(&frame, size_of::<Vertex>(), max_buffer, "Metal")?;
         self.scene.update(&frame, textures)?;
-        let mut meshes = Vec::with_capacity(frame.drawables.len());
-        let mut vertex_updates = Vec::new();
-        let mut index_updates = Vec::new();
-        for (i, drawable) in frame.drawables.iter().enumerate() {
-            let prior = self
-                .frame
-                .as_ref()
-                .and_then(|previous| previous.drawables.get(i));
-            if let Some(old) = self.meshes.get(i) {
-                let vertex_changed = prior.is_none_or(|prior| {
-                    prior.positions != drawable.positions || prior.uvs != drawable.uvs
-                });
-                let index_changed = prior.is_none_or(|prior| prior.indices != drawable.indices);
-                if !vertex_changed && !index_changed {
-                    meshes.push(old.clone());
-                    continue;
-                }
-                if vertex_changed {
-                    vertex_updates.push(i);
-                }
-                if index_changed {
-                    index_updates.push(i);
-                }
-                meshes.push(MeshBuffers {
-                    vertex: if vertex_changed {
-                        self.quad.vertex.clone() // Replaced by the packed upload below.
-                    } else {
-                        old.vertex.clone()
-                    },
-                    index: if index_changed {
-                        self.quad.index.clone()
-                    } else {
-                        old.index.clone()
-                    },
-                    vertex_offset: old.vertex_offset,
-                    index_offset: old.index_offset,
-                    index_count: drawable.indices.len() as u64,
-                    revision: self.next_geometry_revision,
-                });
-            } else {
-                vertex_updates.push(i);
-                index_updates.push(i);
-                meshes.push(MeshBuffers {
-                    vertex: self.quad.vertex.clone(),
-                    index: self.quad.index.clone(),
-                    vertex_offset: 0,
-                    index_offset: 0,
-                    index_count: drawable.indices.len() as u64,
-                    revision: self.next_geometry_revision,
-                });
+        // All fallible preflight checks are complete. Retain unchanged slots
+        // in place, including their revisions for mask cache lookups.
+        let meshes = &mut self.meshes;
+        meshes.resize_with(frame.drawables.len(), || self.quad.clone());
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for (slot, mesh) in frame.drawables.iter().enumerate() {
+            let previous = self.frame.as_ref().and_then(|f| f.drawables.get(slot));
+            let changes = Changes::between(previous, mesh);
+            if !changes.any() {
+                continue;
             }
+            if changes.positions || changes.uvs {
+                vertices.push(slot);
+            }
+            if changes.indices {
+                indices.push(slot);
+            }
+            meshes[slot].index_count = mesh.indices.len() as u64;
+            meshes[slot].revision = self.next_geometry_revision;
             self.next_geometry_revision += 1;
         }
-        let (buffers, uploads) = pack_buffers(
-            &self.device,
-            &vertex_updates,
-            |i| frame.drawables[i].positions.len(),
+        self.pending_uploads += upload_slabs(
+            &vertices,
+            max_buffer,
             |i, data| append_vertices_for(&frame.drawables[i], data),
+            |data| upload_buffer(&self.device, data),
+            |i, buffer, offset, _| {
+                meshes[i].vertex = buffer.clone();
+                meshes[i].vertex_offset = offset;
+            },
+            |i| frame.drawables[i].positions.len(),
         );
-        self.pending_uploads += uploads;
-        for (i, buffer, offset) in buffers {
-            meshes[i].vertex = buffer;
-            meshes[i].vertex_offset = offset;
-        }
-        let (buffers, uploads) = pack_buffers(
-            &self.device,
-            &index_updates,
-            |i| frame.drawables[i].indices.len(),
+        self.pending_uploads += upload_slabs(
+            &indices,
+            max_buffer,
             |i, data| {
                 let (triangles, _) = frame.drawables[i].indices.as_chunks::<3>();
-                data.extend(
-                    triangles
-                        .iter()
-                        .flat_map(|triangle| [triangle[0], triangle[2], triangle[1]]),
-                );
+                data.extend(triangles.iter().flat_map(|t| [t[0], t[2], t[1]]));
             },
+            |data| upload_buffer(&self.device, data),
+            |i, buffer, offset, _| {
+                meshes[i].index = buffer.clone();
+                meshes[i].index_offset = offset;
+            },
+            |i| frame.drawables[i].indices.len(),
         );
-        self.pending_uploads += uploads;
-        for (i, buffer, offset) in buffers {
-            meshes[i].index = buffer;
-            meshes[i].index_offset = offset;
-        }
-        self.meshes = meshes;
         self.frame = Some(frame);
         Ok(())
     }

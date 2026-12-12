@@ -95,6 +95,56 @@ fn stable_bindings_are_reused_but_view_replacement_and_resize_do_not_reuse_stale
     }
 }
 #[test]
+fn reordered_meshes_keep_buffers_and_only_edited_streams_upload() {
+    let c = WgpuContext::new().unwrap();
+    let target = WgpuTargetConfig {
+        width: 8,
+        height: 8,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+    };
+    let mut renderer = WgpuRenderer::new(c.device(), target).unwrap();
+    let output = c.output_texture(target).unwrap();
+    let source = c
+        .upload_rgba8(1, 1, &[255; 4], &[])
+        .unwrap()
+        .create_view(&Default::default());
+    let textures = WgpuTextureCatalog::new(HashMap::from([(
+        "art".into(),
+        WgpuTexture {
+            view: &source,
+            width: 1,
+            height: 1,
+        },
+    )]));
+    let mut sync = |frame: &DrawableFrame| {
+        renderer.sync_model(c.device(), frame, &textures).unwrap();
+        renderer.update_view(c.device(), view()).unwrap();
+        let stats = render(&c, &mut renderer, &output, &textures);
+        (
+            stats.vertex_upload_bytes,
+            stats.index_upload_bytes,
+            stats.geometry_buffer_creations,
+        )
+    };
+    let mut f = frame();
+    let mut other = f.drawables[0].clone();
+    other.id = "second".into();
+    other.positions[0].x = 1.;
+    f.drawables.push(other);
+    assert_eq!(sync(&f), (96, 24, 3));
+    f.drawables.swap(0, 1);
+    assert_eq!(sync(&f), (0, 0, 0));
+    Arc::make_mut(&mut f.drawables[1].uvs)[0].x = 0.5;
+    assert_eq!(sync(&f), (24, 0, 1));
+    f.drawables[0].indices = Arc::from([2, 0, 1]);
+    assert_eq!(sync(&f), (0, 12, 1));
+    f.drawables[0].indices = Arc::from([]);
+    assert_eq!(sync(&f), (0, 0, 0));
+    f.drawables[0].indices = Arc::from([0, 1, 2]);
+    assert_eq!(sync(&f), (48, 12, 3));
+}
+
+#[test]
 fn replace_preserves_self_sampled_input_by_using_an_intermediate() {
     let c = WgpuContext::new().unwrap();
     let target = WgpuTargetConfig {

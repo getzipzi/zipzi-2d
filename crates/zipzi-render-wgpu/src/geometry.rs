@@ -5,10 +5,10 @@ use wgpu::util::DeviceExt;
 use zipzi_core::evaluation::DrawableFrame;
 use zipzi_core::types::{Status, Vec2};
 
+use zipzi_render::geometry::{upload_slabs, validate_buffer_sizes, Changes};
+
 use crate::api::WgpuTextureCatalog;
 use crate::modern::WgpuRenderer;
-
-const SLAB_UPLOAD_CAP: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct MeshBuffers {
@@ -61,83 +61,6 @@ impl MeshBuffers {
     }
 }
 
-struct GeometrySlab {
-    buffer: wgpu::Buffer,
-    offsets: Vec<(usize, u64, u64)>,
-}
-
-#[derive(Clone, Copy)]
-enum GeometryData<'a> {
-    Points(&'a [Vec2]),
-    Indices(&'a [u32]),
-}
-impl GeometryData<'_> {
-    fn len(self) -> usize {
-        match self {
-            Self::Points(v) => v.len() * 8,
-            Self::Indices(v) => v.len() * 4,
-        }
-    }
-    fn append(self, output: &mut Vec<u8>) {
-        match self {
-            Self::Points(values) => {
-                // Vec2 has no stable repr/Pod contract; the GPU expects XY float32.
-                for value in values {
-                    output.extend_from_slice(&value.x.to_ne_bytes());
-                    output.extend_from_slice(&value.y.to_ne_bytes());
-                }
-            }
-            Self::Indices(values) => output.extend_from_slice(bytemuck::cast_slice(values)),
-        }
-    }
-}
-
-fn pack_buffers<'a>(
-    device: &wgpu::Device,
-    usage: wgpu::BufferUsages,
-    label: &str,
-    items: impl IntoIterator<Item = (usize, GeometryData<'a>)>,
-) -> Vec<GeometrySlab> {
-    let limit = (device.limits().max_buffer_size as usize).min(SLAB_UPLOAD_CAP);
-    let mut slabs = Vec::new();
-    let mut batch: Vec<(usize, GeometryData<'a>)> = Vec::new();
-    let mut total = 0usize;
-    let flush = |batch: &mut Vec<(usize, GeometryData<'a>)>,
-                 total: &mut usize,
-                 slabs: &mut Vec<GeometrySlab>| {
-        if batch.is_empty() {
-            return;
-        }
-        let buffer_size = (*total).max(4);
-        let mut contents = Vec::with_capacity(buffer_size);
-        let mut offsets = Vec::with_capacity(batch.len());
-        for (index, bytes) in batch.drain(..) {
-            let offset = contents.len() as u64;
-            bytes.append(&mut contents);
-            offsets.push((index, offset, bytes.len() as u64));
-        }
-        if contents.len() < 4 {
-            contents.resize(4, 0);
-        }
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: &contents,
-            usage,
-        });
-        *total = 0;
-        slabs.push(GeometrySlab { buffer, offsets });
-    };
-    for (index, bytes) in items {
-        if !batch.is_empty() && total + bytes.len() > limit {
-            flush(&mut batch, &mut total, &mut slabs);
-        }
-        total += bytes.len();
-        batch.push((index, bytes));
-    }
-    flush(&mut batch, &mut total, &mut slabs);
-    slabs
-}
-
 impl WgpuRenderer {
     pub fn sync_model(
         &mut self,
@@ -158,150 +81,118 @@ impl WgpuRenderer {
         let frame = zipzi_render::clip_render_geometry(frame)?;
         self.validate_frame_textures(&frame, textures)?;
         let max_buffer = device.limits().max_buffer_size;
-        for drawable in &frame.drawables {
-            let vertex_bytes = (drawable.positions.len() as u64).saturating_mul(8);
-            let index_bytes =
-                (drawable.indices.len() as u64).saturating_mul(std::mem::size_of::<u32>() as u64);
-            if vertex_bytes > max_buffer
-                || index_bytes > max_buffer
-                || drawable.indices.len() > u32::MAX as usize
-            {
-                return Err(Status::error(
-                    "GPU_BUFFER_LIMIT",
-                    format!("{} exceeds the wgpu mesh buffer limit.", drawable.id),
-                ));
-            }
-        }
+        validate_buffer_sizes(&frame, size_of::<[f32; 2]>(), max_buffer, "wgpu")?;
         self.scene.update(&frame, textures)?;
-        let mut previous_map = self
-            .frame
-            .drawables
-            .iter()
-            .zip(std::mem::take(&mut self.geometry))
-            .filter_map(|(drawable, buffers)| Some((drawable.id.as_str(), (drawable, buffers?))))
-            .collect::<HashMap<_, _>>();
-        let mut synced = Vec::with_capacity(frame.drawables.len());
-        let mut vertex_bytes_uploaded = 0u64;
-        let mut index_bytes_uploaded = 0u64;
-        let mut position_uploads = Vec::new();
-        let mut uv_uploads = Vec::new();
-        let mut index_uploads = Vec::new();
-        let mut pending = Vec::new();
-        for (slot, drawable) in frame.drawables.iter().enumerate() {
-            if drawable.indices.is_empty() || drawable.positions.is_empty() {
-                synced.push(None);
+        // Poses normally preserve mesh order. Only build an ID map for a reorder
+        // or model edit, so unchanged buffers can still follow their mesh.
+        let old = &self.frame.drawables;
+        let meshes = &frame.drawables;
+        let reordered =
+            !old.is_empty() && !old.iter().map(|d| &d.id).eq(meshes.iter().map(|d| &d.id));
+        let mut by_id = reordered.then(|| {
+            old.iter()
+                .zip(self.geometry.drain(..))
+                .filter_map(|(d, b)| Some((d.id.as_str(), (d, b?))))
+                .collect::<HashMap<_, _>>()
+        });
+        self.geometry.resize_with(meshes.len(), || None);
+        let mut positions = Vec::new();
+        let mut uvs = Vec::new();
+        let mut indices = Vec::new();
+        for (slot, (mesh, buffers)) in meshes.iter().zip(&mut self.geometry).enumerate() {
+            if mesh.positions.is_empty() || mesh.indices.is_empty() {
+                *buffers = None;
                 continue;
             }
-            let previous = previous_map.remove(drawable.id.as_str());
-            let positions_same = previous
-                .as_ref()
-                .is_some_and(|(prev, _)| prev.positions == drawable.positions);
-            let uvs_same = previous
-                .as_ref()
-                .is_some_and(|(prev, _)| prev.uvs == drawable.uvs);
-            let indices_same = previous
-                .as_ref()
-                .is_some_and(|(prev, _)| prev.indices == drawable.indices);
-            if positions_same && uvs_same && indices_same {
-                let mut buffers = previous.unwrap().1;
-                buffers.index_count = drawable.indices.len() as u32;
-                synced.push(Some(buffers));
+            let previous = if let Some(map) = &mut by_id {
+                map.remove(mesh.id.as_str()).map(|(d, b)| {
+                    *buffers = Some(b);
+                    d
+                })
+            } else {
+                buffers.as_ref().and_then(|_| old.get(slot))
+            };
+            let changes = Changes::between(previous, mesh);
+            if !changes.any() {
                 continue;
             }
-            let revision = self.next_geometry_revision;
+            if changes.positions {
+                positions.push(slot);
+            }
+            if changes.uvs {
+                uvs.push(slot);
+            }
+            if changes.indices {
+                indices.push(slot);
+            }
+            let buffers = buffers.get_or_insert_with(|| self.quad.clone());
+            buffers.index_count = mesh.indices.len() as u32;
+            buffers.revision = self.next_geometry_revision;
             self.next_geometry_revision += 1;
-            if !positions_same {
-                let bytes = GeometryData::Points(&drawable.positions);
-                vertex_bytes_uploaded += bytes.len() as u64;
-                position_uploads.push((slot, bytes));
-            }
-            if !uvs_same {
-                let bytes = GeometryData::Points(&drawable.uvs);
-                vertex_bytes_uploaded += bytes.len() as u64;
-                uv_uploads.push((slot, bytes));
-            }
-            if !indices_same {
-                let bytes = GeometryData::Indices(&drawable.indices);
-                index_bytes_uploaded += bytes.len() as u64;
-                index_uploads.push((slot, bytes));
-            }
-            pending.push((
-                slot,
-                previous.map(|(_, buffers)| buffers),
-                drawable.indices.len() as u32,
-                revision,
-            ));
-            synced.push(None);
         }
-        let pos_slabs = pack_buffers(
-            device,
-            wgpu::BufferUsages::VERTEX,
-            "zipzi.positions",
-            position_uploads,
-        );
-        let uv_slabs = pack_buffers(device, wgpu::BufferUsages::VERTEX, "zipzi.uvs", uv_uploads);
-        let idx_slabs = pack_buffers(
-            device,
-            wgpu::BufferUsages::INDEX,
-            "zipzi.indices",
-            index_uploads,
-        );
-        let creations = (pos_slabs.len() + uv_slabs.len() + idx_slabs.len()) as u64;
-        let mut positions = HashMap::new();
-        for slab in pos_slabs {
-            for (slot, offset, bytes) in slab.offsets {
-                positions.insert(slot, (slab.buffer.clone(), offset, bytes));
-            }
-        }
-        let mut uvs = HashMap::new();
-        for slab in uv_slabs {
-            for (slot, offset, bytes) in slab.offsets {
-                uvs.insert(slot, (slab.buffer.clone(), offset, bytes));
-            }
-        }
-        let mut indices = HashMap::new();
-        for slab in idx_slabs {
-            for (slot, offset, bytes) in slab.offsets {
-                indices.insert(slot, (slab.buffer.clone(), offset, bytes));
-            }
-        }
-        for (slot, previous, index_count, revision) in pending {
-            let (pos_buf, position_offset, position_bytes) =
-                positions.remove(&slot).unwrap_or_else(|| {
-                    let prev = previous.as_ref().unwrap();
-                    (
-                        prev.positions.clone(),
-                        prev.position_offset,
-                        prev.position_bytes,
+        let upload = |label, usage, contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                usage,
+                contents,
+            })
+        };
+        let geometry = &mut self.geometry;
+        // Vec2 has no stable GPU representation. Pack both streams as XY pairs.
+        for (slots, label, uv) in [
+            (&positions, "zipzi.positions", false),
+            (&uvs, "zipzi.uvs", true),
+        ] {
+            let values = |i: usize| -> &[Vec2] {
+                if uv {
+                    &meshes[i].uvs
+                } else {
+                    &meshes[i].positions
+                }
+            };
+            self.pending_uploads += upload_slabs(
+                slots,
+                max_buffer,
+                |i, data| data.extend(values(i).iter().map(|v| [v.x, v.y])),
+                |data| {
+                    upload(
+                        label,
+                        wgpu::BufferUsages::VERTEX,
+                        bytemuck::cast_slice(data),
                     )
-                });
-            let (uv_buf, uv_offset, uv_bytes) = uvs.remove(&slot).unwrap_or_else(|| {
-                let prev = previous.as_ref().unwrap();
-                (prev.uvs.clone(), prev.uv_offset, prev.uv_bytes)
-            });
-            let (idx_buf, index_offset, index_bytes) = indices.remove(&slot).unwrap_or_else(|| {
-                let prev = previous.as_ref().unwrap();
-                (prev.indices.clone(), prev.index_offset, prev.index_bytes)
-            });
-            synced[slot] = Some(MeshBuffers {
-                positions: pos_buf,
-                position_offset,
-                position_bytes,
-                uvs: uv_buf,
-                uv_offset,
-                uv_bytes,
-                indices: idx_buf,
-                index_offset,
-                index_bytes,
-                index_count,
-                revision,
-            });
+                },
+                |i, buffer, offset, bytes| {
+                    let b = geometry[i].as_mut().unwrap();
+                    if uv {
+                        (b.uvs, b.uv_offset, b.uv_bytes) = (buffer.clone(), offset, bytes);
+                    } else {
+                        (b.positions, b.position_offset, b.position_bytes) =
+                            (buffer.clone(), offset, bytes);
+                    }
+                    self.pending_vertex_bytes += bytes;
+                },
+                |i| values(i).len(),
+            ) as u64;
         }
-        self.geometry = synced;
+        self.pending_uploads += upload_slabs(
+            &indices,
+            max_buffer,
+            |i, data| data.extend_from_slice(&meshes[i].indices),
+            |data| {
+                upload(
+                    "zipzi.indices",
+                    wgpu::BufferUsages::INDEX,
+                    bytemuck::cast_slice(data),
+                )
+            },
+            |i, buffer, offset, bytes| {
+                let b = geometry[i].as_mut().unwrap();
+                (b.indices, b.index_offset, b.index_bytes) = (buffer.clone(), offset, bytes);
+                self.pending_index_bytes += bytes;
+            },
+            |i| meshes[i].indices.len(),
+        ) as u64;
         self.frame = frame;
-        self.pending_uploads += creations;
-        self.pending_vertex_bytes += vertex_bytes_uploaded;
-        self.pending_index_bytes += index_bytes_uploaded;
         Ok(())
     }
 }

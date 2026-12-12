@@ -10,6 +10,7 @@ pub use color_surfaces::{
     SurfaceLayout,
 };
 pub mod draw;
+pub mod geometry;
 pub mod gpu;
 pub mod mask_jobs;
 mod plan;

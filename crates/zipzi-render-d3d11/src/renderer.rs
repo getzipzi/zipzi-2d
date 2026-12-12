@@ -174,12 +174,7 @@ impl Geometry {
     fn update_vertices(&mut self, frame: &DrawableFrame) {
         self.vertices.truncate(4);
         for mesh in frame.drawables.iter().filter(|mesh| mesh.renderable) {
-            self.vertices.extend(
-                mesh.positions
-                    .iter()
-                    .zip(mesh.uvs.iter())
-                    .map(|(p, uv)| [p.x, p.y, uv.x, 1. - uv.y]),
-            );
+            self.vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
         }
     }
 
@@ -197,12 +192,7 @@ impl Geometry {
             let base_vertex = i32::try_from(vertices.len())?;
             let first_index = u32::try_from(indices.len())?;
             if mesh.renderable {
-                vertices.extend(
-                    mesh.positions
-                        .iter()
-                        .zip(mesh.uvs.iter())
-                        .map(|(p, uv)| [p.x, p.y, uv.x, 1. - uv.y]),
-                );
+                vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
                 indices.extend_from_slice(&mesh.indices);
             }
             ranges.push(DrawRange {
