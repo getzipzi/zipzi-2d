@@ -31,6 +31,55 @@ fn animation(cx: &mut TestAppContext) -> Harness {
 }
 
 #[gpui_kit::test]
+fn timeline_time_hint_tracks_the_playhead_while_hovered(cx: &mut TestAppContext) {
+    let harness = animation(cx);
+    for seconds in [false, true] {
+        cx.update_window(harness.window, |_, window, cx| {
+            if seconds {
+                crate::headless_tests::timeline::tool(window, "timeline-seconds", cx);
+            }
+            window.hover("timeline-time", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        for time in [0.5, 1.5] {
+            cx.update_window(harness.window, |_, window, cx| {
+                harness.view.update(cx, |view, cx| {
+                    view.editor
+                        .seek_animation(view.editor.active_id().unwrap(), time)
+                        .unwrap();
+                    view.redraw(cx);
+                });
+                window.render_frame(cx);
+                let unit = crate::t!("timeline.frames_label");
+                let frame = (time * 60.).round();
+                let expected_hint = if seconds {
+                    format!("{frame} / 120 {unit}")
+                } else {
+                    format!("{time:.3} / 2.000 s")
+                };
+                assert_eq!(
+                    window.find("timeline-time-hint").label(),
+                    Some(expected_hint.as_str())
+                );
+                let current = window.find("timeline-time");
+                let label = current.label().unwrap();
+                if seconds {
+                    assert!(label.starts_with(&format!("{time:.3} ")) && label.ends_with(" s"));
+                } else {
+                    assert!(
+                        label.starts_with(&format!("{frame} ")) && label.ends_with(unit.as_ref())
+                    );
+                }
+            })
+            .unwrap();
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn seek_applies_press_move_and_release_against_the_current_ruler(cx: &mut TestAppContext) {
     let harness = animation(cx);
     cx.update_window(harness.window, |_, window, cx| {

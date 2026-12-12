@@ -1909,6 +1909,12 @@ fn physics_resource_commits_reuse_controls_but_keep_revision_and_structure_guard
     })
     .unwrap();
     cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    panel.read_with(cx, |p, _| {
+        assert_eq!(p.current_target().unwrap().object, initial.object);
+    });
+    cx.simulate_prompt_answer("Continue Paste");
+    cx.run_until_parked();
     panel.read_with(cx, |p, _| {
         assert_ne!(p.current_target().unwrap().object, initial.object);
         assert_ne!(p.field_input(schema::physics::NAME.key), after_structure);

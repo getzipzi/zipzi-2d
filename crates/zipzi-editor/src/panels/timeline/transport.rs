@@ -2,6 +2,36 @@ use super::*;
 use gpui_kit::component::Icon;
 use zipzi_editor_core::CommandId;
 
+fn time_readouts(
+    time: f32,
+    duration: Option<f32>,
+    fps: Option<f32>,
+    seconds: bool,
+    compact: bool,
+) -> (String, String) {
+    let seconds_label = match duration.filter(|_| !compact || !seconds) {
+        Some(end) => format!("{time:.3} / {end:.3} s"),
+        None => format!("{time:.3} s"),
+    };
+    let frames_label = fps.map_or_else(
+        || "—".into(),
+        |fps| {
+            let frame = |t: f32| (f64::from(t) * f64::from(fps)).round();
+            let current = frame(time);
+            let unit = t!("timeline.frames_label");
+            match duration.filter(|_| !compact || seconds) {
+                Some(end) => format!("{current} / {} {unit}", frame(end)),
+                None => format!("{current} {unit}"),
+            }
+        },
+    );
+    if seconds {
+        (seconds_label, frames_label)
+    } else {
+        (frames_label, seconds_label)
+    }
+}
+
 impl Timeline {
     pub(super) fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let allowed = self.allowed(window, cx);
@@ -42,25 +72,20 @@ impl Timeline {
             || t!("timeline.select_motion").into_owned(),
             |r| r.name.clone(),
         );
-        let time_label = resource.as_ref().map_or_else(
-            || format!("{time:.2} s"),
-            |r| {
-                let duration = view
-                    .editor
-                    .document()
-                    .and_then(|document| document.motion_duration(&r.selection.clip_id))
-                    .unwrap_or(r.duration);
-                format!("{time:.2} / {duration:.2} s")
-            },
-        );
-        let cycle = position.map_or(1, |p| p.loop_index + 1);
-        let time_hint = if mode == AnimationPreviewMode::Result
-            && resource.as_ref().is_some_and(|r| r.looping)
-        {
-            format!("{time_label} · {} {cycle}", t!("workspace.cycle"))
-        } else {
-            time_label.clone()
-        };
+        let duration = resource.as_ref().map(|r| {
+            view.editor
+                .document()
+                .and_then(|document| document.motion_duration(&r.selection.clip_id))
+                .unwrap_or(r.duration)
+        });
+        let fps = resource.as_ref().map(|r| r.fps);
+        let compact =
+            self.header_compact && !matches!(self.gesture(), Some(input::Gesture::Duration(_)));
+        let (time_label, mut time_hint) = time_readouts(time, duration, fps, self.seconds, compact);
+        if mode == AnimationPreviewMode::Result && resource.as_ref().is_some_and(|r| r.looping) {
+            let cycle = position.map_or(1, |p| p.loop_index + 1);
+            time_hint = format!("{time_hint} · {} {cycle}", t!("workspace.cycle"));
+        }
         let mut transport = Vec::new();
         for (id, command, icon, hint) in [
             (
@@ -185,25 +210,37 @@ impl Timeline {
                 }
             })
             .child(name);
+        if self.time_hint.read(cx).as_ref() != time_hint {
+            self.time_hint.update(cx, |hint, cx| {
+                *hint = time_hint.into();
+                cx.notify();
+            });
+        }
+        let hint = self.time_hint.clone();
+        let time_label: SharedString = time_label.into();
         let time_display = div()
             .id("timeline-time")
+            .role(Role::Label)
+            .aria_label(time_label.clone())
             .test_support()
             .min_w_0()
             .truncate()
             .text_size(compact::rem(compact::CAPTION))
             .font_family(".AppleSystemUIFontMonospaced")
             .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(time_hint.clone()).build(window, cx)
+                let hint = hint.clone();
+                gpui_kit::component::tooltip::Tooltip::element(move |_, cx| {
+                    let label = hint.read(cx).clone();
+                    div()
+                        .id("timeline-time-hint")
+                        .role(Role::Label)
+                        .aria_label(label.clone())
+                        .test_support()
+                        .child(label)
+                })
+                .build(window, cx)
             })
-            .child(
-                if self.header_compact
-                    && !matches!(self.gesture(), Some(input::Gesture::Duration(_)))
-                {
-                    format!("{time:.2}")
-                } else {
-                    time_label
-                },
-            );
+            .child(time_label);
         let playback_status = div()
             .min_w_0()
             .flex()
@@ -264,5 +301,23 @@ impl Timeline {
             .child(center)
             .child(right)
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::time_readouts;
+    use crate::t;
+
+    #[test]
+    fn time_readouts_follow_ruler_units_in_full_and_compact_headers() {
+        let unit = t!("timeline.frames_label");
+        let frames = format!("36 / 48 {unit}");
+        let seconds = "1.500 / 2.000 s".to_owned();
+        let labels = |seconds, compact| time_readouts(1.5, Some(2.), Some(24.), seconds, compact);
+        assert_eq!(labels(false, false), (frames.clone(), seconds.clone()));
+        assert_eq!(labels(true, false), (seconds.clone(), frames.clone()));
+        assert_eq!(labels(false, true), (format!("36 {unit}"), seconds));
+        assert_eq!(labels(true, true), ("1.500 s".into(), frames));
     }
 }
