@@ -211,6 +211,8 @@ pub struct TimelineEdit {
     source: Arc<AnimationSource>,
     first_command: Option<TimelineCommand>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
+    // A gesture always writes against the original clip, even after a preview.
+    mesh_poses: HashMap<String, (f32, zipzi_animation::MeshDeformPose)>,
 }
 
 #[derive(Default)]
@@ -235,6 +237,22 @@ impl TimelineEdit {
                     "Invalid selection edit"
                 );
                 self.register_channel_ids(write);
+                if writes.len() > 1
+                    && let TimelineCommand::WriteMeshDeform {
+                        mesh, selected_key, ..
+                    } = write
+                    && !self.mesh_poses.contains_key(mesh)
+                {
+                    let channel = TimelineChannelId::MeshDeform(mesh.clone());
+                    let time = self.mesh_deform_time(&channel, selected_key.as_ref(), snap)?;
+                    let pose = zipzi_animation::MeshDeformPose::sample(
+                        self.source.document(),
+                        &self.original_candidate,
+                        mesh,
+                        time,
+                    )?;
+                    self.mesh_poses.insert(mesh.clone(), (time, pose));
+                }
             }
         } else {
             self.register_channel_ids(command);
@@ -568,27 +586,15 @@ impl TimelineEdit {
         Ok(())
     }
 
-    fn prepare_mesh_deform(
+    fn mesh_deform_time(
         &self,
-        command: &TimelineCommand,
+        channel_id: &TimelineChannelId,
+        selected_key: Option<&TimelineKeyRef>,
         snap: bool,
-    ) -> Result<MotionCurveEdit> {
-        let TimelineCommand::WriteMeshDeform {
-            mesh,
-            vertex,
-            influence,
-            selected_key,
-            x,
-            y,
-        } = command
-        else {
-            unreachable!("mesh deform command required");
-        };
+    ) -> Result<f32> {
         let projection = &self.original_projection;
-        let channel_id = TimelineChannelId::MeshDeform(mesh.clone());
-        let ids = self.ids_for(&channel_id);
         let channel = projection
-            .channel(&channel_id)
+            .channel(channel_id)
             .ok_or_else(|| anyhow::anyhow!("Mesh deform channel no longer exists"))?;
         ensure!(channel.editable, "Mesh deform track is read only");
         let time = if let Some(reference) = selected_key {
@@ -610,14 +616,44 @@ impl TimelineEdit {
         {
             ensure!(key.time_editable, "Mesh deform key is read only");
         }
-        let sample = super::mesh_deform::sample_mesh_deform(
-            self.source.document(),
-            &self.original_candidate,
+        Ok(time)
+    }
+
+    fn prepare_mesh_deform(
+        &self,
+        command: &TimelineCommand,
+        snap: bool,
+    ) -> Result<MotionCurveEdit> {
+        let TimelineCommand::WriteMeshDeform {
             mesh,
-            *vertex,
-            *influence,
-            time,
-        )?;
+            vertex,
+            influence,
+            selected_key,
+            x,
+            y,
+        } = command
+        else {
+            unreachable!("mesh deform command required");
+        };
+        let channel_id = TimelineChannelId::MeshDeform(mesh.clone());
+        let ids = self.ids_for(&channel_id);
+        let time = self.mesh_deform_time(&channel_id, selected_key.as_ref(), snap)?;
+        let single;
+        let sample = if let Some((_, pose)) = self.mesh_poses.get(mesh).filter(|(t, _)| *t == time)
+        {
+            pose.get(*vertex, *influence)
+                .ok_or_else(|| anyhow::anyhow!("Missing mesh deform target"))?
+        } else {
+            single = super::mesh_deform::sample_mesh_deform(
+                self.source.document(),
+                &self.original_candidate,
+                mesh,
+                *vertex,
+                *influence,
+                time,
+            )?;
+            &single
+        };
         let offset = zipzi_core::Vec2::new(
             x.map_or(sample.offset.x, |x| x - sample.base.x),
             y.map_or(sample.offset.y, |y| y - sample.base.y),
@@ -1279,6 +1315,7 @@ impl Editor {
             local_time: f64::from(session.animation.playback.edit_time),
             first_command: None,
             channel_ids: Default::default(),
+            mesh_poses: Default::default(),
         });
         session.animation.playback.set_candidate(Some(identity));
         Ok(identity)

@@ -638,6 +638,62 @@ fn base_vertex_uv_and_failed_linked_edits_preserve_bind_points_and_redo() {
 }
 
 #[test]
+fn interleaved_mesh_writes_keep_each_tracks_first_ids_and_last_offsets() {
+    let mut session = session();
+    let mut second = session.snapshot().document().mesh(&id(3)).unwrap().clone();
+    second.id = id(40);
+    second.runtime_id = "overlay".into();
+    let write = |mesh, vertex_id, track, key, x| MotionCurveEdit::WriteMeshDeformKey {
+        mesh: id(mesh),
+        vertex_id,
+        track_id: id(track),
+        key_id: id(key),
+        time: 0.5,
+        offset: Vec2::new(x, 0.),
+    };
+    edit(&mut session, |commands| {
+        commands.create_mesh(second)?;
+        commands.edit_motion(MotionEdit::Create {
+            id: id(10),
+            name: "Deform".into(),
+            registration_id: id(11),
+            destination: MotionContainer::Root,
+        })?;
+        commands.edit_motion_curves(
+            &id(10),
+            vec![
+                write(40, 1, 20, 21, 1.),
+                write(3, 2, 30, 31, 2.),
+                write(40, 2, 22, 23, 3.),
+                write(3, 1, 32, 33, 4.),
+                write(40, 1, 24, 25, 5.),
+            ],
+        )
+    });
+    let snapshot = session.snapshot();
+    let doc = snapshot.document();
+    let clip = doc.motion(&id(10)).unwrap();
+    let tracks = &clip.skeletal.as_ref().unwrap().channels.deforms;
+    assert_eq!(tracks.len(), 2);
+    for (mesh, track, key, xs) in [(40, 20, 21, [5., 3.]), (3, 30, 31, [4., 2.])] {
+        let mesh = id(mesh);
+        let channel = &tracks[&mesh];
+        assert_eq!(channel.id, id(track));
+        assert_eq!(channel.keys.len(), 1);
+        assert_eq!(channel.keys[0].id, id(key));
+        let pose = zipzi_animation::MeshDeformPose::sample(doc, clip, &mesh, 0.5).unwrap();
+        for (vertex, x) in [1, 2].into_iter().zip(xs) {
+            let sample = pose.get(vertex, None).unwrap();
+            assert_eq!(sample.offset, Vec2::new(x, 0.));
+            assert_eq!(
+                *sample,
+                zipzi_animation::sample_mesh_deform(doc, clip, &mesh, vertex, None, 0.5).unwrap()
+            );
+        }
+    }
+}
+
+#[test]
 fn mesh_deform_keys_follow_vertex_ids_and_compose_before_the_parent() {
     let mut session = session();
     let resources = ResourceStore::default();
@@ -1084,6 +1140,22 @@ fn weighted_mesh_composes_bind_offsets_and_parameter_shapes_without_an_attachmen
     let inserted = track.keys[1].influence_offsets.as_ref().unwrap();
     assert_eq!((inserted[0].influence_id, inserted[0].offset.x), (24, 2.));
     assert_eq!((inserted[1].influence_id, inserted[1].offset.x), (82, 4.));
+    let motion = document.motion(&id(10)).unwrap();
+    let pose = zipzi_animation::MeshDeformPose::sample(&document, motion, &mesh.id, 0.625).unwrap();
+    for influence in [24, 82] {
+        let single = zipzi_animation::sample_mesh_deform(
+            &document,
+            motion,
+            &mesh.id,
+            1,
+            Some(influence),
+            0.625,
+        )
+        .unwrap();
+        assert_eq!(pose.get(1, Some(influence)), Some(&single));
+        assert_eq!(single.offset.x, if influence == 24 { 1.5 } else { 2.5 });
+    }
+    assert!(pose.get(1, None).is_none());
 
     let assert_positions = |document: &zipzi_core::state::DocumentState| {
         let clip = SkeletalClip::bind_motion(document, &id(10)).unwrap();

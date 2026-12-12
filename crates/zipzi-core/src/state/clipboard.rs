@@ -466,6 +466,19 @@ impl ObjectClipboard {
                     }
                     builder.authoring_unlocked(parent)?;
                 }
+                // Weighted meshes can have a structural owner distinct from
+                // both the geometry parent and the bones used for skinning.
+                if let Some(owner) = source
+                    .hierarchy_order()
+                    .mesh_bone_owners
+                    .get(id)
+                    .filter(|owner| !plan.copied.contains_key(*owner))
+                {
+                    if builder.bone(owner).is_none() {
+                        return Err(Status::error("MISSING_BONE", owner));
+                    }
+                    builder.authoring_unlocked(owner)?;
+                }
                 scene.push(id.clone());
             }
         }

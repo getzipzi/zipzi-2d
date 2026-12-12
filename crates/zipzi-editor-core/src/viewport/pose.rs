@@ -408,7 +408,7 @@ impl Editor {
             }
         };
         let mut drag = self.pose_drag.take().unwrap();
-        let result = drag.update(self, point, finish);
+        let mut result = drag.update(self, point, finish);
         if finish
             && result.is_ok()
             && let PoseControl::Mesh(mesh) = &mut drag.control
@@ -418,10 +418,9 @@ impl Editor {
             self.set_animation_vertices(std::mem::take(&mut mesh.vertices));
         }
         if finish || result.is_err() {
-            if result.is_err() {
-                drag.cancel(self);
-            } else {
-                drag.cancel_preview(self);
+            match &mut result {
+                Ok(changed) => *changed |= drag.cancel_preview(self),
+                Err(_) => drag.cancel(self),
             }
             self.cancel_viewport_interaction(owner);
         } else {
@@ -499,7 +498,7 @@ impl PoseDrag {
                     unreachable!()
                 };
                 let Some(command) = mesh.command(editor, *time, self.press, point)? else {
-                    return Ok(self.cancel_preview(editor));
+                    return Ok(self.discard_draft(editor));
                 };
                 return self.write_motion(editor, command, finish);
             }
@@ -529,7 +528,7 @@ impl PoseDrag {
             }
         };
         if values.iter().all(Option::is_none) {
-            return Ok(self.cancel_preview(editor));
+            return Ok(self.discard_draft(editor));
         }
         match &mut self.target {
             PoseTarget::Modeling { patch, draft, .. } => {
@@ -634,9 +633,21 @@ impl PoseDrag {
         }
     }
 
-    // Returning to the press position also discards the preview, but keeps the
-    // clicked member primary until the user explicitly cancels the gesture.
     fn cancel_preview(&mut self, editor: &mut Editor) -> bool {
+        let changed = self.discard_draft(editor);
+        if std::mem::take(&mut self.restore_result_preview) {
+            let _ = editor.set_animation_preview_mode(
+                self.owner.binding.document,
+                AnimationPreviewMode::Result,
+            );
+            return true;
+        }
+        changed
+    }
+
+    // A move back to the press point drops the draft. Keep the editing pose
+    // and capture until release or cancellation so the drag can reverse.
+    fn discard_draft(&mut self, editor: &mut Editor) -> bool {
         match &mut self.target {
             PoseTarget::Modeling { draft, .. } => {
                 let Some(token) = draft.take() else {
@@ -645,19 +656,9 @@ impl PoseDrag {
                 editor.cancel_property_edit(&token);
                 true
             }
-            PoseTarget::Animation { draft, .. } => {
-                let document = self.owner.binding.document;
-                let changed = draft
-                    .take()
-                    .is_some_and(|token| editor.cancel_timeline_edit_for(document, token));
-                if std::mem::take(&mut self.restore_result_preview) {
-                    let _ =
-                        editor.set_animation_preview_mode(document, AnimationPreviewMode::Result);
-                    true
-                } else {
-                    changed
-                }
-            }
+            PoseTarget::Animation { draft, .. } => draft.take().is_some_and(|token| {
+                editor.cancel_timeline_edit_for(self.owner.binding.document, token)
+            }),
         }
     }
 }

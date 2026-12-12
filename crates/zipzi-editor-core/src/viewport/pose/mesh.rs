@@ -147,6 +147,42 @@ impl MeshDrag {
         let document = editor.document().unwrap();
         let model = document.model();
         let mut spaces: HashMap<&str, Arc<ControlSpace>> = HashMap::new();
+        // A key may address multiple influences on one vertex. Match the
+        // inspector's first one without rescanning the key for every point.
+        let mut keyed = HashMap::new();
+        for (object, key) in &self.keys {
+            if let Some(offsets) = key
+                .as_ref()
+                .and_then(|key| key.mesh_deform_key(&model, &object.id))
+                .and_then(|sample| sample.influence_offsets.as_ref())
+            {
+                for point in offsets.iter() {
+                    keyed
+                        .entry((object.id.as_str(), point.vertex_id))
+                        .or_insert(point.influence_id);
+                }
+            }
+        }
+        let mut poses = HashMap::new();
+        let mut skin_vertices = HashMap::new();
+        if self.vertices.len() > 1 {
+            let projection = editor
+                .timeline_baseline_projection()
+                .ok_or_else(|| anyhow!("Select a motion"))?;
+            let clip = model
+                .motion(&projection.clip_id)
+                .ok_or_else(|| anyhow!("Motion no longer exists"))?;
+            for object in self.keys.keys() {
+                let id = object.id.as_str();
+                poses.insert(
+                    id,
+                    zipzi_animation::MeshDeformPose::sample(&model, clip, id, time)?,
+                );
+                if let Some(skin) = model.mesh(id).and_then(|mesh| mesh.skinning.as_ref()) {
+                    skin_vertices.insert(id, skin.vertices_by_id());
+                }
+            }
+        }
         for c in &self.vertices {
             let mesh_id = &c.object.id;
             ensure!(
@@ -156,20 +192,32 @@ impl MeshDrag {
             let mesh = model
                 .mesh(mesh_id)
                 .ok_or_else(|| anyhow!("Mesh no longer exists"))?;
+            let position = |influence| {
+                if let Some(pose) = poses.get(mesh_id.as_str()) {
+                    let sample = pose
+                        .get(c.id, influence)
+                        .ok_or_else(|| anyhow!("Missing mesh deform target"))?;
+                    Ok(Vec2::new(
+                        sample.base.x + sample.offset.x,
+                        sample.base.y + sample.offset.y,
+                    ))
+                } else {
+                    editor.mesh_deform_position(mesh_id, c.id, influence, time)
+                }
+            };
             let mapping = if let Some(skin) = &mesh.skinning {
-                let influences = &skin
-                    .vertex(c.id)
-                    .ok_or_else(|| anyhow!("Vertex no longer exists"))?
-                    .influences;
-                let selected = editor
+                let vertex = skin_vertices
+                    .get(mesh_id.as_str())
+                    .map_or_else(
+                        || skin.vertex(c.id),
+                        |vertices| vertices.get(&c.id).copied(),
+                    )
+                    .ok_or_else(|| anyhow!("Vertex no longer exists"))?;
+                let influence = keyed.get(&(mesh_id.as_str(), c.id)).copied();
+                let i = editor
                     .timeline_view()
                     .unwrap()
-                    .mesh_deform_influences
-                    .get(&(mesh_id.clone(), c.id));
-                let i = influences
-                    .iter()
-                    .find(|i| Some(&i.id) == selected)
-                    .or_else(|| influences.first())
+                    .mesh_deform_influence(mesh_id, vertex, influence)
                     .ok_or_else(|| anyhow!("Vertex has no bone influence"))?;
                 let bind = &i.bind;
                 ensure!(bind.weight > 0., "Choose a nonzero bone influence");
@@ -180,7 +228,7 @@ impl MeshDrag {
                     .get(&bind.bone_id)
                     .ok_or_else(|| anyhow!("Bone is unavailable at the write frame"))?;
                 Mapping::Weighted {
-                    start: editor.mesh_deform_position(mesh_id, c.id, Some(i.id), time)?,
+                    start: position(Some(i.id))?,
                     influence: i.id,
                     world,
                     weight: bind.weight,
@@ -197,7 +245,7 @@ impl MeshDrag {
                         .clone(),
                 };
                 Mapping::Local {
-                    start: editor.mesh_deform_position(mesh_id, c.id, None, time)?,
+                    start: position(None)?,
                     space,
                 }
             };

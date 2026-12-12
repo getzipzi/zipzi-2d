@@ -316,6 +316,55 @@ fn animation_areas_use_selected_meshes_and_blank_clears_one_level() -> anyhow::R
 }
 
 #[test]
+fn timeline_vertex_choice_updates_only_the_inspected_mesh_of_a_canvas_selection()
+-> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    let mesh = editor.workspace_selection()[0].clone();
+    let model = editor.document().unwrap().skeletal_document();
+    let vertex = model.mesh(&mesh.id).unwrap().vertex_ids[0];
+    editor.execute_timeline(
+        b.document,
+        TimelineCommand::WriteMeshDeform {
+            mesh: mesh.id.clone(),
+            vertex,
+            influence: None,
+            selected_key: None,
+            x: Some(5.),
+            y: None,
+        },
+    )?;
+    present(&mut editor, b, &mut eval)?;
+    editor.dispatch(editor.command(CommandId::SelectAll))?;
+    editor.dispatch(editor.command(CommandId::TimelineSelectAll))?;
+    let keys = editor.timeline_view().unwrap().keys.clone();
+    assert_eq!(keys.len(), 1);
+    let key = keys.first().unwrap();
+    let peers = editor
+        .canvas_components()
+        .iter()
+        .filter(|p| p.object != mesh)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(peers.len(), 4);
+    assert_ne!(
+        editor.mesh_deform_target(&mesh.id, Some(key)).unwrap().0,
+        vertex
+    );
+    editor.select_mesh_deform_vertex(b.document, &mesh.id, vertex)?;
+    assert_eq!(
+        editor.mesh_deform_target(&mesh.id, Some(key)),
+        Some((vertex, None))
+    );
+    assert_eq!(editor.timeline_view().unwrap().keys, keys);
+    assert_eq!(editor.workspace_selection().len(), 2);
+    let (active, others) = editor.canvas_components().split_last().unwrap();
+    assert_eq!(active.object, mesh);
+    assert_eq!(active.id, vertex);
+    assert_eq!(others, peers);
+    Ok(())
+}
+
+#[test]
 fn animation_multi_mesh_drag_previews_and_commits_as_one_edit() -> anyhow::Result<()> {
     let (mut editor, _assets, b, mut eval, clip) = two_mesh_motion()?;
     let modeling = editor.document().unwrap().context().selections.clone();
@@ -379,6 +428,125 @@ fn animation_multi_mesh_drag_previews_and_commits_as_one_edit() -> anyhow::Resul
         assert_eq!(old.position, new.position);
     }
     assert_eq!(editor.document().unwrap().context().selections, modeling);
+    Ok(())
+}
+
+#[test]
+fn result_drag_released_at_origin_restores_preview_without_a_key() -> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Result)?;
+    let history = editor.document().unwrap().history_lengths();
+    let origin = present(&mut editor, b, &mut eval)?.vertices[0].position;
+    let token = editor
+        .begin_canvas_gesture(b, origin, false, false, false)?
+        .capture
+        .unwrap();
+    for dx in [14., 0.] {
+        let point = ViewportPoint {
+            x: origin.x + dx,
+            ..origin
+        };
+        let update = editor.update_canvas_gesture(
+            token,
+            CanvasInput::Move {
+                point,
+                left_down: true,
+            },
+        )?;
+        assert_eq!(update.capture, Some(token));
+        assert_eq!(editor.timeline_edit().is_some(), dx != 0.);
+        assert_eq!(
+            editor.animation().unwrap().preview_mode,
+            AnimationPreviewMode::Editing
+        );
+    }
+    let release = editor.update_canvas_gesture(token, CanvasInput::Up { point: origin })?;
+    assert!(release.capture.is_none());
+    assert!(release.model_changed);
+    assert_eq!(
+        editor.animation().unwrap().preview_mode,
+        AnimationPreviewMode::Result
+    );
+    assert!(editor.timeline_projection().unwrap().tracks.is_empty());
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    Ok(())
+}
+
+#[test]
+fn dense_multi_mesh_drag_reuses_the_preview_and_preserves_all_offsets() -> anyhow::Result<()> {
+    let (mut doc, _assets) = crate::support::rectangle_document(false)?;
+    let first = ObjectRef::new(ObjectKind::Mesh, &doc.skeletal_document().mesh_order()[0]);
+    let source = doc.mesh_generation_source(&first)?;
+    let grid = source.generate(MeshGenerationOptions::Grid(MeshGridOptions {
+        columns: 32,
+        rows: 32,
+    }))?;
+    doc.apply_mesh_generation(&grid)?;
+    let mut editor = crate::support::editor_from_document(doc);
+    let d = editor.active_id().unwrap();
+    let plan = editor.plan_object_duplicate(d, std::slice::from_ref(&first), "Copy")?;
+    let second = editor.execute_object_paste(d, &plan)?.suggested_selection[0].clone();
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 720.,
+        height: 650.,
+        scale_factor: 1.,
+    });
+    let b = editor.primary_viewport_binding().unwrap();
+    editor.set_viewport_zoom(b, 1., None)?;
+    editor.create_timeline_motion(d)?;
+    editor.pause_animation();
+    editor.set_animation_preview_mode(d, AnimationPreviewMode::Editing)?;
+    editor.seek_timeline(d, 0.5)?;
+    editor.select_workspace_objects(d, vec![first, second])?;
+    let mut eval = AnimationEvaluator::default();
+    let overlay = present(&mut editor, b, &mut eval)?;
+    editor.dispatch(editor.command(CommandId::SelectAll))?;
+    assert_eq!(editor.canvas_components().len(), 2178);
+    let origin = overlay.vertices[0].position;
+    let history = editor.document().unwrap().history_lengths();
+    let token = editor
+        .begin_canvas_gesture(b, origin, false, false, false)?
+        .capture
+        .unwrap();
+    let mut previous = None;
+    for dx in [8., 12., 16.] {
+        let point = ViewportPoint {
+            x: origin.x + dx,
+            y: origin.y - 2.,
+        };
+        let start = std::time::Instant::now();
+        let update = editor.update_canvas_gesture(
+            token,
+            CanvasInput::Move {
+                point,
+                left_down: true,
+            },
+        )?;
+        eprintln!("2178 vertices, dx {dx}: {:?}", start.elapsed());
+        assert_eq!(update.capture, Some(token));
+        let edit = editor.timeline_edit().unwrap();
+        if let Some(id) = previous {
+            assert_eq!(edit.identity.edit, id);
+        }
+        previous = Some(edit.identity.edit);
+        let channels = &edit.candidate.skeletal.as_ref().unwrap().channels.deforms;
+        assert_eq!(channels.len(), 2);
+        for track in channels.values() {
+            assert_eq!(track.keys.len(), 1);
+            let offsets = track.keys[0].vertex_offsets.as_ref().unwrap();
+            assert_eq!(offsets.len(), 1089);
+            assert!(
+                offsets
+                    .iter()
+                    .all(|v| (v.offset.x - dx).abs() < 0.001 && (v.offset.y - 2.).abs() < 0.001)
+            );
+        }
+    }
+    editor.update_canvas_gesture(token, CanvasInput::Cancel)?;
+    assert!(editor.timeline_edit().is_none());
+    assert!(editor.timeline_projection().unwrap().tracks.is_empty());
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
     Ok(())
 }
 

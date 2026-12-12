@@ -218,6 +218,62 @@ fn failed_copy_stale_preview_and_locked_paste_do_not_consume_history_or_clipboar
 }
 
 #[test]
+fn weighted_mesh_paste_checks_the_live_owner_but_allows_locked_influences() -> anyhow::Result<()> {
+    use zipzi_contract::kernel_commands::MeshBindTarget;
+
+    let (mut doc, _assets) = support::rectangle_document(false)?;
+    let model = doc.skeletal_document();
+    let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
+    let part = O::new(K::Part, &mesh.part_id);
+    let owner = create(&mut doc, T::Bone, std::slice::from_ref(&part))?;
+    let driver = create(&mut doc, T::Bone, &[part])?;
+    let mut editor = support::editor_from_document(doc);
+    let d = editor.active_id().unwrap();
+    let host = editor.runtime_host();
+    let session = editor.document().unwrap().runtime_session_id();
+    let client = host.write().register_client()?;
+    support::publish_host(&host, client, session, "Attach weighted mesh", |commands| {
+        commands.bind_meshes(
+            vec![mesh.id.clone()],
+            MeshBindTarget::Weighted {
+                bones: vec![driver.id.clone()],
+            },
+            Default::default(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        commands.set_mesh_attachment(&mesh.id, &owner.id, Default::default())
+    })?;
+    editor.sync_runtime()?;
+    editor.copy_objects(d, &[O::new(K::Mesh, &mesh.id)])?;
+    for bone in [&driver, &owner] {
+        editor.execute(C::SetObjectsLocked {
+            objects: vec![bone.clone()],
+            locked: true,
+        })?;
+    }
+    let history = editor.document().unwrap().history_lengths();
+    assert!(
+        editor
+            .plan_object_paste(d, Target::Original, "Copy")
+            .is_err()
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.execute(C::Undo)?;
+    let copies = paste(&mut editor, Target::Original)?;
+    let model = editor.document().unwrap().skeletal_document();
+    assert_eq!(
+        model.mesh_attachment(&copies[0].id),
+        Some(owner.id.as_str())
+    );
+    assert_eq!(
+        model.mesh(&copies[0].id).unwrap().skinning,
+        model.mesh(&mesh.id).unwrap().skinning
+    );
+    Ok(())
+}
+
+#[test]
 fn parameters_merge_membership_once_and_keep_independent_runtime_ids() -> anyhow::Result<()> {
     let (doc, _temp) = support::sample_document_with_parameter_groups()?;
     let mut e = support::editor_from_document(doc);

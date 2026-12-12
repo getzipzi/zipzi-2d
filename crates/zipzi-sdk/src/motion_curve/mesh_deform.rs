@@ -6,7 +6,9 @@ use zipzi_core::skeleton::{
 use zipzi_core::{Vec2, VertexId};
 
 impl CurveWorkspace {
-    pub(crate) fn write_mesh_deform_key(
+    /// Validate each target here. The caller validates the complete clip once
+    /// after all mesh tracks have been written to this temporary workspace.
+    pub(crate) fn write_mesh_deform_key_unchecked(
         &mut self,
         document: &DocumentBuilder,
         mesh: &str,
@@ -15,126 +17,135 @@ impl CurveWorkspace {
         time: f32,
         changes: &[(VertexId, Option<u32>, Vec2)],
     ) -> Result<(), Status> {
-        self.apply(document, |clip| {
-            time_in_clip(clip, time)?;
-            let geometry = document
-                .mesh(mesh)
-                .ok_or_else(|| error("MISSING_MESH", mesh))?;
-            let vertex_ids = (changes.len() > 1)
-                .then(|| geometry.vertex_ids.iter().copied().collect::<HashSet<_>>());
-            let contains_vertex = |id| {
-                vertex_ids.as_ref().map_or_else(
-                    || geometry.vertex_ids.contains(&id),
-                    |ids| ids.contains(&id),
-                )
-            };
-            for &(vertex_id, influence_id, offset) in changes {
-                if !contains_vertex(vertex_id) {
-                    return Err(error(
-                        "MISSING_DEFORM_VERTEX",
-                        format!("{mesh}: {vertex_id}"),
-                    ));
-                }
-                match (influence_id, &geometry.skinning) {
-                    (Some(id), Some(binding))
-                        if binding.vertex(vertex_id).is_some_and(|vertex| {
+        let clip = &mut self.clip;
+        time_in_clip(clip, time)?;
+        let geometry = document
+            .mesh(mesh)
+            .ok_or_else(|| error("MISSING_MESH", mesh))?;
+        let vertex_ids = (changes.len() > 1)
+            .then(|| geometry.vertex_ids.iter().copied().collect::<HashSet<_>>());
+        let skin_vertices = geometry
+            .skinning
+            .as_ref()
+            .and_then(|skin| (changes.len() > 1).then(|| skin.vertices_by_id()));
+        let contains_vertex = |id| {
+            vertex_ids.as_ref().map_or_else(
+                || geometry.vertex_ids.contains(&id),
+                |ids| ids.contains(&id),
+            )
+        };
+        for &(vertex_id, influence_id, offset) in changes {
+            if !contains_vertex(vertex_id) {
+                return Err(error(
+                    "MISSING_DEFORM_VERTEX",
+                    format!("{mesh}: {vertex_id}"),
+                ));
+            }
+            match (influence_id, &geometry.skinning) {
+                (Some(id), Some(binding))
+                    if skin_vertices
+                        .as_ref()
+                        .map_or_else(
+                            || binding.vertex(vertex_id),
+                            |vertices| vertices.get(&vertex_id).copied(),
+                        )
+                        .is_some_and(|vertex| {
                             vertex.influences.iter().any(|influence| influence.id == id)
                         }) =>
-                    {
-                        ()
-                    }
-                    (None, None) => (),
-                    (Some(id), _) => {
-                        return Err(error(
-                            "MISSING_DEFORM_INFLUENCE",
-                            format!("{mesh}: {vertex_id}/{id}"),
-                        ))
-                    }
-                    (None, Some(_)) => return Err(error("DEFORM_INFLUENCE_REQUIRED", mesh)),
+                {
+                    ()
                 }
-                if !offset.x.is_finite() || !offset.y.is_finite() {
-                    return Err(error("INVALID_MOTION_VALUE", mesh));
+                (None, None) => (),
+                (Some(id), _) => {
+                    return Err(error(
+                        "MISSING_DEFORM_INFLUENCE",
+                        format!("{mesh}: {vertex_id}/{id}"),
+                    ))
                 }
+                (None, Some(_)) => return Err(error("DEFORM_INFLUENCE_REQUIRED", mesh)),
             }
-            let weighted = geometry.skinning.is_some();
-            let track = skeletal::authored_channels(document, &clip.id, &mut clip.skeletal)
-                .deforms
-                .entry(mesh.into())
-                .or_insert_with(|| SkeletalKeyTrack {
-                    id: new_track.into(),
-                    keys: Default::default(),
-                });
-            let insertion = track.keys.binary_search_by(|key| {
-                if key.time == time {
-                    std::cmp::Ordering::Equal
-                } else {
-                    key.time.total_cmp(&time)
-                }
+            if !offset.x.is_finite() || !offset.y.is_finite() {
+                return Err(error("INVALID_MOTION_VALUE", mesh));
+            }
+        }
+        let weighted = geometry.skinning.is_some();
+        let track = skeletal::authored_channels(document, &clip.id, &mut clip.skeletal)
+            .deforms
+            .entry(mesh.into())
+            .or_insert_with(|| SkeletalKeyTrack {
+                id: new_track.into(),
+                keys: Default::default(),
             });
-            let mut offsets = BTreeMap::new();
-            let mut add = |target, point: Vec2, weight| {
-                let value: &mut Vec2 = offsets.entry(target).or_default();
-                value.x += point.x * weight;
-                value.y += point.y * weight;
-            };
-            if weighted {
-                zipzi_animation::skeletal::visit_mesh_influence_offsets(
-                    &track.keys,
-                    time,
-                    |sample, weight| {
-                        add(
-                            (sample.vertex_id, Some(sample.influence_id)),
-                            sample.offset,
-                            weight,
-                        );
-                    },
-                );
+        let insertion = track.keys.binary_search_by(|key| {
+            if key.time == time {
+                std::cmp::Ordering::Equal
             } else {
-                zipzi_animation::skeletal::visit_mesh_deform_offsets(
-                    &track.keys,
-                    time,
-                    |sample, weight| {
-                        add((sample.vertex_id, None), sample.offset, weight);
-                    },
-                );
+                key.time.total_cmp(&time)
             }
-            for &(vertex_id, influence_id, offset) in changes {
-                offsets.insert((vertex_id, influence_id), offset);
-            }
-            let mut key = DeformKey {
-                id: insertion.map_or_else(|_| new_key.into(), |index| track.keys[index].id.clone()),
+        });
+        let mut offsets = BTreeMap::new();
+        let mut add = |target, point: Vec2, weight| {
+            let value: &mut Vec2 = offsets.entry(target).or_default();
+            value.x += point.x * weight;
+            value.y += point.y * weight;
+        };
+        if weighted {
+            zipzi_animation::skeletal::visit_mesh_influence_offsets(
+                &track.keys,
                 time,
-                offset: 0,
-                values: Default::default(),
-                interpolation: None,
-                vertex_offsets: None,
-                influence_offsets: None,
-            };
-            if weighted {
-                key.influence_offsets = Some(
-                    offsets
-                        .into_iter()
-                        .map(|((vertex_id, influence_id), offset)| MeshInfluenceOffset {
-                            vertex_id,
-                            influence_id: influence_id.expect("weighted targets"),
-                            offset,
-                        })
-                        .collect(),
-                );
-            } else {
-                key.vertex_offsets = Some(
-                    offsets
-                        .into_iter()
-                        .map(|((vertex_id, _), offset)| MeshVertexOffset { vertex_id, offset })
-                        .collect(),
-                );
-            }
-            match insertion {
-                Ok(index) => track.keys[index] = key,
-                Err(index) => track.keys.insert(index, key),
-            }
-            Ok(())
-        })
+                |sample, weight| {
+                    add(
+                        (sample.vertex_id, Some(sample.influence_id)),
+                        sample.offset,
+                        weight,
+                    );
+                },
+            );
+        } else {
+            zipzi_animation::skeletal::visit_mesh_deform_offsets(
+                &track.keys,
+                time,
+                |sample, weight| {
+                    add((sample.vertex_id, None), sample.offset, weight);
+                },
+            );
+        }
+        for &(vertex_id, influence_id, offset) in changes {
+            offsets.insert((vertex_id, influence_id), offset);
+        }
+        let mut key = DeformKey {
+            id: insertion.map_or_else(|_| new_key.into(), |index| track.keys[index].id.clone()),
+            time,
+            offset: 0,
+            values: Default::default(),
+            interpolation: None,
+            vertex_offsets: None,
+            influence_offsets: None,
+        };
+        if weighted {
+            key.influence_offsets = Some(
+                offsets
+                    .into_iter()
+                    .map(|((vertex_id, influence_id), offset)| MeshInfluenceOffset {
+                        vertex_id,
+                        influence_id: influence_id.expect("weighted targets"),
+                        offset,
+                    })
+                    .collect(),
+            );
+        } else {
+            key.vertex_offsets = Some(
+                offsets
+                    .into_iter()
+                    .map(|((vertex_id, _), offset)| MeshVertexOffset { vertex_id, offset })
+                    .collect(),
+            );
+        }
+        match insertion {
+            Ok(index) => track.keys[index] = key,
+            Err(index) => track.keys.insert(index, key),
+        }
+        Ok(())
     }
 }
 

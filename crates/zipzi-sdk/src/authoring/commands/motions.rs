@@ -74,16 +74,23 @@ impl Commands<'_> {
             return Ok(());
         }
         let mesh_batch = MeshKeyWrite::from_edit(&intents[0]).and_then(|first| {
-            let changes = intents
-                .iter()
-                .map(|edit| {
-                    let write = MeshKeyWrite::from_edit(edit)?;
-                    (write.mesh == first.mesh && write.time == first.time).then_some(write.change)
-                })
-                .collect::<Option<Vec<_>>>()?;
-            Some((first, changes))
+            // Canvas selection order can interleave meshes. Group independent
+            // tracks at one frame, keeping the first IDs and last write per point.
+            let mut groups = std::collections::BTreeMap::new();
+            for edit in &intents {
+                let write = MeshKeyWrite::from_edit(edit)?;
+                if write.time != first.time {
+                    return None;
+                }
+                let change = write.change;
+                let (_, changes) = groups
+                    .entry(write.mesh)
+                    .or_insert_with(|| (write, Vec::new()));
+                changes.push(change);
+            }
+            Some(groups)
         });
-        if let Some((first, changes)) = mesh_batch {
+        if let Some(groups) = mesh_batch {
             return self.run(|this| {
                 let document = &*this.builder;
                 let original = document
@@ -91,14 +98,17 @@ impl Commands<'_> {
                     .cloned()
                     .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
                 let mut workspace = crate::motion_curve::CurveWorkspace::new(document, original)?;
-                workspace.write_mesh_deform_key(
-                    document,
-                    first.mesh,
-                    first.track,
-                    first.key,
-                    first.time,
-                    &changes,
-                )?;
+                for (first, changes) in groups.into_values() {
+                    workspace.write_mesh_deform_key_unchecked(
+                        document,
+                        first.mesh,
+                        first.track,
+                        first.key,
+                        first.time,
+                        &changes,
+                    )?;
+                }
+                workspace.validate_clip(document)?;
                 this.builder.replace_authored_motion(workspace.into_clip())
             });
         }
@@ -227,18 +237,12 @@ impl Commands<'_> {
                     time,
                     value,
                 } => workspace.write_slot_color_key(
-                    document,
-                    &slot,
-                    channel,
-                    &track_id,
-                    &key_id,
-                    time,
-                    value,
+                    document, &slot, channel, &track_id, &key_id, time, value,
                 )?,
                 ref
                 edit @ (E::WriteMeshDeformKey { .. } | E::WriteMeshInfluenceDeformKey { .. }) => {
                     let write = MeshKeyWrite::from_edit(edit).expect("mesh deform write");
-                    workspace.write_mesh_deform_key(
+                    workspace.write_mesh_deform_key_unchecked(
                         document,
                         write.mesh,
                         write.track,
@@ -246,6 +250,7 @@ impl Commands<'_> {
                         write.time,
                         &[write.change],
                     )?;
+                    workspace.validate_clip(document)?;
                 }
                 E::DeleteKeys(keys) => workspace.delete_keys(document, &keys)?,
                 E::Interpolation { keys, kind } => {

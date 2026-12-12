@@ -4,7 +4,9 @@
 mod range_events;
 pub use range_events::{AnimationRangeEvents, AnimationRangeProgress, RangeEventIndex};
 mod mesh_deform_sample;
-pub use mesh_deform_sample::{sample_mesh_deform, MeshDeformSample, MeshDeformSpace};
+pub use mesh_deform_sample::{
+    sample_mesh_deform, MeshDeformPose, MeshDeformSample, MeshDeformSpace,
+};
 mod eye_blink;
 mod motion;
 mod motion_authoring;

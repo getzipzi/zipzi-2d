@@ -1546,6 +1546,17 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
                 if previous.is_none() {
                     press(window, origin, cx);
                     assert!(h.view.read(cx).editor.timeline_edit().is_none());
+                    // Reverse the drag through its origin without releasing the mouse.
+                    slide(window, origin - point(px(12.), px(0.)), false, cx);
+                    assert!(h.view.read(cx).editor.timeline_edit().is_some());
+                    slide(window, origin, false, cx);
+                    let e = &h.view.read(cx).editor;
+                    assert!(e.timeline_edit().is_none());
+                    assert_eq!(
+                        e.animation().unwrap().preview_mode,
+                        AnimationPreviewMode::Editing
+                    );
+                    assert_eq!(e.document().unwrap().history_lengths(), history);
                 }
                 slide(window, origin + point(px(dx), px(-6.)), false, cx);
                 h.view

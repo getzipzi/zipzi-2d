@@ -1,9 +1,43 @@
 use super::*;
 use crate::{DocumentId, Editor};
 use anyhow::{Result, ensure};
+use zipzi_core::skeleton::{DeformKey, MeshSkinInfluence, MeshSkinVertex};
 use zipzi_core::{Vec2, VertexId};
 
 pub(super) use zipzi_animation::sample_mesh_deform;
+
+impl TimelineKeyRef {
+    pub(crate) fn mesh_deform_key<'a>(
+        &self,
+        model: &'a zipzi_core::state::DocumentState,
+        mesh: &str,
+    ) -> Option<&'a DeformKey> {
+        let track = model
+            .motion(&self.clip_id)?
+            .skeletal
+            .as_ref()?
+            .channels
+            .deforms
+            .get(mesh)?;
+        track.keys.iter().find(|key| key.id == self.key_id)
+    }
+}
+
+impl TimelineViewState {
+    pub(crate) fn mesh_deform_influence<'a>(
+        &self,
+        mesh: &str,
+        vertex: &'a MeshSkinVertex,
+        keyed: Option<u32>,
+    ) -> Option<&'a MeshSkinInfluence> {
+        let find = |id| vertex.influences.iter().find(|i| i.id == id);
+        self.mesh_deform_influences
+            .get(&(mesh.into(), vertex.vertex_id))
+            .and_then(|&id| find(id))
+            .or_else(|| keyed.and_then(find))
+            .or_else(|| vertex.influences.first())
+    }
+}
 
 impl Editor {
     pub fn mesh_deform_target(
@@ -14,18 +48,7 @@ impl Editor {
         let model = self.document()?.skeletal_document();
         let geometry = model.mesh(mesh)?;
         let view = self.timeline_view()?;
-        let sample = key.and_then(|key| {
-            model
-                .motion(&key.clip_id)?
-                .skeletal
-                .as_ref()?
-                .channels
-                .deforms
-                .get(mesh)?
-                .keys
-                .iter()
-                .find(|sample| sample.id == key.key_id)
-        });
+        let sample = key.and_then(|key| key.mesh_deform_key(&model, mesh));
         let weighted = sample.and_then(|key| key.influence_offsets.as_ref());
         let vertex = self
             .animation()?
@@ -50,22 +73,14 @@ impl Editor {
         let Some(binding) = &geometry.skinning else {
             return Some((vertex, None));
         };
-        let weights = &binding.vertex(vertex)?.influences;
-        let influence = view
-            .mesh_deform_influences
-            .get(&(mesh.into(), vertex))
-            .copied()
-            .filter(|id| weights.iter().any(|weight| weight.id == *id))
-            .or_else(|| {
-                weighted.and_then(|points| {
-                    points
-                        .iter()
-                        .find(|point| point.vertex_id == vertex)
-                        .map(|point| point.influence_id)
-                })
-            })
-            .or_else(|| weights.first().map(|weight| weight.id))?;
-        Some((vertex, Some(influence)))
+        let keyed = weighted.and_then(|points| {
+            points
+                .iter()
+                .find(|point| point.vertex_id == vertex)
+                .map(|point| point.influence_id)
+        });
+        let influence = view.mesh_deform_influence(mesh, binding.vertex(vertex)?, keyed)?;
+        Some((vertex, Some(influence.id)))
     }
 
     pub fn select_mesh_deform_vertex(
@@ -93,21 +108,25 @@ impl Editor {
             view.mesh_deform_vertices.insert(mesh.into(), vertex);
         })?;
         if self.editing_context() == Some(crate::EditingContext::Animation)
-            && let [object] = self.workspace_selection()
-            && object.kind == crate::ObjectKind::Mesh
-            && object.id == mesh
+            && let Some(object) = self
+                .workspace_selection()
+                .iter()
+                .find(|object| object.kind == crate::ObjectKind::Mesh && object.id == mesh)
         {
             // Keep timeline field inspection and key selection intact.
             let component = crate::ComponentRef {
                 object: object.clone(),
                 id: vertex,
             };
-            self.active_session_mut()
+            let vertices = &mut self
+                .active_session_mut()
                 .unwrap()
                 .animation
                 .playback
                 .selection
-                .vertices = vec![component];
+                .vertices;
+            vertices.retain(|point| point.object != component.object);
+            vertices.push(component);
         }
         Ok(())
     }
