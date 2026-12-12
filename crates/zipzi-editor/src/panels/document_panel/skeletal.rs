@@ -83,6 +83,7 @@ impl DocumentPanel {
     pub(super) fn skeletal_rows(
         &mut self,
         model: &DocumentState,
+        selection: &[ObjectRef],
         index: &ObjectIndex,
         document: DocumentId,
         inspected: Option<&ObjectRef>,
@@ -177,6 +178,11 @@ impl DocumentPanel {
                             )
                         }))
                     })
+                    .context_menu(clipboard_menu(
+                        self.owner.clone(),
+                        document,
+                        ObjectRef::new(ObjectKind::RigConstraint, id),
+                    ))
                     .into_any_element(),
                 );
             }
@@ -189,7 +195,7 @@ impl DocumentPanel {
                 let Some(skin) = model.skin(id) else { continue };
                 let object = ObjectRef::new(ObjectKind::Skin, id);
                 self.track_object_row(document, &object);
-                let selected = inspected == Some(&object);
+                let selected = inspected == Some(&object) || selection.contains(&object);
                 let expanded = self.content.skeletal().expanded_skins.contains(id);
                 rows.push(self.skin_folder(
                     skin,
@@ -270,6 +276,7 @@ impl DocumentPanel {
         let has_entries = !skin.entries.is_empty();
         let expanded = has_entries && self.content.skeletal().expanded_skins.contains(id);
         let object = ObjectRef::new(ObjectKind::Skin, id);
+        let menu = clipboard_menu(self.owner.clone(), document, object.clone());
         let fold_id = id.clone();
         group_header::row_style(
             div().id(SharedString::from(format!("skin-folder-{id}"))),
@@ -325,7 +332,7 @@ impl DocumentPanel {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(skin.name.clone()),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if has_entries
                         && this
                             .content
@@ -335,12 +342,7 @@ impl DocumentPanel {
                     {
                         cx.notify();
                     }
-                    this.run(
-                        document,
-                        EditorCommand::Navigate(object.clone()),
-                        window,
-                        cx,
-                    )
+                    this.select_panel_row(document, &object, event.modifiers(), window, cx)
                 })),
         )
         .when(is_default, |row| {
@@ -351,6 +353,7 @@ impl DocumentPanel {
                     .child(t!("skeletal.default_skin")),
             )
         })
+        .context_menu(menu)
         .into_any_element()
     }
 }

@@ -622,3 +622,58 @@ fn interpolation_batch_and_hidden_delete_never_delete_channels_or_parameters() -
     );
     Ok(())
 }
+
+#[test]
+fn clipboard_events_and_keys_use_one_anchor_and_commit_together() -> anyhow::Result<()> {
+    let (mut e, _temp) = fixture(false, false)?;
+    let d = e.active_id().unwrap();
+    e.reveal_timeline_keys(d, &[key(11)])?;
+    e.update_timeline_view(d, |view| {
+        view.snap = false;
+        view.events.extend([id(40), id(41)]);
+    })?;
+    assert_eq!(e.copy_timeline_selection(d)?, 3);
+    e.seek_timeline(d, 0.5)?;
+    let history = e.document().unwrap().history_lengths();
+    assert!(e.paste_timeline(d, None).is_err());
+    assert_eq!(e.document().unwrap().history_lengths(), history);
+    assert_eq!(e.timeline_projection().unwrap().events.len(), 2);
+    e.seek_timeline(d, 1.25)?;
+    e.paste_timeline(d, None)?;
+    let projection = e.timeline_projection().unwrap();
+    let view = e.timeline_view().unwrap();
+    assert_eq!(view.events.len(), 2);
+    assert_eq!(view.keys.len(), 1);
+    assert!(view.events.iter().all(|v| v != &id(40) && v != &id(41)));
+    assert_eq!(
+        projection
+            .events
+            .iter()
+            .map(|event| (event.time, event.value.as_str()))
+            .collect::<Vec<_>>(),
+        [(0.5, "B"), (0.5, "A"), (1.25, "B"), (1.25, "A")]
+    );
+    assert!((projection.key(view.keys.first().unwrap()).unwrap().time - 1.35).abs() < 1e-6);
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(e.timeline_projection().unwrap().events.len(), 2);
+    assert_eq!(e.document().unwrap().history_lengths(), (history.0, 1));
+    Ok(())
+}
+
+#[test]
+fn clipboard_event_only_via_timeline_commands() -> anyhow::Result<()> {
+    let (mut e, _temp) = fixture(false, false)?;
+    let d = e.active_id().unwrap();
+    e.update_timeline_view(d, |view| {
+        view.keys.clear();
+        view.events.insert(id(40));
+    })?;
+    e.dispatch(e.command(CommandId::TimelineCopy))?;
+    e.seek_timeline(d, 1.)?;
+    e.dispatch(e.command(CommandId::TimelinePaste))?;
+    assert_eq!(e.timeline_projection().unwrap().events.len(), 3);
+    assert_eq!(e.timeline_projection().unwrap().events[2].time, 1.);
+    assert_eq!(e.timeline_view().unwrap().events.len(), 1);
+    assert!(e.timeline_view().unwrap().keys.is_empty());
+    Ok(())
+}

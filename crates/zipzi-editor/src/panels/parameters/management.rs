@@ -367,6 +367,13 @@ fn management_menu(
         _ => None,
     }) {
         if let Some(document) = document {
+            menu = crate::authoring::object_clipboard::append_menu(
+                menu.separator(),
+                &owner,
+                document,
+                &object,
+                cx,
+            );
             menu = super::sorting::move_menu(
                 menu.separator(),
                 owner.downgrade(),

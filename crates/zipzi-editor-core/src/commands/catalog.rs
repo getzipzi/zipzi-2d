@@ -125,6 +125,12 @@ specs![
         false,
         ["backspace", "delete"]
     ),
+    #[serde(rename = "objects.copy")]
+    (CopyObjects, "object_clipboard.copy", Objects, false, ["secondary-c"]),
+    #[serde(rename = "objects.paste")]
+    (PasteObjects, "object_clipboard.paste", Objects, false, ["secondary-v"]),
+    #[serde(rename = "objects.duplicate")]
+    (DuplicateObjects, "object_clipboard.duplicate", Objects, false, []),
     #[serde(rename = "timeline.copy")]
     (
         TimelineCopy,
@@ -709,6 +715,13 @@ specs![
     (ShowShortcuts, "menu.shortcuts", Window, false, []),
 ];
 impl CommandId {
+    pub fn is_object_clipboard(self) -> bool {
+        matches!(
+            self,
+            Self::CopyObjects | Self::PasteObjects | Self::DuplicateObjects
+        )
+    }
+
     pub fn draw_order_step(self) -> Option<i32> {
         Some(match self {
             Self::IncreaseDrawOrder => 10,

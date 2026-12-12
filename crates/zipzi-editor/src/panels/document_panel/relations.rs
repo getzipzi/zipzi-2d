@@ -137,14 +137,31 @@ impl DocumentPanel {
                 }
             }
         }
-        root.child(crate::ui::object_identity::render(
-            "relations",
-            doc,
-            inspected,
-            cx,
-        ))
-        .child(compact::scroll_frame(rows, &self.scroll))
-        .into_any_element()
+        let title = crate::ui::object_identity::render("relations", doc, inspected, cx);
+        root.child(self.metadata_menu(title, document, inspected, cx))
+            .child(compact::scroll_frame(rows, &self.scroll))
+            .into_any_element()
+    }
+
+    fn metadata_menu(
+        &self,
+        element: AnyElement,
+        document: DocumentId,
+        object: &ObjectRef,
+        cx: &App,
+    ) -> AnyElement {
+        if object.kind.is_reference_metadata()
+            && self.owner.upgrade().is_some_and(|owner| {
+                owner.read(cx).editor.editing_context()
+                    == Some(zipzi_editor_core::EditingContext::Modeling)
+            })
+        {
+            return div()
+                .child(element)
+                .context_menu(clipboard_menu(self.owner.clone(), document, object.clone()))
+                .into_any_element();
+        }
+        element
     }
 
     fn relation_row(
@@ -177,9 +194,9 @@ impl DocumentPanel {
             tooltip.push('\n');
             tooltip.push_str(text);
         }
-        let target = target.clone();
+        let navigate = target.clone();
         self.row_sequence += 1;
-        div()
+        let element = div()
             .id(SharedString::from(format!(
                 "relation-row-{}",
                 self.row_sequence
@@ -235,11 +252,12 @@ impl DocumentPanel {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.run(
                     document,
-                    EditorCommand::Navigate(target.clone()),
+                    EditorCommand::Navigate(navigate.clone()),
                     window,
                     cx,
                 )
             }))
-            .into_any_element()
+            .into_any_element();
+        self.metadata_menu(element, document, target, cx)
     }
 }

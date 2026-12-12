@@ -49,3 +49,27 @@ pub struct SourcedSnapshot {
     pub source: QuerySource,
     pub snapshot: Snapshot,
 }
+
+/// Retain the exact image versions for explicitly copied textures. A copied
+/// mesh alone continues to read the destination's current texture.
+#[derive(Debug, Clone)]
+pub struct ObjectClipboard {
+    pub(super) objects: zipzi_core::state::ObjectClipboard,
+    pub(super) images: Vec<zipzi_project::ImageResource>,
+}
+
+impl Snapshot {
+    pub fn capture_objects(&self, ids: &[String]) -> Result<ObjectClipboard, Status> {
+        let objects = self.document.capture_objects(ids)?;
+        let images = ids
+            .iter()
+            .filter_map(|id| match &self.document.asset(id)?.content {
+                zipzi_core::state::AssetContent::Image { resource, .. } => {
+                    self.resources.image(*resource).cloned()
+                }
+                _ => None,
+            })
+            .collect();
+        Ok(ObjectClipboard { objects, images })
+    }
+}

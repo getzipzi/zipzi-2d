@@ -258,7 +258,7 @@ impl DocumentPanel {
             preview,
             group,
             member,
-            object,
+            object: object.clone(),
             label: name.clone(),
         };
         let drop_owner = self.owner.clone();
@@ -282,71 +282,80 @@ impl DocumentPanel {
                 && drag.group == group
                 && drag.member != member
         };
-        row.when(modeling && !disabled, |el| {
-            el.can_drop(move |payload, _, _| {
-                payload.downcast_ref::<OrderDrag>().is_some_and(accepts)
-            })
-            .drag_over::<OrderDrag>(move |style, drag, _, cx| {
-                if accepts(drag) {
-                    style.border_color(cx.theme().primary)
-                } else {
-                    style
-                }
-            })
-            .on_drop(move |drag: &OrderDrag, window, cx| {
-                let _ = drop_owner.update(cx, |view, cx| {
-                    if view.editor.workspace() != WorkspaceKind::Modeling
-                        || !view.prepare_property_inputs(document, window, cx)
-                    {
-                        return;
+        let row = row
+            .when(modeling && !disabled, |el| {
+                el.can_drop(move |payload, _, _| {
+                    payload.downcast_ref::<OrderDrag>().is_some_and(accepts)
+                })
+                .drag_over::<OrderDrag>(move |style, drag, _, cx| {
+                    if accepts(drag) {
+                        style.border_color(cx.theme().primary)
+                    } else {
+                        style
                     }
-                    let result = (|| {
-                        let doc = order_target(view, drag.document, drag.context, drag.preview)?;
-                        let model = doc.skeletal_document();
-                        let frame = view
-                            .editor
-                            .evaluated_frame()
-                            .ok_or_else(|| anyhow::anyhow!("Drawing pose changed"))?;
-                        let value = EvaluationModel::prepared_evaluation(&model)
-                            .map_err(|s| anyhow::anyhow!("{s}"))?
-                            .priority_for_move(group, &frame, drag.member, member)
-                            .ok_or_else(|| anyhow::anyhow!("{}", t!("editor.draw_order_no_gap")))?;
-                        apply_draw_order(view, document, drag.object.clone(), value)
-                    })();
-                    view.complete_edit(result, cx);
-                });
+                })
+                .on_drop(move |drag: &OrderDrag, window, cx| {
+                    let _ = drop_owner.update(cx, |view, cx| {
+                        if view.editor.workspace() != WorkspaceKind::Modeling
+                            || !view.prepare_property_inputs(document, window, cx)
+                        {
+                            return;
+                        }
+                        let result = (|| {
+                            let doc =
+                                order_target(view, drag.document, drag.context, drag.preview)?;
+                            let model = doc.skeletal_document();
+                            let frame = view
+                                .editor
+                                .evaluated_frame()
+                                .ok_or_else(|| anyhow::anyhow!("Drawing pose changed"))?;
+                            let value = EvaluationModel::prepared_evaluation(&model)
+                                .map_err(|s| anyhow::anyhow!("{s}"))?
+                                .priority_for_move(group, &frame, drag.member, member)
+                                .ok_or_else(|| {
+                                    anyhow::anyhow!("{}", t!("editor.draw_order_no_gap"))
+                                })?;
+                            apply_draw_order(view, document, drag.object.clone(), value)
+                        })();
+                        view.complete_edit(result, cx);
+                    });
+                })
             })
-        })
-        .child(name_cell)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(cx.theme().muted_foreground)
-                .child(detail),
-        )
-        .when(modeling, |row| {
-            row.child(
-                Button::new(SharedString::from(format!("{key}-value")))
-                    .ghost()
-                    .xsmall()
-                    .disabled(!editable)
-                    .accessibility_label(format!("{} · {name}", t!("properties.draw_order")))
-                    .label(value.to_string())
-                    .on_click(move |_, window, cx| {
-                        edit_draw_order(&owner, document, &edit, value, window, cx)
-                    }),
-            )
-        })
-        .when(!modeling, |row| {
-            row.child(
+            .child(name_cell)
+            .child(
                 div()
-                    .px_1()
+                    .min_w_0()
+                    .truncate()
                     .text_color(cx.theme().muted_foreground)
-                    .child(value.to_string()),
+                    .child(detail),
             )
-        })
-        .into_any_element()
+            .when(modeling, |row| {
+                row.child(
+                    Button::new(SharedString::from(format!("{key}-value")))
+                        .ghost()
+                        .xsmall()
+                        .disabled(!editable)
+                        .accessibility_label(format!("{} · {name}", t!("properties.draw_order")))
+                        .label(value.to_string())
+                        .on_click(move |_, window, cx| {
+                            edit_draw_order(&owner, document, &edit, value, window, cx)
+                        }),
+                )
+            })
+            .when(!modeling, |row| {
+                row.child(
+                    div()
+                        .px_1()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(value.to_string()),
+                )
+            });
+        if modeling && child.is_some() {
+            row.context_menu(clipboard_menu(self.owner.clone(), document, object))
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        }
     }
 }
 

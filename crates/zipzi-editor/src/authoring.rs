@@ -12,6 +12,7 @@ pub(crate) mod constraints;
 mod presentation;
 pub(crate) mod texture;
 pub(crate) use availability::{authoring_error, error_code};
+pub(crate) mod object_clipboard;
 pub(crate) mod object_deletion;
 pub(crate) mod scene_creation;
 pub(crate) use presentation::AuthoringPresentation;

@@ -306,3 +306,30 @@ fn object_deletion_uses_focus_before_hover_and_leaves_text_and_timeline_alone() 
     facts.held = true;
     assert_eq!(decide(&facts, &bindings, |_| true), KeyDecision::Consume);
 }
+
+#[test]
+fn clipboard_prefers_keyboard_focus_and_leaves_text_alone() {
+    let [canvas, timeline, _] = targets();
+    for (object, key) in [
+        (CommandId::CopyObjects, CommandId::TimelineCopy),
+        (CommandId::PasteObjects, CommandId::TimelinePaste),
+    ] {
+        for (focused, hovered, id) in [(canvas, timeline, object), (timeline, canvas, key)] {
+            let mut facts = facts();
+            facts.focused = Some(focused);
+            facts.hovered = Some(hovered);
+            for options in [bindings(&[object, key]), bindings(&[key, object])] {
+                assert_eq!(
+                    decide(&facts, &options, |_| true),
+                    KeyDecision::Invoke {
+                        id,
+                        target: Some(focused.local)
+                    }
+                );
+                set_keyboard(&mut facts, KeyboardOwner::Text);
+                assert_eq!(decide(&facts, &options, |_| true), KeyDecision::Ignore);
+                set_keyboard(&mut facts, KeyboardOwner::Editor);
+            }
+        }
+    }
+}

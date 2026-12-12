@@ -123,6 +123,12 @@ impl Model<'_> {
                 plan.delta.groups = Some(info);
             }
             OrganizationCollection::PartMembers { part_id } => {
+                if let Some(id) = roots
+                    .iter()
+                    .find(|id| self.scene_organization_owner(id).is_none())
+                {
+                    return Err(Status::error("WRONG_ORGANIZATION_COLLECTION", id));
+                }
                 if roots.iter().all(|id| self.get_part(id).is_none()) {
                     self.duplicate_scene_objects(
                         plan,
@@ -132,12 +138,6 @@ impl Model<'_> {
                         before,
                     )?;
                     return Ok(());
-                }
-                if roots.iter().any(|id| self.get_part(id).is_none()) {
-                    return Err(Status::error(
-                        "MIXED_OWNERSHIP_SCOPE",
-                        "Copy Part subtrees and independent scene objects separately",
-                    ));
                 }
                 for id in &closure {
                     plan.copied.insert(id.clone(), new_id());
@@ -187,14 +187,14 @@ impl Model<'_> {
         }
         Ok(())
     }
-    pub(crate) fn copy_scene(
+    pub(crate) fn copy_scene_records(
         &self,
         plan: &mut OrganizationChanges,
         closure: &[String],
         roots: &[String],
         parent: Option<&str>,
-        before: &Option<String>,
-    ) -> Result<(), Status> {
+        destination: &Model<'_>,
+    ) -> Result<HierarchyOrder, Status> {
         // Copy callers discover their closures through different relations.
         // Validate every included object here, including attached Offscreens.
         for id in closure {
@@ -216,19 +216,20 @@ impl Model<'_> {
             self.authoring_unlocked(id)?;
             plan.copied.insert(id.clone(), new_id());
         }
-        let mut hierarchy = self.hierarchy_order().clone();
+        let mut hierarchy = destination.hierarchy_order().clone();
         let map = &mut plan.copied;
-        let mut mesh_runtime: HashSet<_> = self
+        let mut mesh_runtime: HashSet<_> = destination
             .mesh_order()
             .iter()
-            .map(|id| self.get_mesh(id).unwrap().runtime_id.clone())
+            .map(|id| destination.get_mesh(id).unwrap().runtime_id.clone())
             .collect();
-        let mut part_runtime: HashSet<_> = self
+        let mut part_runtime: HashSet<_> = destination
             .part_order()
             .iter()
-            .map(|id| self.get_part(id).unwrap().runtime_id.clone())
+            .map(|id| destination.get_part(id).unwrap().runtime_id.clone())
             .chain(
-                self.display_info()
+                destination
+                    .display_info()
                     .parts
                     .iter()
                     .flatten()
@@ -238,15 +239,15 @@ impl Model<'_> {
                     }),
             )
             .collect();
-        let mut transform_runtime: HashSet<_> = self
+        let mut transform_runtime: HashSet<_> = destination
             .transform_order()
             .iter()
-            .map(|id| self.get_transform(id).unwrap().runtime_id.clone())
+            .map(|id| destination.get_transform(id).unwrap().runtime_id.clone())
             .collect();
-        let mut offscreen_runtime: HashSet<_> = self
+        let mut offscreen_runtime: HashSet<_> = destination
             .offscreen_order()
             .iter()
-            .map(|id| self.get_offscreen(id).unwrap().runtime_id.clone())
+            .map(|id| destination.get_offscreen(id).unwrap().runtime_id.clone())
             .collect();
         for id in closure {
             if let Some(p) = self.get_part(id) {
@@ -402,6 +403,18 @@ impl Model<'_> {
                 plan.delta.blends.push(b);
             }
         }
+        Ok(hierarchy)
+    }
+    pub(crate) fn copy_scene(
+        &self,
+        plan: &mut OrganizationChanges,
+        closure: &[String],
+        roots: &[String],
+        parent: Option<&str>,
+        before: &Option<String>,
+    ) -> Result<(), Status> {
+        let mut hierarchy = self.copy_scene_records(plan, closure, roots, parent, self)?;
+        let map = &plan.copied;
         let mut drawing = self.resolved_drawing_groups();
         let originals = drawing.clone();
         for g in &mut drawing {

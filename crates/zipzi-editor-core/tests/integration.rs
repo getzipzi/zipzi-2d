@@ -106,3 +106,6 @@ mod ordinary_binding;
 
 #[path = "cases/runtime.rs"]
 mod runtime;
+
+#[path = "cases/object_clipboard.rs"]
+mod object_clipboard;

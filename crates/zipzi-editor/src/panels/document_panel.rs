@@ -2,6 +2,7 @@
 use crate::authoring::AuthoringContext;
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::base::ElementExt as _;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu};
 use gpui_kit::component::{
     ActiveTheme, WindowExt,
     dock::{BasePanel, Panel, PanelEvent},
@@ -111,6 +112,7 @@ pub struct DocumentPanel {
     _activation: Subscription,
     content: DocumentPanelContent,
     row_sequence: usize,
+    selectable_rows: Vec<ObjectRef>,
     location: Option<(DocumentId, ObjectRef)>,
     scroll: ScrollHandle,
 }
@@ -133,6 +135,7 @@ impl DocumentPanel {
             kind,
             content: DocumentPanelContent::new(kind),
             row_sequence: 0,
+            selectable_rows: vec![],
             location: None,
             scroll: ScrollHandle::new(),
         })
@@ -177,7 +180,9 @@ impl DocumentPanel {
                 }
                 if matches!(
                     &command,
-                    EditorCommand::Navigate(_) | EditorCommand::OpenBinding(_)
+                    EditorCommand::Navigate(_)
+                        | EditorCommand::OpenBinding(_)
+                        | EditorCommand::SelectObjects(_)
                 ) && !owner.prepare_property_inputs(document, window, cx)
                 {
                     return;
@@ -207,8 +212,62 @@ impl DocumentPanel {
             });
         }
     }
+    fn select_panel_row(
+        &self,
+        document: DocumentId,
+        row: &ObjectRef,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let editor = &owner.read(cx).editor;
+        if editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling)
+            || !self.selectable_rows.contains(row)
+        {
+            return self.run(document, EditorCommand::Navigate(row.clone()), window, cx);
+        }
+        if !(modifiers.shift || modifiers.secondary()) {
+            // Navigating a resource normally leaves the canvas selection alone.
+            // A plain click after a resource range must collapse that range.
+            if self.kind == PanelKind::Resources
+                && editor
+                    .workspace_selection()
+                    .iter()
+                    .any(|o| includes(self.kind, o.kind))
+            {
+                return self.run(
+                    document,
+                    EditorCommand::SelectObjects(vec![row.clone()]),
+                    window,
+                    cx,
+                );
+            }
+            return self.run(document, EditorCommand::Navigate(row.clone()), window, cx);
+        }
+        let target = zipzi_editor_core::CommandTarget::Document(document);
+        let mut selected = editor.object_clipboard_selection(target).into_owned();
+        selected.retain(|o| includes(self.kind, o.kind));
+        let objects = crate::authoring::object_clipboard::extend_selection(
+            selected,
+            row,
+            modifiers,
+            &self.selectable_rows,
+            None,
+        );
+        self.run(document, EditorCommand::SelectObjects(objects), window, cx);
+    }
+
     fn track_object_row(&mut self, document: DocumentId, object: &ObjectRef) {
         self.row_sequence += 1;
+        if matches!(
+            self.kind,
+            PanelKind::Resources | PanelKind::Glue | PanelKind::Skins | PanelKind::BlendShapes
+        ) {
+            self.selectable_rows.push(object.clone());
+        }
         if self
             .location
             .as_ref()
@@ -229,6 +288,8 @@ impl DocumentPanel {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let row = r.clone();
+        let owner = self.owner.clone();
         let r = r.clone();
         self.track_object_row(document, &r);
         let sequence = self.row_sequence;
@@ -247,7 +308,7 @@ impl DocumentPanel {
             r.kind,
             r.id
         );
-        div()
+        let element = div()
             .id(SharedString::from(id))
             .test_support()
             .rounded_none()
@@ -286,12 +347,44 @@ impl DocumentPanel {
             .when_some(diagnostic, |s, d| {
                 s.child(div().text_color(theme.yellow).child(d))
             })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.run(document, EditorCommand::Navigate(r.clone()), window, cx)
-            }))
-            .into_any_element()
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.select_panel_row(document, &r, event.modifiers(), window, cx)
+            }));
+        if matches!(
+            self.kind,
+            PanelKind::Glue | PanelKind::Resources | PanelKind::BlendShapes
+        ) {
+            element
+                .context_menu(clipboard_menu(owner, document, row))
+                .into_any_element()
+        } else {
+            element.into_any_element()
+        }
     }
 }
+
+fn clipboard_menu(
+    owner: WeakEntity<EditorView>,
+    document: DocumentId,
+    row: ObjectRef,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu {
+    move |menu, window, cx| {
+        let Some(entity) = owner.upgrade() else {
+            return menu;
+        };
+        if window.has_active_dialog(cx) || entity.read(cx).editor.active_id() != Some(document) {
+            return menu;
+        }
+        crate::authoring::object_clipboard::append_menu(
+            compact::menu(menu),
+            &entity,
+            document,
+            &row,
+            cx,
+        )
+    }
+}
+
 impl EventEmitter<PanelEvent> for DocumentPanel {}
 impl Focusable for DocumentPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -335,6 +428,7 @@ impl Render for DocumentPanel {
             _ => "ui.document_panel_render",
         });
         self.row_sequence = 0;
+        self.selectable_rows.clear();
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
@@ -371,6 +465,7 @@ impl Render for DocumentPanel {
             }
         }
         let context = doc.context().clone();
+        let modeling = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling;
         let disabled = state.modal || state.editor.is_busy();
         let mut body = div()
             .id(SharedString::from(format!("{}-body", self.kind.name())))
@@ -387,6 +482,7 @@ impl Render for DocumentPanel {
             body = body.children(
                 self.skeletal_rows(
                     &doc.skeletal_document(),
+                    if modeling { &context.selections } else { &[] },
                     &index,
                     document,
                     state
@@ -409,7 +505,6 @@ impl Render for DocumentPanel {
             ));
         } else if self.kind == PanelKind::DrawOrder {
             body = body.child(div().p_2().child(t!("editor.draw_order_direction")));
-            let modeling = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling;
             let pose = if modeling {
                 state
                     .editor
@@ -524,7 +619,8 @@ impl Render for DocumentPanel {
                     &r,
                     detail,
                     document,
-                    context.inspected.as_ref() == Some(&r),
+                    context.inspected.as_ref() == Some(&r)
+                        || (modeling && context.selections.contains(&r)),
                     cx,
                 );
                 body = body.child(div().flex_shrink_0().pl(px(depth as f32 * 12.)).child(row));

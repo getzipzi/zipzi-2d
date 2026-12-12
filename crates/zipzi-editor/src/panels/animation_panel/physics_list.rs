@@ -36,6 +36,8 @@ impl AnimationPanel {
         &mut self,
         document: DocumentId,
         object: ObjectRef,
+        modifiers: Modifiers,
+        choices: &[ObjectRef],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -51,7 +53,14 @@ impl AnimationPanel {
                 return;
             }
             window.focus(&focus, cx);
-            let result = owner.editor.inspect_authoring_object(document, object);
+            let result = resources::select_rows(
+                &mut owner.editor,
+                document,
+                &object,
+                modifiers,
+                choices,
+                None,
+            );
             owner.complete_edit(result, cx);
         });
     }
@@ -169,7 +178,7 @@ impl AnimationPanel {
         };
         let index = selected(&state.editor, &asset);
         root = sorting::scroll_div(root, &self.sorting, self.content.physics_scroll());
-        let choices: Vec<_> = asset
+        let choices: std::sync::Arc<[_]> = asset
             .data
             .settings
             .iter()
@@ -244,9 +253,12 @@ impl AnimationPanel {
                         owner.complete_edit(result, cx);
                     });
                 });
+            let rows = choices.clone();
+            let highlighted =
+                index == Some(i) || state.editor.workspace_selection().contains(&object);
             let row = crate::panels::group_header::item_style(
                 div().id(("physics-group-row", i)),
-                index == Some(i),
+                highlighted,
                 false,
                 disabled,
                 cx,
@@ -254,7 +266,7 @@ impl AnimationPanel {
             .test_support()
             .pr_2()
             .aria_label(group_name(&asset, &rig.id).to_owned())
-            .aria_selected(index == Some(i))
+            .aria_selected(highlighted)
             .child(
                 div()
                     .flex_1()
@@ -281,9 +293,16 @@ impl AnimationPanel {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     if !disabled {
-                        this.choose_physics(document, object.clone(), window, cx);
+                        this.choose_physics(
+                            document,
+                            object.clone(),
+                            event.modifiers,
+                            &rows,
+                            window,
+                            cx,
+                        );
                     }
                 }),
             );
@@ -313,7 +332,14 @@ impl AnimationPanel {
                         "enter" => index.unwrap_or(0),
                         _ => return,
                     };
-                    this.choose_physics(document, choices[next].clone(), window, cx);
+                    this.choose_physics(
+                        document,
+                        choices[next].clone(),
+                        event.keystroke.modifiers,
+                        &choices,
+                        window,
+                        cx,
+                    );
                     cx.stop_propagation();
                 },
             )),

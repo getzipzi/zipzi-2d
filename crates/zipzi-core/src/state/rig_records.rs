@@ -510,7 +510,7 @@ impl DocumentBuilder {
         })
     }
 
-    fn put_slot(&mut self, slot: Slot) {
+    pub(super) fn put_slot(&mut self, slot: Slot) {
         self.touched
             .entry(RecordDomain::Slot)
             .or_default()
@@ -630,7 +630,7 @@ impl DocumentBuilder {
         Ok(())
     }
 
-    fn put_skin(&mut self, record: SkinRecord) {
+    pub(super) fn put_skin(&mut self, record: SkinRecord) {
         let id = record.skin.id.clone();
         if self.content.skins.get(&id) != Some(&record) {
             self.touched

@@ -17,7 +17,7 @@ pub use commands::{
 pub use draft::{Draft, PreparedChange, PreparedPreview};
 pub use history::{HistoryLimits, HistoryState};
 pub use session::{AuthoringSession, Publication, PublicationKind};
-pub use snapshot::{Snapshot, SourcedSnapshot};
+pub use snapshot::{ObjectClipboard, Snapshot, SourcedSnapshot};
 pub use zipzi_contract::authoring::{
     MeshBindingAxisSpec, MeshBindingCreateSpec, MeshKeyformSpec, ParameterCreateSpec,
     ParameterPatch,

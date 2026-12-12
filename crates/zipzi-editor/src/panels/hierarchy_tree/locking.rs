@@ -361,6 +361,13 @@ pub(super) fn menu<E: ContextMenuExt + IntoElement + 'static>(
         if state.editor.editing_context() != Some(EditingContext::Modeling) {
             return menu;
         }
+        menu = crate::authoring::object_clipboard::append_menu(
+            menu.separator(),
+            &entity,
+            document,
+            &object,
+            cx,
+        );
         let creation_selection = if object.kind == zipzi_editor_core::ObjectKind::Slot {
             vec![object.clone()]
         } else {

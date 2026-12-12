@@ -176,6 +176,9 @@ pub(crate) fn menu(
         }) else {
             return menu;
         };
+        let clipboard = source.kind.is_library_object()
+            && entity.read(cx).editor.editing_context()
+                == Some(zipzi_editor_core::EditingContext::Animation);
         let mut actions = vec![];
         for kind in match source.kind {
             K::Pose => vec![K::PoseGroup],
@@ -198,6 +201,9 @@ pub(crate) fn menu(
         ]);
         let mut items = Vec::new();
         for (label, action) in actions {
+            if clipboard && matches!(action, A::Copy(_)) {
+                continue;
+            }
             let Some(availability) = availability(&entity.read(cx).editor, &action) else {
                 continue;
             };
@@ -265,6 +271,20 @@ pub(crate) fn menu(
         }
         items.sort_by_key(|(section, _)| *section);
         let mut previous = None;
+        let mut items = items.into_iter().peekable();
+        if clipboard {
+            while let Some((_, item)) = items.next_if(|(section, _)| *section == 1) {
+                menu = menu.item(item);
+            }
+            menu = super::object_clipboard::append_menu(
+                menu.separator(),
+                &entity,
+                context.editing.document,
+                &source,
+                cx,
+            );
+            previous = Some(2);
+        }
         for (section, item) in items {
             if previous.is_some_and(|previous| previous != section) {
                 menu = menu.separator();

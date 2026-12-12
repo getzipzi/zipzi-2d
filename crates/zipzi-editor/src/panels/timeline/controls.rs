@@ -734,6 +734,48 @@ impl Timeline {
                 );
             }
         }
+        let track = row.track_id.as_ref().or_else(|| {
+            let channel = projection.channel(row.channel.as_ref()?)?;
+            let [id] = channel.tracks.as_slice() else {
+                return None;
+            };
+            Some(id)
+        });
+        if let Some(track) = track
+            && let Some(target) = self.target(cx)
+        {
+            let owner = self.owner.clone();
+            let object = zipzi_editor_core::ObjectRef::new(
+                zipzi_editor_core::ObjectKind::MotionTrack,
+                track,
+            );
+            return element
+                .context_menu(move |menu, window, cx| {
+                    let Some(entity) = owner.upgrade() else {
+                        return menu;
+                    };
+                    if window.has_active_dialog(cx) {
+                        return menu;
+                    }
+                    let editor = &entity.read(cx).editor;
+                    if editor.active_id() != Some(target.document)
+                        || !editor
+                            .animation()
+                            .and_then(|a| a.motion.as_ref())
+                            .is_some_and(|m| m.clip_id == target.clip)
+                    {
+                        return menu;
+                    }
+                    crate::authoring::object_clipboard::append_menu(
+                        compact::menu(menu),
+                        &entity,
+                        target.document,
+                        &object,
+                        cx,
+                    )
+                })
+                .into_any_element();
+        }
         element.into_any_element()
     }
 }

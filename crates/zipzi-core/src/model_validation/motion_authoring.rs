@@ -5,6 +5,44 @@ mod transfer_keys;
 use super::*;
 use crate::document::MotionCurve;
 
+/// Regenerate the complete clip identity graph for both live and frozen sources.
+pub(crate) fn renew_motion_ids(
+    clip: &mut MotionClip,
+    id: String,
+    name: String,
+    used: impl Fn(&str) -> bool,
+) {
+    let old_order = clip.track_order.clone();
+    let mut remap = BTreeMap::new();
+    clip.id = id;
+    clip.name = name;
+    if let Some(skeletal) = clip.skeletal.as_mut() {
+        Arc::make_mut(&mut skeletal.channels)
+            .assign_timeline_ids(true, || uuid::Uuid::new_v4().to_string());
+        skeletal.binding_name = if used(&clip.name) {
+            (2..)
+                .map(|n| format!("{} ({n})", clip.name))
+                .find(|name| !used(name))
+                .unwrap()
+        } else {
+            clip.name.clone()
+        };
+    }
+    for t in &mut clip.tracks {
+        let new = uuid::Uuid::new_v4().to_string();
+        remap.insert(t.id.clone(), new.clone());
+        t.id = new;
+        t.initial.id = uuid::Uuid::new_v4().to_string();
+        for s in Arc::make_mut(&mut t.segments) {
+            s.end_mut().id = uuid::Uuid::new_v4().to_string();
+        }
+    }
+    clip.track_order = old_order.iter().map(|id| remap[id].clone()).collect();
+    for e in &mut clip.events {
+        e.id = uuid::Uuid::new_v4().to_string();
+    }
+}
+
 pub(crate) struct MotionChanges {
     pub groups: Vec<MotionGroup>,
     pub roots: Vec<MotionRegistration>,
@@ -289,43 +327,15 @@ impl Model<'_> {
                     .ok_or_else(|| Status::error("MISSING_MOTION", &source))?;
                 sources.extend(clip_ids(&clip));
                 sources.push(source);
-                let old_order = clip.track_order.clone();
-                let mut remap = BTreeMap::new();
-                clip.id = id;
-                clip.name = name;
-                if let Some(skeletal) = clip.skeletal.as_mut() {
-                    Arc::make_mut(&mut skeletal.channels)
-                        .assign_timeline_ids(true, || uuid::Uuid::new_v4().to_string());
-                    let used = |name: &str| {
-                        self.content.motions.values().any(|other| {
-                            other
-                                .skeletal
-                                .as_ref()
-                                .is_some_and(|motion| motion.binding_name == name)
-                        })
-                    };
-                    skeletal.binding_name = if used(&clip.name) {
-                        (2..)
-                            .map(|n| format!("{} ({n})", clip.name))
-                            .find(|name| !used(name))
-                            .unwrap()
-                    } else {
-                        clip.name.clone()
-                    };
-                }
-                for t in &mut clip.tracks {
-                    let new = uuid::Uuid::new_v4().to_string();
-                    remap.insert(t.id.clone(), new.clone());
-                    t.id = new;
-                    t.initial.id = uuid::Uuid::new_v4().to_string();
-                    for s in Arc::make_mut(&mut t.segments) {
-                        s.end_mut().id = uuid::Uuid::new_v4().to_string();
-                    }
-                }
-                clip.track_order = old_order.iter().map(|id| remap[id].clone()).collect();
-                for e in &mut clip.events {
-                    e.id = uuid::Uuid::new_v4().to_string();
-                }
+                let used = |name: &str| {
+                    self.content.motions.values().any(|other| {
+                        other
+                            .skeletal
+                            .as_ref()
+                            .is_some_and(|motion| motion.binding_name == name)
+                    })
+                };
+                renew_motion_ids(&mut clip, id, name, used);
                 c.create_motion(clip)?;
                 let auto = c.content.motion_roots.pop().unwrap();
                 c.insert_registrations(

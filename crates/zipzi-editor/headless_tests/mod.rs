@@ -2,6 +2,7 @@
 
 mod animation;
 mod animation_authoring;
+mod animation_clipboard;
 mod animation_panels;
 mod application_menu;
 mod authoring;

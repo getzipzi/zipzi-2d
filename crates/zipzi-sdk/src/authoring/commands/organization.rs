@@ -1,5 +1,24 @@
 use super::*;
 impl Commands<'_> {
+    pub fn paste_objects(
+        &mut self,
+        clipboard: &ObjectClipboard,
+        destination: &zipzi_core::state::PasteDestination,
+        previous: &std::collections::BTreeMap<String, String>,
+        suffix: &str,
+    ) -> Result<zipzi_core::state::PasteOutcome, Status> {
+        self.run(|this| {
+            let result =
+                this.builder
+                    .paste_objects(&clipboard.objects, destination, previous, suffix)?;
+            if !clipboard.images.is_empty() {
+                this.resources
+                    .extend_images(clipboard.images.iter().cloned());
+            }
+            Ok(result)
+        })
+    }
+
     pub fn edit_organization(
         &mut self,
         edit: zipzi_core::document::OrganizationEdit,

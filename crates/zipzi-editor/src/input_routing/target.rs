@@ -26,6 +26,83 @@ impl InputTarget {
 }
 
 pub(crate) fn command_at(editor: &Editor, id: CommandId, target: Option<LocalTarget>) -> Command {
+    if id.is_object_clipboard()
+        && let Some(LocalTarget::Panel(panel)) = target
+    {
+        use zipzi_editor_core::PanelKind::*;
+        if matches!(
+            panel,
+            AnimationMotions | AnimationExpressions | AnimationPose | AnimationPhysics
+        ) {
+            return Command {
+                id,
+                source: CommandSource::Shortcut,
+                target: editor
+                    .active_id()
+                    .map(|document| CommandTarget::AnimationLibrary { document, panel })
+                    .unwrap_or(CommandTarget::Unavailable),
+            };
+        }
+        if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+            && panel != Properties
+        {
+            return Command {
+                id,
+                source: CommandSource::Shortcut,
+                target: CommandTarget::Unavailable,
+            };
+        }
+        if id != CommandId::PasteObjects {
+            use zipzi_editor_core::ObjectKind as K;
+            let inspected = editor
+                .document()
+                .and_then(|doc| doc.context().inspected.as_ref())
+                .map(|o| o.kind);
+            let local = match panel {
+                Relations => inspected.is_some_and(K::is_reference_metadata),
+                Resources => matches!(inspected, Some(K::Texture | K::Attachment)),
+                Glue => inspected == Some(K::Glue),
+                Skins => inspected == Some(K::Skin),
+                DrawOrder => matches!(
+                    inspected,
+                    Some(K::Part | K::Mesh | K::Slot | K::DrawOrderGroup)
+                ),
+                _ => true,
+            };
+            if !local {
+                return Command {
+                    id,
+                    source: CommandSource::Shortcut,
+                    target: CommandTarget::Unavailable,
+                };
+            }
+        }
+        let projection = match panel {
+            Parameters => Some(zipzi_editor_core::PaletteProjection::Parameters),
+            PartsTree | Deformers | BoneTree | DrawOrder | Skins | Glue | Resources | Relations
+            | Properties => None,
+            _ => {
+                return Command {
+                    id,
+                    source: CommandSource::Shortcut,
+                    target: CommandTarget::Unavailable,
+                };
+            }
+        };
+        if let Some(projection) = projection {
+            return Command {
+                id,
+                source: CommandSource::Shortcut,
+                target: editor
+                    .active_id()
+                    .map(|document| CommandTarget::Hierarchy {
+                        document,
+                        projection,
+                    })
+                    .unwrap_or(CommandTarget::Unavailable),
+            };
+        }
+    }
     match (id.spec().scope, target) {
         (CommandScope::Objects, Some(LocalTarget::Viewport(binding))) => {
             editor.command_for_viewport(id, binding, CommandSource::Shortcut)
@@ -108,6 +185,7 @@ pub(super) fn object_panel(panel: zipzi_editor_core::PanelKind) -> bool {
             | Glue
             | Pose
             | Resources
+            | Relations
             | AnimationMotions
             | AnimationExpressions
             | AnimationPhysics

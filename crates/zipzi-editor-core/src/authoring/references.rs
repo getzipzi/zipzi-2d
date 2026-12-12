@@ -8,16 +8,6 @@ use zipzi_contract::document::ReferenceFields;
 use zipzi_contract::document::ReferenceSelectionField;
 
 pub type ReferenceAuthoringCapabilities = super::SessionCapabilities<ReferenceCapabilities>;
-fn is_reference_kind(kind: ObjectKind) -> bool {
-    matches!(
-        kind,
-        ObjectKind::ModelParameterGroup
-            | ObjectKind::ModelParameterMember
-            | ObjectKind::ModelHitArea
-            | ObjectKind::CdiCombinedSet
-            | ObjectKind::CdiCombinedMember
-    )
-}
 impl Document {
     pub fn reference_collection(&self, c: &ReferenceCollection) -> Result<Vec<ObjectRef>> {
         let model = self.model();
@@ -28,7 +18,7 @@ impl Document {
                 model
                     .reference_object_kind(&id)
                     .map(ObjectKind::from_sdk)
-                    .filter(|&kind| is_reference_kind(kind))
+                    .filter(|&kind| kind.is_reference_metadata())
                     .map(|kind| ObjectRef::new(kind, id))
             })
             .collect())
@@ -39,7 +29,7 @@ impl Document {
         object: &ObjectRef,
     ) -> Result<ReferenceAuthoringCapabilities> {
         anyhow::ensure!(
-            is_reference_kind(object.kind),
+            object.kind.is_reference_metadata(),
             "Expected a reference object"
         );
         let k = object.kind.sdk_kind().unwrap();

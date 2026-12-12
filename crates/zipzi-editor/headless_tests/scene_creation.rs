@@ -5,7 +5,7 @@ use gpui_kit::{
 };
 use zipzi_editor_core::{CommandId, Document, EditorCommand, ObjectKind, ObjectRef};
 
-fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
+pub(super) fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(h.window, |_, window, cx| {
         window.render_frame(cx);
@@ -987,5 +987,440 @@ fn object_deletion_reviews_mask_cleanup_and_undo_restores_the_reference(cx: &mut
             V::Masks(vec![objects[0].id.clone()])
         );
         view.redraw(cx);
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_shortcuts_preserve_text_focus_and_select_the_pasted_row(
+    cx: &mut TestAppContext,
+) {
+    let (h, mesh) = deletion_fixture(cx);
+    cx.update_window(h.window, |_, window, cx| {
+        crate::keybindings::reset(cx).unwrap();
+        window.click("parts-tree-search", cx);
+        window.hover("canvas-body", cx);
+        window.press("secondary-c", cx);
+        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 0);
+        window.click(format!("parts-item-Mesh:{}", mesh.id), cx);
+        window.hover("canvas-body", cx);
+        window.press("secondary-c", cx);
+        assert_eq!(h.view.read(cx).editor.object_clipboard_count(), 1);
+        window.press("secondary-v", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
+        let copy = editor.workspace_selection()[0].clone();
+        assert_ne!(copy, mesh);
+        assert_eq!(copy.kind, ObjectKind::Mesh);
+        assert!(
+            window
+                .find(format!("parts-item-Mesh:{}", copy.id))
+                .visible()
+        );
+        window.press("secondary-z", cx);
+        assert_eq!(h.view.read(cx).editor.workspace_selection(), [mesh]);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn object_clipboard_row_menu_keeps_the_explicit_multi_selection(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    let mut objects = vec![];
+    for name in ["A", "B", "C"] {
+        let plan = doc
+            .plan_scene_object_creation(zipzi_editor_core::SceneObjectType::Mesh, name.into(), &[])
+            .unwrap();
+        objects.push(
+            doc.execute_scene_object_creation(&plan)
+                .unwrap()
+                .suggested_selection[0]
+                .clone(),
+        );
+    }
+    doc.select_objects(objects[0..2].to_vec()).unwrap();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    for (row, label, count) in [(0, "Copy Selection (2)", 2), (2, "Copy Selection (1)", 1)] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.click_with_options(
+                format!("parts-item-Mesh:{}", objects[row].id),
+                ClickOptions::new().with_button(MouseButton::Right),
+                cx,
+            );
+        })
+        .unwrap();
+        choose(&h, label, cx);
+        h.view.read_with(cx, |view, _| {
+            assert_eq!(view.editor.object_clipboard_count(), count);
+            assert_eq!(view.editor.document().unwrap().history_lengths(), (3, 0));
+            assert_eq!(view.editor.workspace_selection(), &objects[..2]);
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn object_clipboard_skin_menu_preserves_default_and_reuses_candidates(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (doc, _) = Document::import_spine(&path).unwrap();
+    let original = doc.skeletal_document();
+    let skin = &original.skin_order()[0];
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::Skins, None, window, cx);
+        });
+        window.render_frame(cx);
+        window.right_click(format!("Skins-{skin}"), cx);
+    })
+    .unwrap();
+    choose(&h, "Duplicate", cx);
+    h.view.read_with(cx, |view, _| {
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+        let state = view.editor.document().unwrap().skeletal_document();
+        assert_eq!(state.skin_order().len(), original.skin_order().len() + 1);
+        let copy = &state.skin_order()[1];
+        assert_eq!(
+            state.skin(copy).unwrap().entries,
+            original.skin(skin).unwrap().entries
+        );
+        assert_eq!(state.skin_settings(), original.skin_settings());
+        assert_eq!(
+            view.editor.workspace_selection(),
+            &[ObjectRef::new(ObjectKind::Skin, copy)]
+        );
+        assert_eq!(view.editor.object_clipboard_count(), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_relations_menu_appends_metadata_to_the_chosen_group(cx: &mut TestAppContext) {
+    use zipzi_sdk::{ReferenceCollection, ReferenceEdit};
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    let id = || uuid::Uuid::new_v4().to_string();
+    let source = id();
+    let target = id();
+    let member = id();
+    for edit in [
+        ReferenceEdit::CreateModelParameterGroup {
+            id: source.clone(),
+            name: "EyeBlink".into(),
+            before: None,
+        },
+        ReferenceEdit::CreateModelParameterGroup {
+            id: target.clone(),
+            name: "LipSync".into(),
+            before: None,
+        },
+        ReferenceEdit::CreateMember {
+            id: member.clone(),
+            collection: ReferenceCollection::ModelParameterMembers {
+                group_id: source.clone(),
+            },
+            before: None,
+        },
+    ] {
+        let plan = doc.plan_reference_authoring(edit).unwrap();
+        doc.execute_reference_authoring(&plan).unwrap();
+    }
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    let right_click = |row: ObjectRef, cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, window, cx| {
+            h.view.update(cx, |view, cx| {
+                view.editor
+                    .execute(EditorCommand::SelectObjects(vec![row]))
+                    .unwrap();
+                view.dock.as_ref().unwrap().show(
+                    zipzi_editor_core::PanelKind::Relations,
+                    None,
+                    window,
+                    cx,
+                );
+                view.redraw(cx);
+            });
+            window.render_frame(cx);
+            window.right_click("relations-identity", cx);
+        })
+        .unwrap();
+    };
+    right_click(
+        ObjectRef::new(ObjectKind::ModelParameterMember, &member),
+        cx,
+    );
+    choose(&h, "Copy Selection (1)", cx);
+    right_click(ObjectRef::new(ObjectKind::ModelParameterGroup, &target), cx);
+    choose(&h, "Paste into “LipSync”", cx);
+    h.view.read_with(cx, |view, _| {
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+        let state = view.editor.document().unwrap().skeletal_document();
+        let group = state.model_parameter_group(&target).unwrap();
+        assert_eq!(group.parameters.len(), 1);
+        assert_ne!(group.parameters[0].id, member);
+        assert_eq!(
+            view.editor.workspace_selection()[0].id,
+            group.parameters[0].id
+        );
+        assert_eq!(
+            state.model_parameter_group(&source).unwrap().parameters[0].id,
+            member
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_part_menu_copies_only_the_offscreen(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (doc, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let face = document_fixture::object(ObjectKind::Part, 101);
+    let body = document_fixture::object(ObjectKind::Part, 102);
+    let h = setup_with_document(cx, doc, assets);
+    for (part, label) in [
+        (&face, "Copy Offscreen Only"),
+        (&body, "Paste Offscreen into “Body”"),
+    ] {
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            w.right_click(format!("parts-item-Part:{}", part.id), cx);
+        })
+        .unwrap();
+        choose(&h, label, cx);
+    }
+    h.view.read_with(cx, |view, _| {
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+        let doc = view.editor.document().unwrap();
+        let state = doc.skeletal_document();
+        assert_eq!(doc.history_lengths(), (1, 0));
+        assert_eq!(state.part_order().len(), 3);
+        let copy = state.offscreen_for_part(&body.id).unwrap();
+        assert_ne!(state.offscreen_for_part(&face.id).unwrap().id, copy.id);
+        assert_eq!(
+            view.editor.workspace_selection(),
+            [ObjectRef::new(ObjectKind::Offscreen, &copy.id)]
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_bone_tree_pastes_under_the_named_bone(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{PanelKind, SceneObjectType as T};
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    let mut create = |kind, name: &str, parent: &[ObjectRef]| {
+        let plan = doc
+            .plan_scene_object_creation(kind, name.into(), parent)
+            .unwrap();
+        doc.execute_scene_object_creation(&plan)
+            .unwrap()
+            .suggested_selection[0]
+            .clone()
+    };
+    let part = create(T::Part, "Actor", &[]);
+    let source = create(T::Bone, "Source", std::slice::from_ref(&part));
+    let parent = create(T::Bone, "Target", &[part]);
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, window, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::BoneTree, None, window, cx)
+        });
+        window.render_frame(cx);
+        window.click(format!("bone-label-{}", source.id), cx);
+        window.press("secondary-c", cx);
+        window.render_frame(cx);
+        window.right_click(format!("bone-item-Skeletal(Bone):{}", parent.id), cx);
+    })
+    .unwrap();
+    choose(&h, "Paste as Child of “Target” (Keep Setup Pose)", cx);
+    h.view.read_with(cx, |view, _| {
+        assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+        let state = view.editor.document().unwrap().skeletal_document();
+        let copy = &view.editor.workspace_selection()[0];
+        assert_eq!(state.bone_order().len(), 3);
+        assert_eq!(
+            state.bone(&copy.id).unwrap().parent_id.as_ref(),
+            Some(&parent.id)
+        );
+        assert_eq!(state.bone(&source.id).unwrap().parent_id, None);
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_distribution_waits_for_confirmation_and_undoes_once(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    let mut create = |kind, name: &str| {
+        let plan = doc
+            .plan_scene_object_creation(kind, name.into(), &[])
+            .unwrap();
+        doc.execute_scene_object_creation(&plan)
+            .unwrap()
+            .suggested_selection[0]
+            .clone()
+    };
+    use zipzi_editor_core::SceneObjectType as T;
+    let mesh = create(T::Mesh, "Mesh");
+    let targets = vec![create(T::Part, "A"), create(T::Part, "B")];
+    doc.select_objects(targets.clone()).unwrap();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    h.view.update(cx, |v, _| {
+        v.editor
+            .copy_objects(v.editor.active_id().unwrap(), &[mesh])
+            .unwrap();
+    });
+    for answer in ["Cancel", "Continue Paste"] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(format!("parts-item-Part:{}", targets[1].id), cx);
+        })
+        .unwrap();
+        choose(&h, "Paste Separately into Each Target…", cx);
+        h.view.read_with(cx, |v, _| {
+            assert_eq!(v.editor.workspace_selection(), targets);
+            assert_eq!(
+                v.editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .mesh_order()
+                    .len(),
+                1
+            );
+        });
+        cx.simulate_prompt_answer(answer);
+        cx.run_until_parked();
+    }
+    h.view.update(cx, |v, _| {
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
+        assert_eq!(v.editor.workspace_selection().len(), 2);
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh_order()
+                .len(),
+            3
+        );
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(v.editor.workspace_selection(), targets);
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh_order()
+                .len(),
+            1
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_drawing_menu_copies_members_in_drawing_order(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (doc, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
+    let face = document_fixture::object(ObjectKind::Part, 101);
+    let body = document_fixture::object(ObjectKind::Part, 102);
+    // Organization moves left both meshes in the root drawing group.
+    // Only Eyes belongs to Face's drawing list. Its own mesh follows Eyes.
+    let original = doc.skeletal_document();
+    let source = original
+        .resolved_drawing_groups()
+        .into_iter()
+        .find(|g| g.owner == face.id)
+        .unwrap();
+    assert_eq!(
+        source.items,
+        [document_fixture::object(ObjectKind::Part, 103).id]
+    );
+    let h = setup_with_document(cx, doc, assets);
+    for (row, label) in [
+        (&face, "Copy Drawing Group Contents"),
+        (&body, "Paste Drawing Group Contents into “Body”"),
+    ] {
+        cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            window.right_click(format!("parts-item-Part:{}", row.id), cx);
+        })
+        .unwrap();
+        choose(&h, label, cx);
+    }
+    h.view.read_with(cx, |v, _| {
+        assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
+        let doc = v.editor.document().unwrap();
+        let state = doc.skeletal_document();
+        assert_eq!(state.part_order().len(), 4);
+        assert_eq!(state.mesh_order().len(), 3);
+        let groups = state.resolved_drawing_groups();
+        assert_eq!(
+            groups.iter().find(|g| g.owner == face.id).unwrap().items,
+            source.items
+        );
+        let members = &groups.iter().find(|g| g.owner == body.id).unwrap().items;
+        let selected = v.editor.workspace_selection();
+        assert_eq!(members, &[selected[0].id.clone()]);
+        assert_eq!(state.part(&members[0]).unwrap().parent_id, body.id);
+        assert_eq!(
+            state
+                .mesh_order()
+                .iter()
+                .filter(|id| state.mesh(id).unwrap().part_id == members[0])
+                .count(),
+            1
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn object_clipboard_skin_range_keeps_the_clicked_primary(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let mut doc = Document::new_blank().unwrap();
+    for name in ["Morning", "Evening", "Night"] {
+        let plan = doc
+            .plan_scene_object_creation(zipzi_editor_core::SceneObjectType::Skin, name.into(), &[])
+            .unwrap();
+        doc.execute_scene_object_creation(&plan).unwrap();
+    }
+    let skins = doc.skeletal_document().skin_order().to_vec();
+    let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::Skins, None, w, cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("Skins-{}", skins[2]), cx);
+        w.click_with_modifiers(
+            format!("Skins-{}", skins[0]),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        let selection = h.view.read(cx).editor.workspace_selection();
+        assert_eq!(selection.len(), 3);
+        assert_eq!(selection.last().unwrap().id, skins[0]);
+        w.right_click(format!("Skins-{}", skins[1]), cx);
+    })
+    .unwrap();
+    choose(&h, "Copy Selection (3)", cx);
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(view.editor.object_clipboard_count(), 3);
+        assert_eq!(
+            view.editor.workspace_selection().last().unwrap().id,
+            skins[0]
+        );
     });
 }

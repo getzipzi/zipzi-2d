@@ -10,12 +10,27 @@ impl AnimationExpressionsPanel {
         disabled: bool,
     ) -> ResourceRows {
         let animation = state.editor.animation().unwrap();
+        let selection = state.editor.object_clipboard_selection(
+            zipzi_editor_core::CommandTarget::AnimationLibrary {
+                document: id,
+                panel: PanelKind::AnimationExpressions,
+            },
+        );
+        let selected_rows: HashSet<_> = selection
+            .iter()
+            .filter(|o| o.kind == ObjectKind::Expression)
+            .map(|o| o.id.as_str())
+            .collect();
         let mut rows: Vec<RenderRow> = Vec::new();
         let mut choices = Vec::new();
         let mut selected_cursor = None;
         let mut row_index = 0;
         for (index, resource) in catalog.expressions.iter().enumerate() {
-            let selected = animation.preview_expression() == Some(resource.id.as_str());
+            let selected = if selected_rows.is_empty() {
+                animation.preview_expression() == Some(resource.id.as_str())
+            } else {
+                selected_rows.contains(resource.id.as_str())
+            };
             let active = state
                 .displayed_animation()
                 .is_some_and(|frame| frame.active_expressions.contains(&resource.id));
@@ -98,16 +113,19 @@ impl AnimationExpressionsPanel {
                                 .child(Icon::new(IconName::Eye).xsmall().text_color(theme.primary)),
                         )
                     })
-                    .on_click(cx.listener(move |panel, _, window, cx| {
-                        panel.content.resources_mut().view.cursor = Some(cursor);
-                        panel.choose(
-                            id,
-                            Choice::Expression(expression.clone()),
-                            false,
-                            window,
-                            cx,
-                        );
-                    }));
+                    .on_click(
+                        cx.listener(move |panel, event: &gpui::ClickEvent, window, cx| {
+                            panel.content.resources_mut().view.cursor = Some(cursor);
+                            panel.choose(
+                                id,
+                                Choice::Expression(expression.clone()),
+                                event.modifiers(),
+                                false,
+                                window,
+                                cx,
+                            );
+                        }),
+                    );
                 let object = ObjectRef::new(ObjectKind::Expression, &resource.id);
                 let row = sorting::drop_target(
                     row,

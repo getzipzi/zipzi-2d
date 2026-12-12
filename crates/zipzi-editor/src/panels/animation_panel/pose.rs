@@ -230,6 +230,14 @@ impl AnimationPanel {
                 .scroll
                 .scroll_to_item(i, ScrollStrategy::Top);
         }
+        let selected_rows: std::collections::HashSet<_> =
+            view.editor.workspace_selection().iter().cloned().collect();
+        let visible: std::sync::Arc<[_]> = rows
+            .iter()
+            .filter(|r| r.object.kind.is_library_object())
+            .map(|r| r.object.clone())
+            .collect();
+        let click_rows = visible.clone();
         let choices = rows.clone();
         let owner = self.owner.clone();
         let focus = self.focus.clone();
@@ -273,12 +281,15 @@ impl AnimationPanel {
                                 let row_owner = owner.clone();
                                 let row_focus = focus.clone();
                                 let fold = object.id.clone();
+                                let highlighted = selected.as_ref() == Some(&object)
+                                    || selected_rows.contains(&object);
+                                let visible = click_rows.clone();
                                 div()
                                     .id(SharedString::from(format!("pose-row-{}", object.id)))
                                     .test_support()
                                     .role(Role::TreeItem)
                                     .aria_label(row.title.clone())
-                                    .aria_selected(selected.as_ref() == Some(&object))
+                                    .aria_selected(highlighted)
                                     .rounded_none()
                                     .h(compact::rem(compact::ROW))
                                     .w_full()
@@ -287,9 +298,7 @@ impl AnimationPanel {
                                     .items_center()
                                     .gap_1()
                                     .pl(compact::rem(row.depth as f32 * 12. + 4.))
-                                    .when(selected.as_ref() == Some(&object), |r| {
-                                        r.bg(cx.theme().secondary)
-                                    })
+                                    .when(highlighted, |r| r.bg(cx.theme().secondary))
                                     .when(!row.children, |r| {
                                         r.child(div().w(compact::rem(22.)).flex_shrink_0())
                                     })
@@ -341,30 +350,35 @@ impl AnimationPanel {
                                     })
                                     .on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(move |panel, _, window, cx| {
-                                            if !disabled {
-                                                panel.content.pose_mut().focus =
-                                                    Some(object.clone());
-                                                if let Some(context) = context {
-                                                    let _ = row_owner.update(cx, |v, cx| {
-                                                        if AuthoringContext::capture(&v.editor)
-                                                            == Some(context)
-                                                            && v.prepare_property_inputs(
-                                                                document, window, cx,
-                                                            )
-                                                        {
-                                                            window.focus(&row_focus, cx);
-                                                            let result =
-                                                                v.editor.inspect_authoring_object(
+                                        cx.listener(
+                                            move |panel, event: &MouseDownEvent, window, cx| {
+                                                if !disabled {
+                                                    panel.content.pose_mut().focus =
+                                                        Some(object.clone());
+                                                    if let Some(context) = context {
+                                                        let _ = row_owner.update(cx, |v, cx| {
+                                                            if AuthoringContext::capture(&v.editor)
+                                                                == Some(context)
+                                                                && v.prepare_property_inputs(
+                                                                    document, window, cx,
+                                                                )
+                                                            {
+                                                                window.focus(&row_focus, cx);
+                                                                let result = resources::select_rows(
+                                                                    &mut v.editor,
                                                                     document,
-                                                                    object.clone(),
+                                                                    &object,
+                                                                    event.modifiers,
+                                                                    &visible,
+                                                                    None,
                                                                 );
-                                                            v.complete_edit(result, cx);
-                                                        }
-                                                    });
+                                                                v.complete_edit(result, cx);
+                                                            }
+                                                        });
+                                                    }
                                                 }
-                                            }
-                                        }),
+                                            },
+                                        ),
                                     )
                                     .context_menu(business::menu(
                                         panel.owner.clone(),
@@ -435,7 +449,14 @@ impl AnimationPanel {
                         if AuthoringContext::capture(&v.editor) == Some(context)
                             && v.prepare_property_inputs(document, window, cx)
                         {
-                            let result = v.editor.inspect_authoring_object(document, object);
+                            let result = resources::select_rows(
+                                &mut v.editor,
+                                document,
+                                &object,
+                                event.keystroke.modifiers,
+                                &visible,
+                                None,
+                            );
                             v.complete_edit(result, cx);
                         }
                     });

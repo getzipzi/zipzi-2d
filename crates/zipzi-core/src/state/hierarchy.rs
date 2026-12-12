@@ -120,7 +120,7 @@ impl DocumentBuilder {
 }
 
 impl<'a> HierarchyLayout<'a> {
-    fn new(content: &'a Content, projection: HierarchyProjection) -> Self {
+    pub(super) fn new(content: &'a Content, projection: HierarchyProjection) -> Self {
         use HierarchyProjection::*;
         use RowKind as K;
         let mut groups: HashMap<&str, Vec<&str>> = HashMap::new();
