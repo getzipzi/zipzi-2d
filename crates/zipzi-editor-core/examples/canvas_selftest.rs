@@ -53,11 +53,11 @@ fn main() -> anyhow::Result<()> {
                         assert!(frame.geometry.index.get(&c.object).is_some());
                         candidate_count += 1;
                     }
-                    let token = editor
-                        .begin_canvas_gesture(binding, p, false, false, false)?
-                        .capture
-                        .unwrap();
-                    editor.update_canvas_gesture(token, CanvasInput::Up { point: p })?;
+                    // A Glue click away from a seam can complete on mouse-down.
+                    let update = editor.begin_canvas_gesture(binding, p, false, false, false)?;
+                    if let Some(token) = update.capture {
+                        editor.update_canvas_gesture(token, CanvasInput::Up { point: p })?;
+                    }
                     assert!(!editor.gesture_active());
                     assert!(!editor.document().unwrap().has_pending_edit());
                     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
@@ -69,6 +69,7 @@ fn main() -> anyhow::Result<()> {
                 times[91]
             );
         }
+        editor.execute(EditorCommand::SetTool(ToolId::Select))?;
         let mut editable = 0;
         let mut rejected = 0;
         for mesh in frame.geometry.meshes.iter().take(24) {
@@ -85,9 +86,14 @@ fn main() -> anyhow::Result<()> {
                 continue;
             };
             let start = frame.transform.to_viewport(*vertex);
-            assert!(matches!(frame.geometry.hit(start, frame.transform,
-                &editor.document().unwrap().context().selections, ToolId::Select, DeformerVisibility::default()),
-                Some(HitTarget::Component(ComponentRef { object, .. })) if object.id == mesh.id));
+            editor.hover_canvas(binding, Some(start))?;
+            assert!(
+                editor
+                    .overlay()
+                    .vertices
+                    .iter()
+                    .any(|v| v.hovered && v.position == start)
+            );
             let token = editor
                 .begin_canvas_gesture(binding, start, false, false, false)?
                 .capture
@@ -136,7 +142,7 @@ fn main() -> anyhow::Result<()> {
             if overlay.feedback.unavailable.is_some() {
                 continue;
             }
-            let Some(handle) = overlay.handles.iter().find(|h| h.round) else {
+            let Some(handle) = overlay.handles.iter().find(|h| h.tangent && h.editable) else {
                 continue;
             };
             let point = handle.position;

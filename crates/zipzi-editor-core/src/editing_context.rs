@@ -22,6 +22,8 @@ pub(crate) struct ModelingContext {
     pub(crate) active_viewport: Option<crate::ViewportId>,
 }
 pub(crate) struct AnimationContext {
+    pub(crate) selection_tool: crate::ToolId,
+    pub(crate) selection_target: crate::CanvasObjectTarget,
     pub(crate) playback: AnimationSession,
     pub(crate) timeline: crate::timeline::TimelineSession,
 }

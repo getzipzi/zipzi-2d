@@ -117,6 +117,8 @@ specs![
     ),
     #[serde(rename = "panel.animation-timeline")]
     (AnimationTimeline, "timeline.title", Window, false, []),
+    #[serde(rename = "timeline.select-all")]
+    (TimelineSelectAll, "menu.select_all", Timeline, false, ["secondary-a"]),
     #[serde(rename = "timeline.delete")]
     (
         TimelineDelete,

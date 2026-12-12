@@ -3,42 +3,37 @@ use super::{
     OverlaySnapshot,
     gesture::Press,
     hints::*,
-    region::{SelectionRegion, select_click, select_region},
+    region::{LassoPath, select_click, select_region},
 };
-use crate::{CommandId, ComponentRef, Document, HitTarget, ViewportPoint};
+use crate::{CommandId, ComponentRef, Document, HitTarget};
 use anyhow::Result;
 
 pub(super) struct LassoGesture {
     pub press: Press,
-    points: Vec<ViewportPoint>,
+    points: LassoPath,
     pub(super) target: Option<HitTarget>,
-    component_surface: bool,
+    disabled_control: bool,
 }
 impl LassoGesture {
-    pub fn new(press: Press, target: Option<HitTarget>, component_surface: bool) -> Self {
-        let points = vec![press.point];
+    pub fn new(press: Press, target: Option<HitTarget>, disabled_control: bool) -> Self {
+        let points = LassoPath::new(press.point);
         Self {
             press,
             points,
             target,
-            component_surface,
+            disabled_control,
         }
     }
     pub fn update(&mut self) {
-        if crate::picking::distance2(*self.points.last().unwrap(), self.press.current) >= 4. {
-            self.points.push(self.press.current);
-        }
+        self.points.sample(self.press.current);
     }
     pub fn finish(
         &mut self,
         document: &mut Document,
         components: &mut Vec<ComponentRef>,
     ) -> Result<()> {
-        if self.points.last() != Some(&self.press.current) {
-            self.points.push(self.press.current);
-        }
         if self.press.dragged {
-            if let Some(region) = SelectionRegion::lasso(&self.points) {
+            if let Some(region) = self.points.finish(self.press.current) {
                 select_region(components, document, &self.press, &region)?;
             }
         } else {
@@ -47,17 +42,14 @@ impl LassoGesture {
                 document,
                 &self.press,
                 &self.target,
-                self.component_surface,
+                self.disabled_control,
             )?;
         }
         Ok(())
     }
     pub fn overlay(&self, out: &mut OverlaySnapshot) {
         if self.press.dragged {
-            out.lasso.clone_from(&self.points);
-            if out.lasso.last() != Some(&self.press.current) {
-                out.lasso.push(self.press.current);
-            }
+            self.points.overlay(self.press.current, out);
         }
     }
 }

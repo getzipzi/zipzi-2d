@@ -501,17 +501,33 @@ impl OverlaySnapshot {
         }
     }
 
-    pub(crate) fn animation_mesh_outline(
+    /// Both workspaces show the selected mesh's edges and a stronger boundary.
+    /// Callers reuse the projected positions for their own vertex controls.
+    pub(crate) fn selected_mesh(
         &mut self,
         object: &ObjectRef,
-        lines: impl Iterator<Item = (ViewportPoint, ViewportPoint)>,
+        mesh: &crate::MeshGeometry,
+        transform: crate::ViewportTransform,
         color: Option<[u8; 3]>,
+        projected: &mut Vec<ViewportPoint>,
     ) {
         let start = self.lines.len();
-        self.lines.extend(lines);
+        let boundary = self.accent_lines.len();
+        projected.clear();
+        projected.extend(mesh.vertices.iter().map(|(_, p)| transform.to_viewport(*p)));
+        self.accent_lines.extend(
+            mesh.boundary()
+                .map(|(a, b)| (transform.to_viewport(a), transform.to_viewport(b))),
+        );
+        self.lines.extend(
+            mesh.edges
+                .iter()
+                .filter_map(|&(a, b)| Some((*projected.get(a)?, *projected.get(b)?))),
+        );
         if let Some(color) = color {
             let mut style = OverlayMeshStyle::for_display_color(object, color);
             style.lines = start..self.lines.len();
+            style.accent_lines = boundary..self.accent_lines.len();
             self.mesh_styles.push(style);
         }
     }

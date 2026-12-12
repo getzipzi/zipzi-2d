@@ -124,6 +124,7 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
     let harness = setup(cx);
     present_canvas(&harness, cx);
     cx.update_window(harness.window, |_, window, cx| {
+        window.click("tool_brush_select", cx);
         let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
         let original = harness
             .view
@@ -132,7 +133,6 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
             .document()
             .unwrap()
             .selected_vertex_positions();
-        window.click("tool_brush_select", cx);
         assert!(window.find("brush-selection-settings").visible());
         assert_eq!(
             harness.view.read(cx).editor.active_tool(),

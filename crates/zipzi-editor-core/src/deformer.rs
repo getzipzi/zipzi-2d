@@ -382,7 +382,7 @@ impl crate::tools::ToolController {
     ) -> Option<WarpTransformTarget> {
         let model = document.model();
         model.transform(&object.id)?.warp()?;
-        let components = if self.warp.whole {
+        let components = if self.warp.whole && !self.has_selected_points() {
             vec![]
         } else {
             self.components
@@ -401,6 +401,9 @@ impl crate::tools::ToolController {
         } else {
             vec![]
         };
+        if self.has_selected_points() && components.is_empty() {
+            return None;
+        }
         Some(WarpTransformTarget {
             object: object.clone(),
             components,

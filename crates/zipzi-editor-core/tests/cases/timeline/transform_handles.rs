@@ -4,7 +4,7 @@ use zipzi_core::skeleton::{Bone, BoneChannel, BoneDisplay, BoneLocal};
 use zipzi_core::{Canvas, Part, Vec2};
 use zipzi_editor_core::*;
 
-fn rig() -> anyhow::Result<(Editor, tempfile::TempDir)> {
+pub(super) fn rig() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     rig_at_scale(1., 1.)
 }
 
@@ -59,7 +59,7 @@ fn rig_at_scale(sx: f32, sy: f32) -> anyhow::Result<(Editor, tempfile::TempDir)>
     ))
 }
 
-fn present(
+pub(super) fn present(
     editor: &mut Editor,
     b: ViewportBinding,
     eval: &mut AnimationEvaluator,
@@ -83,7 +83,7 @@ fn present(
     Ok(editor.animation_object_overlay(v))
 }
 
-fn setup(
+pub(super) fn setup(
     editor: &mut Editor,
     workspace: WorkspaceKind,
     eval: &mut AnimationEvaluator,

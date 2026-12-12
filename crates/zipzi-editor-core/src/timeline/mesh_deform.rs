@@ -27,10 +27,15 @@ impl Editor {
                 .find(|sample| sample.id == key.key_id)
         });
         let weighted = sample.and_then(|key| key.influence_offsets.as_ref());
-        let vertex = view
-            .mesh_deform_vertices
-            .get(mesh)
-            .copied()
+        let vertex = self
+            .animation()?
+            .selection
+            .vertices
+            .iter()
+            .rev()
+            .find(|point| point.object.id == mesh)
+            .map(|point| point.id)
+            .or_else(|| view.mesh_deform_vertices.get(mesh).copied())
             .filter(|id| geometry.vertex_ids.contains(id))
             .or_else(|| weighted.and_then(|points| points.first().map(|point| point.vertex_id)))
             .or_else(|| {
@@ -86,7 +91,25 @@ impl Editor {
         );
         self.update_timeline_view(document, |view| {
             view.mesh_deform_vertices.insert(mesh.into(), vertex);
-        })
+        })?;
+        if self.editing_context() == Some(crate::EditingContext::Animation)
+            && let [object] = self.workspace_selection()
+            && object.kind == crate::ObjectKind::Mesh
+            && object.id == mesh
+        {
+            // Keep timeline field inspection and key selection intact.
+            let component = crate::ComponentRef {
+                object: object.clone(),
+                id: vertex,
+            };
+            self.active_session_mut()
+                .unwrap()
+                .animation
+                .playback
+                .selection
+                .vertices = vec![component];
+        }
+        Ok(())
     }
 
     pub fn select_mesh_deform_influence(
@@ -148,8 +171,11 @@ impl Editor {
             .document()
             .ok_or_else(|| anyhow::anyhow!("Document closed"))?
             .skeletal_document();
-        let clip = model
-            .motion(&projection.clip_id)
+        let clip = self
+            .timeline_edit()
+            .map(|edit| &edit.candidate)
+            .filter(|clip| clip.id == projection.clip_id)
+            .or_else(|| model.motion(&projection.clip_id))
             .ok_or_else(|| anyhow::anyhow!("Motion no longer exists"))?;
         let sample = sample_mesh_deform(&model, clip, mesh, vertex, influence, time)?;
         Ok(Vec2::new(

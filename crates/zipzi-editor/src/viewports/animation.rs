@@ -16,7 +16,7 @@ impl AnimationViewport {
             owner,
             viewport,
             zipzi_editor_core::ViewportKind::Animation,
-            toolbar::ToolbarRegistry::navigation(),
+            toolbar::ToolbarRegistry::selection(),
             window,
             cx,
         );
@@ -124,6 +124,10 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
+                use zipzi_editor_core::ViewportInteractionKind::{AnimationSelection, Pose};
+                let selecting = self
+                    .interaction
+                    .is_some_and(|t| t.kind == AnimationSelection);
                 let continuing = matches!(
                     input,
                     CanvasInput::Move {
@@ -155,9 +159,9 @@ impl ViewportSurface {
                             .begin_canvas_gesture(binding, point, shift, alt, primary)
                     }
                     input
-                        if self.interaction.is_some_and(|t| {
-                            t.kind == zipzi_editor_core::ViewportInteractionKind::Pose
-                        }) =>
+                        if self
+                            .interaction
+                            .is_some_and(|t| matches!(t.kind, Pose | AnimationSelection)) =>
                     {
                         owner
                             .editor
@@ -186,7 +190,14 @@ impl ViewportSurface {
                 match result {
                     Ok(update) => {
                         self.interaction = update.capture;
-                        if matches!(input, CanvasInput::Down { .. }) {
+                        if update.capture.is_some_and(|t| t.kind == AnimationSelection) {
+                            // A press or drag only changes the viewport overlay. Wait
+                            // for release before refreshing the document panels.
+                            return true;
+                        }
+                        if matches!(input, CanvasInput::Down { .. })
+                            || selecting && matches!(input, CanvasInput::Up { .. })
+                        {
                             owner.reveal_canvas_selection(window, cx);
                         }
                         if continuing

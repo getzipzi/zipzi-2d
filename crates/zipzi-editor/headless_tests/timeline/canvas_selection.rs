@@ -290,3 +290,104 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppContext) {
+    use super::super::slide_number_input::{press, release};
+    let (document, assets) = document_fixture::animation_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    // The bound fixture also contains a second, overlapping mesh on top.
+    let mesh = document_fixture::object(ObjectKind::Mesh, 909);
+    let mut evaluator = AnimationEvaluator::default();
+    cx.update_window(h.window, |_, window, cx| {
+        window.activate_window();
+        window.click("workspace-animation", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        let (first, transform, key) = h.view.update(cx, |view, cx| {
+            let editor = &mut view.editor;
+            let doc = editor.active_id().unwrap();
+            editor.pause_animation();
+            editor.seek_timeline(doc, 0.5).unwrap();
+            let key = editor
+                .timeline_rows()
+                .unwrap()
+                .iter()
+                .find_map(|r| r.keys.first())
+                .unwrap()
+                .clone();
+            editor
+                .update_timeline_view(doc, |v| {
+                    v.keys.insert(key.clone());
+                })
+                .unwrap();
+            editor.inspect_timeline_selection(doc).unwrap();
+            let (frame, t, _) = present_motion(view, cx, &mut evaluator);
+            (frame, t, key)
+        });
+        window.render_frame(cx);
+        let p = transform.to_viewport(ModelPoint { x: 156., y: 138. });
+        let click = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+        window.simulate_mouse_move(click, cx);
+        window.render_frame(cx);
+        let hover = h.view.read(cx).editor.animation_object_overlay(first);
+        assert_eq!(
+            hover.feedback.hovered_object_label.as_deref(),
+            Some("Other")
+        );
+        assert_eq!(hover.hover_lines.len(), 4);
+        assert!(hover.lines.is_empty());
+        press(window, click, cx);
+        window.render_frame(cx);
+        let refreshed = h
+            .view
+            .update(cx, |view, cx| present_motion(view, cx, &mut evaluator).0);
+        assert_ne!(refreshed.request, first.request);
+        window.render_frame(cx);
+        release(window, click, cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.workspace_selection(), std::slice::from_ref(&mesh));
+        assert_eq!(crate::properties::target(editor).unwrap().object, mesh);
+        assert!(editor.timeline_view().unwrap().keys.contains(&key));
+        window.hover("workspace-modeling", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        let selected = editor.animation_object_overlay(refreshed);
+        assert!(selected.hover_lines.is_empty());
+        assert_eq!(selected.accent_lines.len(), 4);
+        assert_eq!(selected.lines.len(), 5);
+        assert_eq!(selected.vertices.len(), 4);
+        assert!(selected.vertices.iter().all(|v| !v.selected));
+        assert!(selected.vertices.iter().all(|v| v.editable && !v.hovered));
+        let vertex = selected.vertices.iter().find(|v| !v.selected).unwrap();
+        let p = vertex.position;
+        window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(
+            editor.mesh_deform_target(&mesh.id, None),
+            Some((vertex.id, None))
+        );
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+        // The existing inspector diamond should key the point picked on the canvas,
+        // even with another track's key selected.
+        window.click("motion-key-mesh_local_x", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        let model = editor.document().unwrap().skeletal_document();
+        let clip = model
+            .motion(&editor.timeline_projection().unwrap().clip_id)
+            .unwrap();
+        let deform = &clip.skeletal.as_ref().unwrap().channels.deforms[&mesh.id];
+        assert_eq!(deform.keys.len(), 1);
+        assert_eq!(deform.keys[0].time, 0.5);
+        assert_eq!(
+            deform.keys[0].vertex_offsets.as_ref().unwrap()[0].vertex_id,
+            vertex.id
+        );
+        assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    })
+    .unwrap();
+}

@@ -113,6 +113,50 @@ fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn select_all_stays_on_the_focused_timeline_when_the_pointer_moves_to_the_canvas(
+    cx: &mut TestAppContext,
+) {
+    let (document, assets) = document_fixture::animation_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    cx.update_window(h.window, |_, window, cx| {
+        window.activate_window();
+        window.click("workspace-animation", cx);
+        window.render_frame(cx);
+        window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        let view = h.view.read(cx);
+        let projection = view.editor.timeline_projection().unwrap();
+        let keys = &projection.tracks.values().next().unwrap().keys;
+        let position = view
+            .dock
+            .as_ref()
+            .unwrap()
+            .timeline
+            .read(cx)
+            .key_position(&keys[0].reference)
+            .unwrap()
+            + point(px(2.), px(0.));
+        press(window, position, cx);
+        release(window, position, cx);
+        window.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.timeline_view().unwrap().keys.len(),
+            1
+        );
+        let objects = h.view.read(cx).editor.workspace_selection().to_vec();
+        window.hover("canvas-body", cx);
+        window.render_frame(cx);
+        window.press("secondary-a", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.timeline_view().unwrap().keys.len(), 2);
+        assert_eq!(editor.workspace_selection(), objects);
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn keyboard_copy_paste_delete_is_scoped_and_number_text_has_priority(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);

@@ -26,6 +26,8 @@ impl DocumentSession {
     pub fn from_document(document: Document) -> Self {
         Self {
             animation: AnimationContext {
+                selection_tool: crate::ToolId::Select,
+                selection_target: Default::default(),
                 playback: crate::AnimationSession::new(&document),
                 timeline: Default::default(),
             },

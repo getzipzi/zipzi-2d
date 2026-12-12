@@ -18,6 +18,20 @@ pub(super) fn setup() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     shown(&mut editor)?;
     Ok((editor, dir))
 }
+pub(super) fn select_first_control(editor: &mut Editor) -> anyhow::Result<()> {
+    shown(editor)?;
+    let point = editor
+        .overlay()
+        .vertices
+        .iter()
+        .find(|v| v.editable)
+        .unwrap()
+        .position;
+    click(editor, point, false)?;
+    assert_eq!(editor.canvas_components().len(), 1);
+    Ok(())
+}
+
 pub(super) fn click(editor: &mut Editor, p: ViewportPoint, shift: bool) -> anyhow::Result<()> {
     crate::support::pointer_input(
         editor,

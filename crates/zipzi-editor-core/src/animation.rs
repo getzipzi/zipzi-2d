@@ -64,6 +64,7 @@ pub struct AnimationSelection {
     pub inspected_field: Option<crate::TimelineChannelId>,
     pub(crate) inspected: Option<crate::ObjectRef>,
     pub(crate) selected_objects: Vec<crate::ObjectRef>,
+    pub(crate) vertices: Vec<crate::ComponentRef>,
 }
 
 pub(crate) enum PlaybackMode {

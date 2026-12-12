@@ -2,14 +2,14 @@
 use super::*;
 
 impl AnimationSession {
-    pub(in crate::viewport) fn shows_bone_handles(&self) -> bool {
+    pub(in crate::viewport) fn shows_pose_handles(&self) -> bool {
         !self.playing && !self.is_scrubbing() && !self.physics_preview.manual
     }
 }
 impl Editor {
-    pub(in crate::viewport) fn animation_bone_edit_available(&self) -> bool {
+    pub(in crate::viewport) fn animation_pose_edit_available(&self) -> bool {
         self.animation()
-            .is_some_and(|a| a.motion.is_some() && a.shows_bone_handles())
+            .is_some_and(|a| a.motion.is_some() && a.shows_pose_handles())
     }
     pub(in crate::viewport) fn begin_animation_bone(
         &mut self,
@@ -44,8 +44,10 @@ impl Editor {
             };
             Ok::<_, anyhow::Error>((keys, time, drag))
         })();
-        let newly_selected = self.workspace_selection() != std::slice::from_ref(&object);
-        self.select_workspace_objects(binding.document, vec![object.clone()])?;
+        let newly_selected = self.workspace_selection().last() != Some(&object);
+        let (selection, previous_selection) =
+            bone_press_selection(self.workspace_selection(), &object);
+        self.select_workspace_objects(binding.document, selection)?;
         if newly_selected && prepared.is_err() {
             return Ok(Default::default());
         }
@@ -57,15 +59,16 @@ impl Editor {
             binding,
             object,
             point,
-            handle,
-            drag,
+            PoseControl::Bone { handle, drag },
             PoseTarget::Animation {
+                previous_selection,
                 motion,
                 time,
-                result_press: result.then_some(ResultPress {
+                deferred: result.then_some(DeferredPose {
+                    mode: AnimationPreviewMode::Result,
                     local_time: shown_time,
                     transform: frame.transform,
-                    joint: frame.transform.to_viewport(bone.origin),
+                    joint: Some(frame.transform.to_viewport(bone.origin)),
                 }),
                 keys,
                 draft: None,
@@ -79,14 +82,32 @@ impl Editor {
         handle: BoneHandle,
         shown_time: f32,
     ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
+        self.pose_write_target(&pose_channels(object, handle), shown_time)
+    }
+
+    pub(in crate::viewport) fn mesh_write_target(
+        &self,
+        object: &ObjectRef,
+        shown_time: f32,
+    ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
+        self.pose_write_target(
+            &[TimelineChannelId::MeshDeform(object.id.clone())],
+            shown_time,
+        )
+    }
+
+    fn pose_write_target(
+        &self,
+        channels: &[TimelineChannelId],
+        shown_time: f32,
+    ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
         let projection = self
             .timeline_projection()
             .ok_or_else(|| anyhow!("Select a motion to pose"))?;
         let view = self
             .timeline_view()
             .ok_or_else(|| anyhow!("Select a motion to pose"))?;
-        let channels = pose_channels(object, handle);
-        let (keys, time) = pose_write_time(&projection, view, &channels, shown_time)?;
+        let (keys, time) = pose_write_time(&projection, view, channels, shown_time)?;
         ensure!(
             time == shown_time || f64::from(time) <= projection.duration,
             "Write frame is outside the motion"
@@ -177,7 +198,7 @@ fn validate_pose_channel(
 ) -> Result<()> {
     let channel = projection
         .channel(channel)
-        .ok_or_else(|| anyhow!("Missing bone channel"))?;
+        .ok_or_else(|| anyhow!("Missing pose channel"))?;
     ensure!(channel.editable, "{} is read-only", channel.name);
     if let Some(track) = channel.tracks.first() {
         let time = f64::from(time);

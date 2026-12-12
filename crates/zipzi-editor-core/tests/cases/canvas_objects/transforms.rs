@@ -16,6 +16,7 @@ fn marquee_selected_vertices_across_meshes_move_in_one_transaction() -> anyhow::
         .map(|m| ObjectRef::new(ObjectKind::Mesh, &m.id))
         .collect();
     editor.execute(EditorCommand::SelectObjects(selected))?;
+    shown(&mut editor)?;
     crate::support::pointer_input(
         &mut editor,
         CanvasInput::Down {
@@ -120,6 +121,7 @@ fn vertex_marquee_can_start_inside_selected_meshes_without_changing_objects() ->
         .map(|m| ObjectRef::new(ObjectKind::Mesh, &m.id))
         .collect();
     editor.execute(EditorCommand::SelectObjects(objects.clone()))?;
+    shown(&mut editor)?;
     let frame = shown(&mut editor)?;
     let start = frame.transform.to_viewport(ModelPoint { x: 120., y: 120. });
     let end = frame.transform.to_viewport(ModelPoint { x: 240., y: 240. });

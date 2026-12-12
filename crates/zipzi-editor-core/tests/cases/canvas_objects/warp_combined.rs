@@ -118,20 +118,14 @@ fn combined_controls_hit_bezier_at_overlaps_and_edit_grid_without_changing_the_c
 }
 
 #[test]
-fn single_grid_anchor_or_tangent_keeps_whole_frame_and_remains_directly_draggable()
--> anyhow::Result<()> {
+fn single_grid_anchor_or_tangent_is_draggable_without_a_whole_frame() -> anyhow::Result<()> {
     for kind in 0..3 {
         let (mut editor, object) = fixture()?;
         let before = control_points(&mut editor, &object)?;
         let history = editor.document().unwrap().history_lengths();
         let overlay = editor.overlay();
         assert!(!overlay.warp_frame_lines.is_empty());
-        let whole_handles: Vec<_> = overlay
-            .handles
-            .iter()
-            .filter(|h| !h.tangent)
-            .map(|h| h.position)
-            .collect();
+        assert!(editor.canvas_components().is_empty());
         let point = match kind {
             0 => {
                 overlay
@@ -151,39 +145,16 @@ fn single_grid_anchor_or_tangent_keeps_whole_frame_and_remains_directly_draggabl
             }
             _ => overlay.handles.iter().find(|h| h.tangent).unwrap().position,
         };
-        click(&mut editor, point, false)?;
-        assert!(
-            !editor.overlay().warp_frame_lines.is_empty(),
-            "single control kind {kind}"
-        );
-        assert_eq!(
-            editor
-                .overlay()
-                .handles
-                .iter()
-                .filter(|h| !h.tangent)
-                .map(|h| h.position)
-                .collect::<Vec<_>>(),
-            whole_handles
-        );
-        editor.hover_canvas(
-            editor.primary_viewport_binding().unwrap(),
-            whole_handles.last().copied(),
-        )?;
-        assert_eq!(
-            editor.overlay().feedback.active_handle,
-            Some(DeformerHandle::Rotate),
-            "single control kind {kind} keeps whole-frame hit targets"
-        );
         let end = ViewportPoint {
             x: point.x + 10.,
             y: point.y - 7.,
         };
         drag(&mut editor, point, end, false)?;
         shown(&mut editor)?;
+        assert!(!editor.canvas_components().is_empty());
         let overlay = editor.overlay();
-        assert!(!overlay.warp_frame_lines.is_empty());
-        assert_eq!(overlay.handles.iter().filter(|h| !h.tangent).count(), 10);
+        assert!(overlay.warp_frame_lines.is_empty());
+        assert!(overlay.handles.iter().all(|h| h.tangent));
         let selected = if kind == 2 {
             overlay
                 .handles

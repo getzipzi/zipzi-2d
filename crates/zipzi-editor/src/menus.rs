@@ -297,8 +297,12 @@ impl EditorView {
                 .iter()
                 .map(|s| {
                     let command = if s.id.is_object_clipboard()
-                        || matches!(s.id, CommandId::TimelineCopy | CommandId::TimelinePaste)
-                    {
+                        || matches!(
+                            s.id,
+                            CommandId::TimelineCopy
+                                | CommandId::TimelinePaste
+                                | CommandId::TimelineSelectAll
+                        ) {
                         crate::input_routing::command_at(&self.editor, s.id, clipboard_target)
                             .with_source(zipzi_editor_core::CommandSource::NativeMenu)
                     } else if s.id == CommandId::DeleteObject {
@@ -520,6 +524,8 @@ impl EditorView {
                             input::SelectAll,
                             OsAction::SelectAll,
                         )
+                    } else if timeline_clipboard {
+                        item(CommandId::TimelineSelectAll)
                     } else {
                         item(CommandId::SelectAll)
                     },

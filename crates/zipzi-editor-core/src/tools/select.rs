@@ -5,7 +5,7 @@ use super::{
     region::{SelectionOperation, SelectionRegion, select_click, select_region},
 };
 use super::{ToolController, hints::*};
-use crate::{CanvasFrame, ComponentRef, Document, HitTarget, ObjectKind, ViewportPoint};
+use crate::{CanvasFrame, ComponentRef, Document, HitTarget, ViewportPoint};
 use anyhow::Result;
 
 // Preserve the existing generic transform guidance during click/rectangle capture.
@@ -19,7 +19,7 @@ pub(super) const CAPTURE_HINTS: &[InteractionHint] = &[
 pub(super) struct SelectGesture {
     pub press: Press,
     pub target: Option<HitTarget>,
-    pub component_surface: bool,
+    pub disabled_control: bool,
 }
 impl SelectGesture {
     pub fn finish(
@@ -41,7 +41,7 @@ impl SelectGesture {
                 document,
                 press,
                 &self.target,
-                self.component_surface,
+                self.disabled_control,
             )?;
         }
         Ok(())
@@ -54,20 +54,6 @@ impl SelectGesture {
 }
 
 impl ToolController {
-    pub(super) fn component_surface(
-        scene: &crate::CanvasScene,
-        selection: &[crate::ObjectRef],
-        hit: Option<&HitTarget>,
-        locks: &crate::ObjectStateIndex,
-    ) -> bool {
-        matches!(hit, Some(HitTarget::Object(object)) if selection.iter().any(|selected|
-            !locks.is_locked(selected) && ((selected.kind == ObjectKind::Mesh && selected == object)
-            || (selected.kind == ObjectKind::Deformer && (selected == object
-                || (object.kind == ObjectKind::Mesh
-                    && scene.control(&selected.id).is_some_and(|c| c.kind == crate::ControlKind::Warp)
-                    && scene.ancestors(object).contains(selected)))))))
-    }
-
     pub(super) fn begin_selection(
         &mut self,
         document: &Document,
@@ -78,7 +64,6 @@ impl ToolController {
         primary: bool,
         resize_brush: bool,
     ) {
-        let locks = document.object_state_index();
         let scene = &frame.geometry;
         let t = frame.transform;
         let selection: Vec<_> = document
@@ -112,14 +97,8 @@ impl ToolController {
         }
         self.hovered = hit.clone();
         self.hovered_binding = Some(frame.version.binding);
-        let mut component_surface =
-            Self::component_surface(scene, &selection, hit.as_ref(), &locks);
-        // A selected Warp surface permits component marquee selection without
-        // replacing the shared object selection.
-        let mut hit = match hit {
-            Some(HitTarget::Object(_)) if component_surface && !alt => None,
-            hit => hit,
-        };
+        let mut disabled_control = false;
+        let mut hit = hit;
         let operation = SelectionOperation::from_modifiers(shift, alt);
         let access = self.edit_access(document, scene, &selection);
         let mut deferred_toggle = None;
@@ -131,28 +110,28 @@ impl ToolController {
                         .control(&c.object.id)
                         .is_some_and(|control| control.kind == crate::ControlKind::Rotation);
                 if operation == SelectionOperation::Remove && !rotation_center_drag {
-                    self.components.retain(|v| v != c);
+                    operation.press_point(&mut self.components, c);
                     return;
                 }
-                if operation == SelectionOperation::Add && self.components.contains(c) {
-                    if matches!(access.probe(c), Some(Ok(()))) {
-                        // A Shift click toggles on release. Crossing the drag
-                        // threshold instead keeps the point and constrains motion.
-                        deferred_toggle = Some(c.clone());
-                    } else {
+                if !matches!(access.probe(c), Some(Ok(()))) {
+                    if operation == SelectionOperation::Add && self.components.contains(c) {
                         self.components.retain(|v| v != c);
                         return;
                     }
-                }
-                if !matches!(access.probe(c), Some(Ok(()))) {
-                    // Retain hover feedback, but a disabled point cannot capture an edit.
                     hit = None;
-                    component_surface = true;
-                } else if !self.components.contains(c) {
-                    if !shift {
-                        self.components.clear();
+                    disabled_control = true;
+                } else {
+                    if self.components.is_empty() {
+                        self.warp.frames.clear();
                     }
-                    self.components.push(c.clone());
+                    let operation = if rotation_center_drag && alt {
+                        SelectionOperation::Replace
+                    } else {
+                        operation
+                    };
+                    if operation.press_point(&mut self.components, c) {
+                        deferred_toggle = Some(c.clone());
+                    }
                 }
             }
             _ => {}
@@ -171,6 +150,8 @@ impl ToolController {
             adjust_frame: matches!(&hit,Some(HitTarget::DeformerHandle(object,_))
                     if self.warp_frame_info(document,frame,object).is_some_and(|i|i.adjusting)),
             operation,
+            scope: self.region_scope(document),
+            visibility: self.deformer_visibility_for(frame),
             access,
             original_points: self.original_points,
             keep_children: primary && !brush_drag,
@@ -246,7 +227,7 @@ impl ToolController {
                 super::gesture::Gesture::BrushSelect(brush)
             })
         } else {
-            self.active.begin(press, hit, component_surface)
+            self.active.begin(press, hit, disabled_control)
         };
         self.prune_warp_frames(document);
     }

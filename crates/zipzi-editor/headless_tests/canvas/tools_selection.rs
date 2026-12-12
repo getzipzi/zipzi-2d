@@ -1133,6 +1133,7 @@ fn surface_click_and_tool_shortcuts_use_document_selection(cx: &mut TestAppConte
             );
             assert_eq!(view.editor.active_tool(), zipzi_editor_core::ToolId::Select);
             assert_eq!(view.editor.overlay().vertices.len(), 4);
+            assert!(view.editor.overlay().vertices.iter().all(|v| !v.selected));
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         });
         window.press("e", cx);
@@ -1562,7 +1563,7 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn selecting_deformer_shows_handles_without_secondary_toolbar(cx: &mut TestAppContext) {
+fn selected_warp_exposes_points_and_object_handles_together(cx: &mut TestAppContext) {
     use zipzi_core::{Canvas, Transform, TransformData, Vec2, WarpTransform};
     use zipzi_editor_core::{Document, ModelPoint, ToolId};
     let assets = tempfile::tempdir().unwrap();
@@ -1635,7 +1636,7 @@ fn selecting_deformer_shows_handles_without_secondary_toolbar(cx: &mut TestAppCo
                 Some(id.as_str())
             );
             assert_eq!(view.editor.active_tool(), ToolId::Select);
-            assert_eq!(view.editor.overlay().vertices.len(), 8);
+            assert!(view.editor.overlay().vertices.iter().all(|v| !v.selected));
             assert_eq!(
                 view.editor
                     .overlay()
@@ -1650,11 +1651,12 @@ fn selecting_deformer_shows_handles_without_secondary_toolbar(cx: &mut TestAppCo
                     .overlay()
                     .handles
                     .iter()
-                    .filter(|h| h.round)
+                    .filter(|h| h.round && !h.tangent)
                     .count(),
-                9
+                1
             );
         });
+        assert_eq!(harness.view.read(cx).editor.overlay().vertices.len(), 8);
         assert!(window.try_find("deformer-keep-children").is_none());
         assert!(window.try_find("deformer-warp-bezier").is_none());
         assert!(window.try_find("deformer-warp-fine").is_none());
@@ -1663,7 +1665,7 @@ fn selecting_deformer_shows_handles_without_secondary_toolbar(cx: &mut TestAppCo
                 .overlay()
                 .handles
                 .iter()
-                .find(|h| h.round)
+                .find(|h| h.tangent)
                 .unwrap()
                 .position
         });
@@ -1780,7 +1782,7 @@ fn a_cancelled_capture_does_not_swallow_the_next_pointer_down(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn escape_under_canvas_select_clears_all_selection(cx: &mut TestAppContext) {
+fn escape_under_canvas_select_exits_points_before_clearing_objects(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, _| window.activate_window())
@@ -1843,6 +1845,15 @@ fn escape_under_canvas_select_clears_all_selection(cx: &mut TestAppContext) {
             );
         });
 
+        window.press("backspace", cx);
+        window.render_frame(cx);
+        assert!(!harness.view.read(cx).modal);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        let editor = &harness.view.read(cx).editor;
+        assert!(editor.canvas_components().is_empty());
+        assert!(!editor.document().unwrap().context().selections.is_empty());
+        assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
         window.press("escape", cx);
         window.render_frame(cx);
 

@@ -308,9 +308,10 @@ fn object_deletion_uses_focus_before_hover_and_leaves_text_and_timeline_alone() 
 }
 
 #[test]
-fn clipboard_prefers_keyboard_focus_and_leaves_text_alone() {
+fn clipboard_and_select_all_prefer_keyboard_focus_and_leave_text_alone() {
     let [canvas, timeline, _] = targets();
     for (object, key) in [
+        (CommandId::SelectAll, CommandId::TimelineSelectAll),
         (CommandId::CopyObjects, CommandId::TimelineCopy),
         (CommandId::PasteObjects, CommandId::TimelinePaste),
     ] {

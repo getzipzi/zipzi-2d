@@ -61,7 +61,19 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             directory,
             &format!("warp-inline-{locale}.png"),
         )?;
-        h.cx.update_window(h.window, |_, window, _cx| {
+        h.cx.update_window(h.window, |_, window, cx| {
+            assert!(window.try_find("canvas-selection-bar").is_none());
+            let overlay = h.view.read(cx).editor.overlay();
+            assert!(overlay.vertices.iter().all(|v| !v.selected));
+            assert!(!overlay.warp_frame_lines.is_empty());
+            let vertex = overlay
+                .vertices
+                .iter()
+                .find(|v| v.kind == zipzi_editor_core::OverlayVertexKind::WarpGrid && v.id == 14)
+                .unwrap()
+                .position;
+            window.click_at("canvas-body", point(px(vertex.x), px(vertex.y)), cx);
+            assert!(!h.view.read(cx).editor.canvas_components().is_empty());
             for id in [
                 "property-warp-transform",
                 "property-warp-frame",
@@ -100,8 +112,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
             let overlay = view.editor.overlay();
-            assert!(!overlay.warp_frame_lines.is_empty());
-            assert_eq!(overlay.handles.iter().filter(|h| !h.tangent).count(), 9);
+            assert!(overlay.warp_frame_lines.is_empty());
+            assert!(overlay.handles.iter().all(|h| h.tangent));
         });
         save(
             &h.capture()?,
@@ -125,8 +137,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         })?;
         h.view.read_with(&h.cx, |view, _| {
             let overlay = view.editor.overlay();
-            assert!(!overlay.warp_frame_lines.is_empty());
-            assert_eq!(overlay.handles.iter().filter(|h| !h.tangent).count(), 9);
+            assert!(overlay.warp_frame_lines.is_empty());
+            assert!(overlay.handles.iter().all(|h| h.tangent));
             let selected: Vec<_> = overlay.vertices.iter().filter(|v| v.selected).collect();
             assert_eq!(selected.len(), 1);
             assert_eq!(
@@ -156,7 +168,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             &format!("mesh-frame-{locale}.png"),
         )?;
         h.view.read_with(&h.cx, |view, _| {
-            assert_eq!(view.editor.overlay().handles.len(), 9)
+            assert_eq!(view.editor.overlay().handles.len(), 10)
         });
     }
     Ok(())

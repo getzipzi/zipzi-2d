@@ -77,7 +77,7 @@ impl ToolbarRegistry {
         self.items.clone()
     }
 
-    pub(crate) fn with_defaults() -> Self {
+    pub(crate) fn selection() -> Self {
         let mut registry = Self::default();
         for item in [
             ToolbarItemConfig {
@@ -90,6 +90,15 @@ impl ToolbarRegistry {
                 icon: IconName::Lasso.into(),
                 command: CommandId::LassoTool,
             },
+        ] {
+            registry.register(item).unwrap();
+        }
+        registry
+    }
+
+    pub(crate) fn with_defaults() -> Self {
+        let mut registry = Self::selection();
+        for item in [
             ToolbarItemConfig {
                 id: "tool_brush_select",
                 icon: ToolbarIcon::Svg(include_bytes!("../../assets/icons/brush-select.svg")),
@@ -121,9 +130,6 @@ impl ToolbarRegistry {
         registry
     }
 
-    pub(crate) fn navigation() -> Self {
-        Self::default()
-    }
     pub(crate) fn register(&mut self, item: ToolbarItemConfig) -> Result<(), &'static str> {
         if self
             .items

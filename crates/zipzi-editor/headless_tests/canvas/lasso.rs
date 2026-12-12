@@ -181,6 +181,7 @@ fn idle_lasso_cursor_updates_modifiers_while_canvas_is_not_focused(cx: &mut Test
     let parameter = document.parameters()[0].id.clone();
     let h = setup_with_document(cx, document, assets);
     present_canvas(&h, cx);
+    super::common::select_first_vertex(&h, cx);
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
         window.click("tool_lasso", cx);
@@ -239,6 +240,54 @@ fn idle_lasso_cursor_updates_modifiers_while_canvas_is_not_focused(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn direct_point_selection_survives_shape_changes_and_select_all(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, window, cx| {
+        assert!(window.try_find("canvas-selection-bar").is_none());
+        window.click("tool_select", cx);
+        for _ in 0..2 {
+            window.press("secondary-a", cx);
+            window.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(!editor.document().unwrap().context().selections.is_empty());
+            assert!(!editor.canvas_components().is_empty());
+            assert!(editor.overlay().vertices.iter().all(|v| v.selected));
+        }
+        let objects = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .context()
+            .selections
+            .clone();
+        window.press("escape", cx);
+        window.render_frame(cx);
+        let v = h.view.read(cx).editor.overlay().vertices[0].position;
+        window.click_at("canvas-body", point(px(v.x), px(v.y)), cx);
+        assert_eq!(selected(&h, cx).len(), 1);
+        for tool in ["tool_lasso", "tool_select"] {
+            window.click(tool, cx);
+            window.press("secondary-a", cx);
+            window.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert!(!editor.canvas_components().is_empty());
+            assert_eq!(editor.document().unwrap().context().selections, objects);
+            assert!(!selected(&h, cx).is_empty());
+        }
+        window.press("escape", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert!(editor.canvas_components().is_empty());
+        assert_eq!(editor.document().unwrap().context().selections, objects);
+        assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn select_all_shortcut_selects_canvas_vertices_and_leaves_text_selection_to_inputs(
     cx: &mut TestAppContext,
 ) {
@@ -258,6 +307,14 @@ fn select_all_shortcut_selects_canvas_vertices_and_leaves_text_selection_to_inpu
                 },
                 cx,
             );
+            for _ in 0..2 {
+                window.press("secondary-a", cx);
+                window.render_frame(cx);
+                let editor = &harness.view.read(cx).editor;
+                assert_eq!(editor.document().unwrap().context().selections.len(), 1);
+                assert_eq!(editor.canvas_components().len(), 4);
+                assert!(editor.overlay().vertices.iter().all(|v| v.selected));
+            }
             let vertex = harness.view.read(cx).editor.overlay().vertices[0].position;
             window.click_at("canvas-body", point(px(vertex.x), px(vertex.y)), cx);
             window.press("secondary-a", cx);
@@ -391,6 +448,7 @@ fn selection_tools_native_modifiers_and_shortcuts_preserve_components(cx: &mut T
     for tool in [ToolId::Select, ToolId::Lasso] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
+        super::common::select_first_vertex(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
             let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let original = harness
@@ -470,6 +528,7 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
     for cancel in [false, true] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
+        super::common::select_first_vertex(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
             let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
             let original = harness
@@ -629,10 +688,11 @@ fn lasso_hover_cursor_and_vertex_drag_use_select_editing_and_preserve_the_tool(
 }
 
 #[gpui_kit::test]
-fn lasso_blank_click_clears_native_object_and_component_selection(cx: &mut TestAppContext) {
+fn lasso_blank_click_keeps_objects_and_clears_native_point_selection(cx: &mut TestAppContext) {
     for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
+        super::common::select_first_vertex(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
             window.click("tool_lasso", cx);
             let v = harness.view.read(cx).editor.overlay().vertices[0].position;
@@ -670,9 +730,9 @@ fn lasso_blank_click_clears_native_object_and_component_selection(cx: &mut TestA
             window.render_frame(cx);
             let view = harness.view.read(cx);
             let doc = view.editor.document().unwrap();
-            assert!(doc.context().selections.is_empty());
-            assert!(doc.context().selection.is_none());
-            assert!(doc.context().inspected.is_none());
+            assert_eq!(doc.context().selections.len(), 1);
+            assert_eq!(doc.context().selection, doc.context().inspected);
+            assert!(view.editor.canvas_components().is_empty());
             assert!(selected(&harness, cx).is_empty());
             assert!(!view.editor.gesture_active());
             assert_eq!(doc.history_lengths(), (0, 0));
@@ -688,6 +748,7 @@ fn lasso_escape_switch_and_focus_loss_discard_native_capture(cx: &mut TestAppCon
         .unwrap();
     cx.run_until_parked();
     present_canvas(&harness, cx);
+    super::common::select_first_vertex(&harness, cx);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("tool_lasso", cx);
         let v = harness.view.read(cx).editor.overlay().vertices[0].position;

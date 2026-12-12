@@ -195,7 +195,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
 
     editor.set_workspace(WorkspaceKind::Animation)?;
     assert_view(editor.view(), ViewState::default());
-    assert_eq!(editor.active_tool(), ToolId::Glue);
+    assert_eq!(editor.active_tool(), ToolId::Select);
     editor.zoom_by(-0.5);
     editor.pan_by(ViewportPoint { x: -8., y: 40. });
     let animation = editor.view();
@@ -208,7 +208,9 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
             .is_err()
     );
     assert!(!editor.command_available(editor.command(CommandId::GenerateMesh)));
-    assert!(!editor.command_available(editor.command(CommandId::SelectTool)));
+    assert!(editor.command_available(editor.command(CommandId::SelectTool)));
+    editor.dispatch(editor.command(CommandId::LassoTool))?;
+    assert_eq!(editor.active_tool(), ToolId::Lasso);
     assert!(editor.command_available(editor.command(CommandId::Parameters)));
     for (command, kind) in [
         (CommandId::Properties, PanelKind::Properties),
@@ -228,6 +230,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
 
     let second = editor.new_document()?;
     assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.active_tool(), ToolId::Select);
     assert_view(editor.view(), ViewState::default());
     editor.pan_by(ViewportPoint { x: 101., y: 9. });
     let second_animation = editor.view();
@@ -258,6 +261,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert!(!editor.document().unwrap().modified());
     editor.set_workspace(WorkspaceKind::Animation)?;
     assert_view(editor.view(), animation);
+    assert_eq!(editor.active_tool(), ToolId::Lasso);
     editor.activate(second)?;
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
     editor.set_workspace(WorkspaceKind::Animation)?;

@@ -57,6 +57,7 @@ pub struct Editor {
     pub(crate) timeline_panels: crate::TimelinePanels,
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
     pub(crate) viewport_interaction: Option<crate::ViewportInteractionToken>,
+    pub(crate) animation_selection: Option<crate::viewport::AnimationSelectionGesture>,
     pub(crate) pose_drag: Option<crate::viewport::PoseDrag>,
     pub(crate) bone_chain: Option<crate::viewport::BoneChain>,
     pub(crate) next_viewport_interaction: u64,
@@ -138,6 +139,7 @@ impl Editor {
             timeline_panels: Default::default(),
             timeline_scrub_owner: None,
             viewport_interaction: None,
+            animation_selection: None,
             pose_drag: None,
             bone_chain: None,
             next_viewport_interaction: 0,
@@ -429,6 +431,11 @@ impl Editor {
         self.close_disposition(id)
     }
     pub fn active_tool(&self) -> crate::ToolId {
+        if self.editing_context() == Some(crate::EditingContext::Animation) {
+            return self
+                .active_session()
+                .map_or(crate::ToolId::Select, |s| s.animation.selection_tool);
+        }
         self.active
             .and_then(|id| self.entry(id).ok())
             .and_then(|e| e.session())
@@ -761,6 +768,13 @@ impl Editor {
             .is_some_and(|session| session.modeling.tools.warp.whole)
     }
     pub fn cancel_gesture(&mut self) {
+        if let Some(token) = self
+            .viewport_interaction
+            .filter(|t| t.kind == crate::ViewportInteractionKind::AnimationSelection)
+        {
+            self.cancel_viewport_interaction(token);
+            return;
+        }
         if self
             .viewport_interaction
             .is_some_and(|token| token.kind == crate::ViewportInteractionKind::Modeling)
@@ -776,10 +790,12 @@ impl Editor {
         }
     }
     pub fn gesture_active(&self) -> bool {
-        self.active
-            .and_then(|id| self.entry(id).ok())
-            .and_then(|e| e.session())
-            .is_some_and(|s| s.modeling.tools.dragging())
+        self.animation_selection.is_some()
+            || self
+                .active
+                .and_then(|id| self.entry(id).ok())
+                .and_then(|e| e.session())
+                .is_some_and(|s| s.modeling.tools.dragging())
     }
     pub fn overlay(&self) -> crate::OverlaySnapshot {
         self.primary_viewport_binding()

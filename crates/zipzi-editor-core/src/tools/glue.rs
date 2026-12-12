@@ -570,7 +570,8 @@ impl super::ToolController {
             self.active,
             self.deformer_visibility_for(frame),
             &locks,
-            crate::picking::PickDetail::Components(
+            crate::picking::PickDetail::Modeling(
+                self.show_points(document),
                 self.warp_selection_gizmo(document, frame).as_ref(),
             ),
         );

@@ -72,6 +72,13 @@ pub(crate) fn modeling_and_parameters_screenshots(
             assert_eq!(view.editor.selected_layer_id(), Some(mesh.as_str()));
         });
     })?;
+    let object = harness.capture()?;
+    save(&object, directory, "editor-object-selection.png")?;
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        let vertex = harness.view.read(cx).editor.overlay().vertices[0].position;
+        window.click_at("canvas-body", point(px(vertex.x), px(vertex.y)), cx);
+        assert!(harness.view.read(cx).editor.overlay().vertices[0].selected);
+    })?;
     let selected = harness.capture()?;
     let selected_canvas = harness.canvas_image(&selected)?;
     let marker = harness.view.read_with(&mut harness.cx, |view, _| {
@@ -93,7 +100,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
         image::imageops::crop_imm(&selected_canvas, marker.0 - 8, marker.1 - 8, 16, 16).to_image()
             != image::imageops::crop_imm(&baseline_canvas, marker.0 - 8, marker.1 - 8, 16, 16)
                 .to_image(),
-        "Selecting the mesh must paint a vertex marker at its canvas position"
+        "Editing points must paint a vertex marker at its canvas position"
     );
     save(&selected, directory, "editor-selected.png")?;
 

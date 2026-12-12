@@ -546,8 +546,7 @@ fn mesh_frame_option_shift_scaling_uses_center_and_cancel_restores_points() -> a
     Ok(())
 }
 #[test]
-fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selection()
--> anyhow::Result<()> {
+fn returning_from_one_point_restores_whole_mesh_or_warp_transforms() -> anyhow::Result<()> {
     for warp in [false, true] {
         for operation in 0..3 {
             for cancel in [false, true] {
@@ -569,6 +568,8 @@ fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selectio
                     .filter(|h| !h.tangent)
                     .map(|h| h.position)
                     .collect();
+                shown(&mut editor)?;
+                assert!(!editor.overlay().warp_frame_lines.is_empty());
                 let point = editor.overlay().vertices[0].position;
                 click(&mut editor, point, false)?;
                 let selected = |editor: &Editor| {
@@ -583,6 +584,9 @@ fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selectio
                 };
                 let selection = selected(&editor);
                 assert_eq!(selection.len(), 1);
+                assert!(editor.overlay().warp_frame_lines.is_empty());
+                assert!(editor.overlay().handles.iter().all(|h| h.tangent));
+                editor.dispatch(editor.command(CommandId::Deselect))?;
                 let overlay = editor.overlay();
                 assert!(!overlay.warp_frame_lines.is_empty());
                 let handles: Vec<_> = overlay.handles.iter().filter(|h| !h.tangent).collect();
@@ -651,7 +655,7 @@ fn single_point_frame_transforms_whole_mesh_or_warp_and_preserves_point_selectio
                         "warp={warp}, operation={operation}, cancel={cancel}: {a:?} -> {b:?}, expected {expected:?}"
                     );
                 }
-                assert_eq!(selected(&editor), selection);
+                assert!(selected(&editor).is_empty());
                 assert_eq!(
                     editor.document().unwrap().context().selections,
                     [object.clone()]
@@ -688,8 +692,8 @@ fn point_selection_frame_and_nudges_preserve_unselected_vertices_and_locks() -> 
     let before = vertices(&mut editor, &object)?;
     let overlay = editor.overlay();
     click(&mut editor, overlay.vertices[0].position, false)?;
-    assert!(!editor.overlay().warp_frame_lines.is_empty());
-    assert_eq!(editor.overlay().handles.len(), 10);
+    assert!(editor.overlay().warp_frame_lines.is_empty());
+    assert!(editor.overlay().handles.is_empty());
     click(&mut editor, overlay.vertices[1].position, true)?;
     assert!(!editor.overlay().warp_frame_lines.is_empty());
     assert_eq!(editor.overlay().handles.len(), 10);
@@ -1528,17 +1532,16 @@ fn parent_child_point_selection_keeps_point_edits_local_and_whole_frames_normali
         ]))?;
         let before = vertices(&mut editor, &mesh)?;
         let parent = control_points(&mut editor, &warp)?;
-        let overlay = editor.overlay();
-        let points: Vec<_> = overlay
-            .vertices
-            .iter()
-            .filter(|v| v.kind == OverlayVertexKind::Mesh)
-            .map(|v| v.position)
-            .collect();
-        click(&mut editor, points[0], false)?;
-        assert!(!editor.overlay().warp_frame_lines.is_empty());
-        if operation == 1 {
-            click(&mut editor, points[1], true)?;
+        assert!(editor.overlay().vertices.is_empty());
+        assert!(editor.canvas_components().is_empty());
+        if operation != 2 {
+            editor.execute(EditorCommand::SelectObject(mesh.clone()))?;
+            let overlay = editor.overlay();
+            click(&mut editor, overlay.vertices[0].position, false)?;
+            assert!(editor.overlay().warp_frame_lines.is_empty());
+            if operation == 1 {
+                click(&mut editor, overlay.vertices[1].position, true)?;
+            }
         }
         if operation != 0 {
             let handles: Vec<_> = editor
@@ -1594,7 +1597,7 @@ fn parent_child_point_selection_keeps_point_edits_local_and_whole_frames_normali
                     .iter()
                     .filter(|v| v.kind == OverlayVertexKind::Mesh && v.selected)
                     .count(),
-                1
+                0
             );
         } else {
             assert_eq!(parent_after, parent);
@@ -1660,7 +1663,17 @@ fn object_and_warp_frames_share_compact_padding() -> anyhow::Result<()> {
                         y: bounds[1],
                     }),
                 )?;
-                assert!(editor.overlay().feedback.active_component.is_some());
+                assert_eq!(
+                    editor
+                        .overlay()
+                        .feedback
+                        .active_component
+                        .as_ref()
+                        .unwrap()
+                        .object,
+                    object
+                );
+                assert!(editor.canvas_components().is_empty());
                 editor.hover_canvas(frame.version.binding, Some(corner))?;
                 assert_eq!(
                     editor.overlay().feedback.active_handle,

@@ -240,17 +240,12 @@ impl Editor {
                 .animation()
                 .is_some_and(|animation| animation.playing && !animation.physics_preview.manual),
             SelectTool => {
-                !animation_navigation
-                    && !drawing_bones
+                !drawing_bones
                     && !self.manual_active()
                     && self.active_tool() == crate::ToolId::Select
             }
             DrawBoneChain => drawing_bones,
-            LassoTool => {
-                !animation_navigation
-                    && !self.manual_active()
-                    && self.active_tool() == crate::ToolId::Lasso
-            }
+            LassoTool => !self.manual_active() && self.active_tool() == crate::ToolId::Lasso,
             BrushSelectTool => {
                 !animation_navigation
                     && !self.manual_active()
@@ -338,6 +333,10 @@ impl Editor {
             }
             _ => self.editing_context() == Some(crate::EditingContext::Modeling),
         };
+        let animation_canvas = matches!(command.target, CommandTarget::Viewport(binding)
+            if binding.kind == crate::ViewportKind::Animation)
+            && self.editing_context() == Some(crate::EditingContext::Animation)
+            && !self.cursor_physics_active();
         let view = || match command.target {
             CommandTarget::Viewport(binding) => self.viewport_view(binding).unwrap_or_default(),
             _ => self.view(),
@@ -356,6 +355,7 @@ impl Editor {
                     && crate::PanelKind::for_command(command.id, self.workspace()).is_some()
             }
             TimelineDelete
+            | TimelineSelectAll
             | TimelineCopy
             | TimelinePaste
             | TimelinePreviousFrame
@@ -517,11 +517,13 @@ impl Editor {
                     }))
             }
             CopyObjects | PasteObjects | DuplicateObjects => {
-                (modeling
-                    || matches!(
-                        command.target,
-                        CommandTarget::AnimationLibrary { .. } | CommandTarget::Document(_)
-                    ))
+                !(matches!(command.target, CommandTarget::Viewport(_))
+                    && !self.canvas_components().is_empty())
+                    && (modeling
+                        || matches!(
+                            command.target,
+                            CommandTarget::AnimationLibrary { .. } | CommandTarget::Document(_)
+                        ))
                     && target
                     && self.object_clipboard_ready()
                     && if command.id == PasteObjects {
@@ -531,7 +533,9 @@ impl Editor {
                     }
             }
             DeleteObject => {
-                (modeling || matches!(command.target, CommandTarget::Document(_)))
+                !(matches!(command.target, CommandTarget::Viewport(_))
+                    && !self.canvas_components().is_empty())
+                    && (modeling || matches!(command.target, CommandTarget::Document(_)))
                     && target
                     && !self.is_busy()
                     && !self.exiting()
@@ -558,21 +562,21 @@ impl Editor {
             Undo => target && (self.can_undo() || (self.manual_active() && self.gesture_active())),
             Redo => target && (self.can_redo() || (self.manual_active() && self.gesture_active())),
             Deselect => {
-                modeling
-                    && target
+                target
                     && !self.is_busy()
                     && !self.gesture_active()
-                    && self
-                        .document()
-                        .is_some_and(|d| !d.context().selections.is_empty())
+                    && !self.workspace_selection().is_empty()
+                    && (modeling
+                        || (!self.cursor_physics_active() && !self.viewport_interaction_active()))
             }
             SelectAll => {
-                modeling
-                    && !self.is_busy()
+                !self.is_busy()
                     && !self.exiting()
                     && !self.gesture_active()
                     && matches!(command.target, CommandTarget::Viewport(binding)
-                        if self.validate_modeling_press(binding).is_ok())
+                        if (modeling && self.validate_modeling_press(binding).is_ok())
+                        || (animation_canvas && !self.viewport_interaction_active()
+                            && self.animation_selection_frame(binding).is_some()))
             }
             CommitProperty | CancelProperty => {
                 target
@@ -608,11 +612,12 @@ impl Editor {
             BoneWeightsTool => {
                 modeling && target && !self.is_busy() && self.can_bind_selected_mesh()
             }
-            LassoTool | BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
+            SelectTool | LassoTool => (modeling || animation_canvas) && target && !self.is_busy(),
+            BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
             HandTool => modeling && target && !self.is_busy(),
-            SelectTool | ToggleDeformers | ToggleBones | ToggleAncestorDeformers => {
+            ToggleDeformers | ToggleBones | ToggleAncestorDeformers => {
                 modeling && target && !self.is_busy()
             }
         };
@@ -631,6 +636,7 @@ impl Editor {
         };
         match command.id {
             id @ (TimelineDelete
+            | TimelineSelectAll
             | TimelineCopy
             | TimelinePaste
             | TimelinePreviousFrame
@@ -657,17 +663,20 @@ impl Editor {
             Undo => self.execute_for(command.document().unwrap(), EditorCommand::Undo)?,
             Redo => self.execute_for(command.document().unwrap(), EditorCommand::Redo)?,
             Deselect => {
-                if let Some(session) = self.active_session_mut()
-                    && session.active_tool() == crate::ToolId::BoneWeights
-                    && !session.modeling.tools.components.is_empty()
-                {
-                    session.modeling.tools.clear_selection();
-                    return Ok(CommandEffect::Done);
+                if self.canvas_components().is_empty() {
+                    self.select_workspace_objects(command.document().unwrap(), Vec::new())?;
+                } else if self.editing_context() == Some(crate::EditingContext::Animation) {
+                    self.set_animation_vertices(Vec::new());
+                } else {
+                    self.active_session_mut()
+                        .unwrap()
+                        .modeling
+                        .tools
+                        .clear_selection();
                 }
-                self.execute_for(
-                    command.document().unwrap(),
-                    EditorCommand::SelectObjects(Vec::new()),
-                )?;
+            }
+            SelectAll if viewport.unwrap().kind == crate::ViewportKind::Animation => {
+                self.select_all_animation(viewport.unwrap())?;
             }
             SelectAll => {
                 if self.manual_active() {
@@ -714,7 +723,14 @@ impl Editor {
                     GlueTool => crate::ToolId::Glue,
                     _ => crate::ToolId::Hand,
                 };
-                self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
+                if viewport.unwrap().kind == crate::ViewportKind::Animation {
+                    if let Some(token) = self.viewport_interaction {
+                        self.cancel_viewport_interaction(token);
+                    }
+                    self.active_session_mut().unwrap().animation.selection_tool = tool;
+                } else {
+                    self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
+                }
             }
             DrawBoneChain => {
                 let binding = viewport.unwrap();

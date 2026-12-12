@@ -151,9 +151,14 @@ impl Editor {
 
     fn set_animation_workspace_selection(&mut self, objects: Vec<ObjectRef>, reveal: bool) {
         let primary = objects.last().cloned();
-        let playback = &mut self.active_session_mut().unwrap().animation.playback;
+        let animation = &mut self.active_session_mut().unwrap().animation;
+        if let Some(target) = crate::CanvasObjectTarget::primary(primary.as_ref()) {
+            animation.selection_target = target;
+        }
+        let playback = &mut animation.playback;
         playback.selection.inspected_field = None;
         playback.selection.inspected = primary.clone();
+        playback.selection.vertices.clear();
         playback.selection.selected_objects = objects;
         self.set_timeline_location(primary, reveal);
     }

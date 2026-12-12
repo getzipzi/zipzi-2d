@@ -143,9 +143,22 @@ fn mesh_properties_mao_revisit_selection_and_expand_details(cx: &mut TestAppCont
     present_properties_canvas(&h, cx);
     let points = h.view.read_with(cx, |view, _| {
         let frame = &view.modeling_frame().as_ref().unwrap().canvas;
-        let mut points = std::collections::BTreeMap::new();
-        for y in (12..frame.transform.metrics.height as usize).step_by(24) {
-            for x in (12..frame.transform.metrics.width as usize).step_by(24) {
+        // Revisit mesh surfaces, including consecutive clicks on the same mesh.
+        // A vertex of the previous selection can take precedence even on a transparent edge.
+        let vertices: Vec<_> = frame
+            .geometry
+            .meshes
+            .iter()
+            .flat_map(|m| {
+                m.vertices
+                    .iter()
+                    .map(|(_, p)| frame.transform.to_viewport(*p))
+            })
+            .collect();
+        let mut points = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for y in (60..frame.transform.metrics.height as usize).step_by(24) {
+            for x in (60..frame.transform.metrics.width as usize).step_by(24) {
                 let point = zipzi_editor_core::ViewportPoint {
                     x: x as f32,
                     y: y as f32,
@@ -157,15 +170,25 @@ fn mesh_properties_mao_revisit_selection_and_expand_details(cx: &mut TestAppCont
                     zipzi_editor_core::ToolId::Select,
                     Default::default(),
                 ) {
-                    if hit.object().kind == ObjectKind::Mesh {
-                        points
-                            .entry(hit.object().id.clone())
-                            .or_insert((hit.object().clone(), frame.transform.to_model(point)));
+                    let model_point = frame.transform.to_model(point);
+                    if hit.object().kind == ObjectKind::Mesh
+                        && !seen.contains(hit.object())
+                        && frame.geometry.mesh_hits(model_point).len() == 1
+                        && vertices.iter().all(|v| {
+                            (v.x - point.x).hypot(v.y - point.y)
+                                > zipzi_editor_core::canvas_style::POINT_HIT_RADIUS
+                        })
+                    {
+                        seen.insert(hit.object().clone());
+                        points.push((hit.object().clone(), model_point));
+                        if points.len() == 8 {
+                            return points;
+                        }
                     }
                 }
             }
         }
-        points.into_values().take(8).collect::<Vec<_>>()
+        points
     });
     assert!(
         points.len() >= 2,
@@ -203,6 +226,7 @@ fn mesh_properties_mao_revisit_selection_and_expand_details(cx: &mut TestAppCont
                 "canvas click {step} at {point:?}, expected mesh {}",
                 object.id
             );
+            assert!(view.editor.canvas_components().is_empty());
         });
         if step < 3 {
             continue;

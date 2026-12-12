@@ -243,7 +243,7 @@ fn contexts_can_change_without_changing_layout_or_overwriting_modeling_tools() -
     editor.set_editing_context(EditingContext::Animation)?;
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
     assert_eq!(editor.editing_context(), Some(EditingContext::Animation));
-    assert_eq!(editor.active_tool(), ToolId::Glue);
+    assert_eq!(editor.active_tool(), ToolId::Select);
     assert!(!editor.viewport_binding_valid(binding));
     assert!(
         editor

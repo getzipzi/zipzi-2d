@@ -11,6 +11,7 @@ mod object_frames;
 mod overlays_locks;
 mod rotation;
 mod selection;
+mod selection_modes;
 mod transforms;
 mod warp_authoring;
 mod warp_combined;

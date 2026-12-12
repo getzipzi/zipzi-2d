@@ -1,6 +1,7 @@
-//! Bone handles and pointer-owned edits in Modeling and Animation.
+//! Bone and vertex gestures in Modeling and Animation.
 mod animation;
 mod hit_test;
+mod mesh;
 mod overlay;
 use super::bone_handles::{BoneDrag, BoneHandle};
 use super::*;
@@ -15,33 +16,63 @@ pub(crate) struct PoseDrag {
     version: Version,
     preview_revision: u64,
     object: ObjectRef,
-    handle: BoneHandle,
+    control: PoseControl,
     press: ViewportPoint,
-    drag: Option<BoneDrag>,
     target: PoseTarget,
     restore_result_preview: bool,
 }
 
+enum PoseControl {
+    Bone {
+        handle: BoneHandle,
+        drag: Option<BoneDrag>,
+    },
+    Mesh(Box<mesh::MeshDrag>),
+}
+
 #[derive(Clone, Copy)]
-struct ResultPress {
+struct DeferredPose {
+    mode: AnimationPreviewMode,
     local_time: f32,
     transform: ViewportTransform,
-    joint: ViewportPoint,
+    joint: Option<ViewportPoint>,
 }
 
 enum PoseTarget {
     Modeling {
         patch: PropertyPatch,
         draft: Option<PropertyEditToken>,
+        previous_selection: Option<Vec<ObjectRef>>,
     },
     Animation {
+        previous_selection: Option<Vec<ObjectRef>>,
         motion: String,
         time: f32,
-        // A click in result preview only selects. Cross the drag threshold to edit the clip.
-        result_press: Option<ResultPress>,
+        // Only switch preview or snap a vertex to the write frame on a real drag.
+        deferred: Option<DeferredPose>,
         keys: [Option<TimelineKeyRef>; 2],
         draft: Option<TimelineCandidateIdentity>,
     },
+}
+
+/// Promote a member of a bone group for single-bone posing, retaining its peers.
+fn bone_press_selection(
+    selected: &[ObjectRef],
+    object: &ObjectRef,
+) -> (Vec<ObjectRef>, Option<Vec<ObjectRef>>) {
+    if selected.len() < 2
+        || !selected.contains(object)
+        || !selected.iter().all(|r| r.kind == ObjectKind::Bone)
+    {
+        return (vec![object.clone()], None);
+    }
+    if selected.last() == Some(object) {
+        return (selected.to_vec(), None);
+    }
+    let mut promoted = selected.to_vec();
+    promoted.retain(|r| r != object);
+    promoted.push(object.clone());
+    (promoted, Some(selected.to_vec()))
 }
 
 impl Editor {
@@ -118,7 +149,7 @@ impl Editor {
                 .find(|b| &b.object == selected)?;
             bone.handle_access(&geometry.skeleton, document)(handle).and_then(|_| {
                 ensure!(
-                    self.animation_bone_edit_available(),
+                    self.animation_pose_edit_available(),
                     "Select and pause a motion to pose a bone"
                 );
                 self.bone_write_target(selected, handle, animation.edit_time)
@@ -218,23 +249,35 @@ impl Editor {
             )?;
             Ok((patch, drag))
         })();
-        if document.context().selection.as_ref() != Some(&object) {
+        let previous_selection = if document.context().selection.as_ref() != Some(&object) {
+            let (selection, original) =
+                bone_press_selection(&document.context().selections, &object);
             let session = self.active_session_mut().unwrap();
-            session.document.select_object(object.clone())?;
+            session.document.select_objects(selection)?;
             session.modeling.tools.clear_selection();
+            session.modeling.tools.remember_target(&session.document);
             if prepared.is_err() {
                 // A bone with an unavailable transform can still be selected.
                 return Ok(Some(ViewportInputUpdate::default()));
             }
-        }
+            original
+        } else {
+            None
+        };
         let (patch, drag) = prepared?;
         self.start_pose_drag(
             binding,
             object,
             point,
-            handle,
-            Some(drag),
-            PoseTarget::Modeling { patch, draft: None },
+            PoseControl::Bone {
+                handle,
+                drag: Some(drag),
+            },
+            PoseTarget::Modeling {
+                patch,
+                draft: None,
+                previous_selection,
+            },
         )
         .map(Some)
     }
@@ -244,8 +287,7 @@ impl Editor {
         binding: ViewportBinding,
         object: ObjectRef,
         press: ViewportPoint,
-        handle: BoneHandle,
-        drag: Option<BoneDrag>,
+        control: PoseControl,
         target: PoseTarget,
     ) -> Result<ViewportInputUpdate> {
         ensure!(self.pose_drag.is_none(), "Finish the captured pose gesture");
@@ -256,8 +298,7 @@ impl Editor {
             preview_revision: self.document().unwrap().preview_revision(),
             object,
             press,
-            handle,
-            drag,
+            control,
             target,
             restore_result_preview: false,
         });
@@ -285,14 +326,21 @@ impl Editor {
                         motion,
                         time,
                         draft,
-                        result_press,
+                        deferred,
                         ..
                     } => {
-                        self.animation_bone_edit_available()
+                        self.animation_pose_edit_available()
+                            && match &drag.control {
+                                PoseControl::Bone { .. } => true,
+                                PoseControl::Mesh(mesh) => {
+                                    matches!(self.active_tool(), ToolId::Select | ToolId::Lasso)
+                                        && self.canvas_components() == mesh.vertices
+                                }
+                            }
                             && self.animation().is_some_and(|a| {
-                                let at_press = match result_press {
+                                let at_press = match deferred {
                                     Some(press) => {
-                                        a.preview_mode == AnimationPreviewMode::Result
+                                        a.preview_mode == press.mode
                                             && a.edit_time == press.local_time
                                     }
                                     None => {
@@ -361,8 +409,20 @@ impl Editor {
         };
         let mut drag = self.pose_drag.take().unwrap();
         let result = drag.update(self, point, finish);
+        if finish
+            && result.is_ok()
+            && let PoseControl::Mesh(mesh) = &mut drag.control
+            && mesh.toggle
+        {
+            mesh.vertices.retain(|c| c != &mesh.hit);
+            self.set_animation_vertices(std::mem::take(&mut mesh.vertices));
+        }
         if finish || result.is_err() {
-            drag.cancel(self);
+            if result.is_err() {
+                drag.cancel(self);
+            } else {
+                drag.cancel_preview(self);
+            }
             self.cancel_viewport_interaction(owner);
         } else {
             self.pose_drag = Some(drag);
@@ -375,14 +435,21 @@ impl Editor {
 }
 
 impl PoseDrag {
+    pub(super) fn mesh_component(&self) -> Option<&ComponentRef> {
+        match &self.control {
+            PoseControl::Mesh(mesh) => Some(&mesh.hit),
+            _ => None,
+        }
+    }
+
     fn update(&mut self, editor: &mut Editor, point: ViewportPoint, finish: bool) -> Result<bool> {
         if let PoseTarget::Animation {
             motion,
             time,
-            result_press,
+            deferred,
             ..
         } = &mut self.target
-            && let Some(press) = *result_press
+            && let Some(press) = *deferred
         {
             if !BoneDrag::exceeds_threshold(self.press, point) {
                 return Ok(false);
@@ -392,65 +459,84 @@ impl PoseDrag {
             let model = editor.document().unwrap().model();
             let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
             preview.sample(Some(motion), *time)?;
-            let (_, pose) = preview.evaluate_drawables_with_pose()?;
+            let (frame, pose) = preview.evaluate_drawables_with_pose()?;
             let skeleton = crate::picking::CanvasSkeleton::from_evaluated(&model, &pose);
-            let bone = skeleton
-                .bones
-                .iter()
-                .find(|b| b.object == self.object)
-                .ok_or_else(|| anyhow!("Bone is unavailable at the write frame"))?;
-            // Keep the gesture anchored at the joint the user actually pressed, even
-            // when effects or frame snapping have translated the authored joint.
-            let mut transform = press.transform;
-            let origin = transform.to_viewport(bone.origin);
-            transform.offset.x += press.joint.x - origin.x;
-            transform.offset.y += press.joint.y - origin.y;
-            self.drag = Some(BoneDrag::new(
-                self.handle,
-                self.press,
-                transform,
-                bone,
-                &skeleton,
-                &model,
-            )?);
-            editor.set_animation_preview_mode(
-                self.owner.binding.document,
-                AnimationPreviewMode::Editing,
-            )?;
-            self.restore_result_preview = true;
+            match &mut self.control {
+                PoseControl::Bone { handle, drag } => {
+                    let bone = skeleton
+                        .bones
+                        .iter()
+                        .find(|b| b.object == self.object)
+                        .ok_or_else(|| anyhow!("Bone is unavailable at the write frame"))?;
+                    // Keep the gesture anchored at the displayed joint even when
+                    // effects or snapping have translated the authored joint.
+                    let mut transform = press.transform;
+                    let origin = transform.to_viewport(bone.origin);
+                    let joint = press.joint.unwrap();
+                    transform.offset.x += joint.x - origin.x;
+                    transform.offset.y += joint.y - origin.y;
+                    *drag = Some(BoneDrag::new(
+                        *handle, self.press, transform, bone, &skeleton, &model,
+                    )?);
+                }
+                PoseControl::Mesh(mesh) => mesh.resample(editor, frame, skeleton),
+            }
+            if press.mode == AnimationPreviewMode::Result {
+                editor.set_animation_preview_mode(
+                    self.owner.binding.document,
+                    AnimationPreviewMode::Editing,
+                )?;
+                self.restore_result_preview = true;
+            }
             if press.local_time != *time {
                 editor.seek_timeline(self.owner.binding.document, *time)?;
             }
-            *result_press = None;
+            *deferred = None;
         }
-        if self.drag.is_none() {
-            let Some((geometry, transform)) = editor.current_pose_geometry(self.owner.binding)
-            else {
-                return Ok(false);
-            };
-            let bone = geometry
-                .skeleton
-                .bones
-                .iter()
-                .find(|b| b.object == self.object)
-                .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
-            self.drag = Some(BoneDrag::new(
-                self.handle,
-                self.press,
-                *transform,
-                bone,
-                &geometry.skeleton,
-                &geometry.model,
-            )?);
-        }
-        let values = self.drag.as_mut().unwrap().changes(point)?;
+        let values = match &mut self.control {
+            PoseControl::Mesh(mesh) => {
+                let PoseTarget::Animation { time, .. } = &self.target else {
+                    unreachable!()
+                };
+                let Some(command) = mesh.command(editor, *time, self.press, point)? else {
+                    return Ok(self.cancel_preview(editor));
+                };
+                return self.write_motion(editor, command, finish);
+            }
+            PoseControl::Bone { handle, drag } => {
+                if drag.is_none() {
+                    let Some((geometry, transform)) =
+                        editor.current_pose_geometry(self.owner.binding)
+                    else {
+                        return Ok(false);
+                    };
+                    let bone = geometry
+                        .skeleton
+                        .bones
+                        .iter()
+                        .find(|b| b.object == self.object)
+                        .ok_or_else(|| anyhow!("The selected bone is hidden at the write frame"))?;
+                    *drag = Some(BoneDrag::new(
+                        *handle,
+                        self.press,
+                        *transform,
+                        bone,
+                        &geometry.skeleton,
+                        &geometry.model,
+                    )?);
+                }
+                drag.as_mut().unwrap().changes(point)?
+            }
+        };
         if values.iter().all(Option::is_none) {
-            return Ok(self.cancel(editor));
+            return Ok(self.cancel_preview(editor));
         }
         match &mut self.target {
-            PoseTarget::Modeling { patch, draft } => {
-                patch.changes = self
-                    .handle
+            PoseTarget::Modeling { patch, draft, .. } => {
+                let PoseControl::Bone { handle, .. } = &self.control else {
+                    unreachable!()
+                };
+                patch.changes = handle
                     .properties()
                     .iter()
                     .zip(values)
@@ -469,43 +555,88 @@ impl PoseDrag {
                     *draft = None;
                 }
             }
-            PoseTarget::Animation { keys, draft, .. } => {
-                let command = if self.handle == BoneHandle::Joint {
-                    TimelineCommand::WriteBoneTranslation {
+            PoseTarget::Animation { keys, .. } => {
+                let command = match &self.control {
+                    PoseControl::Mesh(_) => unreachable!(),
+                    PoseControl::Bone {
+                        handle: BoneHandle::Joint,
+                        ..
+                    } => TimelineCommand::WriteBoneTranslation {
                         bone: self.object.id.clone(),
                         selected_keys: keys.clone(),
                         values,
-                    }
-                } else {
-                    TimelineCommand::WriteValue {
+                    },
+                    PoseControl::Bone { handle, .. } => TimelineCommand::WriteValue {
                         channel: TimelineChannelId::Bone {
                             bone_id: self.object.id.clone(),
-                            channel: self.handle.channels()[0],
+                            channel: handle.channels()[0],
                         },
                         track_id: keys[0].as_ref().map(|key| key.track_id.clone()),
                         selected_key: keys[0].clone(),
                         value: values[0].unwrap(),
-                    }
+                    },
                 };
-                let document = self.owner.binding.document;
-                let token = match *draft {
-                    Some(token) => token,
-                    None => {
-                        let token = editor.begin_timeline_edit(document, "Pose bone")?;
-                        *draft = Some(token);
-                        token
-                    }
-                };
-                editor.update_timeline_edit(document, token, command)?;
-                if finish {
-                    editor.finish_timeline_edit(document, token)?;
-                    *draft = None;
-                }
+                return self.write_motion(editor, command, finish);
             }
         }
         Ok(true)
     }
-    fn cancel(&mut self, editor: &mut Editor) -> bool {
+
+    fn write_motion(
+        &mut self,
+        editor: &mut Editor,
+        command: TimelineCommand,
+        finish: bool,
+    ) -> Result<bool> {
+        let PoseTarget::Animation { draft, .. } = &mut self.target else {
+            unreachable!()
+        };
+        let document = self.owner.binding.document;
+        let token = match *draft {
+            Some(token) => token,
+            None => {
+                let label = match self.control {
+                    PoseControl::Mesh(_) => "Deform mesh",
+                    PoseControl::Bone { .. } => "Pose bone",
+                };
+                let token = editor.begin_timeline_edit(document, label)?;
+                *draft = Some(token);
+                token
+            }
+        };
+        editor.update_timeline_edit(document, token, command)?;
+        if finish {
+            editor.finish_timeline_edit(document, token)?;
+            *draft = None;
+        }
+        Ok(true)
+    }
+    fn cancel(&mut self, editor: &mut Editor) {
+        self.cancel_preview(editor);
+        if let PoseTarget::Animation {
+            previous_selection: Some(original),
+            ..
+        } = &self.target
+            && editor.active_id() == Some(self.owner.binding.document)
+            && editor.workspace_selection().last() == Some(&self.object)
+        {
+            let _ = editor.select_workspace_objects(self.owner.binding.document, original.clone());
+        }
+        if let PoseTarget::Modeling {
+            previous_selection: Some(original),
+            ..
+        } = &self.target
+            && editor.active_id() == Some(self.owner.binding.document)
+            && let Some(session) = editor.active_session_mut()
+            && session.document.context().selection.as_ref() == Some(&self.object)
+        {
+            let _ = session.document.select_objects(original.clone());
+        }
+    }
+
+    // Returning to the press position also discards the preview, but keeps the
+    // clicked member primary until the user explicitly cancels the gesture.
+    fn cancel_preview(&mut self, editor: &mut Editor) -> bool {
         match &mut self.target {
             PoseTarget::Modeling { draft, .. } => {
                 let Some(token) = draft.take() else {

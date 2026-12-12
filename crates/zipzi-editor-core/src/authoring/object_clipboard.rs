@@ -311,6 +311,7 @@ impl Document {
             let next = AnimationSelection {
                 inspected: plan.selection.last().cloned(),
                 selected_objects: plan.selection.clone(),
+                vertices: Vec::new(),
                 inspected_field: None,
             };
             self.object_clipboard.pending_animation = Some(next.clone());
@@ -526,7 +527,7 @@ impl crate::Editor {
                 !matches!(
                     self.active_tool(),
                     crate::ToolId::Glue | crate::ToolId::BoneWeights
-                ) && session.modeling.tools.components.is_empty()
+                ) && self.canvas_components().is_empty()
             }
             None => false,
         }
@@ -682,7 +683,7 @@ impl crate::Editor {
         );
         ensure!(
             self.object_clipboard_ready(),
-            "Finish point editing before copying objects"
+            "Finish the current operation or clear selected points before copying objects"
         );
         let doc = &mut self.active_session_mut().unwrap().document;
         let capture = doc.capture_objects(objects, scope)?;
@@ -701,7 +702,7 @@ impl crate::Editor {
         self.ensure_authoring_target(document, "Paste objects")?;
         ensure!(
             self.object_clipboard_ready(),
-            "Finish point editing before pasting objects"
+            "Finish the current operation or clear selected points before pasting objects"
         );
         ensure!(
             self.object_clipboard_can_paste(CommandTarget::Document(document)),
@@ -746,7 +747,7 @@ impl crate::Editor {
         );
         ensure!(
             self.object_clipboard_ready(),
-            "Finish point editing before duplicating objects"
+            "Finish the current operation or clear selected points before duplicating objects"
         );
         let doc = self.document().unwrap();
         doc.prepare_object_paste(

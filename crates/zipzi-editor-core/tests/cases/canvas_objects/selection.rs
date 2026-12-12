@@ -12,6 +12,7 @@ fn select_and_lasso_keep_the_selected_vertex_through_move_history() -> anyhow::R
     for tool in [ToolId::Select, ToolId::Lasso] {
         let (mut editor, _dir) = setup()?;
         editor.execute(EditorCommand::SetTool(tool))?;
+        shown(&mut editor)?;
         let vertex = editor.overlay().vertices[0].clone();
         let start = vertex.position;
         if tool == ToolId::Lasso {
@@ -174,7 +175,13 @@ fn select_all_objects_respects_visibility_locks_and_viewport_isolation() -> anyh
         let selected = &editor.document().unwrap().context().selections;
         assert_eq!(selected.len(), if mode == 0 { 2 } else { 1 });
         assert!(selected.contains(&objects[0]));
+        let expected = selected.clone();
+        assert!(editor.canvas_components().is_empty());
+        assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
         editor.dispatch(editor.command(CommandId::SelectAll))?;
+        assert_eq!(editor.document().unwrap().context().selections, expected);
+        assert_eq!(editor.canvas_components().len(), 4 * expected.len());
+        assert_eq!(editor.overlay().vertices.len(), 4 * expected.len());
         assert!(
             editor
                 .overlay()
@@ -191,6 +198,7 @@ fn select_all_objects_respects_visibility_locks_and_viewport_isolation() -> anyh
 #[test]
 fn select_all_warp_controls_share_one_surface_and_rejects_stale_targets() -> anyhow::Result<()> {
     let (mut editor, _dir, _object, _) = bound_deformer_editor(false, false)?;
+    select_first_control(&mut editor)?;
     shown(&mut editor)?;
     editor.dispatch(editor.command(CommandId::SelectAll))?;
     let vertices = editor.overlay().vertices.clone();
@@ -213,6 +221,7 @@ fn select_all_warp_controls_share_one_surface_and_rejects_stale_targets() -> any
 fn selection_tools_share_region_modifiers_and_option_click_subtraction() -> anyhow::Result<()> {
     for tool in [ToolId::Select, ToolId::Lasso] {
         let (mut editor, _dir) = setup()?;
+        shown(&mut editor)?;
         editor.execute(EditorCommand::SetTool(tool))?;
         let vertices = editor.overlay().vertices.clone();
         let objects = editor.document().unwrap().context().selections.clone();
@@ -345,7 +354,10 @@ fn object_click_selects_top_surface_without_editing_and_clears_on_empty() -> any
         },
     )?;
     assert_eq!(editor.document().unwrap().selected_id(), Some(top.as_str()));
+    assert!(editor.canvas_components().is_empty());
     assert_eq!(editor.overlay().vertices.len(), 4);
+    assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
+    assert!(!editor.overlay().handles.is_empty());
     assert_eq!(
         editor
             .document()
@@ -496,7 +508,7 @@ fn surface_marquee_uses_original_component_selection_and_shift() -> anyhow::Resu
     Ok(())
 }
 #[test]
-fn hit_test_miss_clears_objects_and_components_even_with_shift() -> anyhow::Result<()> {
+fn object_miss_clears_selection_even_with_shift() -> anyhow::Result<()> {
     let (doc, _dir, warp, rotation, _) = rich_document()?;
     let mesh = doc.context().selection.clone().unwrap();
     let mut editor = crate::support::editor_from_document(doc);
@@ -515,9 +527,7 @@ fn hit_test_miss_clears_objects_and_components_even_with_shift() -> anyhow::Resu
     ] {
         for shift in [false, true] {
             editor.execute(EditorCommand::SelectObject(object.clone()))?;
-            let point = editor.overlay().vertices[0].position;
-            click(&mut editor, point, false)?;
-            assert!(editor.overlay().vertices.iter().any(|v| v.selected));
+            assert!(editor.canvas_components().is_empty());
             assert!(
                 frame
                     .geometry
@@ -626,6 +636,52 @@ fn alpha_holes_pass_through_and_mask_inversion_changes_candidates() -> anyhow::R
     Ok(())
 }
 #[test]
+fn alpha_cutoff_passes_through_surfaces_but_not_selected_vertex_handles() -> anyhow::Result<()> {
+    let (mut doc, _dir) = support::sample_document_with_two_layers()?;
+    let mut source = pixel_scene(&mut doc)?;
+    let bottom = source.viewport_frame.drawables[0].id.clone();
+    let top = source.viewport_frame.drawables[1].id.clone();
+    Arc::make_mut(&mut source.viewport_frame).drawables[1].texture_asset_id = "edge".into();
+    let sample = ModelPoint { x: 70., y: 128. };
+    let t = ViewportTransform::new(
+        ViewportMetrics {
+            width: 512.,
+            height: 512.,
+            scale_factor: 1.,
+        },
+        ViewState {
+            zoom: 1.,
+            pan: ViewportPoint::default(),
+        },
+    )
+    .unwrap();
+    for alpha in [0, 1, 2] {
+        source.textures = vec![texture("solid", [255, 255]), texture("edge", [alpha, 255])].into();
+        let scene = CanvasScene::new(&doc, source.clone());
+        let expected = if alpha <= 1 { &bottom } else { &top };
+        assert_eq!(scene.mesh_hits(sample).first(), Some(expected));
+        let mesh = scene.mesh(&top).unwrap();
+        let &(id, vertex) = mesh
+            .vertices
+            .iter()
+            .min_by(|a, b| a.1.x.total_cmp(&b.1.x))
+            .unwrap();
+        let object = ObjectRef::new(ObjectKind::Mesh, &top);
+        assert_eq!(
+            scene.hit(
+                t.to_viewport(vertex),
+                t,
+                std::slice::from_ref(&object),
+                ToolId::Select,
+                DeformerVisibility::default()
+            ),
+            Some(HitTarget::Component(ComponentRef { object, id }))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn offscreen_plan_overrides_flat_rank_and_applies_group_alpha() -> anyhow::Result<()> {
     let (mut doc, _) = support::sample_document_with_two_layers()?;
     let mut source = pixel_scene(&mut doc)?;
@@ -670,7 +726,7 @@ fn shift_selection_and_marquee_share_document_selection_without_history() -> any
     click(&mut editor, ViewportPoint { x: 256., y: 256. }, true)?;
     assert_eq!(editor.document().unwrap().context().selections.len(), 1);
     click(&mut editor, ViewportPoint { x: 256., y: 256. }, true)?;
-    assert_eq!(editor.document().unwrap().context().selections.len(), 1);
+    assert!(editor.document().unwrap().context().selections.is_empty());
     click(&mut editor, ViewportPoint { x: 2., y: 2. }, false)?;
     let a = ViewportPoint { x: 5., y: 5. };
     let b = ViewportPoint { x: 505., y: 505. };
@@ -835,7 +891,20 @@ fn assert_read_only_points_cannot_be_selected(editor: &mut Editor) -> anyhow::Re
             };
             select_area(editor, min, max, shift, false)?;
             assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
-            assert_eq!(editor.document().unwrap().context().selections, objects);
+            if objects[0].kind == ObjectKind::Mesh {
+                assert_eq!(editor.document().unwrap().context().selections, objects);
+            } else {
+                // Without a selected control, a Warp marquee targets whole deformers.
+                assert!(
+                    editor
+                        .document()
+                        .unwrap()
+                        .context()
+                        .selections
+                        .contains(&objects[0])
+                );
+                editor.execute(EditorCommand::SelectObjects(objects.clone()))?;
+            }
         }
     }
     Ok(())
@@ -844,6 +913,20 @@ fn assert_read_only_points_cannot_be_selected(editor: &mut Editor) -> anyhow::Re
 #[test]
 fn selection_tools_skip_read_only_warp_grid_and_bezier_points() -> anyhow::Result<()> {
     let (mut editor, _dir, _object, parameter) = bound_deformer_editor(false, false)?;
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: parameter.clone(),
+        value: 0.5,
+    })?;
+    shown(&mut editor)?;
+    let vertex = editor.overlay().vertices[0].position;
+    click(&mut editor, vertex, false)?;
+    assert!(editor.canvas_components().is_empty());
+    assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
+    editor.execute(EditorCommand::SetPreviewParameter {
+        parameter_id: parameter.clone(),
+        value: 0.,
+    })?;
+    shown(&mut editor)?;
     editor.execute(EditorCommand::SetPreviewParameter {
         parameter_id: parameter,
         value: 0.5,
@@ -933,7 +1016,11 @@ fn deselect_command_clears_all_selection_and_cancel_gesture_preserves_selection(
             .is_empty()
     );
 
-    // Deselect then clears both object selection and vertex selection.
+    // First clear the selected points, then clear the object.
+    assert!(!editor.canvas_components().is_empty());
+    editor.dispatch(editor.command(CommandId::Deselect))?;
+    assert!(editor.canvas_components().is_empty());
+    assert_eq!(editor.document().unwrap().selected_id(), Some(top.as_str()));
     editor.dispatch(editor.command(CommandId::Deselect))?;
     assert!(editor.document().unwrap().context().selections.is_empty());
     assert!(

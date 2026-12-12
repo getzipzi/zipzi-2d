@@ -18,6 +18,7 @@ struct ModelingOverlay<'a> {
     visibility: DeformerVisibility,
     warp_selection: Option<&'a WarpGizmos>,
     deformer_handles: bool,
+    show_points: bool,
 }
 
 struct ControlOverlay<'a> {
@@ -74,6 +75,7 @@ impl ToolController {
             visibility: self.deformer_visibility_for(frame),
             warp_selection: warp_selection.as_ref(),
             deformer_handles,
+            show_points: self.show_points(document),
         };
         let gesture = self
             .gesture
@@ -139,7 +141,7 @@ impl ToolController {
         let t = frame.transform;
         let visibility = view.visibility;
         let hovered_target = view.hovered;
-        if (self.active == tools::ToolId::Select
+        if (matches!(self.active, tools::ToolId::Select | tools::ToolId::Lasso)
             || weight_controls.is_some()
             || self.bone_weights.binding.is_some())
             && !scene.skeleton.bones.is_empty()
@@ -286,7 +288,6 @@ impl ToolController {
         gesture: Option<&Gesture>,
     ) -> Option<CanvasSelectionOperation> {
         let scene = &view.frame.geometry;
-        let document = view.document;
         let selection = view.selection;
         let hovered_target = view.hovered;
         if let Some(gesture) = gesture {
@@ -311,13 +312,9 @@ impl ToolController {
             let operation = tools::region::SelectionOperation::from_modifiers(self.shift, self.alt);
             Some(
                 if operation == tools::region::SelectionOperation::Add
+                    && !tools::selection::mesh_selection(selection)
+                    && !self.has_selected_points()
                     && matches!(&hovered_target, Some(HitTarget::Object(object)) if selection.contains(object))
-                    && !Self::component_surface(
-                        scene,
-                        selection,
-                        hovered_target,
-                        &document.object_state_index(),
-                    )
                 {
                     CanvasSelectionOperation::Toggle
                 } else {
@@ -471,22 +468,10 @@ impl ToolController {
             let _span = zipzi_core::benchmark::span("overlay.selected_geometry");
             if r.kind == ObjectKind::Mesh {
                 if let Some(m) = scene.mesh(&r.id).filter(|_| scene.mesh_visible(&r.id)) {
-                    let line_start = out.lines.len();
-                    let accent_start = out.accent_lines.len();
-                    projected_vertices.clear();
-                    projected_vertices.extend(m.vertices.iter().map(|(_, p)| t.to_viewport(*p)));
-                    out.accent_lines.extend(
-                        m.boundary()
-                            .map(|(a, b)| (t.to_viewport(a), t.to_viewport(b))),
-                    );
-                    out.lines.extend(m.edges.iter().filter_map(|&(a, b)| {
-                        Some((*projected_vertices.get(a)?, *projected_vertices.get(b)?))
-                    }));
-                    if let Some(color) = view.display_color(r) {
-                        let mut style = OverlayMeshStyle::for_display_color(r, color);
-                        style.lines = line_start..out.lines.len();
-                        style.accent_lines = accent_start..out.accent_lines.len();
-                        out.mesh_styles.push(style);
+                    out.selected_mesh(r, m, t, view.display_color(r), &mut projected_vertices);
+                    describe_edit(out, access, r);
+                    if !view.show_points {
+                        continue;
                     }
                     let uniform = access.uniform_editable(r);
                     let object = access.object(r).unwrap();
@@ -506,7 +491,6 @@ impl ToolController {
                             editable,
                         });
                     }
-                    describe_edit(out, access, r);
                 }
             } else if matches!(r.kind, ObjectKind::Part | ObjectKind::Offscreen) {
                 let members = scene.member_meshes(r);
@@ -699,7 +683,7 @@ impl ToolController {
             && self
                 .warp_frame_state(document, frame.version.binding.viewport, &control.object)
                 .is_some_and(|state| state.info.adjusting);
-        if let Some(bezier) = (selected && deformer_handles)
+        if let Some(bezier) = (selected && deformer_handles && view.show_points)
             .then(|| scene.bezier(&control.object.id))
             .flatten()
         {
@@ -765,7 +749,7 @@ impl ToolController {
                     ));
                 }
             }
-            if selected {
+            if selected && (control.kind == ControlKind::Rotation || view.show_points) {
                 for (i, p) in points.iter().enumerate() {
                     // The bone tip is the scale handle, not a second rotation component.
                     if control.kind == ControlKind::Rotation && i == 1 {

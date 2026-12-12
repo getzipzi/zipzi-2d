@@ -221,3 +221,34 @@ fn a_background_save_completion_keeps_the_active_timeline_context_and_candidate(
     assert_eq!(editor.timeline_edit().unwrap().identity, token);
     Ok(())
 }
+
+#[test]
+fn timeline_select_all_respects_search_and_includes_collapsed_parameters() -> anyhow::Result<()> {
+    let (mut editor, _temp) = fixture(false, false)?;
+    let document = editor.active_id().unwrap();
+    let object = ObjectRef::new(ObjectKind::Part, id(7));
+    editor.select_workspace_objects(document, vec![object.clone()])?;
+    editor.update_timeline_view(document, |view| {
+        view.collapsed.insert(TimelineRowId::Parameters);
+        view.events.insert(id(40));
+    })?;
+    run(&mut editor, CommandId::TimelineSelectAll)?;
+    assert!(editor.timeline_view().unwrap().events.is_empty());
+    for n in 10..=12 {
+        assert!(editor.timeline_view().unwrap().keys.contains(&key(n)));
+    }
+    editor.update_timeline_view(document, |view| view.search = "ParamX".into())?;
+    for _ in 0..2 {
+        run(&mut editor, CommandId::TimelineSelectAll)?;
+        assert_eq!(
+            editor.timeline_view().unwrap().keys,
+            [key(10), key(11), key(12)].into_iter().collect()
+        );
+    }
+    editor.update_timeline_view(document, |view| view.search = "ParamY".into())?;
+    run(&mut editor, CommandId::TimelineSelectAll)?;
+    assert!(editor.timeline_view().unwrap().keys.is_empty());
+    assert_eq!(editor.workspace_selection(), [object]);
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}

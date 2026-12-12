@@ -4,6 +4,8 @@ mod identity;
 pub(crate) use bone_chain::BoneChain;
 mod interaction;
 mod objects;
+mod selection;
+pub(crate) use selection::AnimationSelectionGesture;
 mod pose;
 pub use interaction::*;
 pub(crate) use pose::PoseDrag;

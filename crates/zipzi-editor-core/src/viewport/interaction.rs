@@ -7,6 +7,7 @@ pub enum ViewportInteractionKind {
     Navigation,
     CreateBone,
     Modeling,
+    AnimationSelection,
     Pose,
     CursorPreview,
 }
@@ -43,19 +44,12 @@ impl Editor {
         self.validate_modeling_press(binding)?;
         let frame = self.displayed_modeling_frame(binding).unwrap().clone();
         let session = self.active_session().unwrap();
-        let Some(hit) = session
-            .modeling
-            .tools
-            .canvas_hit(&session.document, &frame, point)
-        else {
-            return Ok(false);
+        let tools = &session.modeling.tools;
+        let object = match tools.canvas_hit(&session.document, &frame, point) {
+            Some(crate::HitTarget::DeformerHandle(..)) => return Ok(false),
+            Some(hit) if hit.object().kind == crate::ObjectKind::Mesh => hit.object().clone(),
+            _ => return Ok(false),
         };
-        if hit.object().kind != crate::ObjectKind::Mesh
-            || matches!(hit, crate::HitTarget::DeformerHandle(_, _))
-        {
-            return Ok(false);
-        }
-        let object = hit.object().clone();
         self.cancel_gesture();
         let session = self.active_session_mut().unwrap();
         session.document.manual_mesh_target_for(&object)?;
@@ -76,6 +70,9 @@ impl Editor {
     }
 
     pub fn canvas_idle_hints(&self) -> &'static [InteractionHint] {
+        if self.editing_context() == Some(crate::EditingContext::Animation) {
+            return self.active_tool().idle_hints();
+        }
         self.active_session()
             .map_or(&[], |s| s.modeling.tools.idle_hints())
     }
@@ -107,6 +104,7 @@ impl Editor {
                 ViewportInteractionKind::Navigation => true,
                 ViewportInteractionKind::CreateBone => self.bone_chain_active_for(token.binding),
                 ViewportInteractionKind::Modeling => self.gesture_active_for(token.binding),
+                ViewportInteractionKind::AnimationSelection => self.animation_selection.is_some(),
                 ViewportInteractionKind::Pose => self.pose_interaction_valid(token),
                 ViewportInteractionKind::CursorPreview => self.cursor_physics_active(),
             }
@@ -116,6 +114,9 @@ impl Editor {
             return false;
         }
         self.viewport_interaction = None;
+        if token.kind == ViewportInteractionKind::AnimationSelection {
+            self.animation_selection = None;
+        }
         if token.kind == ViewportInteractionKind::CreateBone {
             self.cancel_bone_stroke();
         }
@@ -146,6 +147,7 @@ impl Editor {
         }
         match token.kind {
             ViewportInteractionKind::Navigation => crate::tools::navigation_hints(),
+            ViewportInteractionKind::AnimationSelection => self.active_tool().selection_hints(),
             ViewportInteractionKind::CreateBone
             | ViewportInteractionKind::CursorPreview
             | ViewportInteractionKind::Pose => &[],
@@ -207,7 +209,13 @@ impl Editor {
         input: CanvasInput,
     ) -> Result<ViewportInputUpdate> {
         self.sync_runtime()?;
-        if let CanvasInput::Down { point, .. } = input {
+        if let CanvasInput::Down {
+            point,
+            shift,
+            alt,
+            primary,
+        } = input
+        {
             ensure!(
                 point.x.is_finite() && point.y.is_finite(),
                 "Invalid pointer position"
@@ -221,23 +229,26 @@ impl Editor {
                 let frame = self
                     .animation_object_frame(identity)
                     .ok_or_else(|| anyhow::anyhow!("Wait for the current animation frame"))?;
-                let pick = self.animation_pick(&frame, point);
-                if let CanvasInput::Down {
-                    shift: false,
-                    alt: false,
-                    primary: false,
-                    ..
-                } = input
-                    && let Some(super::objects::AnimationPick::Bone(bone, handle)) = &pick
-                    && self.animation_bone_edit_available()
-                {
-                    return self.begin_animation_bone(&frame, point, bone, *handle);
-                }
-                self.select_workspace_objects(
-                    binding.document,
-                    pick.iter().map(|hit| hit.object().clone()).collect(),
-                )?;
-                return Ok(ViewportInputUpdate::default());
+                ensure!(
+                    !self.cursor_physics_active(),
+                    "Finish cursor preview before selecting"
+                );
+                use super::objects::AnimationPick;
+                // Modifiers and Lasso pick through bone gizmos, but still hit vertices.
+                let pose_handles =
+                    !shift && !alt && !primary && self.active_tool() == crate::ToolId::Select;
+                let hit = match self.animation_pick(&frame, point, pose_handles) {
+                    Some(AnimationPick::Vertex(vertex)) => {
+                        return self.begin_animation_vertex(&frame, point, &vertex, shift, alt);
+                    }
+                    Some(AnimationPick::Bone(bone, handle))
+                        if self.animation_pose_edit_available() =>
+                    {
+                        return self.begin_animation_bone(&frame, point, bone, handle);
+                    }
+                    pick => pick.map(|hit| hit.object().clone()),
+                };
+                return self.begin_animation_selection(identity, point, hit, shift, alt);
             }
         }
         self.validate_modeling_binding(binding)?;
@@ -276,6 +287,9 @@ impl Editor {
         if token.kind == ViewportInteractionKind::CreateBone {
             return self.update_bone_stroke(token, input, None);
         }
+        if token.kind == ViewportInteractionKind::AnimationSelection {
+            return self.update_animation_selection(token, input);
+        }
         if token.kind == ViewportInteractionKind::Pose {
             self.sync_runtime()?;
             return self.update_pose_gesture(token, input);
@@ -296,7 +310,10 @@ impl Editor {
         if token.kind == ViewportInteractionKind::CreateBone {
             return self.update_bone_stroke(token, input, Some((shift, alt)));
         }
-        if token.kind == ViewportInteractionKind::Pose {
+        if matches!(
+            token.kind,
+            ViewportInteractionKind::AnimationSelection | ViewportInteractionKind::Pose
+        ) {
             return self.update_canvas_gesture(token, input);
         }
         self.validate_canvas_gesture_update(token, input)?;

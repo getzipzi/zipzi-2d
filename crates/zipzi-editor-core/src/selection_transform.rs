@@ -121,10 +121,10 @@ impl crate::tools::ToolController {
             .filter(|c| objects.contains(&c.object))
             .filter_map(|c| point(scene, c))
             .collect();
-        // A single point keeps the whole-object frame as a separate operation
-        // entrypoint. Direct point dragging and keyboard nudges retain their
-        // component selection independently of this frame's scope.
         let local = components.len() > 1;
+        if self.has_selected_points() && !local {
+            return None;
+        }
         if local {
             objects.retain(|o| self.components.iter().any(|c| c.object == *o));
         } else {
@@ -207,6 +207,9 @@ impl Editor {
             .cloned()
             .collect();
         let local = !components.is_empty();
+        if !local && session.modeling.tools.has_selected_points() {
+            return Ok(());
+        }
         let objects = if local {
             members
                 .into_iter()

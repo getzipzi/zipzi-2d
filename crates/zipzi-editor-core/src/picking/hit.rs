@@ -9,6 +9,25 @@ use crate::{
 };
 use std::collections::HashSet;
 
+impl super::MeshGeometry {
+    pub(crate) fn vertex_hits(
+        &self,
+        point: ViewportPoint,
+        transform: ViewportTransform,
+    ) -> impl Iterator<Item = (u32, f32)> + '_ {
+        self.vertices.iter().filter_map(move |&(id, position)| {
+            let distance = distance2(point, transform.to_viewport(position));
+            (distance <= POINT_HIT_RADIUS.powi(2)).then_some((id, distance))
+        })
+    }
+}
+
+impl super::CanvasBone {
+    pub(crate) fn displayed(&self) -> bool {
+        self.display.icon_size > 0. && !self.display.color.is_some_and(|rgba| rgba as u8 == 0)
+    }
+}
+
 impl super::CanvasSkeleton {
     pub(crate) fn hits<'a>(
         &'a self,
@@ -26,11 +45,7 @@ impl super::CanvasSkeleton {
             .filter_map(|bone| {
                 let object = &bone.object;
                 let state = locks.state(object);
-                if !in_scope(object)
-                    || !state.visible()
-                    || bone.display.icon_size <= 0.
-                    || bone.display.color.is_some_and(|rgba| rgba as u8 == 0)
-                {
+                if !in_scope(object) || !state.visible() || !bone.displayed() {
                     return None;
                 }
                 let a = transform.to_viewport(bone.origin);
@@ -159,10 +174,37 @@ impl super::CanvasSkeleton {
 #[derive(Clone, Copy)]
 pub(crate) enum PickDetail<'a> {
     Objects,
+    MeshVertices,
+    Modeling(bool, Option<&'a crate::deformer::WarpGizmos>),
     Components(Option<&'a crate::deformer::WarpGizmos>),
 }
 
+impl PickDetail<'_> {
+    fn picks_bones(self, tool: ToolId) -> bool {
+        tool == ToolId::Select || tool == ToolId::Lasso && matches!(self, Self::Modeling(..))
+    }
+}
+
 impl CanvasScene {
+    pub(crate) fn bone_in_scope(
+        &self,
+        object: &ObjectRef,
+        selection: &[ObjectRef],
+        visibility: DeformerVisibility,
+    ) -> bool {
+        self.in_isolation_scope(object)
+            && (!visibility.hide_unselected_bone_controls
+                || selection.iter().any(|selected| {
+                    selected == object
+                        || (selected.kind == K::Slot
+                            && self
+                                .skeleton
+                                .slots
+                                .get(&selected.id)
+                                .is_some_and(|(bone, _)| bone == object))
+                }))
+    }
+
     pub(crate) fn bone_hits(
         &self,
         point: ViewportPoint,
@@ -175,19 +217,7 @@ impl CanvasScene {
             point,
             transform,
             locks,
-            move |object| {
-                self.in_isolation_scope(object)
-                    && (!visibility.hide_unselected_bone_controls
-                        || selection.iter().any(|selected| {
-                            selected == object
-                                || (selected.kind == K::Slot
-                                    && self
-                                        .skeleton
-                                        .slots
-                                        .get(&selected.id)
-                                        .is_some_and(|(bone, _)| bone == object))
-                        }))
-            },
+            move |object| self.bone_in_scope(object, selection, visibility),
             false,
         )
     }
@@ -276,13 +306,15 @@ impl CanvasScene {
         if tool == ToolId::Hand {
             return None;
         }
-        let (components, warp_selection) = match detail {
-            PickDetail::Objects => (false, None),
-            PickDetail::Components(warp) => (true, warp),
+        let (components, pick_points, warp_selection) = match detail {
+            PickDetail::Objects => (false, false, None),
+            PickDetail::MeshVertices => (false, true, None),
+            PickDetail::Components(warp) => (true, true, warp),
+            PickDetail::Modeling(points, warp) => (true, points, warp),
         };
         // Within each selection tier, rank points, lines, then visible surfaces.
         let mut hits = Vec::new();
-        if tool == ToolId::Select
+        if detail.picks_bones(tool)
             && let Some((bone, class, distance, inside)) = self
                 .bone_hits(point, t, locks, selection, visibility)
                 .next()
@@ -312,23 +344,23 @@ impl CanvasScene {
                 }
             }};
         }
-        for object in selection
-            .iter()
-            .filter(|o| components && o.kind == K::Mesh && !locks.is_locked(o))
-        {
+        for object in selection.iter().filter(|o| {
+            pick_points && o.kind == K::Mesh && self.in_isolation_scope(o) && !locks.is_locked(o)
+        }) {
             if let Some(mesh) = self
                 .mesh(&object.id)
                 .filter(|_| self.mesh_visible(&object.id))
             {
-                for (id, p) in &mesh.vertices {
-                    add!(
+                for (id, distance) in mesh.vertex_hits(point, t) {
+                    hits.push((
+                        true,
                         0,
+                        distance,
                         HitTarget::Component(ComponentRef {
                             object: object.clone(),
-                            id: *id,
+                            id,
                         }),
-                        distance2(point, t.to_viewport(*p)),
-                    );
+                    ));
                 }
             }
         }
@@ -346,6 +378,9 @@ impl CanvasScene {
             }
         }
         for c in &self.controls {
+            if !self.in_isolation_scope(&c.object) {
+                continue;
+            }
             let display = self.control_display_mode(c, selection, tool, visibility, components);
             if display == ControlDisplayMode::Hidden || locks.is_locked(&c.object) {
                 continue;
@@ -390,7 +425,7 @@ impl CanvasScene {
             // The idle Warp outline selects its object; transform-frame edges do not move it.
             if c.kind == ControlKind::Glue || display == ControlDisplayMode::Detail {
                 let points = self.control_points(c, t);
-                if !adjusting && (selected || c.kind == ControlKind::Glue) {
+                if !adjusting && ((pick_points && selected) || c.kind == ControlKind::Glue) {
                     for (id, p) in points.iter().enumerate() {
                         add!(
                             0,
@@ -426,7 +461,7 @@ impl CanvasScene {
             }
             if selected && c.kind == ControlKind::Warp {
                 if let Some(bezier) = self.bezier(&c.object.id) {
-                    if !adjusting {
+                    if pick_points && !adjusting {
                         for (id, p) in bezier.points() {
                             add!(
                                 0,
@@ -576,7 +611,7 @@ impl CanvasScene {
         {
             objects.push(hit.object().clone());
         }
-        if tool == ToolId::Select {
+        if detail.picks_bones(tool) {
             objects.extend(
                 self.bone_hits(point, t, locks, selection, visibility)
                     .map(|(bone, _, _, _)| bone.object.clone()),
@@ -613,8 +648,13 @@ impl CanvasScene {
         let mut seen = HashSet::new();
         objects
             .into_iter()
-            .filter(|r| {
-                r.kind != K::Deformer || self.control(&r.id).is_some_and(|c| c.enabled && c.visible)
+            // Ancestors of a hit mesh must obey the same viewport switches as direct hits.
+            .filter(|r| match r.kind {
+                K::Deformer => self
+                    .control(&r.id)
+                    .is_some_and(|c| self.control_visible(c, selection, tool, visibility)),
+                K::Bone => self.bone_in_scope(r, selection, visibility),
+                _ => true,
             })
             .filter(|r| self.in_isolation_scope(r) && !locks.is_locked(r) && seen.insert(r.clone()))
             .map(|object| PickCandidate {

@@ -81,6 +81,11 @@ fn deformer_lines_are_pickable_but_empty_interior_is_not_and_groups_are_candidat
             .any(|c| c.object == ObjectRef::new(ObjectKind::Deformer, &warp))
     );
     assert!(!candidates.iter().any(|c| c.object.id == rotation));
+    editor.set_regular_deformers_visible(f.version.binding, ControlKind::Warp, false);
+    let hidden = editor.pick_candidates(p(90., 90.), Some(f.version));
+    assert!(!hidden.iter().any(|c| c.object.id == warp));
+    assert!(hidden.iter().any(|c| c.object.kind == ObjectKind::Mesh));
+    editor.set_regular_deformers_visible(f.version.binding, ControlKind::Warp, true);
     editor.execute(EditorCommand::SelectObjects(Vec::new()))?;
     let rotation_control = scene
         .controls
@@ -189,11 +194,7 @@ fn mesh_selection_and_tool_changes_do_not_reveal_deformer_helpers() -> anyhow::R
         editor.execute(EditorCommand::SetTool(tool))?;
         let overlay = editor.overlay();
         assert!(overlay.lines.is_empty(), "unselected deformers stay hidden");
-        assert_eq!(
-            overlay.bezier_lines.len(),
-            64,
-            "the selected warp Bezier curves remain visible"
-        );
+        assert_eq!(overlay.bezier_lines.len(), 64);
         assert_eq!(overlay.vertices.len(), 8);
     }
     editor.execute(EditorCommand::SelectObjects(Vec::new()))?;

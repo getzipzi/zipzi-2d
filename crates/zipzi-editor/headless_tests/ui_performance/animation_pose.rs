@@ -608,7 +608,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        assert!(window.try_find("canvas-toolbar").is_none());
+        assert!(window.try_find("canvas-toolbar").is_some());
         assert!(window.try_find("animation-tool-options").is_none());
         let (identity, transform, _) = h.view.update(cx, |view, cx| {
             let binding = view.editor.primary_viewport_binding().unwrap();
@@ -717,13 +717,30 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         slide(window, end, true, cx);
         release(window, end, cx);
         let editor = &h.view.read(cx).editor;
+        // A small Shift marquee does not enclose the Warp. Keep the rotation selection.
+        let rotation = document_fixture::object(ObjectKind::Deformer, 501);
+        let warp = document_fixture::object(ObjectKind::Deformer, 502);
         assert_eq!(
             editor.workspace_selection(),
-            &[document_fixture::object(ObjectKind::Deformer, 502)]
+            std::slice::from_ref(&rotation)
         );
-        assert_eq!(editor.document().unwrap().history_lengths(), history);
         assert!(editor.current_viewport_interaction().is_none());
+        window.press("secondary-a", cx);
+        window.render_frame(cx);
+        let selected = h.view.read(cx).editor.workspace_selection();
+        assert_eq!(selected.len(), 2);
+        assert!(selected.contains(&rotation) && selected.contains(&warp));
+        window.press("escape", cx);
+        window.render_frame(cx);
         window.click("btn_warp_deformers", cx);
+        window.render_frame(cx);
+        window.click("tool_lasso", cx);
+        window.press("secondary-a", cx);
+        window.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.workspace_selection(), &[rotation]);
+        assert!(editor.canvas_components().is_empty());
+        assert_eq!(editor.document().unwrap().history_lengths(), history);
         window.click("workspace-modeling", cx);
         window.render_frame(cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(true));
@@ -794,7 +811,7 @@ fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut Te
                 |cx: &gpui_kit::App| h.view.read(cx).editor.animation().unwrap().preview_mode;
             assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Result);
             window.render_frame(cx);
-            assert!(window.try_find("canvas-toolbar").is_none());
+            assert!(window.try_find("canvas-toolbar").is_some());
 
             let bone = h.view.update(cx, &mut present);
             window.render_frame(cx);
@@ -1440,4 +1457,192 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
+    use super::super::slide_number_input::{press, release, slide};
+    use zipzi_editor_core::{AnimationPreviewMode, EditorCommand, ObjectKind, TimelineChannelId};
+    let (document, assets) = document_fixture::animation_document().unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let mesh = document_fixture::object(ObjectKind::Mesh, 909);
+    let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
+    let mut evaluator = AnimationEvaluator::default();
+    let (worker, _results) = crate::animation::AnimationWorker::start();
+    let (origin, start, vertex, scale, history) = cx
+        .update_window(h.window, |_, window, cx| {
+            window.activate_window();
+            window.click("workspace-animation", cx);
+            window.render_frame(cx);
+            window.click(("animation-motion", 0usize), cx);
+            window.render_frame(cx);
+            let (frame, t, _) = h.view.update(cx, |view, cx| {
+                view.presentation.animation_worker = Some(worker);
+                let e = &mut view.editor;
+                let doc = e.active_id().unwrap();
+                e.pause_animation();
+                e.seek_timeline(doc, 0.5).unwrap();
+                e.set_animation_preview_mode(doc, AnimationPreviewMode::Result)
+                    .unwrap();
+                let b = e.primary_viewport_binding().unwrap();
+                e.set_viewport_zoom(b, 0.5, None).unwrap();
+                e.select_workspace_objects(doc, vec![mesh.clone()]).unwrap();
+                view.redraw(cx);
+                present_motion(view, cx, &mut evaluator)
+            });
+            window.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            let history = e.document().unwrap().history_lengths();
+            let body = window.find("canvas-body").bounds();
+            let overlay = e.animation_object_overlay(frame);
+            assert!(overlay.vertices.iter().all(|v| !v.selected));
+            // Vertex 0 has Glue. Use an unbound vertex for the 1:1 inspector delta.
+            let v = &overlay.vertices[1];
+            assert!(v.editable);
+            let origin = body.origin + point(px(v.position.x), px(v.position.y));
+            assert!(body.contains(&origin));
+            let start = e.mesh_deform_position(&mesh.id, v.id, None, 0.5).unwrap();
+            window.simulate_mouse_move(origin, cx);
+            window.render_frame(cx);
+            let hovered = h.view.read(cx).editor.animation_object_overlay(frame);
+            assert!(hovered.vertices.iter().any(|p| p.id == v.id && p.hovered));
+            press(window, origin, cx);
+            release(window, origin, cx);
+            window.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.mesh_deform_target(&mesh.id, None), Some((v.id, None)));
+            assert_eq!(
+                e.animation().unwrap().preview_mode,
+                AnimationPreviewMode::Result
+            );
+            assert!(e.timeline_edit().is_none());
+            assert_eq!(e.motion_field_key_at_head(&channel), None);
+            assert_eq!(e.document().unwrap().history_lengths(), history);
+            let other = overlay.vertices[2].position;
+            let second = body.origin + point(px(other.x), px(other.y));
+            super::super::slide_number_input::press_with_modifiers(
+                window,
+                second,
+                gpui_kit::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+            release(window, second, cx);
+            window.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.canvas_components().len(), 2);
+            assert!(e.timeline_edit().is_none());
+            (origin, start, v.id, t.scale, history)
+        })
+        .unwrap();
+    for commit in [false, true] {
+        let mut previous = None;
+        let mut renders = None;
+        let mut rows = None;
+        for dx in [8., 14., 20.] {
+            cx.update_window(h.window, |_, window, cx| {
+                if previous.is_none() {
+                    press(window, origin, cx);
+                    assert!(h.view.read(cx).editor.timeline_edit().is_none());
+                }
+                slide(window, origin + point(px(dx), px(-6.)), false, cx);
+                h.view
+                    .update(cx, |view, cx| present_motion(view, cx, &mut evaluator));
+            })
+            .unwrap();
+            cx.update_window(h.window, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                let view = h.view.read(cx);
+                let frame = view.animation_frame().unwrap().state.viewport;
+                let e = &view.editor;
+                let edit = e
+                    .timeline_edit()
+                    .unwrap_or_else(|| panic!("move failed: {:?}", view.feedback.error));
+                assert_eq!(frame.content.candidate, Some(edit.identity));
+                if let Some((id, revision)) = previous {
+                    assert_eq!(edit.identity.edit, id);
+                    assert!(edit.identity.revision > revision);
+                }
+                previous = Some((edit.identity.edit, edit.identity.revision));
+                let projection = e.timeline_projection().unwrap();
+                assert!(std::sync::Arc::ptr_eq(
+                    rows.get_or_insert_with(|| projection.rows.clone()),
+                    &projection.rows
+                ));
+                let overlay = e.animation_object_overlay(frame);
+                assert_eq!(overlay.vertices.iter().filter(|v| v.selected).count(), 2);
+                let p = overlay
+                    .vertices
+                    .iter()
+                    .find(|v| v.selected && v.id == vertex)
+                    .unwrap();
+                let expected =
+                    origin + point(px(dx), px(-6.)) - window.find("canvas-body").bounds().origin;
+                assert!((px(p.position.x) - expected.x).abs() < px(0.01));
+                assert!((px(p.position.y) - expected.y).abs() < px(0.01));
+                let x = view
+                    .dock
+                    .as_ref()
+                    .unwrap()
+                    .properties
+                    .read(cx)
+                    .field_input(crate::properties::timeline::MESH_X.key)
+                    .read(cx)
+                    .value()
+                    .parse::<f32>()
+                    .unwrap();
+                assert!(
+                    (x - start.x - dx / scale).abs() < 0.01,
+                    "Inspector x = {x}, start = {start:?}, dx = {dx}, scale = {scale}"
+                );
+                let count = view.feedback.bar.read(cx).renders();
+                if dx == 14. {
+                    renders = Some(count);
+                }
+                if dx == 20. {
+                    assert_eq!(renders, Some(count));
+                }
+                assert_eq!(e.document().unwrap().history_lengths(), history);
+            })
+            .unwrap();
+            if dx == 8. {
+                // First insertion reveals a new track. Drain its deferred scroll before measuring.
+                cx.run_until_parked();
+            }
+        }
+        cx.update_window(h.window, |_, window, cx| {
+            if !commit {
+                window.press("escape", cx);
+            }
+            release(window, origin + point(px(20.), px(-6.)), cx);
+            h.view.update(cx, |view, cx| {
+                let e = &mut view.editor;
+                assert!(e.timeline_edit().is_none());
+                if commit {
+                    assert_eq!(e.motion_field_key_at_head(&channel), Some(true));
+                    let next = e.mesh_deform_position(&mesh.id, vertex, None, 0.5).unwrap();
+                    assert!((next.x - start.x - 20. / scale).abs() < 0.01);
+                    assert!((next.y - start.y - 6. / scale).abs() < 0.01);
+                    assert_eq!(e.document().unwrap().history_lengths().0, history.0 + 1);
+                    e.execute(EditorCommand::Undo).unwrap();
+                } else {
+                    assert_eq!(
+                        e.animation().unwrap().preview_mode,
+                        AnimationPreviewMode::Result
+                    );
+                    assert_eq!(e.document().unwrap().history_lengths(), history);
+                }
+                assert_eq!(e.motion_field_key_at_head(&channel), None);
+                assert_eq!(
+                    e.mesh_deform_position(&mesh.id, vertex, None, 0.5).unwrap(),
+                    start
+                );
+                present_motion(view, cx, &mut evaluator);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+    }
 }

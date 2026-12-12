@@ -92,6 +92,7 @@ fn warp_and_rotation_drags_present_intermediate_geometry_before_the_latest_pose(
                 alt: false,
             },
         )?;
+        assert_eq!(editor.canvas_components().is_empty(), rotation);
         let mut frames = Vec::new();
         for x in [10., 20., 30.] {
             crate::support::pointer_input(
@@ -141,6 +142,7 @@ fn warp_and_rotation_drags_present_intermediate_geometry_before_the_latest_pose(
 fn warp_marquee_preserves_object_and_moves_selected_controls_only() -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(false)?;
     let before = control_points(&mut editor, &object)?;
+    select_first_control(&mut editor)?;
     let p = editor.overlay().vertices[0].position;
     // Cross the grid's first row, starting outside the gizmo.
     drag(
@@ -904,7 +906,7 @@ fn warp_selected_frame_rotates_and_scales_only_selected_points() -> anyhow::Resu
 }
 
 #[test]
-fn warp_numeric_selection_spans_independent_objects_and_whole_mode_keeps_selection()
+fn warp_numeric_selection_spans_objects_and_whole_mode_requires_leaving_points()
 -> anyhow::Result<()> {
     let (mut document, dir, warp, _, _) = rich_document()?;
     let saved = document.save(&dir.path().join("independent.zipzi"))?;
@@ -980,6 +982,11 @@ fn warp_numeric_selection_spans_independent_objects_and_whole_mode_keeps_selecti
     );
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 1));
     editor.execute(EditorCommand::ToggleWarpWhole)?;
+    assert_eq!(
+        editor.warp_transform_target(&first).unwrap().components,
+        target.components
+    );
+    editor.dispatch(editor.command(CommandId::Deselect))?;
     assert!(
         editor
             .warp_transform_target(&first)
@@ -1001,6 +1008,9 @@ fn warp_numeric_selection_spans_independent_objects_and_whole_mode_keeps_selecti
     }
     assert_eq!(control_points(&mut editor, &second)?, before_b);
     editor.execute(EditorCommand::ToggleWarpWhole)?;
+    let frame = shown(&mut editor)?;
+    click(&mut editor, frame.transform.to_viewport(moved[0]), false)?;
+    click(&mut editor, frame.transform.to_viewport(before_b[0]), true)?;
     assert_eq!(
         editor.warp_transform_target(&first).unwrap().components,
         target.components

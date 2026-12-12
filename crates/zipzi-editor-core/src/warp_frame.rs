@@ -106,9 +106,12 @@ impl crate::tools::ToolController {
         object: &ObjectRef,
     ) -> Option<WarpTransformTarget> {
         let mut target = self.warp_transform_target(document, object)?;
-        // One selected control keeps the owning Warp's whole operation frame;
-        // the component itself remains selected for direct point edits.
         if target.components.len() == 1 {
+            if self.has_selected_points() {
+                return None;
+            }
+            // A brush stroke can temporarily select a single control while
+            // the object's adjustment frame is hidden.
             target.components.clear();
         }
         // A point selection spanning several Warps has one frame. Use the

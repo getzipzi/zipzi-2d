@@ -129,7 +129,8 @@ impl Editor {
             token.binding.document == document
                 && matches!(
                     token.kind,
-                    crate::ViewportInteractionKind::CursorPreview
+                    crate::ViewportInteractionKind::AnimationSelection
+                        | crate::ViewportInteractionKind::CursorPreview
                         | crate::ViewportInteractionKind::CreateBone
                         | crate::ViewportInteractionKind::Pose
                 )

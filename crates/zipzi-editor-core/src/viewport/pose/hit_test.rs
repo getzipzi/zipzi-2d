@@ -121,7 +121,8 @@ impl Editor {
         }) {
             let handle = if modeling {
                 bone.modeling_gizmo_at(document, frame, point)
-            } else if self.animation()?.shows_bone_handles() {
+            } else if self.active_tool() == ToolId::Select && self.animation()?.shows_pose_handles()
+            {
                 bone.transform_hit(frame.transform, point)
             } else {
                 None

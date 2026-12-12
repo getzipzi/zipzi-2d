@@ -102,7 +102,13 @@ impl EditorView {
         let id = command.id;
         if (id == CommandId::DeleteObject
             || id.is_object_clipboard()
-            || matches!(id, CommandId::TimelineCopy | CommandId::TimelinePaste))
+            || matches!(
+                id,
+                CommandId::TimelineCopy
+                    | CommandId::TimelinePaste
+                    | CommandId::TimelineSelectAll
+                    | CommandId::SelectAll
+            ))
             && self.has_focused_input(window, cx)
         {
             return;
@@ -388,6 +394,7 @@ impl EditorView {
                 | CommandId::ClearExpression
                 | CommandId::ResetAnimation
                 | CommandId::TimelineDelete
+                | CommandId::TimelineSelectAll
                 | CommandId::TimelineCopy
                 | CommandId::TimelinePaste
                 | CommandId::TimelinePreviousFrame

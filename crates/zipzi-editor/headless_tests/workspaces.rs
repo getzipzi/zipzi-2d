@@ -151,7 +151,9 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
         });
         window.click("workspace-animation", cx);
         window.render_frame(cx);
-        assert!(window.try_find("tool_select").is_none());
+        assert!(window.try_find("tool_select").is_some());
+        assert!(window.try_find("tool_lasso").is_some());
+        assert!(window.try_find("tool_brush_select").is_none());
         assert!(window.try_find("tool_glue").is_none());
         assert!(window.try_find("tool_generate_mesh").is_none());
         assert!(window.try_find("tool_hand").is_none());

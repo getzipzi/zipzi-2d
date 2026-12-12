@@ -18,6 +18,8 @@ pub(super) struct Press {
     pub warp_selection: Option<crate::deformer::WarpGizmos>,
     pub adjust_frame: bool,
     pub operation: region::SelectionOperation,
+    pub scope: selection::SelectionScope,
+    pub visibility: DeformerVisibility,
     pub access: Arc<access::EditAccess>,
     pub original_points: bool,
     pub keep_children: bool,
@@ -30,6 +32,7 @@ impl Press {
         if !self.dragged
             && (self.deferred_toggle.is_some()
                 || self.operation == region::SelectionOperation::Add
+                    && self.scope != selection::SelectionScope::Points
                     && matches!(target, Some(HitTarget::Object(object)) if self.selection.contains(object)))
         {
             CanvasSelectionOperation::Toggle
@@ -241,7 +244,7 @@ impl ToolId {
         self,
         press: Press,
         hit: Option<HitTarget>,
-        component_surface: bool,
+        disabled_control: bool,
     ) -> Option<Gesture> {
         if self == Self::Hand {
             return None;
@@ -255,12 +258,12 @@ impl ToolId {
             target if self == Self::Lasso => Some(Gesture::Lasso(LassoGesture::new(
                 press,
                 target,
-                component_surface,
+                disabled_control,
             ))),
             target => Some(Gesture::Select(SelectGesture {
                 press,
                 target,
-                component_surface,
+                disabled_control,
             })),
         }
     }
@@ -271,6 +274,13 @@ impl ToolId {
             Self::BrushSelect => brush_select::IDLE_HINTS,
             Self::Glue => glue::HINTS,
             Self::Hand => hand::IDLE_HINTS,
+        }
+    }
+    pub(crate) fn selection_hints(self) -> &'static [InteractionHint] {
+        if self == Self::Lasso {
+            lasso::CAPTURE_HINTS
+        } else {
+            select::CAPTURE_HINTS
         }
     }
     pub fn idle_escape_command(self) -> Option<crate::CommandId> {

@@ -138,7 +138,16 @@ pub(super) fn decide(
                         })
                         && matches(binding);
                 }
+                // Select All follows keyboard focus across the canvas and timeline.
+                // A pointer parked over the other surface must not redirect it.
                 let applicable = match binding.command.spec().scope {
+                    CommandScope::Viewport if binding.command == CommandId::SelectAll => {
+                        !text
+                            && matches!(
+                                object_target.map(|t| t.local),
+                                Some(LocalTarget::Viewport(_))
+                            )
+                    }
                     CommandScope::Window => true,
                     CommandScope::Document => !text,
                     CommandScope::Viewport => {
@@ -151,7 +160,9 @@ pub(super) fn decide(
                     CommandScope::Timeline => {
                         let timeline_target = if matches!(
                             binding.command,
-                            CommandId::TimelineCopy | CommandId::TimelinePaste
+                            CommandId::TimelineCopy
+                                | CommandId::TimelinePaste
+                                | CommandId::TimelineSelectAll
                         ) {
                             object_target
                         } else {
@@ -183,8 +194,13 @@ pub(super) fn decide(
         Some(id) => KeyDecision::Invoke {
             id,
             target: if id.spec().scope == CommandScope::Objects
-                || matches!(id, CommandId::TimelineCopy | CommandId::TimelinePaste)
-            {
+                || matches!(
+                    id,
+                    CommandId::TimelineCopy
+                        | CommandId::TimelinePaste
+                        | CommandId::SelectAll
+                        | CommandId::TimelineSelectAll
+                ) {
                 object_target
             } else {
                 target

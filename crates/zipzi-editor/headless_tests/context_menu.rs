@@ -93,6 +93,126 @@ fn root_labels(window: &mut gpui_kit::Window) -> Vec<String> {
 }
 
 #[gpui_kit::test]
+fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    use zipzi_editor_core::ToolId;
+    let h = fixture(cx, 2);
+    cx.update_window(h.window, |_, window, cx| {
+        window.activate_window();
+        window.click("workspace-animation", cx);
+        window.render_frame(cx);
+        let (frame, transform, _) = h.view.update(cx, |view, cx| {
+            let b = view.editor.primary_viewport_binding().unwrap();
+            view.editor.reset_viewport(b).unwrap();
+            view.editor.set_viewport_zoom(b, 0.45, None).unwrap();
+            super::canvas::common::present_motion(view, cx, &mut Default::default())
+        });
+        window.render_frame(cx);
+        let body = window.find("canvas-body").bounds();
+        let cursor = |x, y| {
+            let p = transform.to_viewport(ModelPoint { x, y });
+            let pos = body.origin + point(px(p.x), px(p.y));
+            assert!(body.contains(&pos));
+            pos
+        };
+        let before = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .context()
+            .selections
+            .clone();
+        window.click("tool_select", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("canvas-selection-bar").is_none());
+        window.click_at("canvas-body", cursor(128., 128.) - body.origin, cx);
+        window.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.workspace_selection(),
+            [ObjectRef::new(ObjectKind::Mesh, id(101))]
+        );
+        for _ in 0..2 {
+            window.press("secondary-a", cx);
+            window.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.workspace_selection().len(), 1);
+            assert_eq!(e.canvas_components().len(), 4);
+            assert!(
+                e.animation_object_overlay(frame)
+                    .vertices
+                    .iter()
+                    .all(|v| v.selected && !v.editable)
+            );
+        }
+        window.click_at("canvas-body", cursor(128., 128.) - body.origin, cx);
+        window.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.workspace_selection().len(), 1);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(h.view.read(cx).editor.workspace_selection().is_empty());
+
+        for (button, tool, cancel) in [
+            ("tool_select", ToolId::Select, true),
+            ("tool_lasso", ToolId::Lasso, false),
+        ] {
+            window.click(button, cx);
+            window.render_frame(cx);
+            assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+            window.dispatch_event(
+                MouseDownEvent {
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    position: cursor(8., 8.),
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            for position in [cursor(248., 8.), cursor(248., 248.)] {
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position,
+                        pressed_button: Some(MouseButton::Left),
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.render_frame(cx);
+            }
+            let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
+            if cancel {
+                assert!(overlay.marquee.is_some());
+                window.press("escape", cx);
+                window.render_frame(cx);
+            } else {
+                assert!(overlay.lasso.len() >= 3);
+            }
+            window.dispatch_event(
+                MouseUpEvent {
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    position: cursor(8., 248.),
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.workspace_selection().len(), if cancel { 0 } else { 2 });
+            assert!(!e.viewport_interaction_active());
+            assert_eq!(e.document().unwrap().context().selections, before);
+            assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext) {
     let h = fixture(cx, 2);
     let transform = cx

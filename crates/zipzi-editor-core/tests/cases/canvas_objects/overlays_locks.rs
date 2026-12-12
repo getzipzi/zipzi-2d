@@ -80,7 +80,7 @@ fn bezier_tangent_bends_lattice_persists_and_undo_restores_legacy_shape() -> any
             .iter()
             .filter(|h| h.round && !h.tangent)
             .count(),
-        1 // The transform frame remains independent of the Bezier handles.
+        0 // A single tangent has no transform frame.
     );
     let point = editor
         .overlay()
@@ -555,6 +555,7 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
             ObjectKind::Mesh,
             &meshes[1],
         )))?;
+        editor.execute(EditorCommand::SetTool(ToolId::Select))?;
         let frame = shown(&mut editor)?;
         let points = editor.overlay().glues[0].points.clone();
         assert_eq!(
@@ -607,6 +608,8 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
             )?);
             crate::support::pointer_input(&mut editor, CanvasInput::Cancel)?;
             assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
+            assert!(editor.canvas_components().is_empty());
+            shown(&mut editor)?;
             // Region selection must keep usable vertices on this mesh while
             // excluding just the disabled Glue endpoints, in both tools.
             for tool in [ToolId::Select, ToolId::Lasso] {
@@ -680,6 +683,8 @@ fn glue_overlay_retains_pairs_and_mesh_context_without_editable_vertices() -> an
                 meshes[0],
                 "the visible editable handle must hit the controlling selected mesh"
             );
+            click(&mut editor, point, false)?;
+            assert!(!editor.canvas_components().is_empty());
 
             crate::support::pointer_input(
                 &mut editor,

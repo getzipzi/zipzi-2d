@@ -499,6 +499,34 @@ has its own priority. A drawing group moves as a unit within its parent.
 Holding a key previews each change and releasing it creates one undo step.
 Escape cancels the preview.
 
+## Selecting objects and vertices
+
+Modeling and paused Animation share the Select and Lasso tools. Selecting one
+or more meshes shows their vertices. Drag a vertex directly, or select several
+and drag any selected vertex to move the group. Clicking another object clears
+the vertices and selects that object. Shift-click toggles membership and
+Alt-click removes it. Use the viewport visibility controls to show or hide bones
+and deformers.
+
+With only meshes selected, a box, lasso or canvas Select All targets vertices
+on those meshes. With an empty selection, Select All first selects visible,
+unlocked objects of the last active kind (meshes by default). For example,
+press Command+A twice on an empty mesh canvas to select all meshes and then
+their vertices. Shift adds to a region selection and Alt subtracts. Clicking
+blank space or pressing Escape clears selected vertices first, then objects.
+Escape during a drag cancels the preview.
+
+Modeling edits the base geometry or a writable keyform. Warp controls become
+the region target once a control is selected. While vertices are selected,
+canvas shortcuts for whole-object deletion and clipboard operations are
+disabled. Use Mesh Edit for topology changes.
+
+In Animation, selecting vertices leaves the motion unchanged. Dragging them
+with a writable motion previews Mesh Deform at the timeline write time.
+Release writes one key per affected mesh in a single undo step. With timeline
+focus, Select All targets keys. Switching workspaces keeps each selection
+separate.
+
 ## Object deletion
 
 In Modeling, **Delete Object** is shared by the Edit menu, the Part and Deformer

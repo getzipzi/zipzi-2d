@@ -1,8 +1,14 @@
 //! Region selection shared by the rectangle and freehand tools.
-use super::{ToolController, access::EditAccess, gesture::Press};
+use super::{
+    ToolController,
+    access::EditAccess,
+    gesture::Press,
+    selection::{SelectionScope, mesh_selection},
+};
 use crate::{
-    CanvasFrame, CanvasScene, ComponentRef, ControlKind, Document, HitTarget, ObjectKind,
-    ObjectRef, ObjectStateIndex, ViewportPoint, ViewportTransform,
+    CanvasFrame, CanvasObjectTarget, CanvasScene, ComponentRef, ControlKind, DeformerVisibility,
+    Document, HitTarget, ObjectKind, ObjectRef, ObjectStateIndex, ToolId, ViewportPoint,
+    ViewportTransform,
 };
 use anyhow::Result;
 use std::{collections::HashSet, hash::Hash};
@@ -47,6 +53,46 @@ impl SelectionOperation {
             self.apply(selected, vec![hit]);
         }
     }
+
+    /// Keep a group intact when grabbing a member. A Shift click on a selected
+    /// point only removes it on release, so it can still start a group drag.
+    pub(crate) fn press_point(
+        self,
+        components: &mut Vec<ComponentRef>,
+        hit: &ComponentRef,
+    ) -> bool {
+        if self == Self::Remove {
+            components.retain(|p| p != hit);
+            return false;
+        }
+        if components.contains(hit) {
+            return self == Self::Add;
+        }
+        if self == Self::Replace {
+            components.clear();
+        }
+        components.push(hit.clone());
+        false
+    }
+
+    /// A miss clears points first. Only the next miss clears the objects.
+    /// A click on a selected mesh preserves a group for topology double-clicks.
+    pub(crate) fn object_click(
+        self,
+        selection: &[ObjectRef],
+        has_points: bool,
+        hit: Option<&ObjectRef>,
+    ) -> Option<Vec<ObjectRef>> {
+        let Some(hit) = hit else {
+            return (!has_points).then(Vec::new);
+        };
+        if self == Self::Replace && selection.contains(hit) && mesh_selection(selection) {
+            return None;
+        }
+        let mut objects = selection.to_vec();
+        self.click(&mut objects, hit.clone());
+        Some(objects)
+    }
 }
 
 pub(super) fn select_click(
@@ -54,21 +100,48 @@ pub(super) fn select_click(
     document: &mut Document,
     press: &Press,
     target: &Option<HitTarget>,
-    component_surface: bool,
+    disabled_control: bool,
 ) -> Result<()> {
-    if target.is_none() && !component_surface {
-        // A true miss clears selection even with modifiers.
-        document.select_objects(Vec::new())?;
-        components.clear();
-    } else if let Some(HitTarget::Object(object)) = target {
-        let mut selection = press.selection.clone();
-        press.operation.click(&mut selection, object.clone());
-        document.select_objects(selection)?;
-        components.clear();
-    } else if press.operation == SelectionOperation::Replace {
-        components.clear();
+    if disabled_control {
+        if press.operation == SelectionOperation::Replace {
+            components.clear();
+        }
+        return Ok(());
     }
+    if let Some(objects) = press.operation.object_click(
+        &press.selection,
+        press.scope == SelectionScope::Points && !components.is_empty(),
+        target.as_ref().map(HitTarget::object),
+    ) {
+        document.select_objects(objects)?;
+    }
+    components.clear();
     Ok(())
+}
+
+/// Keep the last pointer position even when a release has no preceding move.
+pub(crate) struct LassoPath(Vec<ViewportPoint>);
+impl LassoPath {
+    pub(crate) fn new(point: ViewportPoint) -> Self {
+        Self(vec![point])
+    }
+    pub(crate) fn sample(&mut self, point: ViewportPoint) {
+        if crate::picking::distance2(*self.0.last().unwrap(), point) >= 4. {
+            self.0.push(point);
+        }
+    }
+    pub(crate) fn finish(&mut self, point: ViewportPoint) -> Option<SelectionRegion<'_>> {
+        if self.0.last() != Some(&point) {
+            self.0.push(point);
+        }
+        SelectionRegion::lasso(&self.0)
+    }
+    pub(crate) fn overlay(&self, current: ViewportPoint, out: &mut super::OverlaySnapshot) {
+        out.lasso.clone_from(&self.0);
+        if out.lasso.last() != Some(&current) {
+            out.lasso.push(current);
+        }
+    }
 }
 
 pub(crate) struct SelectionRegion<'a> {
@@ -137,6 +210,93 @@ impl<'a> SelectionRegion<'a> {
 }
 
 impl CanvasScene {
+    pub(crate) fn mesh_points_available(
+        &self,
+        object: &ObjectRef,
+        locks: &ObjectStateIndex,
+    ) -> bool {
+        object.kind == ObjectKind::Mesh
+            && !locks.is_locked(object)
+            && self.in_isolation_scope(object)
+            && self.mesh_visible(&object.id)
+    }
+
+    pub(crate) fn visit_mesh_points(
+        &self,
+        selection: &[ObjectRef],
+        transform: ViewportTransform,
+        locks: &ObjectStateIndex,
+        mut visit: impl FnMut(&ObjectRef, u32, ViewportPoint),
+    ) {
+        for object in selection {
+            if self.mesh_points_available(object, locks)
+                && let Some(mesh) = self.mesh(&object.id)
+            {
+                for &(id, position) in &mesh.vertices {
+                    visit(object, id, transform.to_viewport(position));
+                }
+            }
+        }
+    }
+
+    /// Both workspaces query the displayed pose. Select All omits only the shape.
+    pub(crate) fn objects_in_region(
+        &self,
+        target: CanvasObjectTarget,
+        transform: ViewportTransform,
+        selection: &[ObjectRef],
+        visibility: DeformerVisibility,
+        locks: &ObjectStateIndex,
+        region: Option<&SelectionRegion<'_>>,
+    ) -> Vec<ObjectRef> {
+        let contains = |point| region.is_none_or(|r| r.contains(point));
+        match target {
+            CanvasObjectTarget::Bone => self
+                .skeleton
+                .bones
+                .iter()
+                .filter(|bone| {
+                    let state = locks.state(&bone.object);
+                    if !state.visible()
+                        || state.locked()
+                        || !bone.displayed()
+                        || !self.bone_in_scope(&bone.object, selection, visibility)
+                    {
+                        return false;
+                    }
+                    // Use the body midpoint, or the visible joint for icon-only bones.
+                    let a = transform.to_viewport(bone.origin);
+                    let b = transform.to_viewport(bone.tip);
+                    contains(if !bone.display.icon.is_empty() {
+                        a
+                    } else {
+                        ViewportPoint {
+                            x: (a.x + b.x) * 0.5,
+                            y: (a.y + b.y) * 0.5,
+                        }
+                    })
+                })
+                .map(|bone| bone.object.clone())
+                .collect(),
+            CanvasObjectTarget::Deformer => self
+                .controls
+                .iter()
+                .filter(|c| {
+                    c.kind != ControlKind::Glue
+                        && !locks.is_locked(&c.object)
+                        && self.in_isolation_scope(&c.object)
+                        && self.control_visible(c, selection, ToolId::Select, visibility)
+                        && !c.points.is_empty()
+                        && region.is_none_or(|_| {
+                            self.control_points(c, transform).into_iter().all(contains)
+                        })
+                })
+                .map(|c| c.object.clone())
+                .collect(),
+            CanvasObjectTarget::Mesh => self.meshes_in_region(transform, locks, region),
+        }
+    }
+
     pub(crate) fn meshes_in_region(
         &self,
         transform: ViewportTransform,
@@ -146,7 +306,8 @@ impl CanvasScene {
         self.meshes
             .iter()
             .filter(|mesh| {
-                self.mesh_visible(&mesh.id)
+                self.in_isolation_scope(&ObjectRef::new(ObjectKind::Mesh, &mesh.id))
+                    && self.mesh_visible(&mesh.id)
                     && !locks.is_locked(&ObjectRef::new(ObjectKind::Mesh, &mesh.id))
                     && !mesh.vertices.is_empty()
                     && region.is_none_or(|r| {
@@ -160,24 +321,6 @@ impl CanvasScene {
     }
 }
 
-pub(super) fn has_region_components(
-    scene: &CanvasScene,
-    selection: &[ObjectRef],
-    locks: &ObjectStateIndex,
-) -> bool {
-    selection.iter().any(|r| {
-        !locks.is_locked(r)
-            && scene.in_isolation_scope(r)
-            && match r.kind {
-                ObjectKind::Mesh => scene.mesh_visible(&r.id),
-                ObjectKind::Deformer => scene.controls.iter().any(|c| {
-                    c.object == *r && c.kind == ControlKind::Warp && c.enabled && c.visible
-                }),
-                _ => false,
-            }
-    })
-}
-
 pub(super) fn select_region(
     components: &mut Vec<ComponentRef>,
     document: &mut Document,
@@ -185,6 +328,8 @@ pub(super) fn select_region(
     region: &SelectionRegion<'_>,
 ) -> Result<()> {
     RegionSelection {
+        scope: press.scope,
+        visibility: press.visibility,
         scene: &press.scene,
         selection: &press.selection,
         transform: press.transform,
@@ -199,6 +344,8 @@ pub(super) fn brush_points(
     press: &Press,
 ) -> Vec<(ComponentRef, ViewportPoint)> {
     RegionSelection {
+        scope: press.scope,
+        visibility: press.visibility,
         scene: &press.scene,
         selection: &press.selection,
         transform: press.transform,
@@ -213,6 +360,7 @@ impl ToolController {
         document: &mut Document,
         frame: &CanvasFrame,
     ) -> Result<()> {
+        let scope = self.region_scope(document);
         let selection: Vec<_> = document
             .context()
             .selections
@@ -223,12 +371,14 @@ impl ToolController {
         let access = self.edit_access(document, &frame.geometry, &selection);
         self.component_weights.clear();
         let region = RegionSelection {
+            scope,
+            visibility: self.deformer_visibility_for(frame),
             scene: &frame.geometry,
             selection: &selection,
             transform: frame.transform,
             access: &access,
         };
-        if self.active == super::ToolId::BrushSelect {
+        if matches!(self.active, ToolId::BrushSelect | ToolId::BoneWeights) {
             self.components = region
                 .component_points(document, SelectionOperation::Replace, false)
                 .into_iter()
@@ -246,6 +396,8 @@ impl ToolController {
 }
 
 struct RegionSelection<'a> {
+    scope: SelectionScope,
+    visibility: DeformerVisibility,
     scene: &'a CanvasScene,
     selection: &'a [ObjectRef],
     transform: ViewportTransform,
@@ -290,26 +442,22 @@ impl RegionSelection<'_> {
                 add(i as u32, p);
             }
         }
-        for r in self.selection {
-            if let Some(mesh) = self.scene.mesh(&r.id).filter(|_| {
-                r.kind == ObjectKind::Mesh
-                    && !locks.is_locked(r)
-                    && self.scene.mesh_visible(&r.id)
-                    && self.scene.in_isolation_scope(r)
-            }) {
-                for &(id, point) in &mesh.vertices {
-                    let component = ComponentRef {
-                        object: r.clone(),
-                        id,
-                    };
-                    if operation == SelectionOperation::Remove
-                        || matches!(self.access.probe(&component), Some(Ok(())))
-                    {
-                        hits.push((component, self.transform.to_viewport(point)));
-                    }
+        self.scene.visit_mesh_points(
+            self.selection,
+            self.transform,
+            &locks,
+            |object, id, point| {
+                let c = ComponentRef {
+                    object: object.clone(),
+                    id,
+                };
+                if operation == SelectionOperation::Remove
+                    || matches!(self.access.probe(&c), Some(Ok(())))
+                {
+                    hits.push((c, point));
                 }
-            }
-        }
+            },
+        );
         hits
     }
     fn apply(
@@ -321,7 +469,23 @@ impl RegionSelection<'_> {
     ) -> Result<()> {
         let contains = |point| region.is_none_or(|region| region.contains(point));
         let locks = document.object_state_index();
-        if has_region_components(self.scene, self.selection, &locks) {
+        if let SelectionScope::Objects(target) =
+            self.scope
+                .for_scene(self.scene, &document.context().selections, &locks)
+        {
+            let hits = self.scene.objects_in_region(
+                target,
+                self.transform,
+                self.selection,
+                self.visibility,
+                &locks,
+                region,
+            );
+            let mut selection = document.context().selections.clone();
+            operation.apply(&mut selection, hits);
+            document.select_objects(selection)?;
+            components.clear();
+        } else {
             let hits = self
                 .component_points(document, operation, true)
                 .into_iter()
@@ -329,12 +493,6 @@ impl RegionSelection<'_> {
                 .map(|(component, _)| component)
                 .collect();
             operation.apply(components, hits);
-        } else {
-            let hits = self.scene.meshes_in_region(self.transform, &locks, region);
-            let mut selection = document.context().selections.clone();
-            operation.apply(&mut selection, hits);
-            document.select_objects(selection)?;
-            components.clear();
         }
         Ok(())
     }

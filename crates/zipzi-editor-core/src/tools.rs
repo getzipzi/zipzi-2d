@@ -15,6 +15,8 @@ mod manual_mesh;
 mod overlay;
 pub(crate) mod region;
 mod select;
+pub(crate) mod selection;
+pub use selection::CanvasObjectTarget;
 mod transform_constraints;
 pub use bone_weights::{BoneWeightControls, BoneWeightMode, WeightPie};
 pub use brush_select::{BrushSelectionSettings, BrushShape};
@@ -121,6 +123,7 @@ pub struct ToolController {
     pub(crate) hidden_deformer_viewports:
         std::collections::HashSet<(crate::ViewportId, crate::ControlKind)>,
     pub active: ToolId,
+    selection_target: CanvasObjectTarget,
     pub deformer_visibility: DeformerVisibility,
     pub original_points: bool,
     pub(crate) brush_tools: BrushTools,
@@ -240,7 +243,7 @@ impl ToolController {
             })
             .cloned()
             .collect();
-        let selection = (!self.warp.whole)
+        let selection = (self.has_selected_points() || !self.warp.whole)
             .then(|| {
                 frame
                     .geometry
@@ -248,6 +251,10 @@ impl ToolController {
             })
             .flatten();
         let local = selection.is_some();
+        if !local && self.has_selected_points() {
+            // An empty collection suppresses the default whole-Warp gizmo.
+            return Some(crate::deformer::WarpGizmos::default());
+        }
         let items = if let Some(selection) = selection {
             vec![(selection.object, selection.gizmo)]
         } else {
@@ -408,6 +415,7 @@ impl ToolController {
         });
     }
     pub fn reconcile(&mut self, document: &mut Document) {
+        self.remember_target(document);
         if self
             .bone_weights
             .binding
@@ -486,8 +494,9 @@ impl ToolController {
             self.bone_weights.pending_mesh = None;
         }
         let preserve_components = self.active.preserves_components(tool);
+        let from_brush = matches!(self.active, ToolId::BrushSelect | ToolId::BoneWeights);
         self.active = tool;
-        if !preserve_components {
+        if !preserve_components || (from_brush && !self.show_points(document)) {
             self.clear_selection();
         } else if tool == ToolId::BrushSelect {
             let model = document.model();
@@ -614,8 +623,7 @@ impl ToolController {
     }
     pub fn enter_manual(&mut self, document: &mut Document, targets: Vec<crate::ManualMeshTarget>) {
         self.cancel(document);
-        self.components.clear();
-        self.component_weights.clear();
+        self.clear_selection();
         self.active = ToolId::Select;
         let colors = targets
             .iter()

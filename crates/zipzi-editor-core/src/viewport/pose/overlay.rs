@@ -6,17 +6,20 @@ impl PoseDrag {
         bone: &CanvasBone,
         transform: ViewportTransform,
         out: &mut OverlaySnapshot,
-    ) {
-        self.handle.hint(
-            self.handle.cursor_angle(
+    ) -> Option<BoneHandle> {
+        let PoseControl::Bone { handle, drag } = &self.control else {
+            return None;
+        };
+        out.feedback.active_gesture = Some(handle.gesture());
+        handle.hint(
+            handle.cursor_angle(
                 bone,
                 transform,
-                self.drag
-                    .as_ref()
-                    .map_or(self.press, BoneDrag::cursor_point),
+                drag.as_ref().map_or(self.press, BoneDrag::cursor_point),
             ),
             out,
         );
+        Some(*handle)
     }
 }
 
@@ -34,7 +37,7 @@ impl Editor {
         let states = document.object_state_index();
         let selection = self.workspace_selection();
         let animation = self.animation().unwrap();
-        let show_handles = animation.shows_bone_handles();
+        let show_handles = self.active_tool() == ToolId::Select && animation.shows_pose_handles();
         let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
@@ -63,7 +66,6 @@ impl Editor {
                     .as_ref()
                     .filter(|d| d.owner.binding == identity.binding && d.object == bone.object)
                 {
-                    out.feedback.active_gesture = Some(drag.handle.gesture());
                     drag.bone_cursor(bone, transform, out);
                 } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
                     handle.hint(angle, out);
@@ -144,13 +146,12 @@ impl Editor {
             .pose_drag
             .as_ref()
             .filter(|drag| drag.owner.binding == frame.version.binding)
+            && let Some(handle) = drag.bone_cursor(bone, frame.transform, out)
         {
-            out.feedback.active_gesture = Some(drag.handle.gesture());
-            drag.bone_cursor(bone, frame.transform, out);
             out.feedback.pose_label = Some(format!(
                 "{label} · {} · {}",
                 document.object_index().name(&bone.object),
-                drag.handle.label()
+                handle.label()
             ));
         } else if let Some((binding, point)) = session.modeling.tools.pointer
             && binding == frame.version.binding

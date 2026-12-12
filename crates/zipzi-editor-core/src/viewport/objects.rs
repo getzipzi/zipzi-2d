@@ -1,4 +1,4 @@
-//! Passive object picking and display on the presented Animation frame.
+//! Object picking and display on the presented Animation frame.
 use super::bone_handles::BoneHandle;
 use crate::picking::{CanvasBone, ControlDisplayMode};
 use crate::*;
@@ -8,6 +8,7 @@ use std::{cell::LazyCell, sync::Arc};
 pub(super) struct AnimationHover {
     pub object: ObjectRef,
     pub handle: Option<(BoneHandle, f32)>,
+    vertex: Option<u32>,
 }
 
 pub(super) struct AnimationHoverCache {
@@ -17,17 +18,20 @@ pub(super) struct AnimationHoverCache {
     states: Arc<ObjectStateIndex>,
     visibility: DeformerVisibility,
     shows_handles: bool,
+    shows_vertices: bool,
     hover: Option<AnimationHover>,
 }
 
 pub(super) enum AnimationPick<'a> {
     Bone(&'a CanvasBone, BoneHandle),
+    Vertex(ComponentRef),
     Object(ObjectRef),
 }
 impl AnimationPick<'_> {
     pub(super) fn object(&self) -> &ObjectRef {
         match self {
             Self::Bone(bone, _) => &bone.object,
+            Self::Vertex(vertex) => &vertex.object,
             Self::Object(object) => object,
         }
     }
@@ -92,21 +96,35 @@ impl Editor {
             ToolId::Select,
             self.animation_visibility(frame.version.binding),
             &document.object_state_index(),
-            crate::picking::PickDetail::Objects,
+            self.animation_pick_detail(),
         )
+    }
+
+    fn animation_pick_detail(&self) -> crate::picking::PickDetail<'static> {
+        match self.animation_region_scope() {
+            crate::tools::selection::SelectionScope::Points => {
+                crate::picking::PickDetail::MeshVertices
+            }
+            _ => crate::picking::PickDetail::Objects,
+        }
     }
 
     pub(super) fn animation_pick<'a>(
         &self,
         frame: &'a CanvasFrame,
         point: ViewportPoint,
+        pose_handles: bool,
     ) -> Option<AnimationPick<'a>> {
         let hit = LazyCell::new(|| self.animation_select_hit(frame, point));
-        if let Some((bone, handle)) = self.viewport_bone_at(frame, point, || hit.clone()) {
+        if pose_handles
+            && let Some((bone, handle)) = self.viewport_bone_at(frame, point, || hit.clone())
+        {
             return Some(AnimationPick::Bone(bone, handle));
         }
-        hit.as_ref()
-            .map(|target| AnimationPick::Object(target.object().clone()))
+        hit.as_ref().map(|target| match target {
+            HitTarget::Component(c) => AnimationPick::Vertex(c.clone()),
+            _ => AnimationPick::Object(target.object().clone()),
+        })
     }
 
     fn animation_select_hit(&self, frame: &CanvasFrame, point: ViewportPoint) -> Option<HitTarget> {
@@ -117,7 +135,7 @@ impl Editor {
             ToolId::Select,
             self.animation_visibility(frame.version.binding),
             &self.document()?.object_state_index(),
-            crate::picking::PickDetail::Objects,
+            self.animation_pick_detail(),
         )
     }
 
@@ -128,7 +146,10 @@ impl Editor {
         let presentation = self.viewport_presentation(id.binding.viewport)?;
         let p = presentation.animation_pointer?;
         let frame = self.animation_object_frame(id)?;
-        let shows_handles = self.animation()?.shows_bone_handles();
+        let shows_handles =
+            self.active_tool() == ToolId::Select && self.animation()?.shows_pose_handles();
+        let shows_vertices =
+            self.animation_region_scope() == crate::tools::selection::SelectionScope::Points;
         let selection = self.workspace_selection();
         let states = self.document()?.object_state_index();
         let visibility = self.animation_visibility(id.binding);
@@ -140,10 +161,11 @@ impl Editor {
             && Arc::ptr_eq(&cached.states, &states)
             && cached.visibility == visibility
             && cached.shows_handles == shows_handles
+            && cached.shows_vertices == shows_vertices
         {
             return cached.hover.clone();
         }
-        let hover = self.animation_pick(&frame, p).map(|pick| {
+        let hover = self.animation_pick(&frame, p, shows_handles).map(|pick| {
             let handle = match &pick {
                 AnimationPick::Bone(bone, handle)
                     if shows_handles && selection.last() == Some(&bone.object) =>
@@ -154,6 +176,10 @@ impl Editor {
             };
             AnimationHover {
                 object: pick.object().clone(),
+                vertex: match &pick {
+                    AnimationPick::Vertex(hit) => Some(hit.id),
+                    _ => None,
+                },
                 handle,
             }
         });
@@ -164,6 +190,7 @@ impl Editor {
             states,
             visibility,
             shows_handles,
+            shows_vertices,
             hover: hover.clone(),
         });
         hover
@@ -201,6 +228,9 @@ impl Editor {
         else {
             return out;
         };
+        if let Some(gesture) = &self.animation_selection {
+            gesture.overlay(identity, &mut out);
+        }
         out.origin_crosshair = Some(transform.to_viewport(ModelPoint::default()));
         let visibility = self.animation_visibility(identity.binding);
         let selection = self.workspace_selection();
@@ -239,19 +269,65 @@ impl Editor {
                     hovered == Some(&control.object),
                 ));
             }
+            let show_vertices =
+                self.animation_region_scope() == crate::tools::selection::SelectionScope::Points;
+            let selected: std::collections::HashSet<_> = self
+                .canvas_components()
+                .iter()
+                .map(|c| (c.object.id.as_str(), c.id))
+                .collect();
+            let mut projected = Vec::new();
             for object in selection
                 .iter()
                 .filter(|o| o.kind == ObjectKind::Mesh && scene.mesh_visible(&o.id))
             {
                 if let Some(mesh) = scene.mesh(&object.id) {
-                    out.animation_mesh_outline(
+                    out.selected_mesh(
                         object,
-                        mesh.boundary()
-                            .map(|(a, b)| (transform.to_viewport(a), transform.to_viewport(b))),
+                        mesh,
+                        *transform,
                         crate::property::display_color::read(&model, object.kind, &object.id),
+                        &mut projected,
                     );
+                    if show_vertices {
+                        let editable = !states.is_locked(object)
+                            && self.animation_pose_edit_available()
+                            && self
+                                .mesh_write_target(object, self.animation().unwrap().edit_time)
+                                .is_ok();
+                        let hovered_vertex = hover
+                            .as_ref()
+                            .filter(|h| &h.object == object)
+                            .and_then(|h| h.vertex);
+                        out.vertices
+                            .extend(mesh.vertices.iter().zip(&projected).map(
+                                |(&(id, _), &position)| OverlayVertex {
+                                    id,
+                                    position,
+                                    selected: selected.contains(&(object.id.as_str(), id)),
+                                    hovered: hovered_vertex == Some(id),
+                                    kind: OverlayVertexKind::Mesh,
+                                    editable,
+                                },
+                            ));
+                        if let Some(id) = hovered_vertex {
+                            out.feedback.active_component = Some(ComponentRef {
+                                object: object.clone(),
+                                id,
+                            });
+                        }
+                    }
                 }
             }
+        }
+        if let Some(drag) = self
+            .pose_drag
+            .as_ref()
+            .filter(|d| d.owner.binding == identity.binding)
+            && let Some(component) = drag.mesh_component()
+        {
+            out.feedback.active_gesture = Some(CanvasGestureKind::Move);
+            out.feedback.active_component = Some(component.clone());
         }
         out
     }

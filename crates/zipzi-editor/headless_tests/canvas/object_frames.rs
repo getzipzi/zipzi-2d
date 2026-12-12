@@ -393,8 +393,8 @@ fn arrows_nudge_canvas_objects_and_points_but_leave_text_carets_alone(cx: &mut T
         let p = h.view.read(cx).editor.overlay().vertices[0].position;
         window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
         let overlay = h.view.read(cx).editor.overlay();
-        assert!(!overlay.warp_frame_lines.is_empty());
-        assert_eq!(overlay.handles.len(), 10);
+        assert!(overlay.warp_frame_lines.is_empty());
+        assert!(overlay.handles.is_empty());
         window.press("shift-right", cx);
         window.render_frame(cx);
     })
@@ -438,8 +438,15 @@ fn frame_scale_modifiers_update_on_key_changes_and_pointer_events(cx: &mut TestA
     let end = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            let p = h.view.read(cx).editor.overlay().vertices[0].position;
-            window.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .overlay()
+                    .vertices
+                    .iter()
+                    .all(|v| !v.selected)
+            );
             let (start, scale) = h.view.read_with(cx, |view, _| {
                 (
                     view.editor.overlay().handles[4].position,

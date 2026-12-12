@@ -495,7 +495,7 @@ fn lasso_degenerate_paths_preserve_selection_and_surface_click_matches_select() 
 }
 
 #[test]
-fn lasso_blank_click_clears_objects_and_components_even_with_modifiers() -> anyhow::Result<()> {
+fn lasso_blank_click_clears_only_the_active_level_even_with_modifiers() -> anyhow::Result<()> {
     let (doc, _dir, warp, rotation, _) = rich_document()?;
     let mesh = doc.context().selection.clone().unwrap();
     let mut editor = crate::support::editor_from_document(doc);
@@ -513,6 +513,7 @@ fn lasso_blank_click_clears_objects_and_components_even_with_modifiers() -> anyh
         for (shift, alt) in [(false, false), (true, false), (false, true), (true, true)] {
             editor.execute(EditorCommand::SetTool(ToolId::Select))?;
             editor.execute(EditorCommand::SelectObject(object.clone()))?;
+            let points = editor.overlay().vertices[0].kind != OverlayVertexKind::RotationCenter;
             let vertex = editor.overlay().vertices[0].position;
             click(&mut editor, vertex, false)?;
             assert!(!selected(&editor).is_empty());
@@ -540,9 +541,9 @@ fn lasso_blank_click_clears_objects_and_components_even_with_modifiers() -> anyh
                 },
             )?;
             let doc = editor.document().unwrap();
-            assert!(doc.context().selections.is_empty());
-            assert!(doc.context().selection.is_none());
-            assert!(doc.context().inspected.is_none());
+            assert_eq!(doc.context().selection.as_ref(), points.then_some(&object));
+            assert_eq!(doc.context().selections.len(), usize::from(points));
+            assert!(selected(&editor).is_empty());
             assert_eq!(doc.history_lengths(), (0, 0));
             assert_eq!(editor.evaluation_count(), evaluations);
             assert!(!editor.gesture_active());

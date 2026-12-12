@@ -201,6 +201,7 @@ impl ToolController {
                 }
                 self.reconcile_component_weights();
                 self.gesture = None;
+                self.remember_target(document);
                 if let Some((object, info)) = frame_change {
                     self.set_warp_frame(document, frame.version.binding.viewport, object, info);
                 }

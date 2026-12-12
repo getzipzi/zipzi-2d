@@ -48,6 +48,13 @@ impl Editor {
     }
 
     pub fn gesture_active_for(&self, binding: ViewportBinding) -> bool {
+        if binding.kind == ViewportKind::Animation {
+            return self.viewport_interaction.is_some_and(|token| {
+                token.binding == binding
+                    && token.kind == crate::ViewportInteractionKind::AnimationSelection
+                    && self.viewport_interaction_valid(token)
+            });
+        }
         self.viewport_binding_valid(binding)
             && self.active_session().is_some_and(|session| {
                 session.modeling.tools.interaction_viewport() == Some(binding.viewport)
@@ -167,13 +174,17 @@ impl Editor {
         };
         let frame = self.displayed_modeling_frame(version.binding).unwrap();
         let session = self.active_session().unwrap();
-        frame.geometry.candidates_with_locks(
+        frame.geometry.candidates_for(
             point,
             frame.transform,
             &session.document().context().selections,
             session.modeling.tools.active,
             session.modeling.tools.deformer_visibility_for(frame),
             &session.document().object_state_index(),
+            crate::picking::PickDetail::Modeling(
+                session.modeling.tools.show_points(&session.document),
+                None,
+            ),
         )
     }
     /// The constraint picker displays the visible skeleton independently of the posing tool.

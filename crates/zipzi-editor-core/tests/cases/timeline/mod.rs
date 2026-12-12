@@ -10,4 +10,5 @@ mod playback_clipboard;
 mod range_playback;
 mod retiming;
 mod runtime_isolation;
+mod selection;
 mod transform_handles;

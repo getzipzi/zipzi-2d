@@ -20,6 +20,9 @@ impl Editor {
         };
         let editable = projection.editable && self.animation().is_some_and(|a| !a.playing);
         match id {
+            TimelineSelectAll => {
+                self.timeline_edit().is_none() && !self.viewport_interaction_active()
+            }
             TimelineCopy => {
                 (!view.keys.is_empty() || !view.events.is_empty())
                     && view
@@ -61,6 +64,32 @@ impl Editor {
     ) -> Result<()> {
         use CommandId::*;
         match id {
+            TimelineSelectAll => {
+                // A collapsed Parameters header has no summary. Select by channel
+                // in the unfiltered view, and by matching rows during a search
+                // (which expands all matching tracks).
+                let view = self.timeline_view().unwrap();
+                let keys = if view.search.trim().is_empty() {
+                    self.timeline_projection()
+                        .unwrap()
+                        .tracks
+                        .values()
+                        .filter(|track| track.channel.visible_in(view.mode))
+                        .flat_map(|track| track.keys.iter().map(|key| key.reference.clone()))
+                        .collect()
+                } else {
+                    self.timeline_rows()
+                        .unwrap()
+                        .iter()
+                        .flat_map(|row| row.keys.iter().cloned())
+                        .collect()
+                };
+                self.update_timeline_view(document, |view| {
+                    view.keys = keys;
+                    view.events.clear();
+                })?;
+                return self.inspect_timeline_selection(document);
+            }
             TimelineDelete => return self.delete_timeline_selection(document),
             TimelineCopy => return self.copy_timeline_selection(document).map(|_| ()),
             TimelinePaste => {

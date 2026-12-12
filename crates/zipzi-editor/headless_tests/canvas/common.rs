@@ -44,6 +44,20 @@ pub(super) fn navigation_view(
     harness.view.read_with(cx, |view, _| view.editor.view())
 }
 
+pub(super) fn select_first_vertex(harness: &super::super::Harness, cx: &mut TestAppContext) {
+    cx.update_window(harness.window, |_, window, cx| {
+        let p = harness.view.read(cx).editor.overlay().vertices[0].position;
+        window.click_at(
+            "canvas-body",
+            point(gpui_kit::px(p.x), gpui_kit::px(p.y)),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(!harness.view.read(cx).editor.canvas_components().is_empty());
+    })
+    .unwrap();
+}
+
 pub(in crate::headless_tests) fn present_canvas(
     harness: &super::super::Harness,
     cx: &mut TestAppContext,

@@ -61,13 +61,10 @@ fn native_drag(
 }
 
 #[test]
-fn single_point_frame_commands_use_whole_warp_without_changing_numeric_point_edits()
--> anyhow::Result<()> {
+fn whole_frame_commands_and_numeric_point_edits_have_separate_scopes() -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(false)?;
     let before = control_points(&mut editor, &object)?;
     let whole = frame(&editor, &object).frame;
-    let point = editor.overlay().vertices[0].position;
-    click(&mut editor, point, false)?;
     assert_eq!(frame(&editor, &object).frame, whole);
     assert_eq!(frame_handles(&editor).len(), 10);
     for command in [WarpFrameAction::Align, WarpFrameAction::Reset] {
@@ -97,6 +94,17 @@ fn single_point_frame_commands_use_whole_warp_without_changing_numeric_point_edi
     assert_eq!(control_points(&mut editor, &object)?, before);
     action(&mut editor, &object, WarpFrameAction::ToggleAdjust)?;
 
+    assert!(
+        editor
+            .warp_transform_target(&object)
+            .unwrap()
+            .components
+            .is_empty()
+    );
+    let point = editor.overlay().vertices[0].position;
+    click(&mut editor, point, false)?;
+    assert!(frame_handles(&editor).is_empty());
+    assert!(action(&mut editor, &object, WarpFrameAction::Reset).is_err());
     // The numeric dialog still targets the explicit point selection. Its own
     // pivot must not become the unrelated, adjusted whole-object frame center.
     let target = editor.warp_transform_target(&object).unwrap();
@@ -122,6 +130,7 @@ fn single_point_frame_commands_use_whole_warp_without_changing_numeric_point_edi
     assert!((after[0].x - numeric[0].x - 3.).abs() < 0.001);
     assert!((after[0].y - numeric[0].y + 2.).abs() < 0.001);
     assert_eq!(&after[1..], &before[1..]);
+    editor.dispatch(editor.command(CommandId::Deselect))?;
     action(&mut editor, &object, WarpFrameAction::Reset)?;
     assert!(
         frame(&editor, &object)
@@ -139,6 +148,8 @@ fn frame_adjustment_handles_remain_draggable_when_overlapping_disabled_controls(
 -> anyhow::Result<()> {
     let (mut editor, _dir, object) = deformer_editor(false)?;
     let before = control_points(&mut editor, &object)?;
+    select_first_control(&mut editor)?;
+    editor.dispatch(editor.command(CommandId::SelectAll))?;
     action(&mut editor, &object, WarpFrameAction::ToggleAdjust)?;
     assert!(editor.overlay().feedback.warp_frame_adjusting);
     let overlay = editor.overlay();
@@ -281,10 +292,7 @@ fn aligned_frame_scales_along_its_own_axis_and_numeric_rotation_uses_the_adjuste
     assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
     action(&mut editor, &object, WarpFrameAction::ToggleAdjust)?;
     let handles = frame_handles(&editor);
-    let start = ViewportPoint {
-        x: (handles[0].position.x + handles[1].position.x) / 2.,
-        y: (handles[0].position.y + handles[1].position.y) / 2.,
-    };
+    let start = handles.iter().find(|h| h.movement).unwrap().position;
     native_drag(
         &mut editor,
         start,

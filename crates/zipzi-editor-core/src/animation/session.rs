@@ -194,6 +194,30 @@ impl AnimationSession {
         self.selection
             .selected_objects
             .retain(|o| index.get(o).is_some());
+        if !self.selection.vertices.is_empty() {
+            let states = document.object_state_index();
+            let available: std::collections::HashMap<_, _> = self
+                .selection
+                .selected_objects
+                .iter()
+                .filter(|o| {
+                    o.kind == crate::ObjectKind::Mesh
+                        && states.state(o).visible()
+                        && !states.is_locked(o)
+                })
+                .filter_map(|object| {
+                    let mesh = model.mesh(&object.id)?;
+                    let ids: std::collections::HashSet<_> =
+                        mesh.vertex_ids.iter().copied().collect();
+                    Some((object, ids))
+                })
+                .collect();
+            self.selection.vertices.retain(|c| {
+                available
+                    .get(&c.object)
+                    .is_some_and(|ids| ids.contains(&c.id))
+            });
+        }
         if self
             .selection
             .inspected_field

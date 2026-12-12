@@ -304,7 +304,9 @@ fn selection_release_changes_selection_without_evaluating_or_opening_an_edit() -
 
     assert!(!update.model_changed);
     assert!(update.capture.is_none());
-    assert!(editor.document().unwrap().context().selections.is_empty());
+    assert!(editor.canvas_components().is_empty());
+    assert!(!editor.document().unwrap().context().selections.is_empty());
+    assert!(editor.overlay().vertices.iter().all(|v| !v.selected));
     assert!(!editor.document().unwrap().has_pending_edit());
     assert!(editor.preview_if_needed()?.is_none());
     assert_eq!(editor.evaluation_count(), evaluations);
@@ -336,10 +338,17 @@ fn commands_require_registered_targets_and_fixed_viewport_capabilities() -> anyh
     assert!(editor.dispatch(forged).is_err());
     editor.set_workspace(WorkspaceKind::Animation)?;
     let binding = editor.viewport_binding(animation).unwrap();
+    for (id, tool) in [
+        (CommandId::LassoTool, ToolId::Lasso),
+        (CommandId::SelectTool, ToolId::Select),
+    ] {
+        let command = editor.command_for_viewport(id, binding, CommandSource::Direct);
+        editor.dispatch(command)?;
+        assert_eq!(editor.active_tool(), tool);
+        assert!(editor.command_state(command).checked);
+    }
     for id in [
         CommandId::HandTool,
-        CommandId::SelectTool,
-        CommandId::LassoTool,
         CommandId::GlueTool,
         CommandId::GenerateMesh,
         CommandId::ToggleDeformers,
