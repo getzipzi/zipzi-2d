@@ -20,6 +20,8 @@ mod retained;
 pub use retained::RetainedScene;
 mod scene;
 pub mod sources;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 pub mod texture;
 mod validation;
 
