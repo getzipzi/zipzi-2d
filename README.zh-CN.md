@@ -18,7 +18,7 @@ Zipzi 2D 支持 Live2D Cubism 的参数建模和 Spine 的骨骼动画工作流�
 - **原生高性能** — 基于 Rust 和 GPUI 构建，内存占用低，面对复杂模型和密集网格，依然保持流畅响应。
 - **原生支持 AI Agent** — 从头创作、与 AI 协同建模，或导入现有模型继续精修。
 
-https://github.com/user-attachments/assets/79499c53-b226-409c-a18b-386d5fb619ec
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 
 ## 你的编辑器，你的 AI agent，同一个模型。
 

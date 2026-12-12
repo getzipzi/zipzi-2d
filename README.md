@@ -27,7 +27,7 @@ meaning “origami”.
 - **Agent-ready** — Create from scratch, collaborate with AI, or import an
   existing model for further refinement.
 
-https://github.com/user-attachments/assets/79499c53-b226-409c-a18b-386d5fb619ec
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 
 ## Your editor. Your AI agent. One model.
 
