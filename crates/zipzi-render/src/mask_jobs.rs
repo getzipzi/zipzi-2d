@@ -2,7 +2,7 @@
 //! revision tracking and submission ordering stay in the individual encoders.
 use crate::gpu::{fit_mask_budget, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT};
 use crate::{Affine2, MaskId, MeshId, ScenePlan, TargetId, ViewportConfig, OFFSCREEN_BUDGET_BYTES};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use zipzi_core::{DrawableFrame, Status, Vec2};
 
 /// Some recorders allocate independent slots for distinct requested densities,
@@ -51,6 +51,17 @@ pub struct MaskSourceStamp<T> {
     pub geometry: u64,
     pub repeat: bool,
     pub double_sided: bool,
+}
+
+#[derive(Clone)]
+pub struct MaskAttachment<P> {
+    pub texture: P,
+    pub region: [f32; 4],
+}
+
+pub struct CachedMask<P, S> {
+    pub attachment: MaskAttachment<P>,
+    pub sources: Vec<MaskSourceStamp<S>>,
 }
 
 pub struct MaskInputs<T> {
@@ -220,6 +231,87 @@ impl MaskJobs {
         }
         out.use_atlas = scene.masks().len() >= 32 && !out.jobs.is_empty();
         Ok(out)
+    }
+
+    /// Keep texture identities alive across ordered submissions. A missing
+    /// revision always forces a redraw, even when the allocation is unchanged.
+    pub fn source_inputs<V: Copy, S>(
+        &self,
+        scene: &ScenePlan,
+        frame: &DrawableFrame,
+        textures: &crate::sources::SourceTextures<V>,
+        retain: impl Fn(V) -> S,
+        revision: impl Fn(usize) -> u64,
+    ) -> Result<Vec<MaskInputs<S>>, Status> {
+        self.jobs
+            .iter()
+            .map(|job| {
+                job.inputs(scene, |id| {
+                    let d = &frame.drawables[id.0];
+                    let asset = &d.texture_asset_id;
+                    let t = textures
+                        .get(asset)
+                        .ok_or_else(|| Status::error("MISSING_TEXTURE", asset))?;
+                    Ok(MaskSourceStamp {
+                        texture: retain(t.view),
+                        revision: textures.revision(asset),
+                        geometry: revision(id.0),
+                        repeat: crate::draw::texture_repeat(d, |id| textures.repeats(id)),
+                        double_sided: d.double_sided,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    /// Atlas pages are invalidated as a unit. Reuse a page allocation only
+    /// when its dimensions still match, and never cache across command queues.
+    pub fn prepare_atlas<P, S: PartialEq>(
+        &self,
+        inputs: &[MaskInputs<S>],
+        cache: &mut HashMap<MaskCacheKey, CachedMask<P, S>>,
+        pages: &mut Vec<P>,
+        limit: u32,
+        size: impl Fn(&P) -> (u32, u32),
+        allocate: impl Fn((u32, u32)) -> P,
+    ) -> Vec<(usize, u32, u32)> {
+        if !self.use_atlas {
+            if !pages.is_empty() {
+                cache.clear();
+                pages.clear();
+            }
+            return Vec::new();
+        }
+        let bytes = pages.iter().fold(self.attachment_bytes, |total, page| {
+            let (w, h) = size(page);
+            total.saturating_add(u64::from(w) * u64::from(h) * 4)
+        });
+        if !pages.is_empty()
+            && bytes <= OFFSCREEN_BUDGET_BYTES as u64
+            && inputs.iter().all(|input| {
+                cache
+                    .get(&input.key)
+                    .is_some_and(|entry| input.matches(&entry.sources))
+            })
+        {
+            return Vec::new();
+        }
+        cache.clear();
+        let Some(atlas) = self.pack_atlas(limit) else {
+            pages.clear();
+            return Vec::new();
+        };
+        pages.truncate(atlas.sizes.len());
+        for (index, extent) in atlas.sizes.into_iter().enumerate() {
+            if let Some(page) = pages.get_mut(index) {
+                if size(page) != extent {
+                    *page = allocate(extent);
+                }
+            } else {
+                pages.push(allocate(extent));
+            }
+        }
+        atlas.slots
     }
 
     /// Pack shelves in job order. Oversized masks occupy a page of their own.

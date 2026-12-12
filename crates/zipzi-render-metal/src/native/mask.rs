@@ -4,19 +4,15 @@ use super::context::create_texture;
 use super::encoder::FrameEncoder;
 use metal::{MTLPixelFormat, Texture};
 use zipzi_core::Status;
-use zipzi_render::draw::texture_repeat;
 use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 pub(super) use zipzi_render::mask_jobs::MaskCacheKey;
-use zipzi_render::mask_jobs::{MaskInputs, MaskJob, MaskSourceStamp};
+use zipzi_render::mask_jobs::{MaskJob, MaskSourceStamp};
 
-#[derive(Clone)]
-pub(super) struct MaskAttachment {
-    pub(super) texture: Texture,
-    pub(super) region: [f32; 4],
-}
+pub(super) type MaskAttachment = zipzi_render::mask_jobs::MaskAttachment<Texture>;
+pub(super) type CachedMask = zipzi_render::mask_jobs::CachedMask<Texture, SourceTexture>;
 
 // Keep the texture alive for as long as its identity participates in cache lookup.
-struct SourceTexture(Texture);
+pub(super) struct SourceTexture(Texture);
 
 impl PartialEq for SourceTexture {
     fn eq(&self, other: &Self) -> bool {
@@ -24,73 +20,24 @@ impl PartialEq for SourceTexture {
     }
 }
 
-pub(super) struct CachedMask {
-    attachment: MaskAttachment,
-    sources: Vec<MaskSourceStamp<SourceTexture>>,
-}
-
 impl FrameEncoder<'_, '_> {
-    /// Batch large sets of raw masks into shelves at their original pixel
-    /// density. A dirty atlas is rebuilt as a unit; unchanged atlases still
-    /// reuse their rendered coverage. Queue ordering protects in-flight reads.
-    fn prepare_mask_atlas(
-        &mut self,
-        inputs: &[MaskInputs<SourceTexture>],
-    ) -> Vec<(usize, u32, u32)> {
-        if !self.mask_jobs.use_atlas {
-            if !self.atlas_pages.is_empty() {
-                self.mask_cache.clear();
-                self.atlas_pages.clear();
-            }
-            return Vec::new();
-        }
-        let cached_bytes: u64 = self
-            .atlas_pages
-            .iter()
-            .map(|t| t.width() * t.height() * 4)
-            .sum();
-        if self.mask_jobs.attachment_bytes.saturating_add(cached_bytes)
-            <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
-            && inputs.iter().all(|input| {
-                self.mask_cache
-                    .get(&input.key)
-                    .is_some_and(|c| input.matches(&c.sources))
-            })
-        {
-            return Vec::new();
-        }
-        self.mask_cache.clear();
-        let Some(atlas) = self.mask_jobs.pack_atlas(4096) else {
-            self.atlas_pages.clear();
-            return Vec::new();
-        };
-        let old_pages = std::mem::take(&mut self.atlas_pages);
-        self.atlas_pages = atlas
-            .sizes
-            .into_iter()
-            .enumerate()
-            .map(|(i, (w, h))| {
-                old_pages
-                    .get(i)
-                    .filter(|t| t.width() == w as u64 && t.height() == h as u64)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        create_texture(&self.renderer.device, w, h, MTLPixelFormat::RGBA8Unorm)
-                    })
-            })
-            .collect();
-        atlas.slots
-    }
-
     pub(super) fn encode_masks(&mut self) -> Result<(), Status> {
-        let scene = &self.renderer.scene;
         let jobs = self.mask_jobs;
-        let inputs = jobs
-            .jobs
-            .iter()
-            .map(|job| job.inputs(scene, |id| self.mask_source_stamp(id.0)))
-            .collect::<Result<Vec<_>, Status>>()?;
-        let slots = self.prepare_mask_atlas(&inputs);
+        let inputs = jobs.source_inputs(
+            self.renderer.state.plan(),
+            self.frame,
+            self.textures,
+            |view| SourceTexture(view.to_owned()),
+            |index| self.renderer.meshes[index].revision,
+        )?;
+        let slots = jobs.prepare_atlas(
+            &inputs,
+            &mut self.mask_cache,
+            &mut self.atlas_pages,
+            4096,
+            |t| (t.width() as u32, t.height() as u32),
+            |(w, h)| create_texture(&self.renderer.device, w, h, MTLPixelFormat::RGBA8Unorm),
+        );
         let mut previous = std::mem::replace(
             &mut self.mask_cache,
             std::collections::HashMap::with_capacity(inputs.len()),
@@ -109,22 +56,6 @@ impl FrameEncoder<'_, '_> {
         Ok(())
     }
 
-    /// Atlas validation and individual masks must compare the same source state.
-    fn mask_source_stamp(&self, index: usize) -> Result<MaskSourceStamp<SourceTexture>, Status> {
-        let source = &self.frame.drawables[index];
-        let texture = self
-            .textures
-            .get(&source.texture_asset_id)
-            .ok_or_else(|| Status::error("MISSING_TEXTURE", &source.texture_asset_id))?;
-        Ok(MaskSourceStamp {
-            double_sided: source.double_sided,
-            geometry: self.renderer.meshes[index].revision,
-            texture: SourceTexture(texture.view.to_owned()),
-            revision: self.textures.revision(&source.texture_asset_id),
-            repeat: texture_repeat(source, |id| self.textures.repeats(id)),
-        })
-    }
-
     fn encode_mask(
         &mut self,
         job: MaskJob,
@@ -133,7 +64,7 @@ impl FrameEncoder<'_, '_> {
         atlas_slot: Option<(usize, u32, u32)>,
     ) -> CachedMask {
         let layout = job.layout.unwrap_or(EMPTY_MASK_LAYOUT);
-        let source_indices = &self.renderer.scene.masks()[job.mask.0].sources;
+        let source_indices = &self.renderer.state.plan().masks()[job.mask.0].sources;
         let texture = if let Some((page, _, _)) = atlas_slot {
             self.atlas_pages[page].clone()
         } else {
@@ -155,7 +86,8 @@ impl FrameEncoder<'_, '_> {
         let (_, x, y) = atlas_slot.unwrap_or((0, 0, 0));
         let size = (texture.width() as u32, texture.height() as u32);
         let transform = job.transform(x, y);
-        let clear = atlas_slot.is_none_or(|(page, _, _)| self.atlas_cleared.insert(page));
+        // Shelf packing starts each fresh page at (0, 0) in job order.
+        let clear = x == 0 && y == 0;
         self.begin_pass(&texture, clear);
         self.pass
             .as_ref()

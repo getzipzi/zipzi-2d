@@ -82,10 +82,11 @@ impl WgpuRenderer {
         self.validate_frame_textures(&frame, textures)?;
         let max_buffer = device.limits().max_buffer_size;
         validate_buffer_sizes(&frame, size_of::<[f32; 2]>(), max_buffer, "wgpu")?;
-        self.scene.update(&frame, textures)?;
+        let previous = self.state.sync(frame, textures)?;
+        let frame = self.state.frame();
         // Poses normally preserve mesh order. Only build an ID map for a reorder
         // or model edit, so unchanged buffers can still follow their mesh.
-        let old = &self.frame.drawables;
+        let old = &previous.drawables;
         let meshes = &frame.drawables;
         let reordered =
             !old.is_empty() && !old.iter().map(|d| &d.id).eq(meshes.iter().map(|d| &d.id));
@@ -192,7 +193,6 @@ impl WgpuRenderer {
             },
             |i| meshes[i].indices.len(),
         ) as u64;
-        self.frame = frame;
         Ok(())
     }
 }

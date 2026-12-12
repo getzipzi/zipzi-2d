@@ -6,23 +6,20 @@ use super::pipeline::{sampler, Pipelines};
 use super::{MetalContext, MetalTargetConfig, MetalTextureCatalog};
 use metal::{CommandQueue, Device, SamplerState, Texture};
 use std::{collections::HashMap, sync::Arc};
-use zipzi_core::{evaluation::DrawableFrame, Status, Vec2};
+use zipzi_core::{evaluation::DrawableFrame, Status};
 use zipzi_render::geometry::{upload_slabs, validate_buffer_sizes, Changes};
 use zipzi_render::gpu::{append_vertices_for, quad_indices, quad_vertices, Vertex};
-use zipzi_render::{surface_layout_bounds, Affine2, ScenePlan, ViewportConfig};
+use zipzi_render::{surface_layout_bounds, Affine2, RetainedScene, ViewportConfig};
 
 /// ScenePlan-driven native Metal renderer. It owns the Metal pipelines but
 /// source textures and the presentation texture remain host owned.
 pub struct MetalRenderer {
     pub(super) device: Device,
     pub(super) queue: CommandQueue,
-    pub(super) target: MetalTargetConfig,
+    pub(super) state: RetainedScene<MetalTargetConfig>,
     pub(super) pipelines: Pipelines,
     pub(super) clamp_sampler: SamplerState,
     pub(super) repeat_sampler: SamplerState,
-    pub(super) scene: ScenePlan,
-    pub(super) frame: Option<Arc<DrawableFrame>>,
-    pub(super) viewport: Option<ViewportConfig>,
     pub(super) meshes: Vec<MeshBuffers>,
     pub(super) quad: MeshBuffers,
     pub(super) next_geometry_revision: u64,
@@ -39,13 +36,10 @@ impl MetalRenderer {
         Ok(Self {
             device: context.device().to_owned(),
             queue: context.queue().to_owned(),
-            target,
+            state: RetainedScene::new(target),
             pipelines: Pipelines::new(context.device(), target.format)?,
             clamp_sampler,
             repeat_sampler,
-            scene: ScenePlan::default(),
-            frame: None,
-            viewport: None,
             meshes: Vec::new(),
             quad: MeshBuffers::new(
                 context.device(),
@@ -61,13 +55,11 @@ impl MetalRenderer {
     }
 
     pub fn target(&self) -> MetalTargetConfig {
-        self.target
+        self.state.target()
     }
 
     pub fn clear_model(&mut self) {
-        self.scene = ScenePlan::default();
-        self.frame = None;
-        self.viewport = None;
+        self.state.clear();
         self.meshes.clear();
         self.pending_uploads = 0;
         self.mask_cache.clear();
@@ -76,13 +68,10 @@ impl MetalRenderer {
 
     pub fn resize(&mut self, target: MetalTargetConfig) -> Result<(), Status> {
         validate_target(target)?;
-        if self.target.format != target.format {
+        if self.state.target().format != target.format {
             self.pipelines = Pipelines::new(&self.device, target.format)?;
         }
-        if self.target != target {
-            self.viewport = None;
-        }
-        self.target = target;
+        self.state.resize(target);
         Ok(())
     }
 
@@ -103,7 +92,8 @@ impl MetalRenderer {
         let frame = zipzi_render::clip_render_geometry(frame)?;
         let max_buffer = self.device.max_buffer_length();
         validate_buffer_sizes(&frame, size_of::<Vertex>(), max_buffer, "Metal")?;
-        self.scene.update(&frame, textures)?;
+        let old = self.state.sync(frame, textures)?;
+        let frame = self.state.frame();
         // All fallible preflight checks are complete. Retain unchanged slots
         // in place, including their revisions for mask cache lookups.
         let meshes = &mut self.meshes;
@@ -111,7 +101,7 @@ impl MetalRenderer {
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
         for (slot, mesh) in frame.drawables.iter().enumerate() {
-            let previous = self.frame.as_ref().and_then(|f| f.drawables.get(slot));
+            let previous = old.drawables.get(slot);
             let changes = Changes::between(previous, mesh);
             if !changes.any() {
                 continue;
@@ -151,42 +141,26 @@ impl MetalRenderer {
             },
             |i| frame.drawables[i].indices.len(),
         );
-        self.frame = Some(frame);
         Ok(())
     }
 
     pub fn update_view(&mut self, viewport: ViewportConfig) -> Result<(), Status> {
-        if self.frame.is_none() {
-            return Err(Status::error(
-                "MISSING_MODEL",
-                "Submit a model before updating the view.",
-            ));
-        }
-        if viewport.target_extent != Vec2::new(self.target.width as f32, self.target.height as f32)
-        {
-            return Err(Status::error(
-                "INVALID_TARGET",
-                "Viewport extent must match the output target.",
-            ));
-        }
-        if !viewport.mask_scale.is_finite() || viewport.mask_scale <= 0.0 {
-            return Err(Status::error(
-                "INVALID_MASK_SCALE",
-                "Mask scale must be positive and finite.",
-            ));
-        }
-        let (size, _) = surface_layout_bounds(
-            self.scene.effective_bounds(),
-            viewport.transform,
-            viewport.target_extent,
-        )?;
-        if size.width > MAX_TEXTURE_DIMENSION as i32 || size.height > MAX_TEXTURE_DIMENSION as i32 {
-            return Err(Status::error(
-                "OFFSCREEN_BUDGET_EXCEEDED",
-                "Offscreen surface exceeds Metal limits.",
-            ));
-        }
-        self.viewport = Some(viewport);
-        Ok(())
+        let extent = (self.target().width, self.target().height);
+        self.state.update_view(viewport, extent, |scene, _| {
+            let (size, _) = surface_layout_bounds(
+                scene.effective_bounds(),
+                viewport.transform,
+                viewport.target_extent,
+            )?;
+            if size.width > MAX_TEXTURE_DIMENSION as i32
+                || size.height > MAX_TEXTURE_DIMENSION as i32
+            {
+                return Err(Status::error(
+                    "OFFSCREEN_BUDGET_EXCEEDED",
+                    "Offscreen surface exceeds Metal limits.",
+                ));
+            }
+            Ok(())
+        })
     }
 }

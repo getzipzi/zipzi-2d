@@ -1,8 +1,5 @@
 //! Wgpu pooled surface storage and its shared CPU plan.
-use crate::modern::WgpuRenderer;
-use zipzi_core::Status;
 pub(crate) use zipzi_render::ColorLayout;
-use zipzi_render::{TargetItem, ViewportConfig};
 
 #[derive(Clone)]
 pub(crate) struct PooledTexture {
@@ -36,26 +33,5 @@ impl PooledTexture {
             view,
             size,
         }
-    }
-}
-
-impl WgpuRenderer {
-    pub(crate) fn color_layout(
-        &self,
-        view: ViewportConfig,
-        direct_main: bool,
-    ) -> Result<ColorLayout, Status> {
-        zipzi_render::color_layout(
-            &self.scene,
-            view,
-            (self.target.width, self.target.height),
-            !direct_main,
-            cfg!(feature = "benchmark-global-surfaces"),
-            |item| self.item_reads_destination(item),
-        )
-    }
-
-    pub(crate) fn item_reads_destination(&self, item: TargetItem) -> bool {
-        zipzi_render::item_reads_destination(&self.scene, &self.frame, item)
     }
 }

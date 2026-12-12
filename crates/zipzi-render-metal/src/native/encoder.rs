@@ -43,16 +43,12 @@ impl MetalRenderer {
         output_mode: MetalOutputMode,
         textures: &MetalTextureCatalog<'_>,
     ) -> Result<MetalRenderStats, Status> {
-        let frame = self
-            .frame
-            .as_ref()
-            .ok_or_else(|| Status::error("MISSING_MODEL", "Submit a model before encoding."))?;
-        let viewport = self
-            .viewport
-            .ok_or_else(|| Status::error("MISSING_VIEW", "Update the view before encoding."))?;
-        if output.width() != self.target.width as u64
-            || output.height() != self.target.height as u64
-            || output.pixel_format() != self.target.format
+        let viewport = self.state.view()?;
+        let frame = self.state.frame();
+        let target = self.state.target();
+        if output.width() != target.width as u64
+            || output.height() != target.height as u64
+            || output.pixel_format() != target.format
             || output.texture_type() != metal::MTLTextureType::D2
             || output.sample_count() != 1
             || !output.usage().contains(MTLTextureUsage::RenderTarget)
@@ -83,15 +79,15 @@ impl MetalRenderer {
             ));
         }
         let color = ColorPlan::new(
-            &self.scene,
+            self.state.plan(),
             frame,
             viewport,
-            (self.target.width, self.target.height),
+            (target.width, target.height),
             output_mode == MetalOutputMode::Composite,
             cfg!(feature = "benchmark-global-surfaces"),
         )?;
         let plan = MaskJobs::fit(
-            &self.scene,
+            self.state.plan(),
             frame,
             viewport,
             4096,
@@ -102,7 +98,7 @@ impl MetalRenderer {
         let colors: Vec<_> = color
             .sizes
             .iter()
-            .map(|&(w, h)| create_texture(&self.device, w, h, self.target.format))
+            .map(|&(w, h)| create_texture(&self.device, w, h, target.format))
             .collect();
         // Preflight failures must preserve cached coverage and upload accounting.
         // Transfer ownership only once the command is ready to encode passes.
@@ -120,12 +116,11 @@ impl MetalRenderer {
             draw_state: None,
             mask_cache,
             atlas_pages,
-            atlas_cleared: Default::default(),
             stats: MetalRenderStats {
                 buffer_uploads,
                 attachment_budget_bytes: plan.attachment_bytes,
                 mask_resolution_limit: plan.resolution_limit,
-                active_surfaces: self.scene.active_target_count(),
+                active_surfaces: self.state.plan().active_target_count(),
                 color_attachment_bytes: colors.iter().map(|t| t.width() * t.height() * 4).sum(),
                 ..Default::default()
             },
@@ -187,7 +182,6 @@ pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) pass: Option<(Texture, metal::RenderCommandEncoder)>,
     pub(super) mask_cache: HashMap<MaskCacheKey, CachedMask>,
     pub(super) atlas_pages: Vec<Texture>,
-    pub(super) atlas_cleared: std::collections::HashSet<usize>,
     pub(super) stats: MetalRenderStats,
 }
 

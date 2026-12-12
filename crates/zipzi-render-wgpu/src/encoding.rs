@@ -1,12 +1,12 @@
 //! Command-local targets and batched render passes. No queued uniform overwrites.
 use crate::{
     geometry::MeshBuffers,
-    mask::{CachedMask, MaskAttachment, MaskInputs},
+    mask::{CachedMask, MaskAttachment},
     pipeline::{Uniform, UniformKey},
     surface::PooledTexture,
     WgpuEncodeTarget, WgpuOutputMode, WgpuRenderStats, WgpuRenderer, WgpuTextureCatalog,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 use zipzi_core::{BlendMode, Status};
 use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
@@ -25,8 +25,8 @@ pub(crate) struct BindingKey {
     mask: Option<wgpu::TextureView>,
     repeat: bool,
 }
-pub(crate) struct CachedBinding {
-    group: wgpu::BindGroup,
+pub(crate) struct Cached<T> {
+    value: T,
     used: bool,
 }
 struct DrawCall {
@@ -42,9 +42,8 @@ struct FrameEncoder<'a, 'b> {
     masks: Vec<MaskAttachment>,
     mask_jobs: &'a MaskJobs,
     stats: WgpuRenderStats,
-    uniforms: HashMap<UniformKey, wgpu::Buffer>,
-    bindings: HashMap<BindingKey, CachedBinding>,
-    used_uniforms: HashSet<UniformKey>,
+    uniforms: HashMap<UniformKey, Cached<wgpu::Buffer>>,
+    bindings: HashMap<BindingKey, Cached<wgpu::BindGroup>>,
 }
 impl WgpuRenderer {
     // wgpu handles hash/compare by stable resource identity, not mutable contents.
@@ -55,17 +54,14 @@ impl WgpuRenderer {
         textures: &WgpuTextureCatalog<'_>,
     ) -> Result<WgpuRenderStats, Status> {
         self.ensure_device(target.device)?;
-        if self.scene.targets().is_empty() {
-            return Err(Status::error("MISSING_MODEL", "Submit a model first"));
-        }
-        let view = self.viewport.ok_or_else(|| {
-            Status::error("MISSING_VIEW", "Submit model and view before encoding")
-        })?;
-        self.validate_frame_textures(&self.frame, textures)?;
+        let view = self.state.view()?;
+        let frame = self.state.frame();
+        let scene = self.state.plan();
+        self.validate_frame_textures(frame, textures)?;
         let output = target.output.texture();
-        if output.width() != self.target.width
-            || output.height() != self.target.height
-            || output.format() != self.target.format
+        if output.width() != self.state.target().width
+            || output.height() != self.state.target().height
+            || output.format() != self.state.target().format
             || output.dimension() != wgpu::TextureDimension::D2
             || output.depth_or_array_layers() != 1
             || output.sample_count() != 1
@@ -81,56 +77,61 @@ impl WgpuRenderer {
         // A view-only host does not promise COPY_SRC. Direct Replace is safe
         // when the main target never needs a destination snapshot or reads itself.
         let direct_main = target.output_mode == WgpuOutputMode::Replace
-            && !self.scene.targets()[0]
+            && !scene.targets()[0]
                 .items
                 .iter()
-                .any(|&item| self.item_reads_destination(item))
-            && !zipzi_render::texture_runs(&self.frame)
+                .any(|&item| zipzi_render::item_reads_destination(scene, frame, item))
+            && !zipzi_render::texture_runs(frame)
                 .any(|id| textures.get(id).is_some_and(|t| t.view.texture() == output));
         let color = ColorPlan::new(
-            &self.scene,
-            &self.frame,
+            scene,
+            frame,
             view,
-            (self.target.width, self.target.height),
+            (self.state.target().width, self.state.target().height),
             !direct_main,
             cfg!(feature = "benchmark-global-surfaces"),
         )?;
-        self.validate_layouts(&color.layout)?;
+        Self::validate_layouts(&self.device, &color.layout)?;
         let plan = MaskJobs::fit(
-            &self.scene,
-            &self.frame,
+            scene,
+            frame,
             view,
             self.device.limits().max_texture_dimension_2d,
             color.layout.bytes_with_output(),
             MaskSharing::ResolvedLayout,
         )?;
-        let inputs = self.mask_inputs(&plan, textures)?;
+        let inputs = plan.source_inputs(scene, frame, textures, wgpu::TextureView::clone, |i| {
+            self.geometry[i].as_ref().map_or(0, |g| g.revision)
+        })?;
         let mut cache = std::mem::take(&mut self.mask_cache);
         let mut pages = std::mem::take(&mut self.atlas_pages);
         let mut stats = WgpuRenderStats {
             vertex_upload_bytes: std::mem::take(&mut self.pending_vertex_bytes),
             index_upload_bytes: std::mem::take(&mut self.pending_index_bytes),
             geometry_buffer_creations: std::mem::take(&mut self.pending_uploads),
-            active_surfaces: self.scene.active_target_count(),
+            active_surfaces: scene.active_target_count(),
             masks: plan.jobs.len(),
             attachment_bytes: plan.attachment_bytes,
             mask_resolution_limit: plan.resolution_limit,
             ..Default::default()
         };
-        let slots = prepare_atlas(self, &plan, &inputs, &mut cache, &mut pages);
+        let slots = plan.prepare_atlas(
+            &inputs,
+            &mut cache,
+            &mut pages,
+            self.device.limits().max_texture_dimension_2d,
+            |t| t.size,
+            |size| PooledTexture::new(&self.device, size, wgpu::TextureFormat::Rgba8Unorm),
+        );
         stats.attachment_bytes += pages
             .iter()
             .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
             .sum::<u64>();
         let uniforms = std::mem::take(&mut self.uniforms);
-        let mut bindings = std::mem::take(&mut self.bindings);
-        for binding in bindings.values_mut() {
-            binding.used = false;
-        }
+        let bindings = std::mem::take(&mut self.bindings);
         let mut state = FrameEncoder {
             bindings,
             uniforms,
-            used_uniforms: HashSet::new(),
             renderer: self,
             encoder: target.encoder,
             textures,
@@ -138,8 +139,12 @@ impl WgpuRenderer {
             mask_jobs: &plan,
             stats,
         };
-        let mut cleared_pages = HashSet::new();
-        let mut atlas_draws: Vec<Vec<DrawCall>> = (0..pages.len()).map(|_| Vec::new()).collect();
+        // Repacking invalidates the whole atlas. Clear every rebuilt page
+        // once, including pages whose jobs have no drawable coverage.
+        let mut atlas_draws = vec![];
+        if !slots.is_empty() {
+            atlas_draws.resize_with(pages.len(), Vec::new);
+        }
         let mut previous = cache;
         let mut cache = HashMap::with_capacity(inputs.len());
         for (index, (job, input)) in plan.jobs.iter().zip(inputs).enumerate() {
@@ -155,7 +160,6 @@ impl WgpuRenderer {
             };
             let atlas_page = slots.get(index).copied();
             let (texture, x, y) = if let Some((page, x, y)) = atlas_page {
-                cleared_pages.insert(page);
                 (pages[page].clone(), x, y)
             } else {
                 let texture = old
@@ -182,7 +186,7 @@ impl WgpuRenderer {
                 &mut local_draws
             };
             if job.layout.is_some() {
-                let sources = &self.scene.masks()[job.mask.0].sources;
+                let sources = &scene.masks()[job.mask.0].sources;
                 for (id, stamp) in sources.iter().zip(&input.stamps) {
                     let Some(mesh) = &self.geometry[id.0] else {
                         continue;
@@ -214,20 +218,17 @@ impl WgpuRenderer {
             state.stats.mask_redraws += 1;
         }
         for (page, mut draws) in atlas_draws.into_iter().enumerate() {
-            if cleared_pages.contains(&page) || !draws.is_empty() {
-                let mut clear = cleared_pages.contains(&page);
-                state.flush(&pages[page].view, &mut draws, &mut clear);
-            }
+            state.flush(&pages[page].view, &mut draws, &mut true);
         }
         let host = PooledTexture {
             texture: output.clone(),
             view: target.output.clone(),
-            size: (self.target.width, self.target.height),
+            size: (self.state.target().width, self.state.target().height),
         };
         let colors: Vec<_> = color
             .sizes
             .iter()
-            .map(|&size| PooledTexture::new(&self.device, size, self.target.format))
+            .map(|&size| PooledTexture::new(&self.device, size, self.state.target().format))
             .collect();
         state.stats.color_attachment_bytes = colors
             .iter()
@@ -248,67 +249,14 @@ impl WgpuRenderer {
             state.flush(target.output, &mut vec![call], &mut present_clear);
         }
         let stats = state.stats;
-        state
-            .uniforms
-            .retain(|k, _| state.used_uniforms.contains(k));
-        state.bindings.retain(|_, binding| binding.used);
-        let bindings = state.bindings;
-        let uniforms = state.uniforms;
-        self.bindings = bindings;
-        self.uniforms = uniforms;
+        state.uniforms.retain(|_, u| std::mem::take(&mut u.used));
+        state.bindings.retain(|_, b| std::mem::take(&mut b.used));
+        (self.bindings, self.uniforms) = (state.bindings, state.uniforms);
         debug_assert_eq!(stats.color_attachment_bytes, color.layout.bytes);
         self.mask_cache = cache;
         self.atlas_pages = pages;
         Ok(stats)
     }
-}
-
-fn prepare_atlas(
-    renderer: &WgpuRenderer,
-    plan: &MaskJobs,
-    jobs: &[MaskInputs],
-    cache: &mut HashMap<crate::mask::MaskCacheKey, CachedMask>,
-    pages: &mut Vec<PooledTexture>,
-) -> Vec<(usize, u32, u32)> {
-    if !plan.use_atlas {
-        if !pages.is_empty() {
-            cache.clear();
-            pages.clear();
-        }
-        return Vec::new();
-    }
-    let old_bytes: u64 = pages
-        .iter()
-        .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
-        .sum();
-    if !pages.is_empty()
-        && plan.attachment_bytes + old_bytes <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
-        && jobs
-            .iter()
-            .all(|j| cache.get(&j.key).is_some_and(|c| j.matches(&c.sources)))
-    {
-        return Vec::new();
-    }
-    cache.clear();
-    let Some(atlas) = plan.pack_atlas(renderer.device.limits().max_texture_dimension_2d) else {
-        pages.clear();
-        return Vec::new();
-    };
-    let old = std::mem::take(pages);
-    *pages = atlas
-        .sizes
-        .into_iter()
-        .enumerate()
-        .map(|(i, size)| {
-            old.get(i)
-                .filter(|p| p.size == size)
-                .cloned()
-                .unwrap_or_else(|| {
-                    PooledTexture::new(&renderer.device, size, wgpu::TextureFormat::Rgba8Unorm)
-                })
-        })
-        .collect();
-    atlas.slots
 }
 
 impl FrameEncoder<'_, '_> {
@@ -331,16 +279,21 @@ impl FrameEncoder<'_, '_> {
         let repeat = params.repeat;
         let mask = mask.map(|m| &m.texture.view);
         let key: UniformKey = bytemuck::bytes_of(&uniform).try_into().unwrap();
-        self.used_uniforms.insert(key);
-        let buffer = self.uniforms.entry(key).or_insert_with(|| {
+        let cached = self.uniforms.entry(key).or_insert_with(|| {
             self.stats.uniform_buffer_creations += 1;
-            r.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("zipzi.uniform"),
-                    contents: &key,
-                    usage: wgpu::BufferUsages::UNIFORM,
-                })
+            Cached {
+                used: true,
+                value: r
+                    .device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("zipzi.uniform"),
+                        contents: &key,
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    }),
+            }
         });
+        cached.used = true;
+        let buffer = &cached.value;
         let cache_key = (destination.is_none()
             && !params.composite
             && pipeline != &r.pipelines.present
@@ -356,7 +309,7 @@ impl FrameEncoder<'_, '_> {
                 binding.used = true;
                 return DrawCall {
                     mesh: mesh.clone(),
-                    bindings: binding.group.clone(),
+                    bindings: binding.value.clone(),
                     pipeline: pipeline.clone(),
                     scissor: None,
                 };
@@ -402,8 +355,8 @@ impl FrameEncoder<'_, '_> {
         if let Some(key) = cache_key {
             self.bindings.insert(
                 key,
-                CachedBinding {
-                    group: bindings.clone(),
+                Cached {
+                    value: bindings.clone(),
                     used: true,
                 },
             );
@@ -491,7 +444,7 @@ impl FrameEncoder<'_, '_> {
             });
             for &item in items {
                 let params =
-                    pass.draw_params(&color.layout, &r.frame, self.mask_jobs, item, |id| {
+                    pass.draw_params(&color.layout, r.state.frame(), self.mask_jobs, item, |id| {
                         self.textures.repeats(id)
                     })?;
                 let (mesh, source) = match item {
@@ -499,7 +452,7 @@ impl FrameEncoder<'_, '_> {
                         let mesh = r.geometry[id.0]
                             .as_ref()
                             .expect("visible mesh has packed geometry");
-                        let asset = &r.frame.drawables[id.0].texture_asset_id;
+                        let asset = &r.state.frame().drawables[id.0].texture_asset_id;
                         let texture = self.textures.get(asset).expect("validated textures");
                         (mesh, texture.view)
                     }
