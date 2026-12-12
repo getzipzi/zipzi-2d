@@ -1,6 +1,60 @@
 //! Source-image preparation. Authored pixels remain straight RGBA; GPU filtering
 //! must interpolate premultiplied colors to exclude invisible texels' RGB.
 
+/// Upload validation is shared even when the backend has its own error API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadError {
+    Base,
+    Level,
+    Count,
+}
+
+impl From<UploadError> for zipzi_core::Status {
+    fn from(error: UploadError) -> Self {
+        Self::error(
+            "INVALID_TEXTURE",
+            match error {
+                UploadError::Base => "Invalid RGBA8 texture dimensions or bytes.",
+                UploadError::Level => "Invalid RGBA8 mip level.",
+                UploadError::Count => "Too many RGBA8 mip levels.",
+            },
+        )
+    }
+}
+
+/// A partial mip chain is valid. Stop after the first 1x1 level.
+pub fn validate_rgba8(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    mipmaps: &[(u32, u32, Vec<u8>)],
+    limit: u32,
+) -> Result<(), UploadError> {
+    let valid_bytes = |w: u32, h: u32, len: usize| {
+        (u64::from(w) * u64::from(h)).checked_mul(4) == Some(len as u64)
+    };
+    if width == 0
+        || height == 0
+        || width > limit
+        || height > limit
+        || !valid_bytes(width, height, rgba.len())
+    {
+        return Err(UploadError::Base);
+    }
+    if mipmaps.len() > width.max(height).ilog2() as usize {
+        return Err(UploadError::Count);
+    }
+    let (mut w, mut h) = (width, height);
+    for (mw, mh, pixels) in mipmaps {
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+        if (w, h) != (*mw, *mh) || !valid_bytes(w, h, pixels.len()) {
+            return Err(UploadError::Level);
+        }
+    }
+    Ok(())
+}
+
 /// Convert straight RGBA8 to premultiplied RGBA8 without changing the source.
 pub fn premultiply_rgba8(rgba: &[u8]) -> Vec<u8> {
     let mut result = rgba.to_vec();
@@ -392,5 +446,24 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn validate_upload_checks_partial_odd_chains_and_rejects_extra_levels() {
+        let check = |mips: &[_]| validate_rgba8(5, 1, &[0; 20], mips, 5);
+        let valid = [(2, 1, vec![0; 8]), (1, 1, vec![0; 4])];
+        assert_eq!(check(&valid[..1]), Ok(()));
+        assert_eq!(check(&valid), Ok(()));
+        assert_eq!(check(&[(3, 1, vec![0; 12])]), Err(UploadError::Level));
+        assert_eq!(check(&[(2, 1, vec![0; 7])]), Err(UploadError::Level));
+        assert_eq!(
+            validate_rgba8(1, 1, &[0; 4], &valid[1..], 5),
+            Err(UploadError::Count)
+        );
+        assert_eq!(
+            validate_rgba8(5, 1, &[0; 20], &[], 4),
+            Err(UploadError::Base)
+        );
+        assert_eq!(validate_rgba8(0, 1, &[], &[], 4), Err(UploadError::Base));
     }
 }

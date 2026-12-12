@@ -106,21 +106,14 @@ pub fn upload_rgba8(
     rgba: &[u8],
     mipmaps: &[(u32, u32, Vec<u8>)],
 ) -> Result<D3d11Texture> {
-    ensure!(
-        valid_extent([width, height]) && rgba.len() as u64 == bytes([width, height]),
-        "Invalid D3D11 source texture"
-    );
-    ensure!(
-        mipmaps.len() < (32 - width.max(height).leading_zeros()) as usize,
-        "Invalid D3D11 source mip count"
-    );
-    for (i, (w, h, pixels)) in mipmaps.iter().enumerate() {
-        ensure!(
-            [*w, *h] == [(width >> (i + 1)).max(1), (height >> (i + 1)).max(1)]
-                && pixels.len() as u64 == bytes([*w, *h]),
-            "Invalid D3D11 source mip dimensions"
-        );
-    }
+    use zipzi_render::texture::{validate_rgba8, UploadError};
+    validate_rgba8(width, height, rgba, mipmaps, MAX_TEXTURE_DIMENSION).map_err(|error| {
+        anyhow::anyhow!(match error {
+            UploadError::Base => "Invalid D3D11 source texture",
+            UploadError::Level => "Invalid D3D11 source mip dimensions",
+            UploadError::Count => "Invalid D3D11 source mip count",
+        })
+    })?;
     let pixels: Vec<_> = std::iter::once(premultiply_rgba8(rgba))
         .chain(mipmaps.iter().map(|(_, _, bytes)| premultiply_rgba8(bytes)))
         .collect();
