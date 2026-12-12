@@ -6,13 +6,14 @@ use windows::{
 };
 use zipzi_core::DrawableFrame;
 use zipzi_render::{
-    gpu::{fit_mask_budget, inverse_affine},
-    ScenePlan, ViewportConfig,
+    gpu::inverse_affine,
+    mask_jobs::{MaskJobs, MaskSharing},
+    ColorPlan, ScenePlan, ViewportConfig,
 };
 
 use crate::{
-    encoding::{ColorPlan, ConstantBuffers, MaskPlan},
-    resources::{buffer, bytes, dynamic_buffer, MAX_TEXTURE_DIMENSION},
+    encoding::ConstantBuffers,
+    resources::{buffer, dynamic_buffer, valid_extent, MAX_TEXTURE_DIMENSION},
     D3d11Target, D3d11TextureCatalog, D3d11ValidationError,
 };
 
@@ -98,31 +99,45 @@ impl D3d11Renderer {
         }
         boundary("model_synced");
         boundary("encode_begin");
-        let color = ColorPlan::new(&self.plan, &frame, view, output.extent).map_err(status)?;
-        let color_bytes =
-            bytes(output.extent) + color.sizes.iter().copied().map(bytes).sum::<u64>();
+        let color = ColorPlan::new(
+            &self.plan,
+            &frame,
+            view,
+            (output.extent[0], output.extent[1]),
+            false,
+            false,
+        )
+        .map_err(status)?;
+        let sizes = color.sizes.iter().map(|&(w, h)| [w, h]);
+        if !sizes.clone().all(valid_extent) {
+            return Err(status(zipzi_core::Status::error(
+                "OFFSCREEN_BUDGET_EXCEEDED",
+                "D3D11 offscreen exceeds device limits",
+            )));
+        }
+        let color_bytes = color.layout.bytes_with_output();
         if color_bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
             return Err(status(zipzi_core::Status::error(
                 "OFFSCREEN_BUDGET_EXCEEDED",
                 "D3D11 color attachments exceed the budget",
             )));
         }
-        let mut masks = MaskPlan::default();
-        fit_mask_budget(view, MAX_TEXTURE_DIMENSION, |view, visible| {
-            masks = MaskPlan::new(&self.plan, &frame, view.mask_scale, visible)?;
-            let bytes = color_bytes + masks.extents().map(bytes).sum::<u64>();
-            if bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
-                return Err(zipzi_core::Status::error(
-                    "OFFSCREEN_BUDGET_EXCEEDED",
-                    "D3D11 color and mask attachments exceed the budget",
-                ));
-            }
-            Ok(bytes)
-        })
+        let masks = MaskJobs::fit(
+            &self.plan,
+            &frame,
+            view,
+            MAX_TEXTURE_DIMENSION,
+            color_bytes,
+            MaskSharing::RequestedScale,
+        )
         .map_err(status)?;
         boundary("native_d3d11_layout_ready");
-        prepare_targets(&self.device, &mut self.colors, color.sizes.iter().copied())?;
-        prepare_targets(&self.device, &mut self.masks, masks.extents())?;
+        prepare_targets(&self.device, &mut self.colors, sizes)?;
+        prepare_targets(
+            &self.device,
+            &mut self.masks,
+            masks.jobs.iter().map(|job| job.extent()),
+        )?;
         boundary("native_d3d11_targets_ready");
 
         let mut constants = std::mem::take(&mut self.constants);

@@ -1,7 +1,7 @@
 //! Wgpu pooled surface storage and its shared CPU plan.
 use crate::modern::WgpuRenderer;
 use zipzi_core::Status;
-pub(crate) use zipzi_render::{ColorLayout, SurfaceLayout};
+pub(crate) use zipzi_render::ColorLayout;
 use zipzi_render::{TargetItem, ViewportConfig};
 
 #[derive(Clone)]

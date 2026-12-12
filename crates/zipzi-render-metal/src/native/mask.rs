@@ -1,77 +1,13 @@
-//! Mask viewport policy, attachment budgets, atlases, and coverage caching.
+//! Metal mask resources and coverage caching. Only ordered submissions
+//! on the renderer's queue may reuse the previous coverage.
 use super::context::create_texture;
 use super::encoder::FrameEncoder;
 use super::pipeline::Uniform;
-use super::MetalRenderer;
 use metal::{MTLPixelFormat, Texture, TextureRef};
-use zipzi_core::{evaluation::DrawableFrame, Status, Vec2};
-use zipzi_render::gpu::{MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT};
-use zipzi_render::{Affine2, MaskId, ViewportConfig};
-
-impl MetalRenderer {
-    pub(super) fn mask_layout(
-        &self,
-        mask: MaskId,
-        scale: f64,
-        view: MaskViewport,
-    ) -> Result<Option<MaskLayout>, Status> {
-        let bounds = self.scene.masks()[mask.0].bounds;
-        view.layout(bounds, scale)
-    }
-
-    pub(super) fn validate_attachment_budget(
-        &self,
-        frame: &DrawableFrame,
-        viewport: ViewportConfig,
-        color_bytes: u64,
-        mask_view: MaskViewport,
-    ) -> Result<u64, Status> {
-        let bytes = |size: (u32, u32)| u64::from(size.0) * u64::from(size.1) * 4;
-        // The color dry run follows the same acquire/release order and exact
-        // extent matching as FrameEncoder, including mixed-size pool storage.
-        let mut total = color_bytes.saturating_add(bytes((self.target.width, self.target.height)));
-        let mut masks = std::collections::HashSet::new();
-        let mut count_mask = |sources: &[String], mask: MaskId, scale: f64| -> Result<(), Status> {
-            let layout = self.mask_layout(mask, scale, mask_view)?;
-            if masks.insert(MaskCacheKey::new(sources, layout)) {
-                let layout = layout.unwrap_or(EMPTY_MASK_LAYOUT);
-                total = total.saturating_add(bytes((layout.width, layout.height)));
-            }
-            Ok(())
-        };
-        for (index, drawable) in frame.drawables.iter().enumerate() {
-            if drawable.renderable
-                && !drawable.masks.is_empty()
-                && drawable.visible
-                && drawable.opacity > 0.
-                && !drawable.indices.is_empty()
-                && self.scene.targets()[self.scene.meshes()[index].target.0].active
-            {
-                count_mask(
-                    &drawable.masks,
-                    self.scene.meshes()[index].mask.unwrap(),
-                    viewport.mask_scale,
-                )?;
-            }
-        }
-        for (index, offscreen) in frame.offscreens.iter().enumerate() {
-            if self.scene.targets()[index + 1].active && !offscreen.masks.is_empty() {
-                count_mask(
-                    &offscreen.masks,
-                    self.scene.targets()[index + 1].mask.unwrap(),
-                    viewport.mask_scale.max(1.0),
-                )?;
-            }
-        }
-        if total > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
-            return Err(Status::error(
-                "OFFSCREEN_BUDGET_EXCEEDED",
-                "Metal attachments exceed the configured budget.",
-            ));
-        }
-        Ok(total)
-    }
-}
+use zipzi_core::Status;
+use zipzi_render::gpu::{MaskLayout, EMPTY_MASK_LAYOUT};
+pub(super) use zipzi_render::mask_jobs::MaskCacheKey;
+use zipzi_render::mask_jobs::{MaskInputs, MaskJob, MaskSourceStamp};
 
 #[derive(Clone)]
 pub(super) struct MaskAttachment {
@@ -80,51 +16,9 @@ pub(super) struct MaskAttachment {
     pub(super) region: [f32; 4],
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(super) struct MaskCacheKey {
-    pub(super) sources: Vec<String>,
-    // Cropped origin and extent must participate in cache identity, even when
-    // density and source geometry are unchanged by a pan or resize.
-    pub(super) layout: Option<[u32; 7]>,
-}
-
-impl MaskCacheKey {
-    fn new(sources: &[String], layout: Option<MaskLayout>) -> Self {
-        let mut unique = Vec::new();
-        for source in sources {
-            if !unique.contains(source) {
-                unique.push(source.clone());
-            }
-        }
-        Self {
-            sources: unique,
-            layout: layout.map(|layout| {
-                [
-                    layout.width,
-                    layout.height,
-                    layout.origin.x.to_bits(),
-                    layout.origin.y.to_bits(),
-                    layout.logical_size.x.to_bits(),
-                    layout.logical_size.y.to_bits(),
-                    layout.scale.to_bits(),
-                ]
-            }),
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct MaskSourceStamp {
-    double_sided: bool,
-    pub(super) geometry: u64,
-    pub(super) texture: usize,
-    pub(super) revision: Option<u64>,
-    pub(super) repeat: bool,
-}
-
 pub(super) struct CachedMask {
     pub(super) attachment: MaskAttachment,
-    pub(super) sources: Vec<MaskSourceStamp>,
+    pub(super) sources: Vec<MaskSourceStamp<usize>>,
     // Keep source identities alive while their raw pointers are in the stamps.
     pub(super) _textures: Vec<Texture>,
 }
@@ -133,115 +27,37 @@ impl FrameEncoder<'_, '_> {
     /// Batch large sets of raw masks into shelves at their original pixel
     /// density. A dirty atlas is rebuilt as a unit; unchanged atlases still
     /// reuse their rendered coverage. Queue ordering protects in-flight reads.
-    pub(super) fn prepare_mask_atlas(&mut self) -> Result<(), Status> {
-        const SIDE: u32 = 1024;
-        if self.renderer.scene.masks().len() < 32 {
+    fn prepare_mask_atlas(&mut self, inputs: &[MaskInputs<usize>]) -> Vec<(usize, u32, u32)> {
+        if !self.mask_jobs.use_atlas {
             if !self.atlas_pages.is_empty() {
-                // Do not keep large atlas pages alive via a few small masks.
                 self.mask_cache.clear();
+                self.atlas_pages.clear();
             }
-            self.atlas_pages.clear();
-            return Ok(());
+            return Vec::new();
         }
-        let mut jobs = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        let mut add = |sources: &[String], mask: MaskId, scale: f64| -> Result<(), Status> {
-            let layout = self.renderer.mask_layout(mask, scale, self.mask_view)?;
-            let key = MaskCacheKey::new(sources, layout);
-            if seen.insert(key.clone()) {
-                jobs.push((key, layout.unwrap_or(EMPTY_MASK_LAYOUT)));
-            }
-            Ok(())
-        };
-        for (i, drawable) in self.frame.drawables.iter().enumerate() {
-            let mesh = &self.renderer.scene.meshes()[i];
-            if drawable.renderable
-                && drawable.visible
-                && drawable.opacity > 0.
-                && !drawable.indices.is_empty()
-                && self.renderer.scene.targets()[mesh.target.0].active
-            {
-                if let Some(mask) = mesh.mask {
-                    add(&drawable.masks, mask, self.viewport.mask_scale)?;
-                }
-            }
-        }
-        for (i, offscreen) in self.frame.offscreens.iter().enumerate() {
-            let target = &self.renderer.scene.targets()[i + 1];
-            if target.active {
-                if let Some(mask) = target.mask {
-                    add(&offscreen.masks, mask, self.viewport.mask_scale.max(1.))?;
-                }
-            }
-        }
-        let all_valid = jobs.iter().all(|(key, _)| {
-            self.mask_cache.get(key).is_some_and(|cached| {
-                key.sources.len() == cached.sources.len()
-                    && key.sources.iter().zip(&cached.sources).all(|(id, stamp)| {
-                        let index = self.renderer.scene.mesh_id(id).unwrap().0;
-                        stamp.revision.is_some()
-                            && self
-                                .mask_source_stamp(index)
-                                .is_ok_and(|current| *stamp == current)
-                    })
-            })
-        });
-        let logical_bytes = self.attachment_bytes;
         let cached_bytes: u64 = self
             .atlas_pages
             .iter()
             .map(|t| t.width() * t.height() * 4)
             .sum();
-        if all_valid
-            && logical_bytes.saturating_add(cached_bytes)
-                <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
+        if self.mask_jobs.attachment_bytes.saturating_add(cached_bytes)
+            <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
+            && inputs.iter().all(|input| {
+                self.mask_cache
+                    .get(&input.key)
+                    .is_some_and(|c| input.matches(&c.sources))
+            })
         {
-            if jobs.is_empty() {
-                self.atlas_pages.clear();
-            }
-            return Ok(());
+            return Vec::new();
         }
         self.mask_cache.clear();
-        let mut sizes: Vec<(u32, u32)> = Vec::new();
-        let (mut x, mut y, mut row_height) = (0, 0, 0);
-        for (key, layout) in jobs {
-            if sizes.is_empty()
-                || layout.width > SIDE
-                || layout.height > SIDE
-                || sizes.last().is_some_and(|&(w, h)| w > SIDE || h > SIDE)
-            {
-                sizes.push((0, 0));
-                (x, y, row_height) = (0, 0, 0);
-            }
-            if x + layout.width > SIDE && x != 0 {
-                y += row_height;
-                x = 0;
-                row_height = 0;
-            }
-            if y + layout.height > SIDE && y != 0 {
-                sizes.push((0, 0));
-                (x, y, row_height) = (0, 0, 0);
-            }
-            let page = sizes.len() - 1;
-            self.atlas_slots.insert(key, (page, x, y));
-            sizes[page].0 = sizes[page].0.max(x + layout.width);
-            sizes[page].1 = sizes[page].1.max(y + layout.height);
-            x += layout.width;
-            row_height = row_height.max(layout.height);
-        }
-        // Include shelf waste in the resource budget, conservatively retaining
-        // the logical-mask estimate as well as physical atlas storage.
-        let atlas_bytes: u64 = sizes
-            .iter()
-            .map(|&(w, h)| u64::from(w) * u64::from(h) * 4)
-            .sum();
-        if logical_bytes.saturating_add(atlas_bytes) > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
-            self.atlas_slots.clear();
+        let Some(atlas) = self.mask_jobs.pack_atlas(4096) else {
             self.atlas_pages.clear();
-            return Ok(()); // Fall back to tightly sized individual masks.
-        }
+            return Vec::new();
+        };
         let old_pages = std::mem::take(&mut self.atlas_pages);
-        self.atlas_pages = sizes
+        self.atlas_pages = atlas
+            .sizes
             .into_iter()
             .enumerate()
             .map(|(i, (w, h))| {
@@ -254,42 +70,38 @@ impl FrameEncoder<'_, '_> {
                     })
             })
             .collect();
-        Ok(())
+        atlas.slots
     }
 
     pub(super) fn encode_masks(&mut self) -> Result<(), Status> {
-        for (index, drawable) in self.frame.drawables.iter().enumerate() {
-            if drawable.renderable
-                && !drawable.masks.is_empty()
-                && drawable.visible
-                && drawable.opacity > 0.
-                && !drawable.indices.is_empty()
-                && self.renderer.scene.targets()[self.renderer.scene.meshes()[index].target.0]
-                    .active
-            {
-                self.encode_mask(
-                    &drawable.id,
-                    &drawable.masks,
-                    self.renderer.scene.meshes()[index].mask.unwrap(),
-                    self.viewport.mask_scale,
-                )?;
-            }
+        let scene = &self.renderer.scene;
+        let jobs = self.mask_jobs;
+        let inputs = jobs
+            .jobs
+            .iter()
+            .map(|job| job.inputs(scene, |id| self.mask_source_stamp(id.0)))
+            .collect::<Result<Vec<_>, Status>>()?;
+        let slots = self.prepare_mask_atlas(&inputs);
+        let mut previous = std::mem::replace(
+            &mut self.mask_cache,
+            std::collections::HashMap::with_capacity(inputs.len()),
+        );
+        for (index, (&job, input)) in jobs.jobs.iter().zip(inputs).enumerate() {
+            let old = previous.remove(&input.key);
+            let mask = match old {
+                Some(mask) if input.matches(&mask.sources) => mask,
+                old => self.encode_mask(job, input.stamps, old, slots.get(index).copied())?,
+            };
+            self.masks.push(mask.attachment.clone());
+            self.mask_cache.insert(input.key, mask);
         }
-        for (index, offscreen) in self.frame.offscreens.iter().enumerate() {
-            if !offscreen.masks.is_empty() && self.renderer.scene.targets()[index + 1].active {
-                self.encode_mask(
-                    &offscreen.id,
-                    &offscreen.masks,
-                    self.renderer.scene.targets()[index + 1].mask.unwrap(),
-                    self.viewport.mask_scale.max(1.0),
-                )?;
-            }
-        }
+        // Metal reports hits per consumer, including within-frame reuse.
+        self.stats.mask_cache_hits = jobs.consumer_count - self.stats.masks;
         Ok(())
     }
 
     /// Atlas validation and individual masks must compare the same source state.
-    fn mask_source_stamp(&self, index: usize) -> Result<MaskSourceStamp, Status> {
+    fn mask_source_stamp(&self, index: usize) -> Result<MaskSourceStamp<usize>, Status> {
         let source = &self.frame.drawables[index];
         let texture = self
             .textures
@@ -308,48 +120,17 @@ impl FrameEncoder<'_, '_> {
 
     fn encode_mask(
         &mut self,
-        id: &str,
-        sources: &[String],
-        mask: MaskId,
-        scale: f64,
-    ) -> Result<(), Status> {
-        let layout = self.renderer.mask_layout(mask, scale, self.mask_view)?;
-        let empty = layout.is_none();
-        let key = MaskCacheKey::new(sources, layout);
-        let layout = layout.unwrap_or(EMPTY_MASK_LAYOUT);
-        let source_indices: Vec<_> = key
-            .sources
-            .iter()
-            .map(|id| {
-                self.renderer
-                    .scene
-                    .mesh_id(id)
-                    .map(|id| id.0)
-                    .ok_or_else(|| Status::error("INVALID_MASK", id))
-            })
-            .collect::<Result<_, _>>()?;
-        let stamps: Vec<_> = source_indices
-            .iter()
-            .map(|&index| self.mask_source_stamp(index))
-            .collect::<Result<_, Status>>()?;
-        // Unversioned textures may be changed in-place by the host. They can
-        // share a mask within this encoding, but never reuse an earlier frame.
-        if stamps.iter().all(|s| s.revision.is_some()) || self.used_masks.contains(&key) {
-            if let Some(cached) = self.mask_cache.get(&key).filter(|c| c.sources == stamps) {
-                self.masks.insert(id.to_owned(), cached.attachment.clone());
-                self.used_masks.insert(key);
-                self.stats.mask_cache_hits += 1;
-                return Ok(());
-            }
-        }
-        // Commands are submitted on one queue, so an earlier frame's reads
-        // finish before this frame clears and rewrites the same attachment.
-        let atlas_slot = self.atlas_slots.get(&key).copied();
+        job: MaskJob,
+        stamps: Vec<MaskSourceStamp<usize>>,
+        old: Option<CachedMask>,
+        atlas_slot: Option<(usize, u32, u32)>,
+    ) -> Result<CachedMask, Status> {
+        let layout = job.layout.unwrap_or(EMPTY_MASK_LAYOUT);
+        let source_indices = &self.renderer.scene.masks()[job.mask.0].sources;
         let texture = if let Some((page, _, _)) = atlas_slot {
             self.atlas_pages[page].clone()
         } else {
-            self.mask_cache
-                .get(&key)
+            old.as_ref()
                 .filter(|cached| {
                     cached.attachment.texture.width() == layout.width as u64
                         && cached.attachment.texture.height() == layout.height as u64
@@ -366,14 +147,7 @@ impl FrameEncoder<'_, '_> {
         };
         let (_, x, y) = atlas_slot.unwrap_or((0, 0, 0));
         let size = (texture.width() as u32, texture.height() as u32);
-        let transform = Affine2 {
-            a: Vec2::new(layout.scale, 0.0),
-            b: Vec2::new(0.0, layout.scale),
-            origin: Vec2::new(
-                -layout.origin.x * layout.scale + x as f32,
-                -layout.origin.y * layout.scale + y as f32,
-            ),
-        };
+        let transform = job.transform(x, y);
         let clear = atlas_slot.is_none_or(|(page, _, _)| self.atlas_cleared.insert(page));
         self.begin_pass(&texture, clear);
         self.pass
@@ -390,13 +164,14 @@ impl FrameEncoder<'_, '_> {
             .iter()
             .map(|&index| {
                 self.textures
-                    .get(&self.frame.drawables[index].texture_asset_id)
+                    .get(&self.frame.drawables[index.0].texture_asset_id)
                     .unwrap()
                     .view
                     .to_owned()
             })
             .collect();
-        for index in source_indices.into_iter().filter(|_| !empty) {
+        for id in source_indices.iter().filter(|_| job.layout.is_some()) {
+            let index = id.0;
             let source = &self.frame.drawables[index];
             if source.indices.is_empty() {
                 continue;
@@ -408,7 +183,6 @@ impl FrameEncoder<'_, '_> {
             let mut uniform = Uniform::new(size, [1.0; 4], [0.0, 0.0, 0.0, 1.0], 1.0);
             uniform.view(transform);
             self.draw(
-                &texture,
                 &self.renderer.pipelines.mask,
                 texture_view.view,
                 None,
@@ -419,7 +193,6 @@ impl FrameEncoder<'_, '_> {
                     .texture_repeat
                     .unwrap_or_else(|| self.textures.repeats(&source.texture_asset_id)),
                 source.double_sided,
-                false,
             );
         }
         let attachment = MaskAttachment {
@@ -432,17 +205,11 @@ impl FrameEncoder<'_, '_> {
                 layout.height as f32 / size.1 as f32,
             ],
         };
-        self.masks.insert(id.to_owned(), attachment.clone());
-        self.used_masks.insert(key.clone());
-        self.mask_cache.insert(
-            key,
-            CachedMask {
-                attachment,
-                sources: stamps,
-                _textures: retained_textures,
-            },
-        );
         self.stats.masks += 1;
-        Ok(())
+        Ok(CachedMask {
+            attachment,
+            sources: stamps,
+            _textures: retained_textures,
+        })
     }
 }

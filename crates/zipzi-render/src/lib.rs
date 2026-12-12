@@ -6,9 +6,11 @@
 
 mod color_surfaces;
 pub use color_surfaces::{
-    color_layout, item_reads_destination, ColorLayout, ColorPool, SurfaceLayout,
+    color_layout, item_reads_destination, ColorLayout, ColorPass, ColorPlan, ColorPool,
+    SurfaceLayout,
 };
 pub mod gpu;
+pub mod mask_jobs;
 mod plan;
 mod polygon_clip;
 pub use polygon_clip::clip_render_geometry;

@@ -1,6 +1,7 @@
 //! CPU planning for target crops and command-local reusable color textures.
 use crate::{
-    surface_layout_bounds, Affine2, Bounds2, ScenePlan, TargetId, TargetItem, ViewportConfig,
+    scene::draws_color, surface_layout_bounds, Affine2, Bounds2, ScenePlan, TargetId, TargetItem,
+    ViewportConfig,
 };
 use zipzi_core::{DrawableFrame, Status, Vec2};
 
@@ -11,9 +12,47 @@ pub struct SurfaceLayout {
     pub screen_origin: Vec2,
 }
 
+impl SurfaceLayout {
+    fn unit_to_pixels(self) -> Affine2 {
+        Affine2 {
+            a: Vec2::new(self.size.0 as f32, 0.),
+            b: Vec2::new(0., self.size.1 as f32),
+            origin: Vec2::default(),
+        }
+    }
+
+    /// The child and parent use the same screen pixel grid, even with different crops.
+    pub fn composite_view(self, parent: Self) -> Affine2 {
+        Affine2 {
+            origin: Vec2::new(
+                self.screen_origin.x - parent.screen_origin.x,
+                self.screen_origin.y - parent.screen_origin.y,
+            ),
+            ..self.unit_to_pixels()
+        }
+    }
+
+    pub fn composite_mask_view(self) -> Result<Affine2, Status> {
+        Ok(crate::gpu::compose_affine(
+            crate::gpu::inverse_affine(self.transform)?,
+            self.unit_to_pixels(),
+        ))
+    }
+}
+
 pub struct ColorLayout {
     pub surfaces: Vec<SurfaceLayout>,
+    /// Additional color storage including any private main surface.
     pub bytes: u64,
+}
+
+impl ColorLayout {
+    /// The host output remains live even when a private main surface is used.
+    pub fn bytes_with_output(&self) -> u64 {
+        let (w, h) = self.surfaces[TargetId::MAIN.0].size;
+        self.bytes
+            .saturating_add(u64::from(w).saturating_mul(u64::from(h)).saturating_mul(4))
+    }
 }
 
 #[derive(Default)]
@@ -53,11 +92,7 @@ impl ColorPool {
 pub fn item_reads_destination(scene: &ScenePlan, frame: &DrawableFrame, item: TargetItem) -> bool {
     match item {
         TargetItem::Draw(id) => {
-            let drawable = &frame.drawables[id.0];
-            scene.meshes()[id.0].reads_destination
-                && drawable.visible
-                && drawable.opacity > 0.
-                && !drawable.indices.is_empty()
+            scene.meshes()[id.0].reads_destination && draws_color(&frame.drawables[id.0])
         }
         TargetItem::Composite(id) => {
             let target = &scene.targets()[id.0];
@@ -98,13 +133,23 @@ pub fn color_layout(
             *layout = crop(target.bounds)?;
         }
     }
-    let bytes = color_bytes(scene, &surfaces, allocate_main, &reads_destination);
+    let measure = |surfaces: &[SurfaceLayout]| {
+        color_slots(
+            scene,
+            surfaces,
+            allocate_main,
+            &reads_destination,
+            |_, _, _, _| {},
+        )
+        .bytes()
+    };
+    let bytes = measure(&surfaces);
     if scene.active_target_count() == 0 {
         return Ok(ColorLayout { surfaces, bytes });
     }
     let mut shared = vec![crop(scene.effective_bounds())?; surfaces.len()];
     shared[0] = main;
-    let shared_bytes = color_bytes(scene, &shared, allocate_main, &reads_destination);
+    let shared_bytes = measure(&shared);
     Ok(if force_global || shared_bytes < bytes {
         ColorLayout {
             surfaces: shared,
@@ -115,20 +160,22 @@ pub fn color_layout(
     })
 }
 
-fn color_bytes(
+/// Preflight and encoding follow exactly the same slot lifetimes. The callback
+/// receives each item in execution order, with any child and snapshot still live.
+fn color_slots(
     scene: &ScenePlan,
     layout: &[SurfaceLayout],
     allocate_main: bool,
     reads_destination: &impl Fn(TargetItem) -> bool,
-) -> u64 {
+    mut emit: impl FnMut(TargetId, TargetItem, Option<usize>, Option<usize>),
+) -> ColorPool {
     let mut pool = ColorPool::default();
     if allocate_main {
         pool.acquire(layout[TargetId::MAIN.0].size);
     }
     let mut stack = vec![(TargetId::MAIN, 0, None)];
-    while let Some((target, next, slot)) = stack.last_mut() {
-        let id = *target;
-        match scene.targets()[id.0].items.get(*next).copied() {
+    while let Some((id, next, slot)) = stack.last_mut() {
+        let (target, item, child_slot) = match scene.targets()[id.0].items.get(*next).copied() {
             Some(item) => {
                 *next += 1;
                 if let TargetItem::Composite(child) = item {
@@ -136,23 +183,135 @@ fn color_bytes(
                         let slot = pool.acquire(layout[child.0].size);
                         stack.push((child, 0, Some(slot)));
                     }
-                } else if reads_destination(item) {
-                    let snapshot = pool.acquire(layout[id.0].size);
-                    pool.release(snapshot);
+                    continue;
                 }
+                (*id, item, None)
             }
             None => {
-                let slot = *slot;
+                let (child, slot) = (*id, *slot);
                 stack.pop();
-                if let Some(&(parent, _, _)) = stack.last() {
-                    if reads_destination(TargetItem::Composite(id)) {
-                        let snapshot = pool.acquire(layout[parent.0].size);
-                        pool.release(snapshot);
-                    }
-                    pool.release(slot.expect("each child owns a color slot"));
-                }
+                let Some(&(parent, _, _)) = stack.last() else {
+                    break;
+                };
+                (parent, TargetItem::Composite(child), slot)
             }
+        };
+        let snapshot = reads_destination(item).then(|| pool.acquire(layout[target.0].size));
+        emit(target, item, child_slot, snapshot);
+        if let Some(slot) = snapshot {
+            pool.release(slot);
+        }
+        if let Some(slot) = child_slot {
+            pool.release(slot);
         }
     }
-    pool.bytes()
+    pool
+}
+
+/// Consecutive draws to one target. Clear the target before the optional
+/// snapshot. Only the first draw in the batch reads that snapshot.
+#[derive(Debug)]
+pub struct ColorPass {
+    pub target: TargetId,
+    pub clear: bool,
+    pub snapshot: Option<usize>,
+    range: std::ops::Range<usize>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct TargetState {
+    slot: Option<usize>,
+    started: bool,
+    sampled: bool,
+}
+
+/// Slots are reusable within one encoding. A backend must finish all pending
+/// reads before starting the next pass, which may write a previously sampled slot.
+pub struct ColorPlan {
+    pub layout: ColorLayout,
+    pub sizes: Vec<(u32, u32)>,
+    pub destination_targets: usize,
+    targets: Vec<TargetState>,
+    passes: Vec<ColorPass>,
+    items: Vec<TargetItem>,
+}
+
+impl ColorPlan {
+    pub fn new(
+        scene: &ScenePlan,
+        frame: &DrawableFrame,
+        view: ViewportConfig,
+        size: (u32, u32),
+        allocate_main: bool,
+        force_global: bool,
+    ) -> Result<Self, Status> {
+        if scene.targets().is_empty() {
+            return Err(Status::error(
+                "MISSING_MODEL",
+                "Submit a scene before planning color passes.",
+            ));
+        }
+        let reads = |item| item_reads_destination(scene, frame, item);
+        let layout = color_layout(scene, view, size, allocate_main, force_global, reads)?;
+        let mut passes = Vec::<ColorPass>::new();
+        let mut items = Vec::with_capacity(scene.meshes().len());
+        let mut targets = vec![TargetState::default(); scene.targets().len()];
+        // A private main attachment is always acquired first and remains live.
+        targets[TargetId::MAIN.0].slot = allocate_main.then_some(0);
+        let pool = color_slots(
+            scene,
+            &layout.surfaces,
+            allocate_main,
+            &reads,
+            |target, item, child_slot, snapshot| {
+                match item {
+                    TargetItem::Draw(id) if !draws_color(&frame.drawables[id.0]) => return,
+                    TargetItem::Composite(child) => targets[child.0].slot = child_slot,
+                    _ => {}
+                }
+                if snapshot.is_some() || passes.last().is_none_or(|p| p.target != target) {
+                    let state = &mut targets[target.0];
+                    state.sampled |= snapshot.is_some();
+                    passes.push(ColorPass {
+                        target,
+                        clear: !state.started,
+                        snapshot,
+                        range: items.len()..items.len(),
+                    });
+                    state.started = true;
+                }
+                items.push(item);
+                passes.last_mut().unwrap().range.end = items.len();
+            },
+        );
+        if passes.is_empty() {
+            // Empty and fully hidden models must still erase the output.
+            passes.push(ColorPass {
+                target: TargetId::MAIN,
+                clear: true,
+                snapshot: None,
+                range: 0..0,
+            });
+        }
+        debug_assert_eq!(pool.bytes(), layout.bytes);
+        Ok(Self {
+            layout,
+            sizes: pool.into_sizes(),
+            destination_targets: targets.iter().filter(|s| s.sampled).count(),
+            targets,
+            passes,
+            items,
+        })
+    }
+
+    /// The only active target without a slot is a directly rendered host output.
+    pub fn slot(&self, target: TargetId) -> Option<usize> {
+        self.targets[target.0].slot
+    }
+
+    pub fn passes(&self) -> impl Iterator<Item = (&ColorPass, &[TargetItem])> {
+        self.passes
+            .iter()
+            .map(|pass| (pass, &self.items[pass.range.clone()]))
+    }
 }

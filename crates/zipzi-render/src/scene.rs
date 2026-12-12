@@ -1,10 +1,15 @@
 //! Persistent logical scene description. No frame positions or host handles are retained.
 use std::collections::HashMap;
 
-use zipzi_core::evaluation::{DrawableFrame, RenderCommand};
+use zipzi_core::evaluation::{Drawable, DrawableFrame, RenderCommand};
 use zipzi_core::types::{Status, Vec2};
 
 use crate::{Affine2, Size2, TextureCatalog};
+
+/// A hidden drawable can still supply raw geometry to another mesh's mask.
+pub(crate) fn draws_color(d: &Drawable) -> bool {
+    d.renderable && d.visible && d.opacity > 0. && !d.indices.is_empty()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MeshId(pub usize);
@@ -239,11 +244,7 @@ impl ScenePlan {
                         let target = *self.stack.last().unwrap();
                         self.meshes[id.0].target = target;
                         self.targets[target.0].items.push(TargetItem::Draw(id));
-                        let mesh = &frame.drawables[id.0];
-                        if mesh.renderable
-                            && mesh.visible
-                            && mesh.opacity > 0.0
-                            && !mesh.indices.is_empty()
+                        if draws_color(&frame.drawables[id.0])
                             && self.stack.iter().skip(1).all(|id| {
                                 let group = &frame.offscreens[id.0 - 1];
                                 group.renderable && group.enabled && group.opacity > 0.0
@@ -309,8 +310,7 @@ impl ScenePlan {
             for item in &self.targets[id.0].items {
                 let bounds = match item {
                     TargetItem::Draw(mesh_id) => {
-                        let d = &frame.drawables[mesh_id.0];
-                        if d.renderable && d.visible && d.opacity > 0.0 && !d.indices.is_empty() {
+                        if draws_color(&frame.drawables[mesh_id.0]) {
                             self.bounds[mesh_id.0]
                         } else {
                             None

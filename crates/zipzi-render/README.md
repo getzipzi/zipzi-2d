@@ -7,6 +7,19 @@ render-plan membership and offscreen parent checks. Immutable mesh topology can 
 reused while its allocation identity and vertex count match; dynamic values and
 reference validity are still checked on every submitted frame.
 
+`ScenePlan::update` resolves mesh and mask IDs and the draw order within each
+target. For each view, build `ColorPlan` from that scene and its matching frame.
+The layout budget and the pass list use the same texture slot lifetimes. Finish
+the previous pass before reusing a slot. If a pass requests both a clear and a
+destination snapshot, clear first. Only its first draw samples that snapshot.
+
+Pass `ColorLayout::bytes_with_output()` to `mask_jobs::MaskJobs::fit` to budget
+the remaining mask storage. Hidden meshes can still supply mask geometry.
+Metal and wgpu share matching sampling grids and can cache versioned inputs
+across ordered submissions. D3D11 keeps separate slots for different requested
+scales and records each command list independently. Each backend owns its GPU
+resources and submission order.
+
 `texture::area_average_rgba8` directly downsamples straight RGBA8 with alpha-weighted
 RGB and area-averaged alpha. The controlled variant checks cancellation before
 allocation and during source scanlines. Unchanged dimensions preserve all source
@@ -24,4 +37,5 @@ Focused CPU checks:
 
 ```sh
 cargo test --locked -p zipzi-render --lib texture::
+cargo test --locked -p zipzi-render --test scene_contract
 ```

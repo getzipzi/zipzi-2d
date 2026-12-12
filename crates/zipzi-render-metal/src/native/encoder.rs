@@ -1,9 +1,8 @@
-//! Per-command render state, target traversal, and Metal pass encoding.
+//! Metal resource bindings and pass encoding for the shared color and mask plans.
 use super::context::create_texture;
 use super::geometry::MeshBuffers;
 use super::mask::{CachedMask, MaskAttachment, MaskCacheKey};
 use super::pipeline::Uniform;
-use super::surface::SurfaceLayout;
 use super::{MetalOutputMode, MetalRenderStats, MetalRenderer, MetalTextureCatalog};
 use metal::{
     CommandBufferRef, MTLClearColor, MTLCullMode, MTLIndexType, MTLLoadAction, MTLOrigin,
@@ -15,8 +14,10 @@ use zipzi_core::{
     evaluation::{DrawableFrame, OffscreenFrame},
     BlendMode, Status, Vec2,
 };
-use zipzi_render::gpu::{compose_affine, fit_mask_budget, inverse_affine, MaskViewport};
-use zipzi_render::{Affine2, TargetId, TargetItem, ViewportConfig};
+use zipzi_render::{
+    mask_jobs::{MaskJobs, MaskSharing},
+    Affine2, ColorPlan, MeshId, SurfaceLayout, TargetId, TargetItem, ViewportConfig,
+};
 
 impl MetalRenderer {
     /// Add all Metal render and blit passes to a host-owned command buffer.
@@ -83,23 +84,28 @@ impl MetalRenderer {
                 "Output texture belongs to another Metal device.",
             ));
         }
-        let color_layout = self.color_layout(viewport, output_mode)?;
-        let (viewport, mask_view, attachment_bytes) =
-            fit_mask_budget(viewport, 4096, |view, mask_view| {
-                self.validate_attachment_budget(frame, view, color_layout.bytes, mask_view)
-            })?;
-        // Replace can render directly to the host texture. Composite requires
-        // an intermediate image to preserve the host's existing background.
-        let main_color = if output_mode == MetalOutputMode::Replace {
-            output.to_owned()
-        } else {
-            create_texture(
-                &self.device,
-                self.target.width,
-                self.target.height,
-                self.target.format,
-            )
-        };
+        let color = ColorPlan::new(
+            &self.scene,
+            frame,
+            viewport,
+            (self.target.width, self.target.height),
+            output_mode == MetalOutputMode::Composite,
+            cfg!(feature = "benchmark-global-surfaces"),
+        )?;
+        let plan = MaskJobs::fit(
+            &self.scene,
+            frame,
+            viewport,
+            4096,
+            color.layout.bytes_with_output(),
+            MaskSharing::ResolvedLayout,
+        )?;
+        // Writable colors and snapshots are private to this command.
+        let colors: Vec<_> = color
+            .sizes
+            .iter()
+            .map(|&(w, h)| create_texture(&self.device, w, h, self.target.format))
+            .collect();
         // Preflight failures must preserve cached coverage and upload accounting.
         // Transfer ownership only once the command is ready to encode passes.
         let mask_cache = std::mem::take(&mut self.mask_cache);
@@ -108,43 +114,32 @@ impl MetalRenderer {
         let mut state = FrameEncoder {
             renderer: self,
             frame,
-            viewport,
-            mask_view,
+            mask_jobs: &plan,
             textures,
             command,
-            layouts: color_layout.surfaces,
-            surfaces: HashMap::new(),
-            color_pool: Vec::new(),
-            attachment_bytes,
-            masks: HashMap::new(),
+            masks: Vec::with_capacity(plan.jobs.len()),
             pass: None,
             mask_cache,
-            used_masks: Default::default(),
             atlas_pages,
-            atlas_slots: HashMap::new(),
             atlas_cleared: Default::default(),
             stats: MetalRenderStats {
                 buffer_uploads,
-                attachment_budget_bytes: attachment_bytes,
-                mask_resolution_limit: mask_view.max_dimension(),
-                color_attachment_bytes: if output_mode == MetalOutputMode::Composite {
-                    u64::from(self.target.width) * u64::from(self.target.height) * 4
-                } else {
-                    0
-                },
+                attachment_budget_bytes: plan.attachment_bytes,
+                mask_resolution_limit: plan.resolution_limit,
+                active_surfaces: self.scene.active_target_count(),
+                color_attachment_bytes: colors.iter().map(|t| t.width() * t.height() * 4).sum(),
                 ..Default::default()
             },
         };
-        state.prepare_mask_atlas()?;
+        state.encode_masks()?;
         state.stats.attachment_budget_bytes += state
             .atlas_pages
             .iter()
             .map(|texture| texture.width() * texture.height() * 4)
             .sum::<u64>();
-        state.encode_masks()?;
-        state.finish_pass();
-        state.encode_target(TargetId::MAIN, &main_color)?;
-        if output_mode == MetalOutputMode::Composite {
+        state.encode_colors(&color, &colors, output)?;
+        if let Some(main) = color.slot(TargetId::MAIN) {
+            state.begin_pass(output, false);
             let mut uniform = Uniform::new(
                 (self.target.width, self.target.height),
                 [1.0; 4],
@@ -157,26 +152,21 @@ impl MetalRenderer {
                 origin: Vec2::default(),
             });
             state.draw(
-                output,
                 &self.pipelines.present_composite,
-                &main_color,
+                &colors[main],
                 None,
                 None,
                 &self.quad,
                 &uniform,
                 false,
                 true,
-                false,
             );
         }
         state.finish_pass();
-        state
-            .mask_cache
-            .retain(|key, _| state.used_masks.contains(key));
         let mask_cache = std::mem::take(&mut state.mask_cache);
         let atlas_pages = std::mem::take(&mut state.atlas_pages);
         let stats = state.stats;
-        debug_assert_eq!(stats.color_attachment_bytes, color_layout.bytes);
+        debug_assert_eq!(stats.color_attachment_bytes, color.layout.bytes);
         drop(state);
         self.mask_cache = mask_cache;
         self.mask_atlas_pages = atlas_pages;
@@ -204,91 +194,51 @@ impl MetalRenderer {
 pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) renderer: &'a MetalRenderer,
     pub(super) frame: &'a DrawableFrame,
-    pub(super) viewport: ViewportConfig,
-    pub(super) mask_view: MaskViewport,
+    pub(super) mask_jobs: &'a MaskJobs,
     pub(super) textures: &'a MetalTextureCatalog<'tex>,
     pub(super) command: &'a CommandBufferRef,
-    pub(super) layouts: Vec<SurfaceLayout>,
-    pub(super) surfaces: HashMap<TargetId, Texture>,
-    // Local to this command: submitted frames never share writable attachments.
-    pub(super) color_pool: Vec<Texture>,
-    pub(super) attachment_bytes: u64,
-    pub(super) masks: HashMap<String, MaskAttachment>,
+    pub(super) masks: Vec<MaskAttachment>,
     pub(super) pass: Option<(Texture, metal::RenderCommandEncoder)>,
     pub(super) mask_cache: HashMap<MaskCacheKey, CachedMask>,
-    pub(super) used_masks: std::collections::HashSet<MaskCacheKey>,
     pub(super) atlas_pages: Vec<Texture>,
-    pub(super) atlas_slots: HashMap<MaskCacheKey, (usize, u32, u32)>,
     pub(super) atlas_cleared: std::collections::HashSet<usize>,
     pub(super) stats: MetalRenderStats,
 }
 
 impl FrameEncoder<'_, '_> {
-    fn encode_target(&mut self, id: TargetId, main: &TextureRef) -> Result<(), Status> {
-        let target = &self.renderer.scene.targets()[id.0];
-        if !target.active {
-            return Ok(());
-        }
-        let items = target.items.clone();
-        let target_texture = if id == TargetId::MAIN {
-            main.to_owned()
-        } else {
-            let texture = self.acquire_color(self.layouts[id.0].size);
-            self.surfaces.insert(id, texture.clone());
-            self.stats.active_surfaces += 1;
-            texture
-        };
-        let size = self.layouts[id.0].size;
-        let mut clear = true;
-        for item in items {
-            if let TargetItem::Composite(child) = item {
-                if self.renderer.scene.targets()[child.0].active {
-                    self.finish_pass();
-                    self.encode_target(child, main)?;
+    fn encode_colors(
+        &mut self,
+        color: &ColorPlan,
+        colors: &[Texture],
+        output: &TextureRef,
+    ) -> Result<(), Status> {
+        let surface = |id| color.slot(id).map_or(output, |slot| colors[slot].as_ref());
+        for (pass, items) in color.passes() {
+            // End reads from the previous batch before a slot can be overwritten.
+            self.finish_pass();
+            let target = surface(pass.target);
+            let layout = color.layout.surfaces[pass.target.0];
+            if pass.clear && pass.snapshot.is_some() {
+                self.begin_pass(target, true);
+            }
+            let mut destination = pass.snapshot.map(|slot| {
+                let copy = colors[slot].as_ref();
+                self.snapshot(target, copy, layout.size);
+                copy
+            });
+            self.begin_pass(target, pass.clear && destination.is_none());
+            for &item in items {
+                match item {
+                    TargetItem::Draw(id) => self.encode_mesh(id.0, layout, destination.take())?,
+                    TargetItem::Composite(child) => self.encode_composite(
+                        child,
+                        layout,
+                        color.layout.surfaces[child.0],
+                        surface(child),
+                        destination.take(),
+                    )?,
                 }
             }
-            let destination_read = self.renderer.item_reads_destination(item);
-            let snapshot = if destination_read {
-                if clear {
-                    self.clear(&target_texture);
-                    clear = false;
-                }
-                Some(self.snapshot(&target_texture, size))
-            } else {
-                None
-            };
-            let drawn = match item {
-                TargetItem::Draw(mesh) => self.encode_mesh(
-                    mesh.0,
-                    id,
-                    &target_texture,
-                    size,
-                    snapshot.as_deref(),
-                    clear,
-                )?,
-                TargetItem::Composite(child) => self.encode_composite(
-                    child,
-                    id,
-                    &target_texture,
-                    size,
-                    snapshot.as_deref(),
-                    clear,
-                )?,
-            };
-            if drawn {
-                clear = false;
-            }
-            if let Some(snapshot) = snapshot {
-                self.color_pool.push(snapshot);
-            }
-            if let TargetItem::Composite(child) = item {
-                if let Some(texture) = self.surfaces.remove(&child) {
-                    self.color_pool.push(texture);
-                }
-            }
-        }
-        if clear {
-            self.clear(&target_texture);
         }
         Ok(())
     }
@@ -296,22 +246,16 @@ impl FrameEncoder<'_, '_> {
     fn encode_mesh(
         &mut self,
         index: usize,
-        target_id: TargetId,
-        target: &TextureRef,
-        size: (u32, u32),
+        layout: SurfaceLayout,
         destination: Option<&TextureRef>,
-        clear: bool,
-    ) -> Result<bool, Status> {
+    ) -> Result<(), Status> {
         let drawable = &self.frame.drawables[index];
-        if !drawable.visible || drawable.opacity <= 0.0 || drawable.indices.is_empty() {
-            return Ok(false);
-        }
         let texture = self
             .textures
             .get(&drawable.texture_asset_id)
             .ok_or_else(|| Status::error("MISSING_TEXTURE", &drawable.texture_asset_id))?;
         let mut uniform = Uniform::new(
-            size,
+            layout.size,
             drawable.multiply_color,
             drawable.screen_color,
             drawable.opacity,
@@ -322,12 +266,11 @@ impl FrameEncoder<'_, '_> {
             drawable.dark_color[2],
             0.0,
         ];
-        uniform.view(if target_id == TargetId::MAIN {
-            self.viewport.transform
-        } else {
-            self.layouts[target_id.0].transform
-        });
-        let mask = self.masks.get(&drawable.id).cloned();
+        uniform.view(layout.transform);
+        let mask = self
+            .mask_jobs
+            .mesh(MeshId(index))
+            .map(|i| self.masks[i].clone());
         if let Some(mask) = &mask {
             uniform.mask(mask, drawable.inverted_mask);
         }
@@ -348,7 +291,6 @@ impl FrameEncoder<'_, '_> {
             }
         };
         self.draw(
-            target,
             pipeline,
             texture.view,
             mask.as_ref().map(|m| m.texture.as_ref()),
@@ -359,58 +301,28 @@ impl FrameEncoder<'_, '_> {
                 .texture_repeat
                 .unwrap_or_else(|| self.textures.repeats(&drawable.texture_asset_id)),
             drawable.double_sided,
-            clear,
         );
-        Ok(true)
+        Ok(())
     }
 
     fn encode_composite(
         &mut self,
         child: TargetId,
-        parent: TargetId,
-        target: &TextureRef,
-        size: (u32, u32),
+        parent: SurfaceLayout,
+        layout: SurfaceLayout,
+        source: &TextureRef,
         destination: Option<&TextureRef>,
-        clear: bool,
-    ) -> Result<bool, Status> {
-        let group = &self.renderer.scene.targets()[child.0];
-        if !group.active {
-            return Ok(false);
-        }
-        let source = self
-            .surfaces
-            .get(&child)
-            .ok_or_else(|| Status::error("MISSING_SURFACE", &group.id))?
-            .clone();
+    ) -> Result<(), Status> {
         let offscreen: &OffscreenFrame = &self.frame.offscreens[child.0 - 1];
         let mut uniform = Uniform::new(
-            size,
+            parent.size,
             offscreen.multiply_color,
             offscreen.screen_color,
             offscreen.opacity,
         );
-        let layout = self.layouts[child.0];
-        let source_scale = Affine2 {
-            a: Vec2::new(layout.size.0 as f32, 0.0),
-            b: Vec2::new(0.0, layout.size.1 as f32),
-            origin: Vec2::default(),
-        };
-        // Crops share the viewport's pixel grid. Composite with an integer
-        // translation, including between differently cropped nested targets.
-        let parent_origin = self.layouts[parent.0].screen_origin;
-        let composite_transform = Affine2 {
-            origin: Vec2::new(
-                layout.screen_origin.x - parent_origin.x,
-                layout.screen_origin.y - parent_origin.y,
-            ),
-            ..source_scale
-        };
-        uniform.view(composite_transform);
-        uniform.mask_view(compose_affine(
-            inverse_affine(layout.transform)?,
-            source_scale,
-        ));
-        let mask = self.masks.get(&offscreen.id).cloned();
+        uniform.view(layout.composite_view(parent));
+        uniform.mask_view(layout.composite_mask_view()?);
+        let mask = self.mask_jobs.group(child).map(|i| self.masks[i].clone());
         if let Some(mask) = &mask {
             uniform.mask(mask, offscreen.flags & 8 != 0);
         }
@@ -421,40 +333,20 @@ impl FrameEncoder<'_, '_> {
             &self.renderer.pipelines.composite
         };
         self.draw(
-            target,
             pipeline,
-            &source,
+            source,
             mask.as_ref().map(|m| m.texture.as_ref()),
             destination,
             &self.renderer.quad,
             &uniform,
             false,
             true,
-            clear,
         );
-        Ok(true)
+        Ok(())
     }
 
-    fn acquire_color(&mut self, size: (u32, u32)) -> Texture {
-        // A pooled texture may still be sampled by the current pass. End that
-        // encoder before writing it again; Metal orders the tracked resource.
+    fn snapshot(&mut self, source: &TextureRef, destination: &TextureRef, size: (u32, u32)) {
         self.finish_pass();
-        if let Some(index) = self.color_pool.iter().position(|texture| {
-            texture.width() == u64::from(size.0) && texture.height() == u64::from(size.1)
-        }) {
-            return self.color_pool.swap_remove(index);
-        }
-        self.stats.color_attachment_bytes += u64::from(size.0) * u64::from(size.1) * 4;
-        create_texture(
-            &self.renderer.device,
-            size.0,
-            size.1,
-            self.renderer.target.format,
-        )
-    }
-
-    fn snapshot(&mut self, source: &TextureRef, size: (u32, u32)) -> Texture {
-        let destination = self.acquire_color(size);
         let blit = self.command.new_blit_command_encoder();
         blit.copy_from_texture(
             source,
@@ -462,14 +354,13 @@ impl FrameEncoder<'_, '_> {
             0,
             MTLOrigin { x: 0, y: 0, z: 0 },
             MTLSize::new(size.0 as u64, size.1 as u64, 1),
-            &destination,
+            destination,
             0,
             0,
             MTLOrigin { x: 0, y: 0, z: 0 },
         );
         blit.end_encoding();
         self.stats.destination_copies += 1;
-        destination
     }
 
     pub(super) fn finish_pass(&mut self) {
@@ -493,18 +384,16 @@ impl FrameEncoder<'_, '_> {
             .command
             .new_render_command_encoder(descriptor)
             .to_owned();
+        // Only the source sampler varies between draws in this pass.
+        encoder.set_fragment_sampler_state(1, Some(&self.renderer.clamp_sampler));
+        encoder.set_fragment_sampler_state(2, Some(&self.renderer.clamp_sampler));
         self.pass = Some((target.to_owned(), encoder));
         self.stats.render_passes += 1;
-    }
-
-    pub(super) fn clear(&mut self, target: &TextureRef) {
-        self.begin_pass(target, true);
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
-        target: &TextureRef,
         pipeline: &RenderPipelineState,
         source: &TextureRef,
         mask: Option<&TextureRef>,
@@ -513,9 +402,7 @@ impl FrameEncoder<'_, '_> {
         uniform: &Uniform,
         repeat: bool,
         double_sided: bool,
-        clear: bool,
     ) {
-        self.begin_pass(target, clear);
         let encoder = &self.pass.as_ref().unwrap().1;
         encoder.set_render_pipeline_state(pipeline);
         encoder.set_cull_mode(if double_sided {
@@ -556,8 +443,6 @@ impl FrameEncoder<'_, '_> {
             &self.renderer.clamp_sampler
         };
         encoder.set_fragment_sampler_state(0, Some(sampler));
-        encoder.set_fragment_sampler_state(1, Some(&self.renderer.clamp_sampler));
-        encoder.set_fragment_sampler_state(2, Some(&self.renderer.clamp_sampler));
         encoder.draw_indexed_primitives(
             MTLPrimitiveType::Triangle,
             mesh.index_count,

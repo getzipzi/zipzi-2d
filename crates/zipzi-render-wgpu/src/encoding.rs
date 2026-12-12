@@ -1,16 +1,17 @@
 //! Command-local targets and batched render passes. No queued uniform overwrites.
 use crate::{
     geometry::MeshBuffers,
-    mask::{fit_mask_budget, CachedMask, MaskAttachment, MaskJob},
+    mask::{CachedMask, MaskAttachment, MaskInputs},
     pipeline::{FaceMode, Uniform, UniformKey},
-    surface::{PooledTexture, SurfaceLayout},
+    surface::PooledTexture,
     WgpuEncodeTarget, WgpuOutputMode, WgpuRenderStats, WgpuRenderer, WgpuTextureCatalog,
 };
 use std::collections::{HashMap, HashSet};
 use wgpu::util::DeviceExt;
 use zipzi_core::{BlendMode, Status, Vec2};
-use zipzi_render::gpu::{compose_affine, inverse_affine};
-use zipzi_render::{Affine2, TargetId, TargetItem};
+use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
+use zipzi_render::mask_jobs::{MaskJobs, MaskSharing};
+use zipzi_render::{Affine2, ColorPlan, TargetId, TargetItem};
 
 /// Only immutable bindings to source textures and masks survive an encoding.
 /// Transient color/snapshot views never enter this cache or retain their storage.
@@ -35,9 +36,8 @@ struct FrameEncoder<'a, 'b> {
     renderer: &'a WgpuRenderer,
     encoder: &'a mut wgpu::CommandEncoder,
     textures: &'a WgpuTextureCatalog<'b>,
-    layouts: Vec<SurfaceLayout>,
-    pool: Vec<PooledTexture>,
-    masks: HashMap<String, MaskAttachment>,
+    masks: Vec<MaskAttachment>,
+    mask_jobs: &'a MaskJobs,
     stats: WgpuRenderStats,
     uniforms: HashMap<UniformKey, wgpu::Buffer>,
     bindings: HashMap<BindingKey, CachedBinding>,
@@ -92,32 +92,24 @@ impl WgpuRenderer {
                         .get(&d.texture_asset_id)
                         .is_some_and(|t| t.view.texture() == output)
                 });
-        let color = self.color_layout(view, direct_main)?;
-        self.validate_layouts(&color)?;
-        let mut jobs = Vec::new();
-        let mut consumers = HashMap::new();
-        let (_, mask_view, budget) = fit_mask_budget(
+        let color = ColorPlan::new(
+            &self.scene,
+            &self.frame,
+            view,
+            (self.target.width, self.target.height),
+            !direct_main,
+            cfg!(feature = "benchmark-global-surfaces"),
+        )?;
+        self.validate_layouts(&color.layout)?;
+        let plan = MaskJobs::fit(
+            &self.scene,
+            &self.frame,
             view,
             self.device.limits().max_texture_dimension_2d,
-            |v, mv| {
-                let (candidate, mapping) = self.mask_jobs(v, mv, textures)?;
-                let bytes = color.bytes
-                    + u64::from(self.target.width) * u64::from(self.target.height) * 4
-                    + candidate
-                        .iter()
-                        .map(|j| u64::from(j.layout.width) * u64::from(j.layout.height) * 4)
-                        .sum::<u64>();
-                if bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
-                    return Err(Status::error(
-                        "OFFSCREEN_BUDGET_EXCEEDED",
-                        "Attachments exceed budget",
-                    ));
-                }
-                jobs = candidate;
-                consumers = mapping;
-                Ok(bytes)
-            },
+            color.layout.bytes_with_output(),
+            MaskSharing::ResolvedLayout,
         )?;
+        let inputs = self.mask_inputs(&plan, textures)?;
         let mut cache = std::mem::take(&mut self.mask_cache);
         let mut pages = std::mem::take(&mut self.atlas_pages);
         let mut stats = WgpuRenderStats {
@@ -125,12 +117,12 @@ impl WgpuRenderer {
             index_upload_bytes: std::mem::take(&mut self.pending_index_bytes),
             geometry_buffer_creations: std::mem::take(&mut self.pending_uploads),
             active_surfaces: self.scene.active_target_count(),
-            masks: jobs.len(),
-            attachment_bytes: budget,
-            mask_resolution_limit: mask_view.max_dimension(),
+            masks: plan.jobs.len(),
+            attachment_bytes: plan.attachment_bytes,
+            mask_resolution_limit: plan.resolution_limit,
             ..Default::default()
         };
-        let slots = prepare_atlas(self, &jobs, &mut cache, &mut pages, budget);
+        let slots = prepare_atlas(self, &plan, &inputs, &mut cache, &mut pages);
         stats.attachment_bytes += pages
             .iter()
             .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
@@ -147,60 +139,56 @@ impl WgpuRenderer {
             renderer: self,
             encoder: target.encoder,
             textures,
-            layouts: color.surfaces,
-            pool: Vec::new(),
-            masks: HashMap::new(),
+            masks: Vec::with_capacity(plan.jobs.len()),
+            mask_jobs: &plan,
             stats,
         };
-        let mut attachments = Vec::new();
         let mut cleared_pages = HashSet::new();
         let mut atlas_draws: Vec<Vec<DrawCall>> = (0..pages.len()).map(|_| Vec::new()).collect();
-        for (index, job) in jobs.iter().enumerate() {
-            if let Some(cached) = cache.get(&job.key).filter(|c| {
-                c.sources == job.stamps && job.stamps.iter().all(|s| s.revision.is_some())
-            }) {
-                attachments.push(cached.attachment.clone());
-                state.stats.mask_cache_hits += 1;
-                continue;
-            }
-            let atlas_page = slots.get(&index).copied();
+        let mut previous = cache;
+        let mut cache = HashMap::with_capacity(inputs.len());
+        for (index, (job, input)) in plan.jobs.iter().zip(inputs).enumerate() {
+            let l = job.layout.unwrap_or(EMPTY_MASK_LAYOUT);
+            let old = match previous.remove(&input.key) {
+                Some(cached) if input.matches(&cached.sources) => {
+                    state.masks.push(cached.attachment.clone());
+                    state.stats.mask_cache_hits += 1;
+                    cache.insert(input.key, cached);
+                    continue;
+                }
+                old => old,
+            };
+            let atlas_page = slots.get(index).copied();
             let (texture, x, y) = if let Some((page, x, y)) = atlas_page {
                 cleared_pages.insert(page);
                 (pages[page].clone(), x, y)
             } else {
-                let texture = cache
-                    .get(&job.key)
+                let texture = old
+                    .as_ref()
                     .filter(|c| {
                         c.attachment.region == [0., 0., 1., 1.]
-                            && c.attachment.texture.size == (job.layout.width, job.layout.height)
+                            && c.attachment.texture.size == (l.width, l.height)
                     })
                     .map(|c| c.attachment.texture.clone())
                     .unwrap_or_else(|| {
                         PooledTexture::new(
                             &self.device,
-                            (job.layout.width, job.layout.height),
+                            (l.width, l.height),
                             wgpu::TextureFormat::Rgba8Unorm,
                         )
                     });
                 (texture, 0, 0)
             };
-            let l = job.layout;
-            let transform = Affine2 {
-                a: Vec2::new(l.scale, 0.),
-                b: Vec2::new(0., l.scale),
-                origin: Vec2::new(
-                    -l.origin.x * l.scale + x as f32,
-                    -l.origin.y * l.scale + y as f32,
-                ),
-            };
+            let transform = job.transform(x, y);
             let mut local_draws = Vec::new();
             let draws = if let Some((page, _, _)) = atlas_page {
                 &mut atlas_draws[page]
             } else {
                 &mut local_draws
             };
-            if job.key.layout.is_some() {
-                for &i in &job.sources {
+            if job.layout.is_some() {
+                for id in &self.scene.masks()[job.mask.0].sources {
+                    let i = id.0;
                     let Some(mesh) = &self.geometry[i] else {
                         continue;
                     };
@@ -240,13 +228,13 @@ impl WgpuRenderer {
                 layout: l,
             };
             cache.insert(
-                job.key.clone(),
+                input.key,
                 CachedMask {
                     attachment: attachment.clone(),
-                    sources: job.stamps.clone(),
+                    sources: input.stamps,
                 },
             );
-            attachments.push(attachment);
+            state.masks.push(attachment);
             state.stats.mask_redraws += 1;
         }
         for (page, mut draws) in atlas_draws.into_iter().enumerate() {
@@ -255,20 +243,24 @@ impl WgpuRenderer {
                 state.flush(&pages[page].view, &mut draws, &mut clear);
             }
         }
-        for (id, i) in consumers {
-            state.masks.insert(id, attachments[i].clone());
-        }
-        let main = if direct_main {
-            PooledTexture {
-                texture: output.clone(),
-                view: target.output.clone(),
-                size: (self.target.width, self.target.height),
-            }
-        } else {
-            state.acquire((self.target.width, self.target.height))
+        let host = PooledTexture {
+            texture: output.clone(),
+            view: target.output.clone(),
+            size: (self.target.width, self.target.height),
         };
-        state.encode_target(TargetId::MAIN, &main)?;
-        if !direct_main {
+        let colors: Vec<_> = color
+            .sizes
+            .iter()
+            .map(|&size| PooledTexture::new(&self.device, size, self.target.format))
+            .collect();
+        state.stats.color_attachment_bytes = colors
+            .iter()
+            .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
+            .sum();
+        state.stats.destination_targets = color.destination_targets;
+        state.encode_colors(&color, &colors, &host)?;
+        if let Some(slot) = color.slot(TargetId::MAIN) {
+            let main = &colors[slot];
             let transform = Affine2 {
                 a: Vec2::new(self.target.width as f32, 0.),
                 b: Vec2::new(0., self.target.height as f32),
@@ -295,8 +287,7 @@ impl WgpuRenderer {
         let uniforms = state.uniforms;
         self.bindings = bindings;
         self.uniforms = uniforms;
-        debug_assert_eq!(stats.color_attachment_bytes, color.bytes);
-        cache.retain(|k, _| jobs.iter().any(|j| j.key == *k));
+        debug_assert_eq!(stats.color_attachment_bytes, color.layout.bytes);
         self.mask_cache = cache;
         self.atlas_pages = pages;
         Ok(stats)
@@ -305,73 +296,38 @@ impl WgpuRenderer {
 
 fn prepare_atlas(
     renderer: &WgpuRenderer,
-    jobs: &[MaskJob],
+    plan: &MaskJobs,
+    jobs: &[MaskInputs],
     cache: &mut HashMap<crate::mask::MaskCacheKey, CachedMask>,
     pages: &mut Vec<PooledTexture>,
-    budget: u64,
-) -> HashMap<usize, (usize, u32, u32)> {
-    let mut slots = HashMap::new();
-    if renderer.scene.masks().len() < 32 || jobs.is_empty() {
+) -> Vec<(usize, u32, u32)> {
+    if !plan.use_atlas {
         if !pages.is_empty() {
             cache.clear();
             pages.clear();
         }
-        return slots;
+        return Vec::new();
     }
     let old_bytes: u64 = pages
         .iter()
         .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
         .sum();
     if !pages.is_empty()
-        && budget + old_bytes <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
-        && jobs.iter().all(|j| {
-            cache.get(&j.key).is_some_and(|c| {
-                c.sources == j.stamps && j.stamps.iter().all(|s| s.revision.is_some())
-            })
-        })
+        && plan.attachment_bytes + old_bytes <= zipzi_render::OFFSCREEN_BUDGET_BYTES as u64
+        && jobs
+            .iter()
+            .all(|j| cache.get(&j.key).is_some_and(|c| j.matches(&c.sources)))
     {
-        return slots;
+        return Vec::new();
     }
     cache.clear();
-    let side = 1024u32.min(renderer.device.limits().max_texture_dimension_2d);
-    let mut sizes: Vec<(u32, u32)> = Vec::new();
-    let (mut x, mut y, mut row) = (0, 0, 0);
-    for (i, j) in jobs.iter().enumerate() {
-        let (w, h) = (j.layout.width, j.layout.height);
-        if sizes.is_empty()
-            || w > side
-            || h > side
-            || sizes.last().is_some_and(|&(w, h)| w > side || h > side)
-        {
-            sizes.push((0, 0));
-            (x, y, row) = (0, 0, 0);
-        }
-        if x + w > side && x != 0 {
-            y += row;
-            x = 0;
-            row = 0;
-        }
-        if y + h > side && y != 0 {
-            sizes.push((0, 0));
-            (x, y, row) = (0, 0, 0);
-        }
-        let page = sizes.len() - 1;
-        slots.insert(i, (page, x, y));
-        sizes[page].0 = sizes[page].0.max(x + w);
-        sizes[page].1 = sizes[page].1.max(y + h);
-        x += w;
-        row = row.max(h);
-    }
-    let bytes: u64 = sizes
-        .iter()
-        .map(|&(w, h)| u64::from(w) * u64::from(h) * 4)
-        .sum();
-    if budget + bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
+    let Some(atlas) = plan.pack_atlas(renderer.device.limits().max_texture_dimension_2d) else {
         pages.clear();
-        return HashMap::new();
-    }
+        return Vec::new();
+    };
     let old = std::mem::take(pages);
-    *pages = sizes
+    *pages = atlas
+        .sizes
         .into_iter()
         .enumerate()
         .map(|(i, size)| {
@@ -383,17 +339,10 @@ fn prepare_atlas(
                 })
         })
         .collect();
-    slots
+    atlas.slots
 }
 
 impl FrameEncoder<'_, '_> {
-    fn acquire(&mut self, size: (u32, u32)) -> PooledTexture {
-        if let Some(i) = self.pool.iter().position(|t| t.size == size) {
-            return self.pool.swap_remove(i);
-        }
-        self.stats.color_attachment_bytes += u64::from(size.0) * u64::from(size.1) * 4;
-        PooledTexture::new(&self.renderer.device, size, self.renderer.target.format)
-    }
     #[allow(clippy::too_many_arguments)]
     fn draw_call(
         &mut self,
@@ -542,159 +491,126 @@ impl FrameEncoder<'_, '_> {
         drop(pass);
         draws.clear();
     }
-    fn encode_target(&mut self, id: TargetId, target: &PooledTexture) -> Result<(), Status> {
+    fn encode_colors(
+        &mut self,
+        color: &ColorPlan,
+        colors: &[PooledTexture],
+        host: &PooledTexture,
+    ) -> Result<(), Status> {
         let r = self.renderer;
         let mut draws = Vec::new();
-        let mut clear = true;
-        let mut has_destination = false;
-        for &item in &r.scene.targets()[id.0].items {
-            let child = if let TargetItem::Composite(child) = item {
-                if !r.scene.targets()[child.0].active {
-                    continue;
-                }
+        let surface = |id| color.slot(id).map_or(host, |slot| &colors[slot]);
+        for (pass, items) in color.passes() {
+            let target = surface(pass.target);
+            let parent = color.layout.surfaces[pass.target.0];
+            let mut clear = pass.clear;
+            let mut destination = pass.snapshot.map(|slot| {
                 self.flush(&target.view, &mut draws, &mut clear);
-                let texture = self.acquire(self.layouts[child.0].size);
-                self.encode_target(child, &texture)?;
-                Some(texture)
-            } else {
-                None
-            };
-            let destination = if r.item_reads_destination(item) {
-                self.flush(&target.view, &mut draws, &mut clear);
-                let snapshot = self.acquire(target.size);
+                let snapshot = &colors[slot];
                 self.encoder.copy_texture_to_texture(
                     target.texture.as_image_copy(),
                     snapshot.texture.as_image_copy(),
                     target.texture.size(),
                 );
                 self.stats.destination_copies += 1;
-                has_destination = true;
-                Some(snapshot)
-            } else {
-                None
-            };
-            let (mesh, source, mut uniform, repeat, double_sided, blend, raw) = match item {
-                TargetItem::Draw(i) => {
-                    let d = &r.frame.drawables[i.0];
-                    if !d.visible || d.opacity <= 0. || d.indices.is_empty() {
-                        continue;
-                    }
-                    let Some(mesh) = &r.geometry[i.0] else {
-                        continue;
-                    };
-                    let mut u = Uniform::new(
-                        target.size,
-                        self.layouts[id.0].transform,
-                        d.multiply_color,
-                        d.screen_color,
-                        d.opacity,
-                    );
-                    u.dark_color = [d.dark_color[0], d.dark_color[1], d.dark_color[2], 0.0];
-                    if let Some(mask) = self.masks.get(&d.id) {
-                        u.mask(mask, Affine2::IDENTITY, d.inverted_mask);
-                    }
-                    (
-                        mesh,
-                        self.textures
-                            .get(&d.texture_asset_id)
-                            .expect("validated textures")
-                            .view,
-                        u,
-                        d.texture_repeat
-                            .unwrap_or_else(|| self.textures.repeats(&d.texture_asset_id)),
-                        d.double_sided,
-                        d.blend_mode,
-                        d.raw_blend_mode,
-                    )
+                &snapshot.view
+            });
+            for &item in items {
+                let mask = match item {
+                    TargetItem::Draw(id) => self.mask_jobs.mesh(id),
+                    TargetItem::Composite(id) => self.mask_jobs.group(id),
                 }
-                TargetItem::Composite(c) => {
-                    let d = &r.frame.offscreens[c.0 - 1];
-                    let layout = self.layouts[c.0];
-                    let parent = self.layouts[id.0];
-                    let scale = Affine2 {
-                        a: Vec2::new(layout.size.0 as f32, 0.),
-                        b: Vec2::new(0., layout.size.1 as f32),
-                        origin: Vec2::default(),
-                    };
-                    let transform = Affine2 {
-                        origin: Vec2::new(
-                            layout.screen_origin.x - parent.screen_origin.x,
-                            layout.screen_origin.y - parent.screen_origin.y,
-                        ),
-                        ..scale
-                    };
-                    let mut u = Uniform::new(
-                        target.size,
-                        transform,
-                        d.multiply_color,
-                        d.screen_color,
-                        d.opacity,
-                    );
-                    u.flags[1] = 1;
-                    if let Some(mask) = self.masks.get(&d.id) {
-                        u.mask(
-                            mask,
-                            compose_affine(inverse_affine(layout.transform)?, scale),
-                            d.flags & 8 != 0,
+                .map(|i| &self.masks[i]);
+                let (mesh, source, mut uniform, repeat, double_sided, blend, raw) = match item {
+                    TargetItem::Draw(i) => {
+                        let d = &r.frame.drawables[i.0];
+                        let mesh = r.geometry[i.0]
+                            .as_ref()
+                            .expect("visible mesh has packed geometry");
+                        let mut u = Uniform::new(
+                            target.size,
+                            parent.transform,
+                            d.multiply_color,
+                            d.screen_color,
+                            d.opacity,
                         );
+                        u.dark_color = [d.dark_color[0], d.dark_color[1], d.dark_color[2], 0.0];
+                        if let Some(mask) = mask {
+                            u.mask(mask, Affine2::IDENTITY, d.inverted_mask);
+                        }
+                        (
+                            mesh,
+                            self.textures
+                                .get(&d.texture_asset_id)
+                                .expect("validated textures")
+                                .view,
+                            u,
+                            d.texture_repeat
+                                .unwrap_or_else(|| self.textures.repeats(&d.texture_asset_id)),
+                            d.double_sided,
+                            d.blend_mode,
+                            d.raw_blend_mode,
+                        )
                     }
-                    (
-                        &r.quad,
-                        &child.as_ref().unwrap().view,
-                        u,
-                        false,
-                        true,
-                        BlendMode::Normal,
-                        if d.blend_mode != 0 {
-                            Some(d.blend_mode)
-                        } else {
-                            None
-                        },
-                    )
-                }
-            };
-            let mode = FaceMode::for_draw(double_sided, &uniform);
-            let pipeline = if let Some(raw) = raw {
-                uniform.raw_blend(raw);
-                r.pipelines.extended_draw.get(mode)
-            } else {
-                match blend {
-                    BlendMode::Normal => r.pipelines.draw.get(mode),
-                    BlendMode::Additive => {
-                        uniform.blend_mode[0] = 1;
-                        r.pipelines.additive.get(mode)
+                    TargetItem::Composite(c) => {
+                        let d = &r.frame.offscreens[c.0 - 1];
+                        let layout = color.layout.surfaces[c.0];
+                        let transform = layout.composite_view(parent);
+                        let mut u = Uniform::new(
+                            target.size,
+                            transform,
+                            d.multiply_color,
+                            d.screen_color,
+                            d.opacity,
+                        );
+                        u.flags[1] = 1;
+                        if let Some(mask) = mask {
+                            u.mask(mask, layout.composite_mask_view()?, d.flags & 8 != 0);
+                        }
+                        (
+                            &r.quad,
+                            &surface(c).view,
+                            u,
+                            false,
+                            true,
+                            BlendMode::Normal,
+                            if d.blend_mode != 0 {
+                                Some(d.blend_mode)
+                            } else {
+                                None
+                            },
+                        )
                     }
-                    BlendMode::Multiplicative => {
-                        uniform.blend_mode[0] = 2;
-                        r.pipelines.multiplicative.get(mode)
+                };
+                let mode = FaceMode::for_draw(double_sided, &uniform);
+                let pipeline = if let Some(raw) = raw {
+                    uniform.raw_blend(raw);
+                    r.pipelines.extended_draw.get(mode)
+                } else {
+                    match blend {
+                        BlendMode::Normal => r.pipelines.draw.get(mode),
+                        BlendMode::Additive => {
+                            uniform.blend_mode[0] = 1;
+                            r.pipelines.additive.get(mode)
+                        }
+                        BlendMode::Multiplicative => {
+                            uniform.blend_mode[0] = 2;
+                            r.pipelines.multiplicative.get(mode)
+                        }
                     }
-                }
-            };
-            let mask_id = match item {
-                TargetItem::Draw(i) => &r.frame.drawables[i.0].id,
-                TargetItem::Composite(i) => &r.frame.offscreens[i.0 - 1].id,
-            };
-            let mask = self.masks.get(mask_id).map(|m| m.texture.view.clone());
-            draws.push(self.draw_call(
-                mesh,
-                &uniform,
-                source,
-                mask.as_ref(),
-                destination.as_ref().map(|t| &t.view),
-                repeat,
-                pipeline,
-            ));
-            // Any subsequent acquire flushes `draws` before writing to a pooled texture.
-            if let Some(t) = destination {
-                self.pool.push(t);
+                };
+                let mask = mask.map(|m| m.texture.view.clone());
+                draws.push(self.draw_call(
+                    mesh,
+                    &uniform,
+                    source,
+                    mask.as_ref(),
+                    destination.take(),
+                    repeat,
+                    pipeline,
+                ));
             }
-            if let Some(t) = child {
-                self.pool.push(t);
-            }
-        }
-        self.flush(&target.view, &mut draws, &mut clear);
-        if has_destination {
-            self.stats.destination_targets += 1;
+            self.flush(&target.view, &mut draws, &mut clear);
         }
         Ok(())
     }
