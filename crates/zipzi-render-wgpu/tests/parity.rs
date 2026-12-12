@@ -140,13 +140,12 @@ impl Harness {
     ) -> WgpuRenderStats {
         self.render_rgba(frame, view, sync, label).0
     }
-    fn render_rgba(
+    fn render_pair(
         &mut self,
         frame: &DrawableFrame,
         view: ViewportConfig,
         sync: bool,
-        label: &str,
-    ) -> (WgpuRenderStats, Vec<u8>) {
+    ) -> (WgpuRenderStats, Vec<u8>, Vec<u8>) {
         let mut wc = WgpuTextureCatalog::new(
             self.wt
                 .iter()
@@ -215,6 +214,16 @@ impl Harness {
         command.wait_until_completed();
         let actual = self.w.read_rgba8(&wo).unwrap();
         let expected = zipzi_render_metal::read_rgba8(&mo).unwrap();
+        (stats, actual, expected)
+    }
+    fn render_rgba(
+        &mut self,
+        frame: &DrawableFrame,
+        view: ViewportConfig,
+        sync: bool,
+        label: &str,
+    ) -> (WgpuRenderStats, Vec<u8>) {
+        let (stats, actual, expected) = self.render_pair(frame, view, sync);
         let max = actual
             .iter()
             .zip(&expected)
@@ -231,6 +240,27 @@ impl Harness {
         (stats, actual)
     }
 }
+
+#[test]
+fn nearly_gray_hue_preserves_backend_specific_saturation_floors() {
+    // Sample the opaque white texel on the right of texture 2. The source
+    // spans 2^-21, so clamping the hue divisor to 1e-6 visibly changes it.
+    let mut back = quad("back", "2", [0., 0., 128., 128.]);
+    back.multiply_color = [1., 0., 0., 1.];
+    let mut front = quad("front", "2", [0., 0., 128., 128.]);
+    front.render_order = 1;
+    front.multiply_color = [0.5000005, 0.50000024, 0.5, 1.];
+    front.raw_blend_mode = Some(16);
+    let frame = DrawableFrame {
+        drawables: vec![back, front],
+        ..Default::default()
+    };
+    let (_, wgpu, metal) = Harness::new().render_pair(&frame, view(1., 0.), true);
+    let i = (64 * 128 + 112) * 4;
+    assert_eq!(&wgpu[i..i + 4], &[174, 41, 0, 255]);
+    assert_eq!(&metal[i..i + 4], &[129, 64, 0, 255]);
+}
+
 #[test]
 fn transparent_filtering_masks_nested_crops_and_all_blends_match_metal() {
     let mut h = Harness::new();

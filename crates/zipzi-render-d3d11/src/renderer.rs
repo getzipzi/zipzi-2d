@@ -254,7 +254,7 @@ fn status(error: zipzi_core::Status) -> anyhow::Error {
 
 impl D3d11Renderer {
     pub fn new(device: ID3D11Device) -> Result<Self> {
-        let shader = include_bytes!("model.hlsl");
+        let shader = zipzi_render_shaders::HLSL.as_bytes();
         let compile = crate::compile_shader;
         let vertex_code = compile(shader, "vs_draw", "vs_5_0")?;
         let pixel_code = compile(shader, "ps_draw", "ps_5_0")?;

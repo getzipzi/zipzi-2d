@@ -13,6 +13,7 @@ benchmark-global-surfaces = []
 bytemuck = { workspace = true }
 zipzi-core = { version = "=0.8.0-alpha.2", path = "../zipzi-core" }
 zipzi-render = { version = "=0.8.0-alpha.2", path = "../zipzi-render" }
+zipzi-render-shaders = { workspace = true, features = ["wgsl"] }
 wgpu = { workspace = true }
 
 [dev-dependencies]

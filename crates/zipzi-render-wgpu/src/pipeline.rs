@@ -83,7 +83,7 @@ impl Pipelines {
     pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("zipzi.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("zipzi.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(zipzi_render_shaders::WGSL.into()),
         });
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("zipzi.bind_group_layout"),

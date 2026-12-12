@@ -86,10 +86,7 @@ pub(super) struct Pipelines {
 impl Pipelines {
     pub(super) fn new(device: &DeviceRef, format: MTLPixelFormat) -> Result<Self, Status> {
         let library = device
-            .new_library_with_source(
-                include_str!("../zipzi.metal"),
-                &metal::CompileOptions::new(),
-            )
+            .new_library_with_source(zipzi_render_shaders::MSL, &metal::CompileOptions::new())
             .map_err(|message| Status::error("METAL_SHADER", message))?;
         let build = |fragment: &str, target_format, blend| {
             pipeline(device, &library, fragment, target_format, blend)

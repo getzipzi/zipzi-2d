@@ -10,6 +10,7 @@ description = "Native Direct3D 11 renderer for Zipzi scenes"
 anyhow.workspace = true
 zipzi-core.workspace = true
 zipzi-render.workspace = true
+zipzi-render-shaders = { workspace = true, features = ["hlsl"] }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]

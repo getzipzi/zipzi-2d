@@ -9720,6 +9720,7 @@ dependencies = [
  "windows 0.62.2",
  "zipzi-core",
  "zipzi-render",
+ "zipzi-render-shaders",
  "zipzi-render-wgpu",
 ]
 
@@ -9732,6 +9733,14 @@ dependencies = [
  "thiserror 2.0.20",
  "zipzi-core",
  "zipzi-render",
+ "zipzi-render-shaders",
+]
+
+[[package]]
+name = "zipzi-render-shaders"
+version = "0.8.0-alpha.2"
+dependencies = [
+ "naga",
 ]
 
 [[package]]
@@ -9744,6 +9753,7 @@ dependencies = [
  "zipzi-core",
  "zipzi-render",
  "zipzi-render-metal",
+ "zipzi-render-shaders",
 ]
 
 [[package]]

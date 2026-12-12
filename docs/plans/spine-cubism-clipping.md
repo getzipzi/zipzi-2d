@@ -5,7 +5,7 @@ Zipzi 目前用 CPU 三角形裁切实现 Spine clipping，用 GPU 蒙版纹理�
 ## 两种语义
 
 - **Spine** 的裁剪附件是一个可随骨骼权重和 deform 动画变化的多边形。当前绘制顺序决定哪些附件受影响。范围从裁剪槽延续到结束槽，包含结束槽，空槽也能结束裁剪。Zipzi 求值后将轮廓和受影响对象交给渲染器，裁出的新顶点只进入渲染快照。 [Spine 手册](https://esotericsoftware.com/spine-clipping) · [槽位求值](../../crates/zipzi-core/src/skeleton/rig.rs#L867) · [三角形裁切](../../crates/zipzi-render/src/polygon_clip.rs#L5)
-- **Cubism** 由每个被裁剪的 ArtMesh 引用一个或多个蒙版 ArtMesh。纹理的 Alpha 决定保留比例，半透明边缘也会传到被裁剪对象。Zipzi 以网格为输入生成蒙版纹理，再在绘制时采样。 [Cubism 手册](https://docs.live2d.com/en/cubism-editor-manual/clipping-mask/) · [蒙版计划](../../crates/zipzi-render/src/scene.rs#L61) · [Alpha 采样](../../crates/zipzi-render-wgpu/src/zipzi.wgsl#L48)
+- **Cubism** 由每个被裁剪的 ArtMesh 引用一个或多个蒙版 ArtMesh。纹理的 Alpha 决定保留比例，半透明边缘也会传到被裁剪对象。Zipzi 以网格为输入生成蒙版纹理，再在绘制时采样。 [Cubism 手册](https://docs.live2d.com/en/cubism-editor-manual/clipping-mask/) · [蒙版计划](../../crates/zipzi-render/src/scene.rs#L61) · [Alpha 采样](../../crates/zipzi-render-shaders/src/zipzi.wgsl#L49)
 
 ## 复用方案与待验证问题
 
