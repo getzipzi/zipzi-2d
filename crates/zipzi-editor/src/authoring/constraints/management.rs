@@ -331,24 +331,9 @@ pub(crate) fn tree_links(
             {
                 return;
             }
-            let result =
-                view.inspect_authoring_object(document, constraint.clone(), false, window, cx);
-            if result.is_ok() {
-                if view.constraint_draft().is_some() {
-                    view.cancel_constraint(cx);
-                }
-                if let Some(dock) = &view.dock {
-                    dock.show(zipzi_editor_core::PanelKind::Constraints, None, window, cx);
-                }
-                view.defer_authoring_location(
-                    document,
-                    constraint.clone(),
-                    None,
-                    false,
-                    true,
-                    window,
-                    cx,
-                );
+            let result = view.show_object(document, constraint.clone(), None, window, cx);
+            if result.is_ok() && view.constraint_draft().is_some() {
+                view.cancel_constraint(cx);
             }
             view.complete_edit(result, cx);
         });

@@ -742,7 +742,8 @@ impl DocumentView {
             if let Some(target) = target.filter(|_| parent.is_none()) {
                 nodes[i].diagnostic = Some(format!("Missing parent: {target}"));
                 broken.push(i);
-            } else if parent.is_none()
+            } else if hierarchy != HierarchyKind::Bone
+                && parent.is_none()
                 && (r.kind == K::Mesh
                     || (hierarchy == HierarchyKind::Part && r.kind == K::Deformer))
             {

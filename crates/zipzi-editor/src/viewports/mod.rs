@@ -414,6 +414,18 @@ impl Render for ViewportSurface {
                 animation::AnimationViewport::content(state, self.viewport)
             }
         };
+        if matches!(self.mode, SurfaceMode::Modeling(_))
+            && !dialog
+            && !state.modal
+            && let Some(dock) = &state.dock
+            && dock.bone_tree.read(cx).has_influence_hover()
+            && dock.displayed(zipzi_editor_core::PanelKind::BoneTree, cx)
+            && let Some(frame) = state.modeling_frame_for(self.viewport)
+        {
+            dock.bone_tree
+                .read(cx)
+                .preview_influence(state, &frame.canvas, &mut overlay);
+        }
         let display = self.display_options(&state.editor);
         if !display.origin_crosshair {
             overlay.origin_crosshair = None;

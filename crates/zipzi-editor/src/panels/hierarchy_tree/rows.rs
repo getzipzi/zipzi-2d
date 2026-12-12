@@ -100,19 +100,24 @@ impl TreeRows {
         let selections = &self.selections;
         let hierarchy = this.kind;
         let reference = node.reference();
-        let reveal_badge =
-            this.view.filter.reveal_kind.badge().filter(|_| {
-                filtered && reference.is_some() && this.view.filter.revealed == reference
-            });
+        let alias = row.influence_bone.as_deref();
+        let group = influences::group_bone(node).is_some();
+        let linked = alias.is_some() || group;
+        let reveal_badge = this.view.filter.reveal_kind.badge().filter(|_| {
+            !linked && filtered && reference.is_some() && this.view.filter.revealed == reference
+        });
         let state_object = reference.as_ref().filter(|_| node.visible.is_some());
         let locked = reference
             .as_ref()
             .zip(states)
             .is_some_and(|(object, states)| states.is_locked(object));
-        let sort_item = reference.as_ref().map(|object| SortItem::Tree {
-            projection: hierarchy.projection(),
-            object: object.clone(),
-        });
+        let sort_item = reference
+            .as_ref()
+            .filter(|_| !linked)
+            .map(|object| SortItem::Tree {
+                projection: hierarchy.projection(),
+                object: object.clone(),
+            });
         let panel = cx.weak_entity();
         let expand_key = node_key(node);
         let expand: sorting::ExpandTarget = Rc::new(move |_, _, cx| {
@@ -124,10 +129,16 @@ impl TreeRows {
                 }
             });
         });
-        let is_selected = reference.as_ref().is_some_and(|r| selections.contains(r));
-        let key = node_key(node);
+        // Only the primary row represents the selection. A clicked link keeps its focus outline.
+        let is_selected =
+            alias.is_none() && reference.as_ref().is_some_and(|r| selections.contains(r));
+        let key = row.key();
         let is_collapsed = this.collapsed().contains(&key);
-        let id = node.id.clone();
+        let id = if alias.is_some() {
+            key.clone()
+        } else {
+            node.id.clone()
+        };
         let cursor = this.focus.is_focused(window) && this.selection.cursor.as_ref() == Some(&key);
         let display_color = crate::theme::tree_object_color(node, self.model.as_deref(), cx);
         let icon_color =
@@ -161,6 +172,35 @@ impl TreeRows {
             })
             .cursor_pointer()
             .test_support()
+            .when_some(alias, |element, bone| {
+                let mesh = node.id.clone();
+                let bone = bone.to_owned();
+                let bone_name = row
+                    .parent
+                    .and_then(|p| rows[p].parent)
+                    .map(|p| rows[p].node.name.as_str())
+                    .unwrap_or(&bone);
+                let hint = t!(
+                    "editor.tree_influence_hint",
+                    bone = bone_name,
+                    mesh = &label
+                )
+                .into_owned();
+                element
+                    .on_hover(cx.listener(move |this, entered: &bool, window, cx| {
+                        if !entered
+                            || (!disabled
+                                && !window.has_active_dialog(cx)
+                                && this.document_id == target
+                                && !cx.has_active_drag())
+                        {
+                            this.hover_influence(&bone, &mesh, *entered, cx);
+                        }
+                    }))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+                    })
+            })
             .when_some(sort_item.clone(), |element, target_item| {
                 sorting::drop_target(
                     element,
@@ -288,7 +328,7 @@ impl TreeRows {
                                     .text_xs()
                                     .whitespace_nowrap()
                                     .overflow_hidden()
-                                    .text_color(if row.context_only {
+                                    .text_color(if row.context_only || (linked && !is_selected) {
                                         theme.muted_foreground
                                     } else {
                                         theme.foreground
@@ -299,6 +339,13 @@ impl TreeRows {
                                     }),
                             ),
                     )
+                    .when(alias.is_some(), |element| {
+                        element.child(
+                            Icon::new(IconName::Link)
+                                .xsmall()
+                                .text_color(theme.muted_foreground),
+                        )
+                    })
                     .when(node.slot_setup_active, |element| {
                         element.child(
                             div()
@@ -382,6 +429,7 @@ impl TreeRows {
                 element
             })
             .map(|element| match (state_object, target) {
+                _ if linked => element.into_any_element(),
                 (Some(object), Some(target)) => locking::menu(
                     element,
                     this.owner.clone(),
@@ -484,7 +532,7 @@ pub(super) fn widest_row(
             if node.visible.is_some() {
                 width += compact::rem(2. * compact::HEADER_CONTROL).to_pixels(rem);
             }
-            if node.slot_setup_active {
+            if node.slot_setup_active || row.influence_bone.is_some() {
                 width += compact::rem(14.).to_pixels(rem);
             }
             if let Some(object) = node.reference() {
@@ -528,6 +576,9 @@ fn row_icon(
     } else {
         match node.kind {
             TreeNodeKind::Part if node.offscreen => Icon::new(IconName::Layers),
+            TreeNodeKind::Group if influences::group_bone(node).is_some() => {
+                Icon::default().data(include_bytes!("../../../assets/icons/bone-weights.svg"))
+            }
             TreeNodeKind::Group | TreeNodeKind::Part => Icon::new(IconName::Folder),
             TreeNodeKind::Skeletal(kind) => {
                 use zipzi_editor_core::ObjectKind as K;

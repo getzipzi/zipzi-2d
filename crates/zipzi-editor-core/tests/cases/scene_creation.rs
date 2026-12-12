@@ -256,7 +256,7 @@ fn targeted_mesh_creation_selects_one_mesh_and_preserves_slot_setup_through_hist
         .suggested_selection
         .remove(0);
     assert!(children(&doc, &part.id).contains(&member.id));
-    assert!(node(&doc.bone_tree(), &member.id).is_none());
+    assert!(doc.bone_tree().iter().any(|row| row.id == member.id));
     let start = doc.history_lengths();
     let sword = create(&mut doc, T::Mesh, std::slice::from_ref(&slot))?;
     let axe = create(&mut doc, T::Mesh, std::slice::from_ref(&sword))?;
@@ -343,6 +343,11 @@ fn mesh_attachment_property_switches_between_slots_bones_and_deformers_atomicall
         assert_eq!(doc.property_values(&mesh)?[&field.key].text(), target);
         assert_eq!(model.slot_for_mesh(&mesh.id).map(|s| &s.id), member);
         assert_eq!(model.mesh(&mesh.id).unwrap().parent(), geometry);
+        let tree = doc.bone_tree();
+        let owner = member.or_else(|| (geometry == hand.id).then_some(&hand.id));
+        let siblings = owner.map_or(tree.as_slice(), |id| &node(&tree, id).unwrap().children);
+        assert!(siblings.iter().any(|row| row.id == mesh.id));
+        assert_eq!(tree.iter().any(|row| row.id == mesh.id), owner.is_none());
         assert_eq!(doc.history_lengths().0, history + 1);
         doc.undo()?;
         assert_eq!(doc.bone_tree(), before);

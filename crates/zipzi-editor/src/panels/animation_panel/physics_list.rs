@@ -51,7 +51,7 @@ impl AnimationPanel {
                 return;
             }
             window.focus(&focus, cx);
-            let result = owner.inspect_authoring_object(document, object, false, window, cx);
+            let result = owner.editor.inspect_authoring_object(document, object);
             owner.complete_edit(result, cx);
         });
     }
@@ -111,10 +111,9 @@ impl AnimationPanel {
                                 if AuthoringContext::capture(&v.editor) == Some(context)
                                     && v.prepare_property_inputs(document, window, cx)
                                 {
-                                    let result = v.inspect_authoring_object(
+                                    let result = v.show_object_properties(
                                         document,
                                         object.clone(),
-                                        false,
                                         window,
                                         cx,
                                     );

@@ -66,14 +66,6 @@ impl EditorView {
         }
     }
 
-    pub(crate) fn reveal_keyforms(&mut self, window: &mut Window, cx: &mut App) {
-        if self.editor.workspace() != WorkspaceKind::Modeling {
-            return;
-        }
-        if let Some(dock) = &self.dock {
-            dock.show(PanelKind::Keyforms, None, window, cx);
-        }
-    }
     pub(crate) fn init_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut dock = DockWorkspace::new(
             self.editor.workspace(),

@@ -261,7 +261,7 @@ impl EditorView {
                     }
                     self.present_created_object(document, &result, kind, window, cx)?;
                 } else if let Some(object) = moved {
-                    self.defer_authoring_location(document, object, None, false, false, window, cx);
+                    self.reveal_moved_object(document, object, None, window, cx);
                 } else if !deleted.is_empty() {
                     self.present_authoring_result(
                         document,

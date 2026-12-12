@@ -282,24 +282,8 @@ impl EditorView {
                                 {
                                     return;
                                 }
-                                let result = view.inspect_authoring_object(
-                                    document,
-                                    object.clone(),
-                                    false,
-                                    window,
-                                    cx,
-                                );
-                                if result.is_ok() {
-                                    view.defer_authoring_location(
-                                        document,
-                                        object.clone(),
-                                        None,
-                                        false,
-                                        true,
-                                        window,
-                                        cx,
-                                    );
-                                }
+                                let result =
+                                    view.show_object(document, object.clone(), None, window, cx);
                                 view.complete_edit(result, cx);
                             });
                         }

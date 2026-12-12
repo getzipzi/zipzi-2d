@@ -183,33 +183,25 @@ impl DocumentPanel {
                     return;
                 }
                 if let EditorCommand::Navigate(object) = &command {
-                    let result =
-                        owner.inspect_authoring_object(document, object.clone(), false, window, cx);
-                    let clicked_constraint = self.kind == PanelKind::Constraints
-                        && object.kind == ObjectKind::RigConstraint;
-                    if result.is_ok() && !clicked_constraint {
-                        let skin_content =
-                            self.kind == PanelKind::Skins && object.kind != ObjectKind::Skin;
-                        if skin_content && let Some(dock) = &owner.dock {
-                            dock.show(PanelKind::BoneTree, None, window, cx);
-                        }
-                        owner.defer_authoring_location(
+                    let result = if self.kind == PanelKind::Skins && object.kind != ObjectKind::Skin
+                    {
+                        owner.show_object(
                             document,
                             object.clone(),
-                            skin_content.then_some(zipzi_editor_core::PaletteProjection::Skeleton),
-                            false,
-                            true,
+                            Some(zipzi_editor_core::PaletteProjection::Skeleton),
                             window,
                             cx,
-                        );
-                    }
+                        )
+                    } else {
+                        owner.inspect_panel_object(document, object, self.kind, window, cx)
+                    };
                     owner.complete_edit(result, cx);
                     return;
                 }
                 let opens_binding = matches!(&command, EditorCommand::OpenBinding(_));
                 let result = owner.editor.execute_for(document, command);
                 if opens_binding && result.is_ok() {
-                    owner.reveal_keyforms(window, cx);
+                    owner.show_panel(PanelKind::Keyforms, window, cx);
                 }
                 owner.complete_edit(result, cx);
             });

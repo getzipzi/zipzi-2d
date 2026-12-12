@@ -221,7 +221,7 @@ fn deferred_created_focus_and_location_do_not_overwrite_later_inspection(cx: &mu
                     )
                     .unwrap();
                 } else {
-                    v.inspect_authoring_object(doc, object.clone(), true, window, cx)
+                    v.edit_object_properties(doc, object.clone(), window, cx)
                         .unwrap();
                     later = Some(object);
                 }
@@ -251,6 +251,176 @@ fn deferred_created_focus_and_location_do_not_overwrite_later_inspection(cx: &mu
         );
         assert_eq!(d.history_lengths(), (3, 0));
     });
+}
+
+#[gpui_kit::test]
+fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Focusable as _;
+    use zipzi_editor_core::{PanelKind, TimelineRowId};
+    let (d, assets) = document_fixture::sample_document_with_two_layers().unwrap();
+    let mesh = ObjectRef::new(K::Mesh, &d.skeletal_document().mesh_order()[0]);
+    let row = format!("deformer-item-Mesh:{}", mesh.id);
+    let label = format!("timeline-label-{:?}", TimelineRowId::Object(mesh.clone()));
+    let h = setup_with_document(cx, d, assets);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("workspace-animation", cx);
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor
+                .select_workspace_objects(doc, vec![mesh.clone()])
+                .unwrap();
+            v.show_panel(PanelKind::Deformers, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("deformer-tree-search", cx);
+        w.input("no match", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for active in [PanelKind::Deformers, PanelKind::DrawOrder] {
+        cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| v.show_panel(active, w, cx));
+            w.render_frame(cx);
+            let dock = h.view.read(cx).dock.as_ref().unwrap();
+            assert!(dock.displayed(active, cx));
+            assert!(!dock.displayed(PanelKind::PartsTree, cx));
+            assert!(!dock.displayed(PanelKind::BoneTree, cx));
+            assert!(w.try_find(row.clone()).is_none());
+            w.click(label.clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            let view = h.view.read(cx);
+            let dock = view.dock.as_ref().unwrap();
+            assert_eq!(
+                view.editor.workspace_selection(),
+                std::slice::from_ref(&mesh)
+            );
+            assert!(dock.timeline.read(cx).focus_handle(cx).is_focused(w));
+            assert!(dock.displayed(active, cx));
+            assert!(!dock.displayed(PanelKind::PartsTree, cx));
+            assert!(!dock.displayed(PanelKind::BoneTree, cx));
+            if active == PanelKind::Deformers {
+                assert_eq!(w.find("deformer-tree-search").value(), Some("no match"));
+                assert!(w.find(row.clone()).visible());
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{PanelKind, TimelineChannelId, TimelineRowId};
+    let (d, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
+    let channel = TimelineChannelId::Parameter(d.parameters()[0].id.clone());
+    let parameter = channel.object().unwrap();
+    let h = setup_with_document(cx, d, assets);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("workspace-animation", cx);
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            let command = v.editor.toggle_motion_key(&channel, None).unwrap();
+            v.editor.execute_timeline(doc, command).unwrap();
+            let dock = v.dock.as_ref().unwrap();
+            dock.toggle(PanelKind::Parameters, w, cx);
+            assert!(!dock.contains(PanelKind::Parameters, cx));
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let row = TimelineRowId::Channel(channel.clone());
+        w.click(format!("timeline-label-{row:?}"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            assert_eq!(
+                v.editor
+                    .animation()
+                    .unwrap()
+                    .selection
+                    .inspected_field
+                    .as_ref(),
+                Some(&channel)
+            );
+            assert!(!v.dock.as_ref().unwrap().contains(PanelKind::Parameters, cx));
+            let context = AuthoringContext::capture(&v.editor).unwrap();
+            v.locate_property_reference(context, parameter.clone(), w, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let v = h.view.read(cx);
+        assert!(
+            v.dock
+                .as_ref()
+                .unwrap()
+                .displayed(PanelKind::Parameters, cx)
+        );
+        assert!(w.find(format!("parameter-name-{}", parameter.id)).visible());
+        assert_eq!(
+            v.editor
+                .animation()
+                .unwrap()
+                .selection
+                .inspected_field
+                .as_ref(),
+            Some(&channel)
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn draw_order_inspection_keeps_properties_closed_until_an_explicit_edit(cx: &mut TestAppContext) {
+    use zipzi_editor_core::PanelKind;
+    let (d, assets) = document_fixture::sample_document_with_two_layers().unwrap();
+    let mesh = ObjectRef::new(K::Mesh, &d.skeletal_document().mesh_order()[0]);
+    let h = setup_with_document(cx, d, assets);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::DrawOrder, w, cx);
+            let dock = v.dock.as_ref().unwrap();
+            dock.toggle(PanelKind::Properties, w, cx);
+            assert!(!dock.contains(PanelKind::Properties, cx));
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("draw-order-{}-name", mesh.id), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            let dock = v.dock.as_ref().unwrap();
+            assert_eq!(
+                v.editor.active_inspection().unwrap().object(),
+                Some(mesh.clone())
+            );
+            assert!(dock.displayed(PanelKind::DrawOrder, cx));
+            assert!(!dock.contains(PanelKind::Properties, cx));
+            v.edit_object_properties(v.editor.active_id().unwrap(), mesh, w, cx)
+                .unwrap();
+            assert!(
+                v.dock
+                    .as_ref()
+                    .unwrap()
+                    .displayed(PanelKind::Properties, cx)
+            );
+        });
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

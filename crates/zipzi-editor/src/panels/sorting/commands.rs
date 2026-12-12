@@ -219,7 +219,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.defer_authoring_location(document, object, Some(projection), false, false, window, cx);
+        self.reveal_moved_object(document, object, Some(projection), window, cx);
     }
 }
 

@@ -497,6 +497,10 @@ fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
             );
             assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
             assert_eq!(editor.overlay().weight_triangles, before);
+            assert!(
+                w.try_find(format!("bone-item-Group:influences:{}", bones[2]))
+                    .is_none()
+            );
         })
         .unwrap();
     }
@@ -533,6 +537,13 @@ fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
         );
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     });
+    cx.update_window(h.window, |_, w, _| {
+        assert!(
+            w.find(format!("bone-item-Group:influences:{}", bones[2]))
+                .visible()
+        );
+    })
+    .unwrap();
     // A drag starting on another bone continues painting the originally active bone.
     h.view.update(cx, |v, _| {
         v.editor.execute(EditorCommand::Undo).unwrap();
@@ -542,6 +553,10 @@ fn group_bone_clicks_switch_without_painting_and_third_influence_tints_faces(
     });
     present_canvas(&h, cx);
     cx.update_window(h.window, |_, w, cx| {
+        assert!(
+            w.try_find(format!("bone-item-Group:influences:{}", bones[2]))
+                .is_none()
+        );
         press(w, bone_point, cx);
         slide(w, vertex_point, false, cx);
         release(w, vertex_point, cx);
@@ -1401,4 +1416,301 @@ fn shared_sparse_fixture_matches_canvas_weights_and_positions(cx: &mut TestAppCo
             }
         });
     }
+}
+
+#[gpui_kit::test]
+fn bone_tree_influences_follow_weight_tool_and_keep_mesh_selection(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
+    let item = |i: usize| format!("bone-item-influence:{}:{}", bones[i], mesh.id);
+    let group = |i: usize| format!("bone-item-Group:influences:{}", bones[i]);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(w.find("bone-tree-influences").checked(), Some(true));
+        assert!(w.find(item(0)).visible());
+        assert!(w.try_find(item(1)).is_none());
+        // A stored binding with exactly zero weight is not a skinning edge.
+        assert!(w.try_find(group(2)).is_none());
+        w.click(format!("bone-item-Skeletal(Bone):{}", bones[1]), cx);
+        w.render_frame(cx);
+        assert!(w.find(item(1)).visible());
+        assert!(w.try_find(item(0)).is_none());
+        w.click(group(0), cx);
+        w.render_frame(cx);
+        assert!(w.find(item(0)).visible() && w.find(item(1)).visible());
+        w.click(item(0), cx);
+        w.render_frame(cx);
+        let view = h.view.read(cx);
+        assert_eq!(view.editor.bone_weight_controls().unwrap().active, bones[0]);
+        assert_eq!(
+            view.editor.workspace_selection(),
+            [ObjectRef::new(ObjectKind::Mesh, &mesh.id)]
+        );
+        assert!(
+            view.dock
+                .as_ref()
+                .unwrap()
+                .bone_tree
+                .read(cx)
+                .movement_object()
+                .is_none()
+        );
+        w.click("tool_select", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("bone-tree-influences").checked(), Some(false));
+        assert!(w.try_find(group(0)).is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn bone_tree_influences_preview_and_navigate_without_parenting(cx: &mut TestAppContext) {
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
+    let group = format!("bone-item-Group:influences:{}", bones[0]);
+    let alias = format!("bone-item-influence:{}:{}", bones[0], mesh.id);
+    let bone = format!("bone-item-Skeletal(Bone):{}", bones[1]);
+    let before = h
+        .view
+        .read_with(cx, |v, _| v.editor.document().unwrap().model_generation());
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("tool_select", cx);
+        h.view.update(cx, |view, cx| {
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(zipzi_editor_core::PanelKind::BoneTree, None, w, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find(group.clone()).is_none());
+        assert!(w.find(format!("bone-item-Mesh:{}", mesh.id)).visible());
+        assert!(w.find(format!("bone-vis-{}", mesh.id)).visible());
+        w.click("bone-tree-influences", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(alias.clone()).is_none());
+        w.click(group.clone(), cx);
+        w.render_frame(cx);
+        w.click(bone.clone(), cx);
+        w.render_frame(cx);
+        assert!(w.find(alias.clone()).visible());
+        assert!(
+            w.try_find(format!("bone-vis-influence:{}:{}", bones[0], mesh.id))
+                .is_none()
+        );
+    })
+    .unwrap();
+    present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let preview = |cx: &App| {
+            let view = h.view.read(cx);
+            let mut overlay = zipzi_editor_core::OverlaySnapshot::default();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .bone_tree
+                .read(cx)
+                .preview_influence(view, &view.modeling_frame().unwrap().canvas, &mut overlay);
+            !overlay.weight_triangles.is_empty()
+        };
+        assert!(!preview(cx));
+        w.hover(alias.clone(), cx);
+        w.render_frame(cx);
+        assert!(preview(cx));
+        assert_eq!(h.view.read(cx).editor.workspace_selection()[0].id, bones[1]);
+        w.hover(group.clone(), cx);
+        w.render_frame(cx);
+        assert!(!preview(cx));
+        let from = w.find(alias.clone()).bounds().center();
+        let to = w.find(bone.clone()).bounds().center();
+        w.drag(from, to, cx);
+        w.render_frame(cx);
+        w.click(alias.clone(), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.workspace_selection(),
+            [ObjectRef::new(ObjectKind::Mesh, &mesh.id)]
+        );
+        w.click("bone-tree-influences", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(group.clone()).is_none());
+        assert_eq!(
+            h.view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .model_generation(),
+            before
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn bone_tree_influences_viewport_reselects_the_same_mesh(cx: &mut TestAppContext) {
+    check_influence_reselection(false, cx);
+}
+
+#[gpui_kit::test]
+fn bone_tree_influences_timeline_reselects_the_same_mesh(cx: &mut TestAppContext) {
+    check_influence_reselection(true, cx);
+}
+
+fn check_influence_reselection(timeline: bool, cx: &mut TestAppContext) {
+    use gpui_kit::Focusable as _;
+    use gpui_kit::{
+        base::Placement,
+        component::dock::{InsertTarget, PanelId},
+    };
+    use zipzi_editor_core::{CommandId, ModelPoint, PanelKind, TimelineRowId};
+    let (h, mesh, _, bones) = enter_with_mesh(false, cx);
+    let object = ObjectRef::new(ObjectKind::Mesh, &mesh.id);
+    let main = format!("bone-item-Mesh:{}", mesh.id);
+    let part_row = format!("parts-item-Mesh:{}", mesh.id);
+    let alias = format!("bone-item-influence:{}:{}", bones[0], mesh.id);
+    let query = if timeline { &mesh.name } else { &bones[0] };
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("tool_select", cx);
+        if timeline {
+            h.view.update(cx, |v, cx| {
+                // A third bone owns the row but has zero weight on this mesh.
+                v.editor
+                    .execute(EditorCommand::SetObjectProperty {
+                        object: object.clone(),
+                        field: zipzi_editor_core::property::mesh::ATTACHED_TO.path.into(),
+                        value: serde_json::json!(bones[2]),
+                    })
+                    .unwrap();
+                v.run_command(CommandId::ApplySpineLayout, w, cx)
+            });
+            w.click("workspace-animation", cx);
+        }
+        h.view.update(cx, |v, cx| {
+            if timeline {
+                let document = v.editor.active_id().unwrap();
+                v.editor.create_timeline_motion(document).unwrap();
+            }
+            let dock = v.dock.as_ref().unwrap();
+            dock.show(PanelKind::BoneTree, None, w, cx);
+            // In the animation layout the hierarchy tabs normally share a pane.
+            if !dock.displayed(PanelKind::PartsTree, cx) {
+                let target = InsertTarget::Split {
+                    node: dock.canvas_node(cx).unwrap(),
+                    placement: Placement::Right,
+                    size: Some(px(240.)),
+                };
+                if dock.contains(PanelKind::PartsTree, cx) {
+                    let parts = PanelId::from(dock.part_tree.entity_id());
+                    dock.area
+                        .update(cx, |area, cx| area.move_panel(parts, target, w, cx));
+                } else {
+                    dock.show(PanelKind::PartsTree, Some(target), w, cx);
+                }
+            }
+            assert!(dock.displayed(PanelKind::BoneTree, cx));
+            assert!(dock.displayed(PanelKind::PartsTree, cx));
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        if !timeline {
+            // The two fixture meshes have identical geometry.
+            let other = h
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .mesh_order()[1]
+                .clone();
+            w.click(format!("bone-vis-{other}"), cx);
+            w.render_frame(cx);
+        }
+        w.click("bone-tree-influences", cx);
+        w.render_frame(cx);
+        w.click("parts-tree-search", cx);
+        w.input("no match", cx);
+        w.click("bone-tree-search", cx);
+        w.input(query, cx);
+    })
+    .unwrap();
+    // Search changes reach the panel through a deferred input subscription.
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(w.find("bone-tree-search").value(), Some(query.as_str()));
+        if timeline {
+            assert!(
+                w.find(format!("bone-item-influence:{}:{}", bones[1], mesh.id))
+                    .visible()
+            );
+            w.click(format!("tree-expand-Skeletal(Bone):{}", bones[2]), cx);
+            w.render_frame(cx);
+        }
+        w.click(alias.clone(), cx);
+        w.render_frame(cx);
+        let view = h.view.read(cx);
+        assert_eq!(
+            view.editor.workspace_selection(),
+            std::slice::from_ref(&object)
+        );
+        assert!(
+            view.dock
+                .as_ref()
+                .unwrap()
+                .bone_tree
+                .read(cx)
+                .movement_object()
+                .is_none()
+        );
+        assert!(w.try_find(main.clone()).is_none());
+        assert!(w.try_find(part_row.clone()).is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    if !timeline {
+        present_canvas(&h, cx);
+    }
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        if timeline {
+            let row = TimelineRowId::Object(object.clone());
+            w.click(format!("timeline-label-{row:?}"), cx);
+        } else {
+            let frame = &h.view.read(cx).modeling_frame().unwrap().canvas;
+            let p = frame.transform.to_viewport(ModelPoint { x: 156., y: 138. });
+            w.click_at("canvas-body", point(px(p.x), px(p.y)), cx);
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let view = h.view.read(cx);
+        let dock = view.dock.as_ref().unwrap();
+        assert_eq!(
+            view.editor.workspace_selection(),
+            std::slice::from_ref(&object)
+        );
+        assert_eq!(
+            dock.bone_tree.read(cx).movement_object().as_ref(),
+            Some(&object)
+        );
+        assert_eq!(dock.part_tree.read(cx).movement_object(), Some(object));
+        assert_eq!(w.find("parts-tree-search").value(), Some("no match"));
+        assert!(w.find(part_row).visible());
+        assert_eq!(w.find("bone-tree-search").value(), Some(query.as_str()));
+        assert!(w.find(main).visible() && w.find(alias).visible());
+        let focus = if timeline {
+            dock.timeline.read(cx).focus_handle(cx)
+        } else {
+            dock.active_viewport().read(cx).focus_handle(cx)
+        };
+        assert!(focus.is_focused(w));
+    })
+    .unwrap();
 }

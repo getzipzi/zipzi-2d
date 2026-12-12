@@ -136,39 +136,6 @@ impl EditorView {
         operation(&mut self.editor, context.editing.document)
     }
 
-    pub(crate) fn inspect_authoring_object(
-        &mut self,
-        document: DocumentId,
-        object: ObjectRef,
-        focus_field: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.editor.active_id() == Some(document),
-            "Document changed"
-        );
-        self.editor
-            .inspect_authoring_object(document, object.clone())?;
-        if object.kind.is_binding() {
-            self.reveal_keyforms(window, cx);
-        }
-        if let Some(dock) = &self.dock {
-            dock.show(zipzi_editor_core::PanelKind::Properties, None, window, cx);
-            if focus_field {
-                let panel = dock.properties.downgrade();
-                let context = AuthoringContext::capture(&self.editor);
-                // The owner borrow has ended before controls synchronize their form.
-                window.defer(cx, move |window, cx| {
-                    let _ = panel.update(cx, |panel, cx| {
-                        panel.focus_authoring_object(context, document, &object, window, cx);
-                    });
-                });
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn present_created_object(
         &mut self,
         document: DocumentId,

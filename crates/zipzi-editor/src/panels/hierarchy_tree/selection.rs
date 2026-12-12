@@ -6,6 +6,7 @@ use zipzi_editor_core::ObjectRef;
 #[derive(Default)]
 pub(super) struct TreeSelection {
     pub cursor: Option<String>,
+    pub clicked_reference: Option<ObjectRef>,
     anchor: Option<ObjectRef>,
     anchor_key: Option<String>,
 }
@@ -29,14 +30,15 @@ impl HierarchyTreePanel {
             Some(key) => self
                 .rows
                 .iter()
-                .find(|row| node_key(&row.node) == *key)
+                .find(|row| row.influence_bone.is_none() && row.key() == *key)
                 .and_then(|row| row.node.reference()),
             None => self
                 .rows
                 .iter()
                 .find(|row| {
-                    row.node.reference().is_some()
-                        && row.node.reference().as_ref() == self.last_selection.as_ref()
+                    self.last_selection
+                        .as_ref()
+                        .is_some_and(|r| row.is_primary(r))
                 })
                 .and_then(|row| row.node.reference()),
         }
@@ -53,7 +55,7 @@ impl HierarchyTreePanel {
         if self.document_id != Some(document) || window.has_active_dialog(cx) {
             return;
         }
-        let Some(index) = self.rows.iter().position(|row| node_key(&row.node) == key) else {
+        let Some(index) = self.rows.iter().position(|row| row.key() == key) else {
             return;
         };
         let reference = self.rows[index].node.reference();
@@ -62,6 +64,18 @@ impl HierarchyTreePanel {
         };
         let state = owner.read(cx);
         if state.modal || state.editor.is_busy() || state.editor.active_id() != Some(document) {
+            return;
+        }
+        if influences::group_bone(&self.rows[index].node).is_some() {
+            self.selection.cursor = Some(key.to_owned());
+            self.toggle_expanded(key, cx);
+            window.focus(&self.focus, cx);
+            return;
+        }
+        let bone = self.rows[index].influence_bone.clone();
+        if bone.is_some()
+            && (state.constraint_draft().is_some() || state.editor.weight_binding_count().is_some())
+        {
             return;
         }
         if self.kind == HierarchyKind::Bone && state.constraint_draft().is_some() {
@@ -83,11 +97,11 @@ impl HierarchyTreePanel {
                 self.selection
                     .anchor_key
                     .as_ref()
-                    .and_then(|key| self.rows.iter().position(|row| node_key(&row.node) == *key))
+                    .and_then(|key| self.rows.iter().position(|row| row.key() == *key))
                     .or_else(|| {
                         self.rows
                             .iter()
-                            .position(|row| anchor.is_some() && row.node.reference() == anchor)
+                            .position(|row| anchor.as_ref().is_some_and(|r| row.is_primary(r)))
                     })
             } else {
                 None
@@ -107,7 +121,27 @@ impl HierarchyTreePanel {
                 return false;
             }
             if let Some(objects) = objects {
-                let result = state.editor.select_workspace_objects(document, objects);
+                let target = bone.filter(|_| {
+                    objects.len() == 1
+                        && !modifiers.shift
+                        && !modifiers.secondary()
+                        && state.editor.editing_context()
+                            == Some(zipzi_editor_core::EditingContext::Modeling)
+                        && state.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
+                });
+                let result = (|| {
+                    // Switching bones on the same mesh must preserve the painted vertex selection.
+                    if target.is_none() || state.editor.workspace_selection() != objects {
+                        state.editor.select_workspace_objects(document, objects)?;
+                    }
+                    if let Some(bone) = target {
+                        state.editor.execute_for(
+                            document,
+                            zipzi_editor_core::EditorCommand::SetWeightBone(bone),
+                        )?;
+                    }
+                    Ok(())
+                })();
                 let success = result.is_ok();
                 state.complete_edit(result, cx);
                 success
@@ -116,6 +150,10 @@ impl HierarchyTreePanel {
             }
         });
         if ready {
+            self.selection.clicked_reference = self.rows[index]
+                .influence_bone
+                .as_ref()
+                .and(reference.clone());
             if !modifiers.shift {
                 self.selection.anchor_key = reference.as_ref().map(|_| key.to_owned());
             }
@@ -156,11 +194,12 @@ impl HierarchyTreePanel {
             .selection
             .cursor
             .as_ref()
-            .and_then(|key| self.rows.iter().position(|row| node_key(&row.node) == *key))
+            .and_then(|key| self.rows.iter().position(|row| row.key() == *key))
             .or_else(|| {
                 self.rows.iter().position(|row| {
-                    row.node.reference().is_some()
-                        && row.node.reference().as_ref() == self.last_selection.as_ref()
+                    self.last_selection
+                        .as_ref()
+                        .is_some_and(|r| row.is_primary(r))
                 })
             });
         let next = match event.keystroke.key.as_str() {
@@ -172,7 +211,7 @@ impl HierarchyTreePanel {
             "end" => self.rows.len().checked_sub(1),
             "enter" => {
                 if let Some(i) = current {
-                    let key = node_key(&self.rows[i].node);
+                    let key = self.rows[i].key();
                     self.select_row(document, &key, event.keystroke.modifiers, window, cx);
                 }
                 cx.stop_propagation();
@@ -181,7 +220,7 @@ impl HierarchyTreePanel {
             "left" | "right" if !event.keystroke.modifiers.shift => {
                 if let Some(i) = current {
                     let row = &self.rows[i];
-                    let key = node_key(&row.node);
+                    let key = row.key();
                     let collapsed = self.collapsed().contains(&key);
                     let right = event.keystroke.key == "right";
                     if row.has_children && collapsed == right {
@@ -207,8 +246,10 @@ impl HierarchyTreePanel {
             _ => return,
         };
         if let Some(i) = next.filter(|&i| i < self.rows.len()) {
-            let key = node_key(&self.rows[i].node);
-            if event.keystroke.modifiers.shift {
+            let key = self.rows[i].key();
+            if event.keystroke.modifiers.shift
+                && influences::group_bone(&self.rows[i].node).is_none()
+            {
                 self.select_row(document, &key, event.keystroke.modifiers, window, cx);
             } else {
                 self.selection.cursor = Some(key);

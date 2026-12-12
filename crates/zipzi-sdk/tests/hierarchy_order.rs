@@ -515,6 +515,9 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         session.publish(draft.prepare("Change weighted Mesh attachment")?)?;
         let doc = session.snapshot().document();
         assert_eq!(doc.mesh_attachment(&mesh), Some(owner));
+        let tree = doc.hierarchy_layout(zipzi_core::document::HierarchyProjection::Bone);
+        assert!(tree.rank(&mesh).is_some());
+        assert_eq!(tree.parent(&mesh), (!owner.is_empty()).then_some(owner));
         let geometry = doc.mesh(&mesh).unwrap();
         assert_eq!(geometry.skinning, binding);
         assert!(geometry.parent_id.is_none());

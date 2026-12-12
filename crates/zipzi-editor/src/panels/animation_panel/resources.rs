@@ -107,9 +107,7 @@ impl AnimationPanel {
                 return;
             }
             let result = match choice {
-                Choice::Inspect(object) => {
-                    owner.inspect_authoring_object(document, object, false, window, cx)
-                }
+                Choice::Inspect(object) => owner.editor.inspect_authoring_object(document, object),
                 Choice::Motion(selection) => owner.editor.select_motion(document, selection),
                 Choice::Expression(id) => owner.editor.select_expression(document, id),
             };

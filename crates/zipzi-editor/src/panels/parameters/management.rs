@@ -207,16 +207,7 @@ impl ParametersPanel {
                         zipzi_editor_core::ObjectKind::ParameterGroup
                     };
                     let object = zipzi_editor_core::ObjectRef::new(kind, id);
-                    state.inspect_authoring_object(document, object.clone(), true, window, cx)?;
-                    state.defer_authoring_location(
-                        document,
-                        object.clone(),
-                        None,
-                        false,
-                        true,
-                        window,
-                        cx,
-                    );
+                    state.edit_object_properties(document, object.clone(), window, cx)?;
                     location = Some(object);
                 }
                 ParameterAction::Delete(id) | ParameterAction::DeleteGroup(id) => {

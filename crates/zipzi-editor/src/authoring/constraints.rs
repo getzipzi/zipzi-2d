@@ -692,10 +692,9 @@ impl EditorView {
             Ok(result) => {
                 self.authoring.constraint_draft = None;
                 if let Some(object) = result.suggested_selection.first() {
-                    let result = self.inspect_authoring_object(
+                    let result = self.show_object_properties(
                         context.editing.document,
                         object.clone(),
-                        false,
                         window,
                         cx,
                     );

@@ -924,13 +924,12 @@ impl Render for PropertiesPanel {
                                 return;
                             }
                             v.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, win, cx);
-                            let result = v.inspect_authoring_object(
+                            let result = v.show_object_properties(
                                 document,
                                 zipzi_editor_core::ObjectRef::new(
                                     zipzi_editor_core::ObjectKind::RigConstraint,
                                     &id,
                                 ),
-                                false,
                                 win,
                                 cx,
                             );

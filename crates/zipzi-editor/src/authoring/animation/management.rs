@@ -294,22 +294,13 @@ impl FormDialogView for ReferencePicker {
             );
             v.editor
                 .execute_motion_copy(self.context.editing.document, plan)?;
-            v.inspect_authoring_object(
-                self.context.editing.document,
-                plan.selection.clone(),
-                false,
-                window,
-                cx,
-            )?;
-            v.defer_authoring_location(
+            v.show_created_object(
                 self.context.editing.document,
                 plan.selection.clone(),
                 None,
-                true,
-                true,
                 window,
                 cx,
-            );
+            )?;
             v.redraw(cx);
             Ok::<_, anyhow::Error>(())
         })??;

@@ -96,7 +96,8 @@ impl EditorView {
             );
             let context = AuthoringContext::capture(&self.editor).unwrap();
             if control == Control::Inspect {
-                self.inspect_authoring_object(context.editing.document, source, false, window, cx)?;
+                self.editor
+                    .inspect_authoring_object(context.editing.document, source)?;
                 self.redraw(cx);
             } else if matches!(control, Control::Open | Control::Target) {
                 let b = self
@@ -105,12 +106,17 @@ impl EditorView {
                     .unwrap()
                     .ordinary_binding(&source)
                     .ok_or_else(|| anyhow::anyhow!("Ordinary binding no longer exists"))?;
-                let object = if control == Control::Open {
-                    b.reference
+                if control == Control::Open {
+                    self.show_object_properties(context.editing.document, b.reference, window, cx)?;
                 } else {
-                    b.target
-                };
-                self.inspect_authoring_object(context.editing.document, object, false, window, cx)?;
+                    self.inspect_panel_object(
+                        context.editing.document,
+                        &b.target,
+                        zipzi_editor_core::PanelKind::Properties,
+                        window,
+                        cx,
+                    )?;
+                }
                 self.redraw(cx);
             } else if control == Control::Create {
                 let plan = self
@@ -149,23 +155,16 @@ impl EditorView {
         );
         self.editor
             .execute_ordinary_binding(context.editing.document, plan)?;
-        // Open the owner first so the canvas and keyform pad share the binding.
-        if !plan.deleted_binding {
-            self.inspect_authoring_object(
-                context.editing.document,
-                plan.binding.clone(),
-                false,
-                window,
-                cx,
-            )?;
+        let document = context.editing.document;
+        if plan.deleted_binding {
+            self.editor
+                .inspect_authoring_object(document, plan.selection.clone())?;
+        } else {
+            // Keep the canvas and keyform pad on the same binding while editing a sample.
+            self.editor
+                .inspect_authoring_object(document, plan.binding.clone())?;
+            self.show_object_properties(document, plan.selection.clone(), window, cx)?;
         }
-        self.inspect_authoring_object(
-            context.editing.document,
-            plan.selection.clone(),
-            false,
-            window,
-            cx,
-        )?;
         self.clear_edit_error(cx);
         self.redraw(cx);
         Ok(())

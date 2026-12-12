@@ -637,12 +637,7 @@ impl Timeline {
                                     .and_then(|a| a.selection.inspected_field.as_ref())
                                     .and_then(|c| c.object())
                             {
-                                owner.reveal_animation_channel_owner(
-                                    target.document,
-                                    object,
-                                    window,
-                                    cx,
-                                );
+                                owner.reveal_visible_object(target.document, &object, window, cx);
                             }
                             owner.complete_edit(result, cx);
                         });

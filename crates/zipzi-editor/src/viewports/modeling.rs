@@ -395,6 +395,14 @@ impl ViewportSurface {
                     owner.sync_viewport_notice(cx);
                     let previous = self.interaction;
                     self.interaction = update.capture;
+                    if matches!(input, CanvasInput::Down { .. } | CanvasInput::Up { .. })
+                        && update.capture.is_none()
+                        && !update.model_changed
+                        && owner.editor.active_tool() == ToolId::Select
+                        && !owner.editor.manual_active()
+                    {
+                        owner.reveal_canvas_selection(window, cx);
+                    }
                     if previous != self.interaction {
                         self.discard_mesh_input();
                         crate::workspace::status_bar::StatusBar::sync(

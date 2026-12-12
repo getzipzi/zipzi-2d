@@ -323,12 +323,10 @@ impl FormDialogView for MoveDestinationPicker {
                         .editor
                         .execute_animation_library(self.document, &plan)?;
                     if (result.receipt.kind != zipzi_sdk::PublicationKind::Unchanged) {
-                        state.defer_authoring_location(
+                        state.reveal_moved_object(
                             self.document,
                             self.sources[0].clone(),
                             None,
-                            false,
-                            false,
                             window,
                             cx,
                         );

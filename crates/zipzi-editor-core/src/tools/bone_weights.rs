@@ -64,6 +64,22 @@ fn selected_mesh(document: &Document) -> Option<&ObjectRef> {
     }
 }
 
+impl crate::Editor {
+    /// Identifies a change of paint target without recomputing per-vertex controls.
+    /// The explicit pick can be absent or belong to the previous mesh.
+    pub fn weight_edit_target(&self) -> Option<(&str, Option<&str>)> {
+        let session = self.active_session()?;
+        let tools = &session.modeling.tools;
+        if tools.active != ToolId::BoneWeights || tools.bone_weights.binding.is_some() {
+            return None;
+        }
+        Some((
+            &selected_mesh(&session.document)?.id,
+            tools.bone_weights.active_bone.as_deref(),
+        ))
+    }
+}
+
 impl ToolController {
     pub(crate) fn start_binding(&mut self, document: &Document, islands: bool) -> Result<()> {
         let object = selected_mesh(document).ok_or_else(|| anyhow!("Select a mesh"))?;

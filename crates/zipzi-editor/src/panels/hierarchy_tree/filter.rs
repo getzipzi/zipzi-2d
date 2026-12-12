@@ -51,6 +51,8 @@ impl TreeFilter {
 #[derive(Clone)]
 pub(super) struct VisibleRow {
     pub node: TreeNode,
+    /// A mesh can be listed under several bones and have its own structural row.
+    pub influence_bone: Option<String>,
     pub depth: usize,
     pub has_children: bool,
     pub context_only: bool,
@@ -59,12 +61,28 @@ pub(super) struct VisibleRow {
     pub last_child: Option<usize>,
 }
 
+impl VisibleRow {
+    pub fn is_primary(&self, object: &zipzi_editor_core::ObjectRef) -> bool {
+        self.influence_bone.is_none()
+            && self.node.id == object.id
+            && self.node.reference().as_ref() == Some(object)
+    }
+
+    pub fn key(&self) -> String {
+        match &self.influence_bone {
+            Some(bone) => format!("influence:{bone}:{}", self.node.id),
+            None => node_key(&self.node),
+        }
+    }
+}
+
 pub(super) fn node_key(node: &TreeNode) -> String {
     format!("{:?}:{}", node.kind, node.id)
 }
 
 fn row(node: &TreeNode, depth: usize, context_only: bool) -> VisibleRow {
     VisibleRow {
+        influence_bone: None,
         // Rows cache metadata only, never cloned subtrees.
         node: TreeNode {
             id: node.id.clone(),
@@ -118,6 +136,7 @@ pub(super) fn visible_rows(
         node: &TreeNode,
         depth: usize,
         ancestor_match: bool,
+        reference: bool,
         query: &str,
         filter: &TreeFilter,
         collapsed: &HashSet<String>,
@@ -126,26 +145,46 @@ pub(super) fn visible_rows(
         if node.kind == TreeNodeKind::Group && node.id == "unowned" {
             let mut matched = false;
             for child in &node.children {
-                matched |= filtered(child, depth, ancestor_match, query, filter, collapsed, rows);
+                matched |= filtered(
+                    child,
+                    depth,
+                    ancestor_match,
+                    false,
+                    query,
+                    filter,
+                    collapsed,
+                    rows,
+                );
             }
             return matched;
         }
         // Search scope and object type are independent: a Part's name can
         // include its Mesh descendants even when only Mesh is checked.
+        // A synthetic group's localized title and count must not match a mesh search.
+        let group = super::influences::group_bone(node).is_some();
         let in_scope = ancestor_match
             || query.is_empty()
-            || lowercase(&node.name).contains(query)
-            || lowercase(&node.id).contains(query);
+            || (!group
+                && (lowercase(&node.name).contains(query) || lowercase(&node.id).contains(query)));
         let matches = (in_scope && filter.includes(node.kind))
-            || filter
-                .revealed
-                .as_ref()
-                .is_some_and(|object| node.reference().as_ref() == Some(object));
+            || !reference
+                && filter.revealed.as_ref().is_some_and(|object| {
+                    node.id == object.id && node.reference().as_ref() == Some(object)
+                });
         let start = rows.len();
         rows.push(row(node, depth, !matches));
         let mut has_children = false;
         for child in &node.children {
-            has_children |= filtered(child, depth + 1, in_scope, query, filter, collapsed, rows);
+            has_children |= filtered(
+                child,
+                depth + 1,
+                in_scope,
+                group,
+                query,
+                filter,
+                collapsed,
+                rows,
+            );
         }
         if !matches && !has_children {
             rows.truncate(start);
@@ -162,7 +201,7 @@ pub(super) fn visible_rows(
     if filter.is_active() {
         let query = filter.query();
         for node in nodes {
-            filtered(node, 0, false, &query, filter, collapsed, &mut rows);
+            filtered(node, 0, false, false, &query, filter, collapsed, &mut rows);
         }
     } else {
         for node in nodes {
@@ -173,6 +212,9 @@ pub(super) fn visible_rows(
     for i in 0..rows.len() {
         path.truncate(rows[i].depth);
         if let Some(&parent) = path.last() {
+            if let Some(bone) = super::influences::group_bone(&rows[parent].node) {
+                rows[i].influence_bone = Some(bone.to_owned());
+            }
             rows[i].parent = Some(parent);
             rows[parent].last_child = Some(i);
         }

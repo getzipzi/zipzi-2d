@@ -683,7 +683,13 @@ impl Timeline {
                     return Ok(());
                 }
                 owner.editor.seek_timeline(target.document, 0.)?;
-                owner.inspect_authoring_object(target.document, object, false, window, cx)
+                owner.inspect_panel_object(
+                    target.document,
+                    &object,
+                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    window,
+                    cx,
+                )
             })();
             owner.presentation.animation_anchor = None;
             owner.complete_edit(result, cx);

@@ -554,7 +554,7 @@ impl Timeline {
                                         .and_then(|c| c.object()),
                                 }
                             {
-                                owner.reveal_animation_channel_owner(document, object, window, cx);
+                                owner.reveal_visible_object(document, &object, window, cx);
                             }
                             owner.complete_edit(result, cx);
                         }

@@ -4,9 +4,9 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px};
 
 fn show_keyforms(harness: &super::Harness, cx: &mut TestAppContext) {
     cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.reveal_keyforms(window, cx));
+        harness.view.update(cx, |view, cx| {
+            view.show_panel(zipzi_editor_core::PanelKind::Keyforms, window, cx)
+        });
         window.render_frame(cx);
     })
     .unwrap();

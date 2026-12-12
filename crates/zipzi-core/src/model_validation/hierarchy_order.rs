@@ -68,7 +68,7 @@ impl Model<'_> {
             }
             let mut seen = HashSet::new();
             for id in &order.skeleton {
-                // A Mesh may leave the Bone Tree and reappear after another geometry edit.
+                // Independent meshes have root rows even in documents without a rig.
                 if !(nodes.contains(id.as_str()) || self.content.meshes.contains_key(id))
                     || !seen.insert(id)
                 {

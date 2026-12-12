@@ -186,6 +186,9 @@ impl ViewportSurface {
                 match result {
                     Ok(update) => {
                         self.interaction = update.capture;
+                        if matches!(input, CanvasInput::Down { .. }) {
+                            owner.reveal_canvas_selection(window, cx);
+                        }
                         if continuing
                             && update.capture.is_some()
                             && owner.editor.timeline_edit().is_some()

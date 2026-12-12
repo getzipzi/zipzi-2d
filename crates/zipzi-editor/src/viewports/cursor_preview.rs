@@ -177,8 +177,7 @@ pub(super) fn controls(owner: WeakEntity<EditorView>, state: PreviewControls) ->
                         }) else {
                             return;
                         };
-                        let result =
-                            view.inspect_authoring_object(document, object, false, window, cx);
+                        let result = view.show_object_properties(document, object, window, cx);
                         if result.is_ok()
                             && let Some(dock) = &view.dock
                         {

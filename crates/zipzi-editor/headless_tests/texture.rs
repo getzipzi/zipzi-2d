@@ -55,7 +55,7 @@ fn run(h: &Harness, asset: Option<String>, control: Control, cx: &mut TestAppCon
 fn inspect(h: &Harness, object: R, cx: &mut TestAppContext) {
     cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |v, cx| {
-            v.inspect_authoring_object(v.editor.active_id().unwrap(), object, false, window, cx)
+            v.show_object_properties(v.editor.active_id().unwrap(), object, window, cx)
                 .unwrap();
             v.redraw(cx);
         });

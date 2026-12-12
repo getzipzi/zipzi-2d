@@ -1,5 +1,6 @@
 mod filter;
 mod guides;
+mod influences;
 mod locking;
 mod management;
 mod rows;
@@ -115,6 +116,8 @@ mod tests {
 struct TreeViewState {
     collapsed: HashSet<String>,
     filter: TreeFilter,
+    show_influences: Option<bool>,
+    known_groups: HashSet<String>,
 }
 
 impl TreeViewState {
@@ -136,6 +139,7 @@ enum TreeRevision {
     Live {
         layout: zipzi_core::state::ContentId,
         topology: zipzi_core::state::ContentId,
+        influences: bool,
     },
 }
 
@@ -154,6 +158,7 @@ pub struct HierarchyTreePanel {
     _search_subscription: Subscription,
     document_id: Option<DocumentId>,
     revision: Option<TreeRevision>,
+    influences: influences::Influences,
     last_selection: Option<zipzi_editor_core::ObjectRef>,
     locate_target: Option<zipzi_editor_core::ObjectRef>,
     selection: selection::TreeSelection,
@@ -224,6 +229,7 @@ impl HierarchyTreePanel {
                 _search_subscription: search_subscription,
                 document_id: None,
                 revision: None,
+                influences: Default::default(),
                 last_selection: None,
                 locate_target: None,
                 selection: selection::TreeSelection::default(),
@@ -232,6 +238,7 @@ impl HierarchyTreePanel {
                 _activation: cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                     if !window.is_window_active() {
                         this.cancel_state_sweep(cx);
+                        this.set_influence_hover(None, cx);
                     }
                 }),
                 nodes: Vec::new(),
@@ -253,19 +260,31 @@ impl HierarchyTreePanel {
         cx: &mut Context<Self>,
     ) {
         self.sync_header(window, cx);
+        self.request_location(document, object, reveal, cx);
+    }
+
+    /// A panel already on screen can be located while its editor is handling input.
+    /// Don't read the owner here or transfer keyboard focus away from that input.
+    pub(crate) fn request_location(
+        &mut self,
+        document: DocumentId,
+        object: zipzi_editor_core::ObjectRef,
+        reveal: RevealKind,
+        cx: &mut Context<Self>,
+    ) {
         if self.document_id != Some(document) {
             return;
         }
         if self.view.filter.is_active() || matches!(reveal, RevealKind::Created) {
             self.view.filter.revealed = Some(object.clone());
             self.view.filter.reveal_kind = reveal;
+            self.rows_dirty = true;
         }
         if !matches!(reveal, RevealKind::Moved) {
             self.last_selection = None;
             self.selection = selection::TreeSelection::default();
         }
         self.locate_target = Some(object);
-        self.rows_dirty = true;
         cx.notify();
     }
 
@@ -328,6 +347,9 @@ impl HierarchyTreePanel {
     }
 
     fn toggle_expanded(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.influences.auto_open.as_deref() == Some(key) {
+            self.influences.auto_open = None;
+        }
         let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
         if !collapsed.insert(key.to_owned()) {
             collapsed.remove(key);
@@ -337,6 +359,7 @@ impl HierarchyTreePanel {
     }
 
     fn set_all_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        self.influences.auto_open = None;
         fn collect(nodes: &[TreeNode], keys: &mut HashSet<String>) {
             for node in nodes {
                 if !node.children.is_empty() {
@@ -423,6 +446,9 @@ impl HierarchyTreePanel {
         }
         let document_changed = self.document_id != target;
         if document_changed {
+            self.set_influence_hover(None, cx);
+            self.restore_auto_group();
+            self.influences = Default::default();
             if let Some(previous) = self.document_id {
                 self.document_views.insert(previous, self.view.clone());
             }
@@ -444,10 +470,14 @@ impl HierarchyTreePanel {
             });
             self.scroll = UniformListScrollHandle::new();
         }
+        if self.kind == HierarchyKind::Bone {
+            self.sync_weight_target(cx);
+        }
         let placeholder = t!("editor.tree_search");
         if self.search_placeholder != placeholder {
             self.search_placeholder = placeholder.to_string();
             self.rows_dirty = true;
+            self.revision = None;
             self.search.update(cx, |search, cx| {
                 search.set_placeholder(placeholder, window, cx)
             });
@@ -467,9 +497,13 @@ impl HierarchyTreePanel {
         };
         let target = self.document_id;
         let panel = cx.weak_entity();
-        PanelToolbar::new(SharedString::from(format!("{prefix}-panel-toolbar")))
+        let mut toolbar = PanelToolbar::new(SharedString::from(format!("{prefix}-panel-toolbar")))
             .control(management::button(self, cx))
-            .control(self.expansion_button(cx))
+            .control(self.expansion_button(cx));
+        if self.kind == HierarchyKind::Bone {
+            toolbar = toolbar.control(self.influence_button(cx));
+        }
+        toolbar
             .control(
                 PanelToolbarPopover::new(
                     SharedString::from(format!("{prefix}-tree-filter-popover")),
@@ -648,14 +682,21 @@ impl Render for HierarchyTreePanel {
             Some(view) => TreeRevision::Live {
                 layout: view.model().evaluation_layout_id(),
                 topology: view.model().canvas_topology_id(),
+                // Skinning layout changes when a weight crosses zero.
+                influences: self.show_influences(),
             },
             None => TreeRevision::Frozen,
         });
         if self.revision != revision {
             self.revision = revision;
             self.nodes = if let Some(view) = &view {
-                self.selection.reconcile(&view.object_index());
-                view.structure_tree(self.kind)
+                let index = view.object_index();
+                self.selection.reconcile(&index);
+                let mut nodes = view.structure_tree(self.kind);
+                if self.show_influences() {
+                    influences::append_groups(&mut nodes, &index, &mut self.view);
+                }
+                nodes
             } else {
                 owner.read(cx).editor.structure_tree(self.kind)
             };
@@ -663,6 +704,17 @@ impl Render for HierarchyTreePanel {
         }
         let locate = self.locate_target.take();
         let selection_changed = self.last_selection != selected;
+        let weight_bone = self.influences.reveal.take();
+        // Only the input that clicked a link may keep its place in the references.
+        // An old cursor must never intercept a later canvas or timeline selection.
+        let follow_reference = self
+            .selection
+            .clicked_reference
+            .take()
+            .is_some_and(|r| Some(&r) == selected.as_ref() && locate.is_none());
+        if let Some(bone) = &weight_bone {
+            self.reveal_weight_group(bone);
+        }
         if selection_changed || locate.is_some() {
             if locate.is_none() && self.view.filter.revealed.as_ref() != selected.as_ref() {
                 self.rows_dirty |= self.view.filter.revealed.take().is_some();
@@ -673,7 +725,10 @@ impl Render for HierarchyTreePanel {
                 collapsed: &mut HashSet<String>,
             ) -> bool {
                 for node in nodes {
-                    if node.reference().as_ref() == Some(target) {
+                    if influences::group_bone(node).is_some() {
+                        continue;
+                    }
+                    if node.id == target.id && node.reference().as_ref() == Some(target) {
                         return true;
                     }
                     if reveal(&node.children, target, collapsed) {
@@ -683,18 +738,11 @@ impl Render for HierarchyTreePanel {
                 }
                 false
             }
-            if let Some(r) = locate.as_ref().or(selected.as_ref()) {
+            if !follow_reference && let Some(r) = locate.as_ref().or(selected.as_ref()) {
                 let collapsed = self.view.collapsed_mut(&mut self.filtered_collapsed);
                 let before = collapsed.len();
                 reveal(&self.nodes, r, collapsed);
                 self.rows_dirty |= before != collapsed.len();
-            }
-            if self.selection.cursor.is_none() {
-                self.selection.cursor = self
-                    .rows
-                    .iter()
-                    .find(|row| row.node.reference().as_ref() == selected.as_ref())
-                    .map(|row| node_key(&row.node));
             }
             self.last_selection = selected.clone();
         }
@@ -709,11 +757,12 @@ impl Render for HierarchyTreePanel {
                 .selection
                 .cursor
                 .as_ref()
-                .is_some_and(|key| !self.rows.iter().any(|row| node_key(&row.node) == *key))
+                .is_some_and(|key| !self.rows.iter().any(|row| row.key() == *key))
             {
                 self.selection.cursor = None;
             }
             self.rows_dirty = false;
+            self.set_influence_hover(None, cx);
         }
         if self.widest_row.is_none()
             && !self.rows.is_empty()
@@ -733,15 +782,24 @@ impl Render for HierarchyTreePanel {
                 cx,
             );
         }
-        if selection_changed || locate.is_some() {
-            let target = locate.as_ref().or(selected.as_ref());
-            if let Some(i) = self
+        if !follow_reference
+            && (selection_changed || locate.is_some())
+            && let Some(target) = locate.as_ref().or(selected.as_ref())
+            && let Some(i) = self.rows.iter().position(|row| row.is_primary(target))
+        {
+            if self.selection.cursor.is_none() || self.kind == HierarchyKind::Bone {
+                self.selection.cursor = Some(self.rows[i].key());
+            }
+            self.scroll.scroll_to_item(i, ScrollStrategy::Center);
+        } else if !follow_reference
+            && locate.is_none()
+            && let Some(bone) = weight_bone
+            && let Some(i) = self
                 .rows
                 .iter()
-                .position(|r| r.node.reference().as_ref() == target && target.is_some())
-            {
-                self.scroll.scroll_to_item(i, ScrollStrategy::Center);
-            }
+                .position(|r| influences::group_bone(&r.node) == Some(&bone))
+        {
+            self.scroll.scroll_to_item(i, ScrollStrategy::Center);
         }
         let rows = self.rows.clone();
         let panel = cx.entity();
@@ -773,6 +831,18 @@ impl Render for HierarchyTreePanel {
             .text_sm()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::tree_key_down))
+            .when(self.show_influences(), |panel| {
+                // A virtualized row can disappear while the pointer is stationary.
+                panel
+                    .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                        this.set_influence_hover(None, cx);
+                    }))
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !hovered {
+                            this.set_influence_hover(None, cx);
+                        }
+                    }))
+            })
             .child(if rows.is_empty() {
                 div()
                     .id(SharedString::from(format!("{}-tree-empty", prefix)))
@@ -866,10 +936,10 @@ impl Render for HierarchyTreePanel {
                             .items_center()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(if hierarchy == HierarchyKind::Deformer {
-                                t!("editor.tree_drop_model_space")
-                            } else {
-                                t!("editor.tree_drop_root")
+                            .child(match hierarchy {
+                                HierarchyKind::Bone => t!("editor.tree_drop_bone_root"),
+                                HierarchyKind::Deformer => t!("editor.tree_drop_model_space"),
+                                HierarchyKind::Part => t!("editor.tree_drop_root"),
                             }),
                         &self.sorting,
                         SortItem::TreeRoot {

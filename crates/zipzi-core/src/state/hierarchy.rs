@@ -208,27 +208,27 @@ impl<'a> HierarchyLayout<'a> {
             let owner = match projection {
                 Part => mesh.part_id.as_str(),
                 Deformer => mesh.parent(),
-                Bone => {
-                    let Some(owner) = mesh_slots
-                        .get(mesh.id.as_str())
-                        .copied()
-                        .or_else(|| {
-                            content
-                                .hierarchy_order
-                                .mesh_bone_owners
-                                .get(&mesh.id)
-                                .map(String::as_str)
-                        })
-                        .or_else(|| content.bones.get(mesh.parent()).map(|r| r.bone.id.as_str()))
-                    else {
-                        continue;
-                    };
-                    owner
-                }
+                // Every mesh has one structural row. Weights never choose its owner.
+                Bone => mesh_slots
+                    .get(mesh.id.as_str())
+                    .copied()
+                    .or_else(|| {
+                        content
+                            .hierarchy_order
+                            .mesh_bone_owners
+                            .get(&mesh.id)
+                            .map(String::as_str)
+                    })
+                    .or_else(|| content.bones.get(mesh.parent()).map(|r| r.bone.id.as_str()))
+                    .unwrap_or(ROOT),
             };
             add(
                 &mesh.id,
-                if owner.is_empty() { UNASSIGNED } else { owner },
+                if owner.is_empty() && projection != Bone {
+                    UNASSIGNED
+                } else {
+                    owner
+                },
                 K::Mesh,
                 "",
             );

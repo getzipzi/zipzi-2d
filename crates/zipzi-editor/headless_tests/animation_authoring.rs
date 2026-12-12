@@ -412,14 +412,8 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
     ] {
         cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |v, cx| {
-                v.inspect_authoring_object(
-                    v.editor.active_id().unwrap(),
-                    object.clone(),
-                    false,
-                    window,
-                    cx,
-                )
-                .unwrap();
+                v.show_object_properties(v.editor.active_id().unwrap(), object.clone(), window, cx)
+                    .unwrap();
                 v.redraw(cx);
             });
             window.render_frame(cx);

@@ -1,8 +1,8 @@
-//! Explicit post-operation intent. All entry points share the same guarded
-//! deferred location; inspection and resource activation remain separate.
+//! Selection belongs to the core editor. Following a selection only moves visible
+//! rows. Explicit navigation and editing commands can also change the dock.
 use super::*;
 use crate::panels::RevealKind;
-use zipzi_editor_core::{PaletteProjection, PanelKind};
+use zipzi_editor_core::{PaletteProjection, PanelKind, WorkspaceKind};
 
 #[derive(Clone)]
 pub(crate) enum AuthoringPresentation {
@@ -18,8 +18,13 @@ pub(crate) enum AuthoringPresentation {
         candidates: Vec<ObjectRef>,
     },
 }
-fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjection>) -> PanelKind {
+fn primary_panel(
+    object: &ObjectRef,
+    workspace: WorkspaceKind,
+    projection: Option<PaletteProjection>,
+) -> PanelKind {
     use ObjectKind as K;
+    let animation = workspace == WorkspaceKind::Animation;
     let kind = match object.kind {
         K::Skin => PanelKind::Skins,
         K::RigConstraint => PanelKind::Constraints,
@@ -82,17 +87,107 @@ fn panel(object: &ObjectRef, animation: bool, projection: Option<PaletteProjecti
         | K::CdiCombinedMember
         | K::Unresolved => PanelKind::Relations,
     };
-    if animation
-        && !kind
-            .spec()
-            .available(zipzi_editor_core::WorkspaceKind::Animation)
-    {
-        PanelKind::Properties
-    } else {
+    if kind.spec().available(workspace) {
         kind
+    } else {
+        PanelKind::Properties
     }
 }
+
+// A deferred request never opens a panel. Only creation can leave a pending
+// location in a tab covered by Properties, for when the user returns to it.
+#[derive(Clone, Copy)]
+enum Location {
+    Follow,
+    Inspected,
+    Created,
+    Moved,
+}
+
 impl EditorView {
+    fn object_panel(&self, object: &ObjectRef, projection: Option<PaletteProjection>) -> PanelKind {
+        primary_panel(object, self.editor.workspace(), projection)
+    }
+
+    /// A row click already establishes the user's position in the source list.
+    /// Only other visible panels should scroll in response.
+    pub(crate) fn inspect_panel_object(
+        &mut self,
+        document: DocumentId,
+        object: &ObjectRef,
+        source: PanelKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.editor
+            .inspect_authoring_object(document, object.clone())?;
+        if self.object_panel(object, None) != source {
+            self.reveal_visible_object(document, object, window, cx);
+        }
+        Ok(())
+    }
+
+    /// Only explicit navigation and editing actions may activate another tab.
+    pub(crate) fn show_panel(&self, kind: PanelKind, window: &mut Window, cx: &mut App) {
+        if let Some(dock) = &self.dock
+            && kind.spec().available(self.editor.workspace())
+            && !dock.displayed(kind, cx)
+        {
+            dock.show(kind, None, window, cx);
+        }
+    }
+
+    pub(crate) fn show_object_properties(
+        &mut self,
+        document: DocumentId,
+        object: ObjectRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.editor.inspect_authoring_object(document, object)?;
+        self.show_panel(PanelKind::Properties, window, cx);
+        Ok(())
+    }
+
+    /// Text entry is an explicit edit command. Ordinary inspection preserves focus.
+    pub(crate) fn edit_object_properties(
+        &mut self,
+        document: DocumentId,
+        object: ObjectRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.show_object_properties(document, object.clone(), window, cx)?;
+        if let Some(dock) = &self.dock {
+            let panel = dock.properties.downgrade();
+            let context = AuthoringContext::capture(&self.editor);
+            window.defer(cx, move |window, cx| {
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.focus_authoring_object(context, document, &object, window, cx);
+                });
+            });
+        }
+        Ok(())
+    }
+
+    /// An explicit link (for example, a skin mapping or constraint icon) targets
+    /// one collection. Do not also open the inspector over that collection.
+    pub(crate) fn show_object(
+        &mut self,
+        document: DocumentId,
+        object: ObjectRef,
+        projection: Option<PaletteProjection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        self.editor
+            .inspect_authoring_object(document, object.clone())?;
+        let kind = self.object_panel(&object, projection);
+        self.show_panel(kind, window, cx);
+        self.defer_location(document, object, kind, Location::Inspected, window, cx);
+        Ok(())
+    }
+
     pub(crate) fn locate_property_reference(
         &mut self,
         expected: AuthoringContext,
@@ -103,44 +198,34 @@ impl EditorView {
         if AuthoringContext::capture(&self.editor) != Some(expected) {
             return;
         }
-        use zipzi_editor_core::WorkspaceKind;
         let projection =
             (object.kind == ObjectKind::Deformer).then_some(PaletteProjection::Deformation);
         let mut workspace = self.editor.workspace();
-        let mut kind = panel(&object, workspace == WorkspaceKind::Animation, projection);
+        let mut kind = primary_panel(&object, workspace, projection);
         if kind == PanelKind::Properties {
             workspace = if workspace == WorkspaceKind::Animation {
                 WorkspaceKind::Modeling
             } else {
                 WorkspaceKind::Animation
             };
-            kind = panel(&object, workspace == WorkspaceKind::Animation, projection);
+            kind = primary_panel(&object, workspace, projection);
+            if kind == PanelKind::Properties {
+                return;
+            }
             self.switch_workspace(workspace, window, cx);
             if self.editor.workspace() != workspace {
                 return;
             }
         }
-        let Some(expected) = AuthoringContext::capture(&self.editor) else {
-            return;
-        };
-        let Some(dock) = &self.dock else { return };
-        dock.show(kind, None, window, cx);
-        let owner = cx.weak_entity();
-        window.defer(cx, move |window, cx| {
-            if let Some(owner) = owner.upgrade()
-                && AuthoringContext::capture(&owner.read(cx).editor) == Some(expected)
-            {
-                locate(
-                    &owner,
-                    expected.editing.document,
-                    object,
-                    projection,
-                    RevealKind::Located,
-                    window,
-                    cx,
-                );
-            }
-        });
+        self.show_panel(kind, window, cx);
+        self.defer_location(
+            expected.editing.document,
+            object,
+            kind,
+            Location::Follow,
+            window,
+            cx,
+        );
     }
 
     pub(crate) fn present_authoring_result(
@@ -155,10 +240,10 @@ impl EditorView {
             self.editor.active_id() == Some(document),
             "Document changed"
         );
-        if !(result.receipt.kind != zipzi_sdk::PublicationKind::Unchanged) {
+        if result.receipt.kind == zipzi_sdk::PublicationKind::Unchanged {
             return Ok(None);
         }
-        let (object, projection, created, inspect) = match intent {
+        let object = match intent {
             AuthoringPresentation::Created { kind, projection } => {
                 let Some(object) = result
                     .suggested_selection
@@ -168,70 +253,123 @@ impl EditorView {
                 else {
                     return Ok(None);
                 };
-                (object, projection, true, true)
+                self.show_created_object(document, object.clone(), projection, window, cx)?;
+                object
             }
             AuthoringPresentation::Moved { object, projection } => {
-                (object, Some(projection), false, false)
+                self.reveal_moved_object(document, object.clone(), Some(projection), window, cx);
+                object
             }
             AuthoringPresentation::AfterDelete { candidates } => {
                 let index = self.editor.document().unwrap().object_index();
                 let Some(object) = candidates.into_iter().find(|r| index.get(r).is_some()) else {
                     return Ok(None);
                 };
-                (object, None, false, true)
-            }
-        };
-        if inspect {
-            if let Some(dock) = &self.dock {
-                dock.show(
-                    panel(
-                        &object,
-                        self.editor.editing_context()
-                            == Some(zipzi_editor_core::EditingContext::Animation),
-                        projection,
-                    ),
-                    None,
+                self.editor
+                    .inspect_authoring_object(document, object.clone())?;
+                let kind = self.object_panel(&object, None);
+                self.defer_location(
+                    document,
+                    object.clone(),
+                    kind,
+                    Location::Inspected,
                     window,
                     cx,
                 );
+                object
             }
-            self.inspect_authoring_object(document, object.clone(), false, window, cx)?;
-        }
-        self.defer_authoring_location(
-            document,
-            object.clone(),
-            projection,
-            created,
-            inspect,
-            window,
-            cx,
-        );
+        };
         Ok(Some(object))
     }
-    pub(crate) fn reveal_animation_channel_owner(
+
+    pub(crate) fn show_created_object(
         &mut self,
         document: DocumentId,
         object: ObjectRef,
+        projection: Option<PaletteProjection>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let kind = panel(&object, true, None);
-        if let Some(dock) = &self.dock
-            && kind != PanelKind::Properties
-            && !dock.displayed(kind, cx)
-        {
-            dock.show(kind, None, window, cx);
-        }
-        self.defer_authoring_location(document, object, None, false, false, window, cx);
+    ) -> anyhow::Result<()> {
+        self.editor
+            .inspect_authoring_object(document, object.clone())?;
+        let kind = self.object_panel(&object, projection);
+        self.show_panel(kind, window, cx);
+        self.show_panel(PanelKind::Properties, window, cx);
+        self.defer_location(document, object, kind, Location::Created, window, cx);
+        Ok(())
     }
 
-    pub(crate) fn defer_authoring_location(
+    pub(crate) fn reveal_moved_object(
         &self,
         document: DocumentId,
         object: ObjectRef,
         projection: Option<PaletteProjection>,
-        created: bool,
-        require_inspection: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = self.object_panel(&object, projection);
+        self.defer_location(document, object, kind, Location::Moved, window, cx);
+    }
+
+    pub(crate) fn reveal_canvas_selection(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(document), Some(object)) = (
+            self.editor.active_id(),
+            self.editor.workspace_selection().last(),
+        ) {
+            self.reveal_visible_object(document, object, window, cx);
+        }
+    }
+
+    /// A repeated click may leave workspace_selection unchanged. Locate the
+    /// primary row in each visible projection, even with different filters.
+    pub(crate) fn reveal_visible_object(
+        &self,
+        document: DocumentId,
+        object: &ObjectRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use ObjectKind as K;
+        let Some(dock) = &self.dock else { return };
+        let (parts, bones, deformers) = match object.kind {
+            K::Mesh | K::Bone => (true, true, true),
+            K::Part => (true, false, false),
+            K::Deformer => (true, false, true),
+            K::Slot | K::Placeholder | K::ControlShape => (false, true, false),
+            _ => {
+                let kind = self.object_panel(object, None);
+                if kind != PanelKind::Properties && dock.displayed(kind, cx) {
+                    self.defer_location(
+                        document,
+                        object.clone(),
+                        kind,
+                        Location::Follow,
+                        window,
+                        cx,
+                    );
+                }
+                return;
+            }
+        };
+        for (supported, kind, tree) in [
+            (parts, PanelKind::PartsTree, &dock.part_tree),
+            (bones, PanelKind::BoneTree, &dock.bone_tree),
+            (deformers, PanelKind::Deformers, &dock.deformer_tree),
+        ] {
+            if supported && dock.displayed(kind, cx) {
+                tree.update(cx, |tree, cx| {
+                    tree.request_location(document, object.clone(), RevealKind::Located, cx)
+                });
+            }
+        }
+    }
+
+    fn defer_location(
+        &self,
+        document: DocumentId,
+        object: ObjectRef,
+        kind: PanelKind,
+        location: Location,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -242,7 +380,12 @@ impl EditorView {
             let state = owner.read(cx);
             if AuthoringContext::capture(&state.editor) != expected
                 || state.editor.active_id() != Some(document)
-                || (require_inspection
+                || (!matches!(location, Location::Created)
+                    && !state
+                        .dock
+                        .as_ref()
+                        .is_some_and(|dock| dock.displayed(kind, cx)))
+                || (matches!(location, Location::Inspected | Location::Created)
                     && state
                         .editor
                         .active_inspection()
@@ -252,14 +395,12 @@ impl EditorView {
             {
                 return;
             }
-            let reveal = if created {
-                RevealKind::Created
-            } else if require_inspection {
-                RevealKind::Located
-            } else {
-                RevealKind::Moved
+            let reveal = match location {
+                Location::Created => RevealKind::Created,
+                Location::Moved => RevealKind::Moved,
+                Location::Follow | Location::Inspected => RevealKind::Located,
             };
-            locate(&owner, document, object, projection, reveal, window, cx);
+            locate(&owner, document, object, kind, reveal, window, cx);
         });
     }
 }
@@ -267,7 +408,7 @@ fn locate(
     owner: &Entity<EditorView>,
     document: DocumentId,
     object: ObjectRef,
-    projection: Option<PaletteProjection>,
+    kind: PanelKind,
     reveal: RevealKind,
     window: &mut Window,
     cx: &mut App,
@@ -282,11 +423,6 @@ fn locate(
         return;
     }
     let Some(dock) = &state.dock else { return };
-    let kind = panel(
-        &object,
-        state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation),
-        projection,
-    );
     let bone = dock.bone_tree.clone();
     let parts = dock.part_tree.clone();
     let deformer = dock.deformer_tree.clone();

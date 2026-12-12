@@ -632,13 +632,8 @@ fn dedicated_node_copy_preserves_reference_and_root_inspection_stays_on_root(
     });
     cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |v, cx| {
-            let result = v.inspect_authoring_object(
-                v.editor.active_id().unwrap(),
-                root.clone(),
-                false,
-                window,
-                cx,
-            );
+            let result =
+                v.show_object_properties(v.editor.active_id().unwrap(), root.clone(), window, cx);
             v.complete_edit(result, cx);
         })
     })
