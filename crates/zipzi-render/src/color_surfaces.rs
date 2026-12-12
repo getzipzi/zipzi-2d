@@ -13,7 +13,7 @@ pub struct SurfaceLayout {
 }
 
 impl SurfaceLayout {
-    fn unit_to_pixels(self) -> Affine2 {
+    pub(crate) fn unit_to_pixels(self) -> Affine2 {
         Affine2 {
             a: Vec2::new(self.size.0 as f32, 0.),
             b: Vec2::new(0., self.size.1 as f32),

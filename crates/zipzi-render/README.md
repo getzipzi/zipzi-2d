@@ -20,6 +20,14 @@ across ordered submissions. D3D11 keeps separate slots for different requested
 scales and records each command list independently. Each backend owns its GPU
 resources and submission order.
 
+Resolve each visible item with `ColorPass::draw_params` before binding its GPU
+resources. Meshes with an explicit raw blend code (including zero) read a
+destination snapshot. For groups only nonzero codes require a snapshot.
+`DrawParams::mask_source` uses raw coverage with the same repeat and culling
+rules as the source mesh. Backends pack the resulting values into their own
+shader layouts. Metal projects pixel coordinates in the shader, while wgpu and
+D3D11 use the shared clip-space rows on the CPU.
+
 `texture::area_average_rgba8` directly downsamples straight RGBA8 with alpha-weighted
 RGB and area-averaged alpha. The controlled variant checks cancellation before
 allocation and during source scanlines. Unchanged dimensions preserve all source

@@ -1,5 +1,4 @@
 //! Metal shader ABI, pipeline compilation, and sampler state.
-use super::mask::MaskAttachment;
 use bytemuck::{Pod, Zeroable};
 use metal::{
     DeviceRef, MTLBlendFactor, MTLPixelFormat, MTLSamplerAddressMode, MTLSamplerMinMagFilter,
@@ -7,7 +6,7 @@ use metal::{
     SamplerState,
 };
 use zipzi_core::Status;
-use zipzi_render::Affine2;
+use zipzi_render::{draw::DrawParams, Affine2};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -30,58 +29,38 @@ pub(super) struct Uniform {
 }
 
 impl Uniform {
-    pub(super) fn new(
-        size: (u32, u32),
-        multiply_color: [f32; 4],
-        screen_color: [f32; 4],
-        opacity: f32,
-    ) -> Self {
+    #[inline(always)]
+    pub(super) fn new(p: &DrawParams, region: Option<[f32; 4]>) -> Self {
+        let [color, alpha] = p.blend.raw_modes();
+        let view = p.view;
+        let mask = p.mask.as_ref();
+        let uv = mask.map_or(Affine2::IDENTITY, |m| m.view);
+        let xy = |v: zipzi_core::Vec2| [v.x, v.y, 0., 0.];
         Self {
-            target_size: [size.0 as f32, size.1 as f32, 0.0, 0.0],
-            multiply_color,
-            screen_color,
-            dark_color: [0.0; 4],
-            mask_bounds: [0.0; 4],
-            opacity: [opacity, 0.0, 0.0, 0.0],
-            flags: [0; 4],
-            modes: [0; 4],
-            view_a: [1.0, 0.0, 0.0, 0.0],
-            view_b: [0.0, 1.0, 0.0, 0.0],
-            view_origin: [0.0; 4],
-            mask_a: [1.0, 0.0, 0.0, 0.0],
-            mask_b: [0.0, 1.0, 0.0, 0.0],
-            mask_origin: [0.0; 4],
-            mask_region: [0.0, 0.0, 1.0, 1.0],
+            target_size: [p.size.0 as f32, p.size.1 as f32, 0., 0.],
+            multiply_color: p.multiply_color,
+            screen_color: p.screen_color,
+            dark_color: p.dark_color,
+            mask_bounds: mask.map_or([0.; 4], |m| {
+                let l = m.layout;
+                [l.origin.x, l.origin.y, l.logical_size.x, l.logical_size.y]
+            }),
+            opacity: [p.opacity, 0., 0., 0.],
+            flags: [
+                u32::from(mask.is_some()),
+                u32::from(mask.is_some_and(|m| m.inverted)),
+                p.blend.legacy_code(),
+                0,
+            ],
+            modes: [color, alpha, 0, 0],
+            view_a: xy(view.a),
+            view_b: xy(view.b),
+            view_origin: xy(view.origin),
+            mask_a: xy(uv.a),
+            mask_b: xy(uv.b),
+            mask_origin: xy(uv.origin),
+            mask_region: region.unwrap_or([0., 0., 1., 1.]),
         }
-    }
-
-    pub(super) fn view(&mut self, value: Affine2) {
-        self.view_a = [value.a.x, value.a.y, 0.0, 0.0];
-        self.view_b = [value.b.x, value.b.y, 0.0, 0.0];
-        self.view_origin = [value.origin.x, value.origin.y, 0.0, 0.0];
-    }
-
-    pub(super) fn mask_view(&mut self, value: Affine2) {
-        self.mask_a = [value.a.x, value.a.y, 0.0, 0.0];
-        self.mask_b = [value.b.x, value.b.y, 0.0, 0.0];
-        self.mask_origin = [value.origin.x, value.origin.y, 0.0, 0.0];
-    }
-
-    pub(super) fn mask(&mut self, attachment: &MaskAttachment, inverted: bool) {
-        let layout = attachment.layout;
-        self.mask_region = attachment.region;
-        self.mask_bounds = [
-            layout.origin.x,
-            layout.origin.y,
-            layout.logical_size.x,
-            layout.logical_size.y,
-        ];
-        self.flags[0] = 1;
-        self.flags[1] = u32::from(inverted);
-    }
-
-    pub(super) fn raw_blend(&mut self, mode: u32) {
-        self.modes = [mode & 0xff, (mode >> 8) & 0xff, 0, 0];
     }
 }
 

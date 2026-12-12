@@ -397,15 +397,30 @@ fn two_color_dark_tint_matches_formula_and_metal_across_blends() {
         ..Default::default()
     };
     for (blend, raw, screen, label) in [
-        (BlendMode::Normal, None, [0., 0., 0., 1.], "dark normal over base"),
-        (BlendMode::Additive, None, [0., 0., 0., 1.], "dark additive over base"),
+        (
+            BlendMode::Normal,
+            None,
+            [0., 0., 0., 1.],
+            "dark normal over base",
+        ),
+        (
+            BlendMode::Additive,
+            None,
+            [0., 0., 0., 1.],
+            "dark additive over base",
+        ),
         (
             BlendMode::Multiplicative,
             None,
             [0., 0., 0., 1.],
             "dark multiplicative over base",
         ),
-        (BlendMode::Normal, Some(10), [0., 0., 0., 1.], "dark spine screen blend"),
+        (
+            BlendMode::Normal,
+            Some(10),
+            [0., 0., 0., 1.],
+            "dark spine screen blend",
+        ),
         (
             BlendMode::Normal,
             None,
@@ -424,4 +439,24 @@ fn two_color_dark_tint_matches_formula_and_metal_across_blends() {
         composed.drawables[1].screen_color = screen;
         h.render(&composed, view(1., 0.), true, label);
     }
+}
+
+#[test]
+fn sampler_overrides_switch_within_a_pass_and_reset_after_a_snapshot() {
+    let mut h = Harness::new();
+    // Texture 1 has alpha 180 on the left and 255 on the right. At u=1.25
+    // repeat selects the left texel center, while clamp selects the right.
+    let mut frame = DrawableFrame::default();
+    for (i, repeat) in [true, false, true, true].into_iter().enumerate() {
+        let mut d = quad(&i.to_string(), "1", [32. * i as f32, 0., 32., 128.]);
+        d.uvs = Arc::from([Vec2::new(1.25, 0.5); 4]);
+        d.texture_repeat = Some(repeat);
+        d.render_order = i as i32;
+        d.raw_blend_mode = (i == 3).then_some(0);
+        frame.drawables.push(d);
+    }
+    let (stats, pixels) = h.render_rgba(&frame, view(1., 0.), true, "repeat overrides");
+    assert_eq!(stats.destination_copies, 1);
+    let alpha = [16, 48, 80, 112].map(|x: usize| pixels[(64 * 128 + x) * 4 + 3]);
+    assert_eq!(alpha, [180, 255, 180, 180]);
 }

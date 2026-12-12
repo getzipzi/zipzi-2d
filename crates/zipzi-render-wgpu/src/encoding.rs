@@ -2,16 +2,19 @@
 use crate::{
     geometry::MeshBuffers,
     mask::{CachedMask, MaskAttachment, MaskInputs},
-    pipeline::{FaceMode, Uniform, UniformKey},
+    pipeline::{Uniform, UniformKey},
     surface::PooledTexture,
     WgpuEncodeTarget, WgpuOutputMode, WgpuRenderStats, WgpuRenderer, WgpuTextureCatalog,
 };
 use std::collections::{HashMap, HashSet};
 use wgpu::util::DeviceExt;
-use zipzi_core::{BlendMode, Status, Vec2};
+use zipzi_core::{BlendMode, Status};
 use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 use zipzi_render::mask_jobs::{MaskJobs, MaskSharing};
-use zipzi_render::{Affine2, ColorPlan, TargetId, TargetItem};
+use zipzi_render::{
+    draw::{DrawBlend, DrawParams, FaceMode},
+    ColorPlan, TargetId, TargetItem,
+};
 
 /// Only immutable bindings to source textures and masks survive an encoding.
 /// Transient color/snapshot views never enter this cache or retain their storage.
@@ -193,22 +196,15 @@ impl WgpuRenderer {
                         continue;
                     };
                     let d = &self.frame.drawables[i];
-                    let uniform = Uniform::new(texture.size, transform, [1.; 4], [0.; 4], 1.);
+                    let params = DrawParams::mask_source(texture.size, transform, d, |id| {
+                        textures.repeats(id)
+                    });
                     let t = textures
                         .get(&d.texture_asset_id)
                         .expect("preflight textures");
-                    let mut call = state.draw_call(
-                        mesh,
-                        &uniform,
-                        t.view,
-                        None,
-                        None,
-                        d.texture_repeat
-                            .unwrap_or_else(|| textures.repeats(&d.texture_asset_id)),
-                        self.pipelines
-                            .mask
-                            .get(FaceMode::for_draw(d.double_sided, &uniform)),
-                    );
+                    let mut call = state.draw_call(mesh, &params, t.view, None, |mode| {
+                        self.pipelines.mask.get(mode)
+                    });
                     call.scissor = Some((x, y, l.width, l.height));
                     draws.push(call);
                 }
@@ -218,14 +214,8 @@ impl WgpuRenderer {
                 state.flush(&texture.view, &mut local_draws, &mut clear);
             }
             let attachment = MaskAttachment {
-                region: [
-                    x as f32 / texture.size.0 as f32,
-                    y as f32 / texture.size.1 as f32,
-                    l.width as f32 / texture.size.0 as f32,
-                    l.height as f32 / texture.size.1 as f32,
-                ],
+                region: job.region(x, y, texture.size),
                 texture,
-                layout: l,
             };
             cache.insert(
                 input.key,
@@ -261,20 +251,13 @@ impl WgpuRenderer {
         state.encode_colors(&color, &colors, &host)?;
         if let Some(slot) = color.slot(TargetId::MAIN) {
             let main = &colors[slot];
-            let transform = Affine2 {
-                a: Vec2::new(self.target.width as f32, 0.),
-                b: Vec2::new(0., self.target.height as f32),
-                origin: Vec2::default(),
-            };
-            let uniform = Uniform::new(main.size, transform, [1.; 4], [0.; 4], 1.);
+            let params = DrawParams::present(color.layout.surfaces[TargetId::MAIN.0]);
             let pipeline = if target.output_mode == WgpuOutputMode::Replace {
                 &self.pipelines.present_replace
             } else {
                 &self.pipelines.present
             };
-            let call = state.draw_call(
-                &self.quad, &uniform, &main.view, None, None, false, pipeline,
-            );
+            let call = state.draw_call(&self.quad, &params, &main.view, None, |_| pipeline);
             let mut present_clear = target.output_mode == WgpuOutputMode::Replace;
             state.flush(target.output, &mut vec![call], &mut present_clear);
         }
@@ -343,19 +326,25 @@ fn prepare_atlas(
 }
 
 impl FrameEncoder<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    fn draw_call(
+    fn draw_call<'p>(
         &mut self,
         mesh: &MeshBuffers,
-        uniform: &Uniform,
+        params: &DrawParams,
         source: &wgpu::TextureView,
-        mask: Option<&wgpu::TextureView>,
         destination: Option<&wgpu::TextureView>,
-        repeat: bool,
-        pipeline: &wgpu::RenderPipeline,
+        pipeline: impl FnOnce(FaceMode) -> &'p wgpu::RenderPipeline,
     ) -> DrawCall {
         let r = self.renderer;
-        let key: UniformKey = bytemuck::bytes_of(uniform).try_into().unwrap();
+        let mask = params.mask.as_ref().map(|m| &self.masks[m.slot]);
+        let uniform = Uniform::new(params, mask.map(|m| m.region));
+        let pipeline = pipeline(FaceMode::from_clip_rows(
+            params.double_sided,
+            uniform.view_a,
+            uniform.view_b,
+        ));
+        let repeat = params.repeat;
+        let mask = mask.map(|m| &m.texture.view);
+        let key: UniformKey = bytemuck::bytes_of(&uniform).try_into().unwrap();
         self.used_uniforms.insert(key);
         let buffer = self.uniforms.entry(key).or_insert_with(|| {
             self.stats.uniform_buffer_creations += 1;
@@ -367,7 +356,7 @@ impl FrameEncoder<'_, '_> {
                 })
         });
         let cache_key = (destination.is_none()
-            && uniform.flags[1] == 0
+            && !params.composite
             && pipeline != &r.pipelines.present
             && pipeline != &r.pipelines.present_replace)
             .then(|| BindingKey {
@@ -502,7 +491,6 @@ impl FrameEncoder<'_, '_> {
         let surface = |id| color.slot(id).map_or(host, |slot| &colors[slot]);
         for (pass, items) in color.passes() {
             let target = surface(pass.target);
-            let parent = color.layout.surfaces[pass.target.0];
             let mut clear = pass.clear;
             let mut destination = pass.snapshot.map(|slot| {
                 self.flush(&target.view, &mut draws, &mut clear);
@@ -516,99 +504,32 @@ impl FrameEncoder<'_, '_> {
                 &snapshot.view
             });
             for &item in items {
-                let mask = match item {
-                    TargetItem::Draw(id) => self.mask_jobs.mesh(id),
-                    TargetItem::Composite(id) => self.mask_jobs.group(id),
-                }
-                .map(|i| &self.masks[i]);
-                let (mesh, source, mut uniform, repeat, double_sided, blend, raw) = match item {
-                    TargetItem::Draw(i) => {
-                        let d = &r.frame.drawables[i.0];
-                        let mesh = r.geometry[i.0]
+                let params =
+                    pass.draw_params(&color.layout, &r.frame, self.mask_jobs, item, |id| {
+                        self.textures.repeats(id)
+                    })?;
+                let (mesh, source) = match item {
+                    TargetItem::Draw(id) => {
+                        let mesh = r.geometry[id.0]
                             .as_ref()
                             .expect("visible mesh has packed geometry");
-                        let mut u = Uniform::new(
-                            target.size,
-                            parent.transform,
-                            d.multiply_color,
-                            d.screen_color,
-                            d.opacity,
-                        );
-                        u.dark_color = [d.dark_color[0], d.dark_color[1], d.dark_color[2], 0.0];
-                        if let Some(mask) = mask {
-                            u.mask(mask, Affine2::IDENTITY, d.inverted_mask);
-                        }
-                        (
-                            mesh,
-                            self.textures
-                                .get(&d.texture_asset_id)
-                                .expect("validated textures")
-                                .view,
-                            u,
-                            d.texture_repeat
-                                .unwrap_or_else(|| self.textures.repeats(&d.texture_asset_id)),
-                            d.double_sided,
-                            d.blend_mode,
-                            d.raw_blend_mode,
-                        )
+                        let asset = &r.frame.drawables[id.0].texture_asset_id;
+                        let texture = self.textures.get(asset).expect("validated textures");
+                        (mesh, texture.view)
                     }
-                    TargetItem::Composite(c) => {
-                        let d = &r.frame.offscreens[c.0 - 1];
-                        let layout = color.layout.surfaces[c.0];
-                        let transform = layout.composite_view(parent);
-                        let mut u = Uniform::new(
-                            target.size,
-                            transform,
-                            d.multiply_color,
-                            d.screen_color,
-                            d.opacity,
-                        );
-                        u.flags[1] = 1;
-                        if let Some(mask) = mask {
-                            u.mask(mask, layout.composite_mask_view()?, d.flags & 8 != 0);
-                        }
-                        (
-                            &r.quad,
-                            &surface(c).view,
-                            u,
-                            false,
-                            true,
-                            BlendMode::Normal,
-                            if d.blend_mode != 0 {
-                                Some(d.blend_mode)
-                            } else {
-                                None
-                            },
-                        )
-                    }
+                    TargetItem::Composite(child) => (&r.quad, &surface(child).view),
                 };
-                let mode = FaceMode::for_draw(double_sided, &uniform);
-                let pipeline = if let Some(raw) = raw {
-                    uniform.raw_blend(raw);
-                    r.pipelines.extended_draw.get(mode)
-                } else {
-                    match blend {
-                        BlendMode::Normal => r.pipelines.draw.get(mode),
-                        BlendMode::Additive => {
-                            uniform.blend_mode[0] = 1;
-                            r.pipelines.additive.get(mode)
-                        }
-                        BlendMode::Multiplicative => {
-                            uniform.blend_mode[0] = 2;
-                            r.pipelines.multiplicative.get(mode)
-                        }
-                    }
+                let pipelines = match params.blend {
+                    DrawBlend::Extended { .. } => &r.pipelines.extended_draw,
+                    DrawBlend::Legacy(BlendMode::Normal) => &r.pipelines.draw,
+                    DrawBlend::Legacy(BlendMode::Additive) => &r.pipelines.additive,
+                    DrawBlend::Legacy(BlendMode::Multiplicative) => &r.pipelines.multiplicative,
                 };
-                let mask = mask.map(|m| m.texture.view.clone());
-                draws.push(self.draw_call(
-                    mesh,
-                    &uniform,
-                    source,
-                    mask.as_ref(),
-                    destination.take(),
-                    repeat,
-                    pipeline,
-                ));
+                draws.push(
+                    self.draw_call(mesh, &params, source, destination.take(), |mode| {
+                        pipelines.get(mode)
+                    }),
+                );
             }
             self.flush(&target.view, &mut draws, &mut clear);
         }

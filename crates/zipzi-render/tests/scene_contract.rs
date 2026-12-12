@@ -571,3 +571,133 @@ mod color_passes {
         assert!(passes.next().is_none() && p.sizes.is_empty());
     }
 }
+
+mod draw_parameters {
+    use super::*;
+    use zipzi_core::BlendMode;
+    use zipzi_render::{
+        draw::{DrawBlend, DrawParams, FaceMode},
+        mask_jobs::{MaskJobs, MaskSharing},
+        Affine2, ColorPlan, ViewportConfig,
+    };
+
+    fn draws(f: &DrawableFrame) -> Vec<(TargetItem, DrawParams)> {
+        let mut scene = ScenePlan::default();
+        scene.update(f, &textures()).unwrap();
+        let view = ViewportConfig {
+            transform: Affine2 {
+                origin: Vec2::new(16., 8.),
+                ..Affine2::IDENTITY
+            },
+            target_extent: Vec2::new(64., 32.),
+            mask_scale: 1.,
+        };
+        let color = ColorPlan::new(&scene, f, view, (64, 32), false, false).unwrap();
+        let masks = MaskJobs::fit(
+            &scene,
+            f,
+            view,
+            4096,
+            color.layout.bytes_with_output(),
+            MaskSharing::ResolvedLayout,
+        )
+        .unwrap();
+        let mut result = Vec::new();
+        for (pass, items) in color.passes() {
+            for (index, &item) in items.iter().enumerate() {
+                let p = pass
+                    .draw_params(&color.layout, f, &masks, item, |id| id == "atlas")
+                    .unwrap();
+                assert_eq!(
+                    p.blend.reads_destination(),
+                    index == 0 && pass.snapshot.is_some()
+                );
+                result.push((item, p));
+            }
+        }
+        result
+    }
+
+    #[test]
+    fn blend_selection_and_snapshots_agree_for_mesh_and_group_zero() {
+        let mut f = frame();
+        f.drawables[0].blend_mode = BlendMode::Multiplicative;
+        f.drawables[2].blend_mode = BlendMode::Additive;
+        f.drawables[2].raw_blend_mode = Some(0);
+        f.drawables[3].blend_mode = BlendMode::Additive;
+        f.offscreens[0].blend_mode = 0;
+        let p = draws(&f);
+        assert_eq!(p[0].1.blend.legacy_code(), 2);
+        assert_eq!(p[2].1.blend, DrawBlend::Extended { color: 0, alpha: 0 });
+        assert_eq!(p[2].1.blend.legacy_code(), 0);
+        assert_eq!(p[3].1.blend, DrawBlend::Legacy(BlendMode::Normal));
+        assert_eq!(p[4].1.blend.legacy_code(), 1);
+        f.offscreens[0].blend_mode = 0x0411;
+        let p = draws(&f);
+        assert_eq!(p[3].1.blend.raw_modes(), [17, 4]);
+    }
+
+    #[test]
+    fn masked_child_and_group_share_coverage_in_different_coordinates() {
+        let mut f = frame();
+        f.drawables[1].visible = false;
+        let child = &mut f.drawables[2];
+        child.masks = vec!["source".into()];
+        child.dark_color = [0.2, 0.3, 0.4];
+        child.opacity = 1.25;
+        child.inverted_mask = true;
+        child.texture_repeat = Some(false);
+        child.double_sided = false;
+        f.offscreens[0].flags = 8;
+        f.offscreens[0].multiply_color = [0.5; 4];
+        f.offscreens[0].screen_color = [0.1; 4];
+        let p = draws(&f);
+        let (item, child) = p[1];
+        assert_eq!(item, TargetItem::Draw(MeshId(2)));
+        assert_eq!(child.dark_color, [0.2, 0.3, 0.4, 0.]);
+        assert_eq!(child.opacity, 1.25);
+        assert!(!child.composite && !child.repeat && !child.double_sided);
+        assert!(p[0].1.repeat);
+        let (item, group) = p[2];
+        assert_eq!(item, TargetItem::Composite(TargetId(1)));
+        assert!(group.composite && group.double_sided && !group.repeat);
+        assert_eq!(group.multiply_color, [0.5; 4]);
+        assert_eq!(group.screen_color, [0.1; 4]);
+        assert_eq!(group.dark_color, [0.; 4]);
+        let (a, b) = (child.mask.unwrap(), group.mask.unwrap());
+        assert_eq!(a.slot, b.slot);
+        assert!(a.inverted && b.inverted);
+        assert_eq!(a.view, Affine2::IDENTITY);
+        assert_eq!(
+            b.view.transform_point(Vec2::default()),
+            Vec2::new(-child.view.origin.x, -child.view.origin.y)
+        );
+        assert_eq!(b.view.a.x, child.size.0 as f32);
+        assert_eq!(b.view.b.y, child.size.1 as f32);
+    }
+
+    #[test]
+    fn raw_masks_ignore_color_and_use_projected_winding_and_material_sampling() {
+        let mut d = mesh("mask");
+        d.visible = false;
+        d.opacity = 0.;
+        d.double_sided = false;
+        d.texture_repeat = Some(true);
+        d.dark_color = [1.; 3];
+        d.raw_blend_mode = Some(0x0411);
+        let mut p =
+            DrawParams::mask_source((8, 4), Affine2::IDENTITY, &d, |_| panic!("explicit repeat"));
+        assert!(p.repeat && !p.double_sided && p.mask.is_none());
+        assert_eq!(p.blend, DrawBlend::Legacy(BlendMode::Normal));
+        assert_eq!(p.opacity, 1.);
+        assert_eq!(p.dark_color, [0.; 4]);
+        let [x, y] = p.clip_rows();
+        assert_eq!(x, [0.25, 0., 0., -1.]);
+        assert_eq!(y, [0., -0.5, 0., 1.]);
+        assert_eq!(FaceMode::from_clip_rows(false, x, y), FaceMode::CullBackCw);
+        assert_eq!(FaceMode::from_clip_rows(true, x, y), FaceMode::DoubleSided);
+        p.view.b.y = -1.;
+        let [x, y] = p.clip_rows();
+        assert_eq!(FaceMode::from_clip_rows(false, x, y), FaceMode::CullBackCcw);
+    }
+}

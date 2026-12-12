@@ -96,7 +96,7 @@ fn validate_frame_with(
             );
         }
         if let Some(mode) = drawable.raw_blend_mode {
-            if !valid_blend_mode(mode) {
+            if !crate::draw::valid_blend_mode(mode) {
                 return Status::error("UNSUPPORTED_BLEND_MODE", format!("{}: {mode}", drawable.id));
             }
         }
@@ -149,7 +149,7 @@ fn validate_frame_with(
         {
             return Status::error("UNAVAILABLE_MASK", &offscreen.id);
         }
-        if !valid_blend_mode(offscreen.blend_mode) {
+        if !crate::draw::valid_blend_mode(offscreen.blend_mode) {
             return Status::error(
                 "UNSUPPORTED_BLEND_MODE",
                 format!("{}: {}", offscreen.id, offscreen.blend_mode),
@@ -227,12 +227,6 @@ fn validate_frame_with(
         }
     }
     Status::ok()
-}
-
-fn valid_blend_mode(mode: u32) -> bool {
-    let color = mode & 0xff;
-    let alpha = (mode >> 8) & 0xff;
-    mode >> 16 == 0 && color <= 17 && alpha <= 4
 }
 
 #[cfg(test)]

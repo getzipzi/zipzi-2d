@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use zipzi_core::evaluation::{Drawable, DrawableFrame, RenderCommand};
 use zipzi_core::types::{Status, Vec2};
 
-use crate::{Affine2, Size2, TextureCatalog};
+use crate::{draw::DrawBlend, Affine2, Size2, TextureCatalog};
 
 /// A hidden drawable can still supply raw geometry to another mesh's mask.
 pub(crate) fn draws_color(d: &Drawable) -> bool {
@@ -208,10 +208,10 @@ impl ScenePlan {
         self.stack.clear();
         self.stack.push(TargetId::MAIN);
         for (record, mesh) in self.meshes.iter_mut().zip(&frame.drawables) {
-            record.reads_destination = mesh.raw_blend_mode.is_some();
+            record.reads_destination = DrawBlend::mesh(mesh).reads_destination();
         }
         for (record, group) in self.targets.iter_mut().skip(1).zip(&frame.offscreens) {
-            record.reads_destination = group.blend_mode != 0;
+            record.reads_destination = DrawBlend::group(group.blend_mode).reads_destination();
         }
         if frame.render_plan.is_empty() {
             self.ordered.clear();

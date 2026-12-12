@@ -9,6 +9,7 @@ pub use color_surfaces::{
     color_layout, item_reads_destination, ColorLayout, ColorPass, ColorPlan, ColorPool,
     SurfaceLayout,
 };
+pub mod draw;
 pub mod gpu;
 pub mod mask_jobs;
 mod plan;

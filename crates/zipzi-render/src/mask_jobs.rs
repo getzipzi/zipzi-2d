@@ -95,6 +95,17 @@ impl MaskJob {
         self.layout.map_or([1, 1], |l| [l.width, l.height])
     }
 
+    /// Normalized rectangle in a standalone texture or an atlas page.
+    pub fn region(self, x: u32, y: u32, size: (u32, u32)) -> [f32; 4] {
+        let [w, h] = self.extent();
+        [
+            x as f32 / size.0 as f32,
+            y as f32 / size.1 as f32,
+            w as f32 / size.0 as f32,
+            h as f32 / size.1 as f32,
+        ]
+    }
+
     pub fn transform(self, x: u32, y: u32) -> Affine2 {
         let l = self.layout.unwrap_or(EMPTY_MASK_LAYOUT);
         Affine2 {

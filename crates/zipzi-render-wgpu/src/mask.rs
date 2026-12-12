@@ -3,7 +3,7 @@ use crate::{surface::PooledTexture, WgpuRenderer, WgpuTextureCatalog};
 use zipzi_core::Status;
 pub(super) use zipzi_render::mask_jobs::MaskCacheKey;
 use zipzi_render::{
-    gpu::MaskLayout,
+    draw::texture_repeat,
     mask_jobs::{MaskJobs, MaskSourceStamp},
 };
 
@@ -12,7 +12,6 @@ pub(crate) type MaskInputs = zipzi_render::mask_jobs::MaskInputs<wgpu::TextureVi
 #[derive(Clone)]
 pub(crate) struct MaskAttachment {
     pub texture: PooledTexture,
-    pub layout: MaskLayout,
     pub region: [f32; 4],
 }
 pub(crate) struct CachedMask {
@@ -39,9 +38,7 @@ impl WgpuRenderer {
                         texture: t.view.clone(),
                         revision: textures.revision(&d.texture_asset_id),
                         geometry: self.geometry[i].as_ref().map_or(0, |g| g.revision),
-                        repeat: d
-                            .texture_repeat
-                            .unwrap_or_else(|| textures.repeats(&d.texture_asset_id)),
+                        repeat: texture_repeat(d, |id| textures.repeats(id)),
                         double_sided: d.double_sided,
                     })
                 })

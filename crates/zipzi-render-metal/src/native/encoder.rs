@@ -10,13 +10,11 @@ use metal::{
     RenderPipelineState, Texture, TextureRef,
 };
 use std::collections::HashMap;
-use zipzi_core::{
-    evaluation::{DrawableFrame, OffscreenFrame},
-    BlendMode, Status, Vec2,
-};
+use zipzi_core::{BlendMode, DrawableFrame, Status};
 use zipzi_render::{
+    draw::{DrawBlend, DrawParams},
     mask_jobs::{MaskJobs, MaskSharing},
-    Affine2, ColorPlan, MeshId, SurfaceLayout, TargetId, TargetItem, ViewportConfig,
+    ColorPlan, TargetId, TargetItem, ViewportConfig,
 };
 
 impl MetalRenderer {
@@ -119,6 +117,7 @@ impl MetalRenderer {
             command,
             masks: Vec::with_capacity(plan.jobs.len()),
             pass: None,
+            draw_state: None,
             mask_cache,
             atlas_pages,
             atlas_cleared: Default::default(),
@@ -140,26 +139,12 @@ impl MetalRenderer {
         state.encode_colors(&color, &colors, output)?;
         if let Some(main) = color.slot(TargetId::MAIN) {
             state.begin_pass(output, false);
-            let mut uniform = Uniform::new(
-                (self.target.width, self.target.height),
-                [1.0; 4],
-                [0.0, 0.0, 0.0, 1.0],
-                1.0,
-            );
-            uniform.view(Affine2 {
-                a: Vec2::new(self.target.width as f32, 0.),
-                b: Vec2::new(0., self.target.height as f32),
-                origin: Vec2::default(),
-            });
             state.draw(
                 &self.pipelines.present_composite,
                 &colors[main],
                 None,
-                None,
                 &self.quad,
-                &uniform,
-                false,
-                true,
+                &DrawParams::present(color.layout.surfaces[TargetId::MAIN.0]),
             );
         }
         state.finish_pass();
@@ -198,6 +183,7 @@ pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) textures: &'a MetalTextureCatalog<'tex>,
     pub(super) command: &'a CommandBufferRef,
     pub(super) masks: Vec<MaskAttachment>,
+    draw_state: Option<(MTLCullMode, MTLWinding, bool)>,
     pub(super) pass: Option<(Texture, metal::RenderCommandEncoder)>,
     pub(super) mask_cache: HashMap<MaskCacheKey, CachedMask>,
     pub(super) atlas_pages: Vec<Texture>,
@@ -227,121 +213,35 @@ impl FrameEncoder<'_, '_> {
                 copy
             });
             self.begin_pass(target, pass.clear && destination.is_none());
+            let r = self.renderer;
             for &item in items {
-                match item {
-                    TargetItem::Draw(id) => self.encode_mesh(id.0, layout, destination.take())?,
-                    TargetItem::Composite(child) => self.encode_composite(
-                        child,
-                        layout,
-                        color.layout.surfaces[child.0],
-                        surface(child),
-                        destination.take(),
-                    )?,
-                }
+                let params =
+                    pass.draw_params(&color.layout, self.frame, self.mask_jobs, item, |id| {
+                        self.textures.repeats(id)
+                    })?;
+                let (mesh, source) = match item {
+                    TargetItem::Draw(id) => {
+                        let asset = &self.frame.drawables[id.0].texture_asset_id;
+                        let texture = self
+                            .textures
+                            .get(asset)
+                            .ok_or_else(|| Status::error("MISSING_TEXTURE", asset))?;
+                        (&r.meshes[id.0], texture.view)
+                    }
+                    TargetItem::Composite(child) => (&r.quad, surface(child)),
+                };
+                let pipelines = &r.pipelines;
+                let pipeline = match params.blend {
+                    DrawBlend::Extended { .. } if params.composite => &pipelines.extended_composite,
+                    DrawBlend::Extended { .. } => &pipelines.extended_draw,
+                    DrawBlend::Legacy(_) if params.composite => &pipelines.composite,
+                    DrawBlend::Legacy(BlendMode::Normal) => &pipelines.draw,
+                    DrawBlend::Legacy(BlendMode::Additive) => &pipelines.additive,
+                    DrawBlend::Legacy(BlendMode::Multiplicative) => &pipelines.multiplicative,
+                };
+                self.draw(pipeline, source, destination.take(), mesh, &params);
             }
         }
-        Ok(())
-    }
-
-    fn encode_mesh(
-        &mut self,
-        index: usize,
-        layout: SurfaceLayout,
-        destination: Option<&TextureRef>,
-    ) -> Result<(), Status> {
-        let drawable = &self.frame.drawables[index];
-        let texture = self
-            .textures
-            .get(&drawable.texture_asset_id)
-            .ok_or_else(|| Status::error("MISSING_TEXTURE", &drawable.texture_asset_id))?;
-        let mut uniform = Uniform::new(
-            layout.size,
-            drawable.multiply_color,
-            drawable.screen_color,
-            drawable.opacity,
-        );
-        uniform.dark_color = [
-            drawable.dark_color[0],
-            drawable.dark_color[1],
-            drawable.dark_color[2],
-            0.0,
-        ];
-        uniform.view(layout.transform);
-        let mask = self
-            .mask_jobs
-            .mesh(MeshId(index))
-            .map(|i| self.masks[i].clone());
-        if let Some(mask) = &mask {
-            uniform.mask(mask, drawable.inverted_mask);
-        }
-        let pipeline = if let Some(mode) = drawable.raw_blend_mode {
-            uniform.raw_blend(mode);
-            &self.renderer.pipelines.extended_draw
-        } else {
-            match drawable.blend_mode {
-                BlendMode::Normal => &self.renderer.pipelines.draw,
-                BlendMode::Additive => {
-                    uniform.flags[2] = 1;
-                    &self.renderer.pipelines.additive
-                }
-                BlendMode::Multiplicative => {
-                    uniform.flags[2] = 2;
-                    &self.renderer.pipelines.multiplicative
-                }
-            }
-        };
-        self.draw(
-            pipeline,
-            texture.view,
-            mask.as_ref().map(|m| m.texture.as_ref()),
-            destination,
-            &self.renderer.meshes[index],
-            &uniform,
-            drawable
-                .texture_repeat
-                .unwrap_or_else(|| self.textures.repeats(&drawable.texture_asset_id)),
-            drawable.double_sided,
-        );
-        Ok(())
-    }
-
-    fn encode_composite(
-        &mut self,
-        child: TargetId,
-        parent: SurfaceLayout,
-        layout: SurfaceLayout,
-        source: &TextureRef,
-        destination: Option<&TextureRef>,
-    ) -> Result<(), Status> {
-        let offscreen: &OffscreenFrame = &self.frame.offscreens[child.0 - 1];
-        let mut uniform = Uniform::new(
-            parent.size,
-            offscreen.multiply_color,
-            offscreen.screen_color,
-            offscreen.opacity,
-        );
-        uniform.view(layout.composite_view(parent));
-        uniform.mask_view(layout.composite_mask_view()?);
-        let mask = self.mask_jobs.group(child).map(|i| self.masks[i].clone());
-        if let Some(mask) = &mask {
-            uniform.mask(mask, offscreen.flags & 8 != 0);
-        }
-        let pipeline = if offscreen.blend_mode != 0 {
-            uniform.raw_blend(offscreen.blend_mode);
-            &self.renderer.pipelines.extended_composite
-        } else {
-            &self.renderer.pipelines.composite
-        };
-        self.draw(
-            pipeline,
-            source,
-            mask.as_ref().map(|m| m.texture.as_ref()),
-            destination,
-            &self.renderer.quad,
-            &uniform,
-            false,
-            true,
-        );
         Ok(())
     }
 
@@ -365,6 +265,7 @@ impl FrameEncoder<'_, '_> {
 
     pub(super) fn finish_pass(&mut self) {
         if let Some((_, encoder)) = self.pass.take() {
+            self.draw_state = None;
             encoder.end_encoding();
         }
     }
@@ -391,58 +292,60 @@ impl FrameEncoder<'_, '_> {
         self.stats.render_passes += 1;
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &mut self,
         pipeline: &RenderPipelineState,
         source: &TextureRef,
-        mask: Option<&TextureRef>,
         destination: Option<&TextureRef>,
         mesh: &MeshBuffers,
-        uniform: &Uniform,
-        repeat: bool,
-        double_sided: bool,
+        params: &DrawParams,
     ) {
+        let mask = params.mask.as_ref().map(|m| &self.masks[m.slot]);
+        let uniform = Uniform::new(params, mask.map(|m| m.region));
         let encoder = &self.pass.as_ref().unwrap().1;
         encoder.set_render_pipeline_state(pipeline);
-        encoder.set_cull_mode(if double_sided {
+        let cull = if params.double_sided {
             MTLCullMode::None
         } else {
             MTLCullMode::Back
-        });
+        };
         // Front faces are counterclockwise in model space. Viewport and mask
         // targets may reflect Y, so account for their transform independently.
-        let determinant =
-            uniform.view_a[0] * uniform.view_b[1] - uniform.view_a[1] * uniform.view_b[0];
-        encoder.set_front_facing_winding(if determinant < 0. {
+        let winding = if params.view.determinant() < 0. {
             MTLWinding::Clockwise
         } else {
             MTLWinding::CounterClockwise
-        });
+        };
+        let state = (cull, winding, params.repeat);
+        if self.draw_state != Some(state) {
+            encoder.set_cull_mode(cull);
+            encoder.set_front_facing_winding(winding);
+            let sampler = if params.repeat {
+                &self.renderer.repeat_sampler
+            } else {
+                &self.renderer.clamp_sampler
+            };
+            encoder.set_fragment_sampler_state(0, Some(sampler));
+            self.draw_state = Some(state);
+        }
         encoder.set_vertex_buffer(0, Some(&mesh.vertex), mesh.vertex_offset);
         encoder.set_vertex_bytes(
             1,
             std::mem::size_of::<Uniform>() as u64,
-            (uniform as *const Uniform).cast(),
+            (&uniform as *const Uniform).cast(),
         );
         encoder.set_fragment_bytes(
             1,
             std::mem::size_of::<Uniform>() as u64,
-            (uniform as *const Uniform).cast(),
+            (&uniform as *const Uniform).cast(),
         );
         encoder.set_fragment_texture(0, Some(source));
         if let Some(mask) = mask {
-            encoder.set_fragment_texture(1, Some(mask));
+            encoder.set_fragment_texture(1, Some(&mask.texture));
         }
         if let Some(destination) = destination {
             encoder.set_fragment_texture(2, Some(destination));
         }
-        let sampler = if repeat {
-            &self.renderer.repeat_sampler
-        } else {
-            &self.renderer.clamp_sampler
-        };
-        encoder.set_fragment_sampler_state(0, Some(sampler));
         encoder.draw_indexed_primitives(
             MTLPrimitiveType::Triangle,
             mesh.index_count,

@@ -2,17 +2,16 @@
 //! on the renderer's queue may reuse the previous coverage.
 use super::context::create_texture;
 use super::encoder::FrameEncoder;
-use super::pipeline::Uniform;
 use metal::{MTLPixelFormat, Texture, TextureRef};
 use zipzi_core::Status;
-use zipzi_render::gpu::{MaskLayout, EMPTY_MASK_LAYOUT};
+use zipzi_render::draw::{texture_repeat, DrawParams};
+use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 pub(super) use zipzi_render::mask_jobs::MaskCacheKey;
 use zipzi_render::mask_jobs::{MaskInputs, MaskJob, MaskSourceStamp};
 
 #[derive(Clone)]
 pub(super) struct MaskAttachment {
     pub(super) texture: Texture,
-    pub(super) layout: MaskLayout,
     pub(super) region: [f32; 4],
 }
 
@@ -112,9 +111,7 @@ impl FrameEncoder<'_, '_> {
             geometry: self.renderer.meshes[index].revision,
             texture: texture.view as *const TextureRef as usize,
             revision: self.textures.revision(&source.texture_asset_id),
-            repeat: source
-                .texture_repeat
-                .unwrap_or_else(|| self.textures.repeats(&source.texture_asset_id)),
+            repeat: texture_repeat(source, |id| self.textures.repeats(id)),
         })
     }
 
@@ -180,30 +177,19 @@ impl FrameEncoder<'_, '_> {
                 .textures
                 .get(&source.texture_asset_id)
                 .ok_or_else(|| Status::error("MISSING_TEXTURE", &source.texture_asset_id))?;
-            let mut uniform = Uniform::new(size, [1.0; 4], [0.0, 0.0, 0.0, 1.0], 1.0);
-            uniform.view(transform);
+            let params =
+                DrawParams::mask_source(size, transform, source, |id| self.textures.repeats(id));
             self.draw(
                 &self.renderer.pipelines.mask,
                 texture_view.view,
                 None,
-                None,
                 &self.renderer.meshes[index],
-                &uniform,
-                source
-                    .texture_repeat
-                    .unwrap_or_else(|| self.textures.repeats(&source.texture_asset_id)),
-                source.double_sided,
+                &params,
             );
         }
         let attachment = MaskAttachment {
             texture,
-            layout,
-            region: [
-                x as f32 / size.0 as f32,
-                y as f32 / size.1 as f32,
-                layout.width as f32 / size.0 as f32,
-                layout.height as f32 / size.1 as f32,
-            ],
+            region: job.region(x, y, size),
         };
         self.stats.masks += 1;
         Ok(CachedMask {
