@@ -1,7 +1,8 @@
 # zipzi-render-shaders
 
 Edit [extended_blend.wgsl](src/extended_blend.wgsl) for the raw color and alpha
-equations shared by all three renderers. Keep these functions independent of
+equations and [draw.wgsl](src/draw.wgsl) for tints, opacity, legacy blend
+outputs and atlas coordinates. Keep these functions independent of
 textures, bindings, draw constants and entry points. Those stay in
 [zipzi.wgsl](src/zipzi.wgsl), [zipzi.metal](src/zipzi.metal) and
 [model.hlsl](src/model.hlsl).

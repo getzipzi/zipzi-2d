@@ -46,18 +46,14 @@ vertex Varying vs_main(uint id [[vertex_id]],
     return out;
 }
 
-float mask_alpha(Varying in, constant Uniform& u,
+float draw_opacity(Varying in, constant Uniform& u,
                  texture2d<float> mask, sampler mask_sampler) {
-    if (u.flags.x == 0) return 1.0;
+    if (u.flags.x == 0) return u.opacity.x;
     float2 uv = (in.mask_point - u.mask_bounds.xy) / u.mask_bounds.zw;
-    if (any(uv < 0.0) || any(uv > 1.0)) return u.flags.y != 0 ? 1.0 : 0.0;
-    // Clamp within the original mask's texel centers before atlas mapping,
-    // preserving standalone ClampToEdge sampling without adjacent-tile bleed.
-    float2 texture_size = float2(mask.get_width(), mask.get_height());
-    float2 half_texel = 0.5 / (texture_size * u.mask_region.zw);
-    uv = clamp(uv, half_texel, 1.0 - half_texel);
-    float alpha = mask.sample(mask_sampler, u.mask_region.xy + uv * u.mask_region.zw).a;
-    return u.flags.y != 0 ? 1.0 - alpha : alpha;
+    if (any(uv < 0.0) || any(uv > 1.0)) return mask_opacity(u.opacity.x, 0.0, u.flags.y != 0);
+    float2 size = float2(mask.get_width(), mask.get_height()) * u.mask_region.zw;
+    float alpha = mask.sample(mask_sampler, atlas_uv(uv, size, u.mask_region)).a;
+    return mask_opacity(u.opacity.x, alpha, u.flags.y != 0);
 }
 
 fragment float4 fs_draw(Varying in [[stage_in]],
@@ -67,13 +63,9 @@ fragment float4 fs_draw(Varying in [[stage_in]],
                         sampler source_sampler [[sampler(0)]],
                         sampler mask_sampler [[sampler(1)]]) {
     float4 sampled = source.sample(source_sampler, in.uv);
-    float3 multiplied = sampled.rgb * u.multiply_color.rgb + u.dark_color.rgb * (sampled.a - sampled.rgb);
-    float3 rgb = multiplied + u.screen_color.rgb * sampled.a - multiplied * u.screen_color.rgb;
-    float factor = u.opacity.x * mask_alpha(in, u, mask, mask_sampler);
-    float alpha = sampled.a * factor;
-    if (u.flags.z == 1) return float4(rgb * factor, 0.0);
-    if (u.flags.z == 2) return float4(rgb * factor + float3(1.0 - alpha), 1.0);
-    return float4(rgb * factor, alpha);
+    float factor = draw_opacity(in, u, mask, mask_sampler);
+    return legacy_source(sampled, u.multiply_color.rgb,
+                         u.screen_color.rgb, u.dark_color.rgb, factor, false, u.flags.z);
 }
 
 fragment float4 fs_composite(Varying in [[stage_in]],
@@ -83,11 +75,9 @@ fragment float4 fs_composite(Varying in [[stage_in]],
                              sampler source_sampler [[sampler(0)]],
                              sampler mask_sampler [[sampler(1)]]) {
     float4 sampled = source.sample(source_sampler, in.uv);
-    float3 rgb = sampled.rgb * u.multiply_color.rgb
-               + u.screen_color.rgb * sampled.a
-               - sampled.rgb * u.screen_color.rgb;
-    float factor = u.opacity.x * mask_alpha(in, u, mask, mask_sampler);
-    return float4(rgb * factor, sampled.a * factor);
+    float factor = draw_opacity(in, u, mask, mask_sampler);
+    return legacy_source(sampled, u.multiply_color.rgb,
+                         u.screen_color.rgb, float3(0.0), factor, true, 0u);
 }
 
 fragment float4 fs_mask(Varying in [[stage_in]],
@@ -110,10 +100,10 @@ fragment float4 fs_extended_draw(Varying in [[stage_in]],
                                  sampler source_sampler [[sampler(0)]],
                                  sampler mask_sampler [[sampler(1)]],
                                  sampler destination_sampler [[sampler(2)]]) {
-    float4 source = to_straight(source_tex.sample(source_sampler, in.uv));
-    source.rgb = source.rgb * u.multiply_color.rgb + u.dark_color.rgb * (float3(1.0) - source.rgb);
-    source.rgb = source.rgb + u.screen_color.rgb - source.rgb * u.screen_color.rgb;
-    source.a *= u.opacity.x * mask_alpha(in, u, mask, mask_sampler);
+    float4 sampled = source_tex.sample(source_sampler, in.uv);
+    float factor = draw_opacity(in, u, mask, mask_sampler);
+    float4 source = extended_source(sampled, u.multiply_color.rgb,
+                                    u.screen_color.rgb, u.dark_color.rgb, factor, false);
     float2 destination_uv = in.position.xy / u.target_size.xy;
     float4 destination = to_straight(destination_tex.sample(destination_sampler, destination_uv));
     return composite_blend(source, destination, u.modes.x, u.modes.y);
@@ -127,11 +117,11 @@ fragment float4 fs_extended_composite(Varying in [[stage_in]],
                                       sampler source_sampler [[sampler(0)]],
                                       sampler mask_sampler [[sampler(1)]],
                                       sampler destination_sampler [[sampler(2)]]) {
-    float4 source = source_tex.sample(source_sampler, in.uv);
-    source.rgb = source.rgb * u.multiply_color.rgb
-               + u.screen_color.rgb * source.a - source.rgb * u.screen_color.rgb;
-    source *= u.opacity.x * mask_alpha(in, u, mask, mask_sampler);
+    float4 sampled = source_tex.sample(source_sampler, in.uv);
+    float factor = draw_opacity(in, u, mask, mask_sampler);
+    float4 source = extended_source(sampled, u.multiply_color.rgb,
+                                    u.screen_color.rgb, float3(0.0), factor, true);
     float2 destination_uv = in.position.xy / u.target_size.xy;
     float4 destination = to_straight(destination_tex.sample(destination_sampler, destination_uv));
-    return composite_blend(to_straight(source), destination, u.modes.x, u.modes.y);
+    return composite_blend(source, destination, u.modes.x, u.modes.y);
 }

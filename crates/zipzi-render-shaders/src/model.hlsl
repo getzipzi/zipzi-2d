@@ -32,32 +32,18 @@ RasterVertex vs_draw(float2 position : POSITION, float2 uv : TEXCOORD0) {
     return vertex;
 }
 
-float mask_alpha(RasterVertex vertex) {
-    float coverage = 1.0;
-    if (options.y != 0.0) {
-        float alpha = 0.0;
-        if (all(vertex.mask_uv >= 0.0) && all(vertex.mask_uv <= 1.0)) {
-            alpha = mask_texture.SampleLevel(mask_sampler, vertex.mask_uv, 0).a;
-        }
-        coverage = options.z == 0.0 ? alpha : 1.0 - alpha;
+float draw_opacity(RasterVertex vertex) {
+    if (options.y == 0.0) return options.x;
+    float alpha = 0.0;
+    if (all(vertex.mask_uv >= 0.0) && all(vertex.mask_uv <= 1.0)) {
+        alpha = mask_texture.SampleLevel(mask_sampler, vertex.mask_uv, 0).a;
     }
-    return coverage;
+    return mask_opacity(options.x, alpha, options.z != 0.0);
 }
 
 float4 ps_draw(RasterVertex vertex) : SV_Target {
-    float4 source = source_texture.Sample(source_sampler, vertex.uv);
-    float3 multiplied = source.rgb * multiply_color.rgb + dark_color.rgb * (source.a - source.rgb);
-    float3 base = modes.x != 0.0 ? source.rgb : multiplied;
-    float3 rgb = multiplied + screen_color.rgb * (source.a - base);
-    float factor = options.x * mask_alpha(vertex);
-    float alpha = source.a * factor;
-    if (options.w == 1.0) {
-        return float4(rgb * factor, 0.0);
-    }
-    if (options.w == 2.0) {
-        return float4(rgb * factor + (1.0 - alpha), 1.0);
-    }
-    return float4(rgb * factor, alpha);
+    return legacy_source(source_texture.Sample(source_sampler, vertex.uv), multiply_color.rgb,
+                         screen_color.rgb, dark_color.rgb, draw_opacity(vertex), modes.x != 0.0, (uint)options.w);
 }
 
 float4 ps_mask(RasterVertex vertex) : SV_Target {
@@ -65,18 +51,8 @@ float4 ps_mask(RasterVertex vertex) : SV_Target {
 }
 
 float4 ps_extended_draw(RasterVertex vertex) : SV_Target {
-    float4 sampled = source_texture.Sample(source_sampler, vertex.uv);
-    float factor = options.x * mask_alpha(vertex);
-    float4 source;
-    if (modes.x != 0.0) {
-        float3 rgb = sampled.rgb * multiply_color.rgb + screen_color.rgb * (sampled.a - sampled.rgb);
-        source = to_straight(float4(rgb, sampled.a) * factor);
-    } else {
-        source = to_straight(sampled);
-        source.rgb = source.rgb * multiply_color.rgb + dark_color.rgb * (1.0 - source.rgb);
-        source.rgb += screen_color.rgb - source.rgb * screen_color.rgb;
-        source.a *= factor;
-    }
+    float4 source = extended_source(source_texture.Sample(source_sampler, vertex.uv), multiply_color.rgb,
+                                    screen_color.rgb, dark_color.rgb, draw_opacity(vertex), modes.x != 0.0);
     float4 destination = to_straight(destination_texture.Load(int3(int2(vertex.position.xy), 0)));
     return composite_blend(source, destination, (uint)modes.y, (uint)modes.z);
 }
