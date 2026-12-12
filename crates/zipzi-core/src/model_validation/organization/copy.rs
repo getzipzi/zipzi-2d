@@ -119,16 +119,16 @@ impl Model<'_> {
         plan.affected.extend(plan.copied.values().cloned());
         Ok(())
     }
-    pub(crate) fn copy_scene_glues(
+    pub(crate) fn copy_glue_records(
         &self,
         plan: &mut OrganizationChanges,
         closure: &[String],
-        before: &Option<String>,
+        destination: &Model<'_>,
     ) -> Result<(), Status> {
-        let mut runtimes: HashSet<_> = self
+        let mut runtimes: HashSet<_> = destination
             .glue_order()
             .iter()
-            .map(|id| self.get_glue(id).unwrap().runtime_id.clone())
+            .map(|id| destination.get_glue(id).unwrap().runtime_id.clone())
             .collect();
         for id in closure {
             let Some(source) = self.get_glue(id) else {
@@ -163,6 +163,15 @@ impl Model<'_> {
             }
             plan.delta.glues.push(copy);
         }
+        Ok(())
+    }
+    pub(crate) fn copy_scene_glues(
+        &self,
+        plan: &mut OrganizationChanges,
+        closure: &[String],
+        before: &Option<String>,
+    ) -> Result<(), Status> {
+        self.copy_glue_records(plan, closure, self)?;
         if !plan.delta.glues.is_empty() {
             let mut hierarchy = plan
                 .delta

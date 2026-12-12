@@ -11,6 +11,23 @@ impl AnimationMotionsPanel {
         disabled: bool,
     ) -> ResourceRows {
         let animation = state.editor.animation().unwrap();
+        let selection = state.editor.object_clipboard_selection(
+            zipzi_editor_core::CommandTarget::AnimationLibrary {
+                document: id,
+                panel: PanelKind::AnimationMotions,
+            },
+        );
+        let mut selected_rows: HashSet<_> = selection.iter().map(|o| o.id.as_str()).collect();
+        for row in selection.iter().filter(|o| o.kind == ObjectKind::Motion) {
+            if let Some(entry) = catalog
+                .motions
+                .iter()
+                .find(|r| r.selection.clip_id == row.id)
+                .and_then(|r| r.selection.entry.as_deref())
+            {
+                selected_rows.insert(entry);
+            }
+        }
         let active_duration = animation.motion.as_ref().and_then(|motion| {
             document
                 .motion_duration(&motion.clip_id)
@@ -85,13 +102,7 @@ impl AnimationMotionsPanel {
                     .map(|id| ObjectRef::new(ObjectKind::MotionGroup, id));
                 let cursor = choices.len();
                 if let Some(object) = &object {
-                    if state
-                        .editor
-                        .active_inspection()
-                        .and_then(|i| i.object())
-                        .as_ref()
-                        == Some(object)
-                    {
+                    if selected_rows.contains(object.id.as_str()) {
                         selected_cursor = Some(cursor);
                     }
                     if location.as_ref() == Some(object) {
@@ -103,14 +114,9 @@ impl AnimationMotionsPanel {
                     }
                     choices.push((row_index, Choice::Inspect(object.clone())));
                 }
-                let selected = object.as_ref().is_some_and(|object| {
-                    state
-                        .editor
-                        .active_inspection()
-                        .and_then(|inspection| inspection.object())
-                        .as_ref()
-                        == Some(object)
-                });
+                let selected = object
+                    .as_ref()
+                    .is_some_and(|o| selected_rows.contains(o.id.as_str()));
                 let group_name = group_name.clone();
                 rows.push(Box::new(move |panel, _, cx| {
                     let object = object.clone();
@@ -205,18 +211,21 @@ impl AnimationMotionsPanel {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(label),
                             )
-                            .on_click(cx.listener(move |panel, _, window, cx| {
-                                if let Some(object) = &object_for_click {
-                                    panel.content.resources_mut().view.cursor = Some(cursor);
-                                    panel.choose(
-                                        id,
-                                        Choice::Inspect(object.clone()),
-                                        false,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            })),
+                            .on_click(cx.listener(
+                                move |panel, event: &gpui::ClickEvent, window, cx| {
+                                    if let Some(object) = &object_for_click {
+                                        panel.content.resources_mut().view.cursor = Some(cursor);
+                                        panel.choose(
+                                            id,
+                                            Choice::Inspect(object.clone()),
+                                            event.modifiers(),
+                                            false,
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                },
+                            )),
                     );
                     if let Some(object) = object {
                         authoring::row_menu(header, panel.owner.clone(), id, object)
@@ -235,7 +244,15 @@ impl AnimationMotionsPanel {
                     object.id == resource.selection.clip_id
                         || resource.selection.entry.as_ref() == Some(&object.id)
                 });
-                let selected = animation.motion.as_ref() == Some(&resource.selection);
+                let selected = if selection.is_empty() {
+                    animation.motion.as_ref() == Some(&resource.selection)
+                } else {
+                    resource
+                        .selection
+                        .entry
+                        .as_deref()
+                        .is_some_and(|id| selected_rows.contains(id))
+                };
                 if selected {
                     selected_cursor = Some(choices.len());
                 }
@@ -345,6 +362,7 @@ impl AnimationMotionsPanel {
                                 panel.choose(
                                     id,
                                     Choice::Motion(selection.clone()),
+                                    event.modifiers(),
                                     playable && event.click_count() == 2,
                                     window,
                                     cx,

@@ -55,6 +55,9 @@ impl DocumentSession {
         {
             self.cancel_timeline_edit();
         }
+        if let Some(selection) = self.document.take_pasted_animation_selection() {
+            self.animation.playback.selection = selection;
+        }
         self.animation.playback.reconcile(&self.document);
         self.animation.timeline.reconcile(
             &self.document,

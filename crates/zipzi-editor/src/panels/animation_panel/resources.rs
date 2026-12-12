@@ -36,6 +36,7 @@ pub(super) struct ViewState {
     collapsed: HashSet<Option<String>>,
     cursor: Option<usize>,
     focused: Option<ObjectRef>,
+    anchor: Option<ObjectRef>,
     pub(super) scroll: UniformListScrollHandle,
     objects: Vec<ObjectRef>,
 }
@@ -67,11 +68,43 @@ impl Choice {
     }
 }
 
+// Extending a selection uses visible list order. It never starts playback or a preview.
+pub(super) fn select_rows(
+    editor: &mut zipzi_editor_core::Editor,
+    document: DocumentId,
+    row: &ObjectRef,
+    modifiers: Modifiers,
+    visible: &[ObjectRef],
+    anchor: Option<&ObjectRef>,
+) -> anyhow::Result<()> {
+    if !row.kind.is_library_object() || !(modifiers.shift || modifiers.secondary()) {
+        if editor
+            .workspace_selection()
+            .iter()
+            .any(|o| o.kind.is_library_object())
+        {
+            editor.select_workspace_objects(document, vec![])?;
+        }
+        return editor.inspect_authoring_object(document, row.clone());
+    }
+    let panel = row.kind.library_panel().unwrap();
+    let target = zipzi_editor_core::CommandTarget::AnimationLibrary { document, panel };
+    let objects = crate::authoring::object_clipboard::extend_selection(
+        editor.object_clipboard_selection(target).into_owned(),
+        row,
+        modifiers,
+        visible,
+        anchor,
+    );
+    editor.select_workspace_objects(document, objects)
+}
+
 impl AnimationPanel {
     fn choose(
         &mut self,
         document: DocumentId,
         choice: Choice,
+        modifiers: Modifiers,
         play: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -89,6 +122,31 @@ impl AnimationPanel {
                 return;
             }
             window.focus(&focus, cx);
+            if modifiers.shift || modifiers.secondary() {
+                let view = &self.content.resources().view;
+                let result = select_rows(
+                    &mut owner.editor,
+                    document,
+                    &focused,
+                    modifiers,
+                    &view.objects,
+                    view.anchor.as_ref(),
+                );
+                owner.complete_edit(result, cx);
+                return;
+            }
+            if owner
+                .editor
+                .workspace_selection()
+                .iter()
+                .any(|o| o.kind.is_library_object())
+            {
+                let result = owner.editor.select_workspace_objects(document, vec![]);
+                if result.is_err() {
+                    owner.complete_edit(result, cx);
+                    return;
+                }
+            }
             if !play
                 && let Choice::Motion(selection) = &choice
                 && owner
@@ -118,6 +176,9 @@ impl AnimationPanel {
                 owner.run_command(CommandId::PlayPause, window, cx);
             }
         });
+        if !modifiers.shift {
+            self.content.resources_mut().view.anchor = Some(focused.clone());
+        }
         self.content.resources_mut().view.focused = Some(focused);
         cx.notify();
     }
@@ -459,7 +520,14 @@ impl AnimationPanel {
                     }
                     "enter" => {
                         if let Some(i) = current {
-                            panel.choose(id, choices[i].1.clone(), false, window, cx);
+                            panel.choose(
+                                id,
+                                choices[i].1.clone(),
+                                event.keystroke.modifiers,
+                                false,
+                                window,
+                                cx,
+                            );
                         }
                         cx.stop_propagation();
                         return;

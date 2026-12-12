@@ -1012,6 +1012,7 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
 
 #[gpui_kit::test]
 fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let h = blank(cx);
     invoke(&h, C::CreateBone, CommandSource::Direct, cx);
     for (command, kind, name) in [
@@ -1025,10 +1026,14 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
         } else {
             invoke(&h, command, CommandSource::Direct, cx);
         }
+        cx.run_until_parked();
         cx.update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
             window.click("rig-object-name", cx);
             super::properties::select_all(window, cx);
             window.input(name, cx);
+            window.render_frame(cx);
+            assert_eq!(window.find("rig-object-name").value(), Some(name));
             window.click("ok", cx);
         })
         .unwrap();
@@ -1116,6 +1121,8 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppContext) {
+    // The dialog must finish opening before hit-testing its field and buttons.
+    cx.update(|cx| cx.set_reduce_motion(true));
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
     let (doc, _) = Document::import_spine(&path).unwrap();
@@ -1181,9 +1188,16 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         w.click(fold, cx);
         assert!(w.find(format!("draw-order-{other}")).visible());
         w.click(format!("draw-order-{slot}-value"), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
         w.click("draw-order-value", cx);
         super::properties::select_all(w, cx);
         w.input("450", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("draw-order-value").value(), Some("450"));
         w.click("ok", cx);
     })
     .unwrap();

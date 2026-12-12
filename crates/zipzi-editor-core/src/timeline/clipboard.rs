@@ -1,7 +1,7 @@
 use super::*;
 use anyhow::{Result, ensure};
 use zipzi_contract::kernel_commands::{MotionCurveEdit, MotionPasteKey};
-use zipzi_core::document::{MotionClip, MotionKey, MotionSegment};
+use zipzi_core::document::{MotionClip, MotionEdit, MotionEvent, MotionKey, MotionSegment};
 
 #[derive(Debug, Clone)]
 pub struct TimelinePasteTarget {
@@ -26,6 +26,13 @@ pub(crate) struct TimelineClipboard {
     clip_id: String,
     anchor: f64,
     tracks: Vec<CopiedTrack>,
+    events: Vec<MotionEvent>,
+}
+
+struct TimelinePaste {
+    commands: Vec<MotionCurveEdit>,
+    keys: Vec<TimelineKeyRef>,
+    events: Vec<MotionEvent>,
 }
 
 impl TimelineClipboard {
@@ -33,8 +40,12 @@ impl TimelineClipboard {
         document: crate::DocumentId,
         clip: &MotionClip,
         selection: &BTreeSet<TimelineKeyRef>,
+        selected_events: &BTreeSet<String>,
     ) -> Result<Self> {
-        ensure!(!selection.is_empty(), "Select real keys to copy");
+        ensure!(
+            !selection.is_empty() || !selected_events.is_empty(),
+            "Select keys or events to copy"
+        );
         let mut tracks = Vec::new();
         let mut found = 0;
         let mut anchor = f64::INFINITY;
@@ -59,15 +70,36 @@ impl TimelineClipboard {
                 }
             }
             if !keys.is_empty() {
+                let channel = TimelineChannelId::from_target(&track.target);
+                ensure!(
+                    !matches!(&channel, TimelineChannelId::Unresolved { .. })
+                        && !matches!(&channel, TimelineChannelId::Model(id) if !zipzi_core::document::supported_model_motion_channel(id)),
+                    "Cannot copy read-only track {}",
+                    track.id
+                );
                 tracks.push(CopiedTrack {
                     id: track.id.clone(),
-                    channel: TimelineChannelId::from_target(&track.target),
+                    channel,
                     keys,
                 });
             }
         }
         ensure!(found == selection.len(), "Selection contains missing keys");
+        let events: Vec<_> = clip
+            .events
+            .iter()
+            .filter(|event| selected_events.contains(&event.id))
+            .cloned()
+            .collect();
+        ensure!(
+            events.len() == selected_events.len(),
+            "Selection contains missing events"
+        );
+        for event in &events {
+            anchor = anchor.min(f64::from(event.time));
+        }
         Ok(Self {
+            events,
             document,
             clip_id: clip.id.clone(),
             anchor,
@@ -82,7 +114,7 @@ impl TimelineClipboard {
         time: f64,
         snap: bool,
         target: Option<&TimelinePasteTarget>,
-    ) -> Result<(Vec<MotionCurveEdit>, Vec<TimelineKeyRef>)> {
+    ) -> Result<TimelinePaste> {
         ensure!(
             document_id == self.document && projection.clip_id == self.clip_id,
             "Cross-document and cross-clip paste are unavailable"
@@ -95,11 +127,6 @@ impl TimelineClipboard {
         let anchor = f64::from(timeline_time(time, projection.fps, snap)?);
         let mut selected = Vec::new();
         for copied in &self.tracks {
-            ensure!(
-                !matches!(&copied.channel, TimelineChannelId::Unresolved { .. })
-                    && !matches!(&copied.channel, TimelineChannelId::Model(id) if !zipzi_core::document::supported_model_motion_channel(id)),
-                "Copied target type is read-only"
-            );
             let channel_id = target.map_or(&copied.channel, |target| &target.channel);
             let channel = projection
                 .channel(channel_id)
@@ -152,7 +179,23 @@ impl TimelineClipboard {
                 keys,
             });
         }
-        Ok((edits, selected))
+        let mut events = self.events.clone();
+        for event in &mut events {
+            event.id = uuid::Uuid::new_v4().to_string();
+            event.time = (f64::from(event.time) + (anchor - self.anchor)) as f32;
+            ensure!(
+                event.time.is_finite()
+                    && event.time >= 0.
+                    && f64::from(event.time) <= projection.duration,
+                "Event {} would be outside the clip",
+                event.value
+            );
+        }
+        Ok(TimelinePaste {
+            commands: edits,
+            keys: selected,
+            events,
+        })
     }
 }
 
@@ -191,6 +234,17 @@ impl crate::Editor {
             .timeline
             .current()
             .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
+        for key in &state.view.keys {
+            ensure!(
+                state
+                    .projection
+                    .tracks
+                    .get(&key.track_id)
+                    .is_some_and(|track| track.curve().is_some()),
+                "Cannot copy track {}",
+                key.track_id
+            );
+        }
         let clipboard = TimelineClipboard::capture(
             document,
             &session
@@ -198,8 +252,14 @@ impl crate::Editor {
                 .motion_definition(&state.projection.clip_id)
                 .unwrap(),
             &state.view.keys,
+            &state.view.events,
         )?;
-        let count = clipboard.tracks.iter().map(|track| track.keys.len()).sum();
+        let count = clipboard.events.len()
+            + clipboard
+                .tracks
+                .iter()
+                .map(|track| track.keys.len())
+                .sum::<usize>();
         session.animation.timeline.clipboard = Some(clipboard);
         Ok(count)
     }
@@ -222,14 +282,19 @@ impl crate::Editor {
             .timeline
             .current()
             .ok_or_else(|| anyhow::anyhow!("Select a motion"))?;
-        let (commands, keys) = clipboard.paste(
+        let TimelinePaste {
+            commands,
+            keys,
+            events,
+        } = clipboard.paste(
             document,
             &state.projection,
             f64::from(session.animation.playback.edit_time),
             state.view.snap,
             target.as_ref(),
         )?;
-        let gesture = self.begin_timeline_edit(document, "Paste motion keys")?;
+        let event_ids: BTreeSet<_> = events.iter().map(|event| event.id.clone()).collect();
+        let gesture = self.begin_timeline_edit(document, "Paste motion keys and events")?;
         let edit = self
             .active_session_mut()
             .unwrap()
@@ -239,7 +304,18 @@ impl crate::Editor {
             .as_mut()
             .unwrap();
         let clip = &clipboard.clip_id;
-        let result = edit.draft.preview(|c| c.edit_motion_curves(clip, commands));
+        let result = edit.draft.preview(|c| {
+            if !commands.is_empty() {
+                c.edit_motion_curves(clip, commands)?;
+            }
+            for event in events {
+                c.edit_motion(MotionEdit::SetEvent {
+                    clip: clip.clone(),
+                    event,
+                })?;
+            }
+            Ok(())
+        });
         if let Err(error) = result {
             self.cancel_timeline_edit();
             return Err(error.into());
@@ -253,7 +329,11 @@ impl crate::Editor {
             .unwrap()
             .clone();
         self.finish_timeline_edit(document, gesture)?;
-        self.reveal_timeline_keys(document, &keys)
+        self.reveal_timeline_keys(document, &keys)?;
+        if !event_ids.is_empty() {
+            self.update_timeline_view(document, |view| view.events = event_ids)?;
+        }
+        Ok(())
     }
     pub fn reveal_timeline_keys(
         &mut self,

@@ -29,6 +29,10 @@ pub enum CommandTarget {
     Unavailable,
     Window,
     Document(DocumentId),
+    AnimationLibrary {
+        document: DocumentId,
+        panel: crate::PanelKind,
+    },
     Hierarchy {
         document: DocumentId,
         projection: crate::PaletteProjection,
@@ -52,9 +56,9 @@ impl Command {
     }
     pub fn document(self) -> Option<DocumentId> {
         match self.target {
-            CommandTarget::Document(document) | CommandTarget::Hierarchy { document, .. } => {
-                Some(document)
-            }
+            CommandTarget::Document(document)
+            | CommandTarget::AnimationLibrary { document, .. }
+            | CommandTarget::Hierarchy { document, .. } => Some(document),
             CommandTarget::Viewport(binding) => Some(binding.document),
             CommandTarget::Timeline(target) => Some(target.document),
             _ => None,
@@ -169,6 +173,18 @@ impl Editor {
     }
     fn command_target_valid(&self, command: Command) -> bool {
         match (command.id.spec().target, command.target) {
+            (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, panel }) => {
+                command.id.is_object_clipboard()
+                    && self.active_id() == Some(document)
+                    && self.editing_context() == Some(crate::EditingContext::Animation)
+                    && matches!(
+                        panel,
+                        crate::PanelKind::AnimationMotions
+                            | crate::PanelKind::AnimationExpressions
+                            | crate::PanelKind::AnimationPose
+                            | crate::PanelKind::AnimationPhysics
+                    )
+            }
             (CommandTargetKind::Objects, CommandTarget::Hierarchy { document, .. }) => {
                 self.active_id() == Some(document)
             }
@@ -500,6 +516,20 @@ impl Editor {
                         _ => true,
                     }))
             }
+            CopyObjects | PasteObjects | DuplicateObjects => {
+                (modeling
+                    || matches!(
+                        command.target,
+                        CommandTarget::AnimationLibrary { .. } | CommandTarget::Document(_)
+                    ))
+                    && target
+                    && self.object_clipboard_ready()
+                    && if command.id == PasteObjects {
+                        self.object_clipboard_can_paste(command.target)
+                    } else {
+                        !self.object_clipboard_selection(command.target).is_empty()
+                    }
+            }
             DeleteObject => {
                 (modeling || matches!(command.target, CommandTarget::Document(_)))
                     && target
@@ -746,6 +776,9 @@ impl Editor {
                     .tools
                     .set_manual_tool(tool, &mut session.document);
                 session.invalidate_scene();
+            }
+            CopyObjects | PasteObjects | DuplicateObjects => {
+                return Ok(CommandEffect::Host(command));
             }
             DeleteObject if !self.manual_active() => return Ok(CommandEffect::Host(command)),
             ManualRemoveSelection | DeleteObject => {

@@ -1,3 +1,4 @@
+mod clipboard;
 mod common;
 mod expressions;
 mod lifecycle_state;

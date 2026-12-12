@@ -7,6 +7,10 @@ use crate::{ObjectKind, ObjectRef};
 pub use preview::{EditPreview, FieldCapture};
 #[path = "authoring/bone_parent.rs"]
 mod bone_parent;
+#[path = "authoring/object_clipboard.rs"]
+mod object_clipboard;
+pub(super) use object_clipboard::ObjectClipboardState;
+pub use object_clipboard::ObjectPastePlan;
 #[path = "authoring/constraint_sketch.rs"]
 mod constraint_sketch;
 pub use constraint_sketch::{PathSketch, PathSketchError};

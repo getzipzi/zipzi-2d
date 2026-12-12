@@ -242,29 +242,22 @@ pub(in super::super) fn move_menu(
     }
     let context = AuthoringContext::capture(&state.editor);
     if object.kind == ObjectKind::Bone {
-        let mut menu = menu;
-        for (label, duplicate) in [
-            (crate::t!("authoring.duplicate_bone_chain"), true),
-            (crate::t!("authoring.dissolve_bone"), false),
-        ] {
-            let owner = owner.clone();
-            let bone = object.id.clone();
-            let enabled = context.is_some()
-                && state
-                    .editor
-                    .document()
-                    .is_some_and(|doc| !doc.object_state(&object).locked());
-            menu = menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(
-                move |_, window, cx| {
-                    if let (Some(owner), Some(context)) = (owner.upgrade(), context) {
+        let dissolve_owner = owner.clone();
+        let bone = object.id.clone();
+        let enabled = context.is_some()
+            && state
+                .editor
+                .document()
+                .is_some_and(|doc| !doc.object_state(&object).locked());
+        let menu = menu.item(
+            PopupMenuItem::new(crate::t!("authoring.dissolve_bone"))
+                .disabled(!enabled)
+                .on_click(move |_, window, cx| {
+                    if let (Some(owner), Some(context)) = (dissolve_owner.upgrade(), context) {
                         owner.update(cx, |view, cx| {
                             let result = view
                                 .execute_authoring(context, window, cx, |editor, document| {
-                                    if duplicate {
-                                        editor.duplicate_bone_subtree(document, &bone)
-                                    } else {
-                                        editor.dissolve_bone(document, &bone)
-                                    }
+                                    editor.dissolve_bone(document, &bone)
                                 })
                                 .and_then(|result| {
                                     if let Some(copy) = result.suggested_selection.first() {
@@ -279,9 +272,8 @@ pub(in super::super) fn move_menu(
                             view.complete_edit(result, cx);
                         });
                     }
-                },
-            ));
-        }
+                }),
+        );
         return menu.item(
             PopupMenuItem::new(crate::t!("authoring.bone_parent"))
                 .disabled(context.is_none())

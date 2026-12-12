@@ -221,6 +221,7 @@ pub struct Document {
     import_name: Option<String>,
     selected: Option<String>,
     context: crate::PanelContext,
+    object_clipboard: authoring::ObjectClipboardState,
     projection_revision: u64,
     animation_input_revision: u64,
     preview_revision: u64,
@@ -254,7 +255,7 @@ pub use authoring::{
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, ConstraintSelectionError, DocumentChange, DocumentEffect, EditPreview,
     ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, IkControlPosition,
-    MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, OperationResult,
+    MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities, ObjectPastePlan, OperationResult,
     OrdinaryBindingAction, OrdinaryBindingCapture, OrdinaryBindingPlan,
     OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination, PaletteMovePlan,
     PaletteMovePlanningError, PalettePosition, PalettePreservation, PaletteProjection,
@@ -620,6 +621,7 @@ impl Document {
             session,
             import_name: None,
             context: crate::PanelContext::default(),
+            object_clipboard: Default::default(),
             projection_revision: 1,
             preview_revision: 0,
             pending_effect: Default::default(),
@@ -838,6 +840,15 @@ impl Document {
                 unique.push(object);
             }
         }
+        self.apply_object_selection(unique, &index);
+        Ok(())
+    }
+
+    fn apply_object_selection(
+        &mut self,
+        unique: Vec<crate::ObjectRef>,
+        index: &crate::ObjectIndex,
+    ) {
         let primary = unique.last().cloned();
         self.context.selections = unique;
         self.context.inspected = primary.clone();
@@ -853,7 +864,6 @@ impl Document {
         }) {
             self.context.active_binding = None;
         }
-        Ok(())
     }
     pub fn focus_parameter(&mut self, id: &str) -> Result<()> {
         ensure!(self.model().parameter(id).is_some(), "Parameter not found");

@@ -909,6 +909,70 @@ pub(super) fn deletion_payload(
         .fold(cost.owned, |n, b| n.saturating_add(*b))
 }
 
+pub(super) fn metadata_copy_bytes(doc: &DocumentState) -> usize {
+    let mut cost = Footprint::default();
+    doc.display_info().retained(&mut cost);
+    doc.model3_settings().retained(&mut cost);
+    cost.shared
+        .values()
+        .fold(cost.owned, |n, b| n.saturating_add(*b))
+}
+
+pub(super) fn simulation_copy_bytes(doc: &DocumentState, physics: bool) -> usize {
+    let mut cost = Footprint::default();
+    // Both replacement APIs validate and publish a single asset.
+    if physics {
+        doc.physics().retained(&mut cost);
+    } else {
+        doc.pose().retained(&mut cost);
+    }
+    cost.shared
+        .values()
+        .fold(cost.owned, |n, b| n.saturating_add(*b))
+}
+
+pub(super) fn library_copy_bytes(
+    doc: &DocumentState,
+    selected: &std::collections::HashSet<&str>,
+) -> usize {
+    let mut cost = Footprint::default();
+    for id in selected {
+        if let Some(clip) = doc.motion(id) {
+            clip.retained(&mut cost);
+        }
+    }
+    for group in doc.motion_groups() {
+        if selected.contains(group.id.as_str()) {
+            group.retained(&mut cost);
+        } else {
+            for entry in &group.entries {
+                if selected.contains(entry.id.as_str()) {
+                    entry.retained(&mut cost);
+                }
+            }
+        }
+    }
+    for entry in doc.motion_roots() {
+        if selected.contains(entry.id.as_str()) {
+            entry.retained(&mut cost);
+        }
+    }
+    for asset in doc.content.expressions.ordered() {
+        if selected.contains(asset.id.as_str()) {
+            asset.retained(&mut cost);
+        } else {
+            for entry in &asset.entries {
+                if selected.contains(entry.id.as_str()) {
+                    entry.retained(&mut cost);
+                }
+            }
+        }
+    }
+    cost.shared
+        .values()
+        .fold(cost.owned, |n, b| n.saturating_add(*b))
+}
+
 pub(crate) fn expression_entries_bytes(entries: &Vec<ExpressionEntry>) -> usize {
     let mut cost = Footprint::default();
     entries.retained(&mut cost);

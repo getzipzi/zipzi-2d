@@ -12,6 +12,7 @@ pub use zipzi_contract::document::{ReparentContext, ReparentEdit, ReparentStrate
 
 #[derive(Debug, Clone)]
 pub struct ReparentChanges {
+    pub(crate) baked: bool,
     pub(crate) report: ConversionReport,
     pub(crate) hierarchy: Option<crate::document::HierarchyOrder>,
     pub(crate) meshes: Vec<Mesh>,
@@ -1067,6 +1068,7 @@ impl Model<'_> {
         report.reparent_guarantee = Some(guarantee.clone());
         control.check()?;
         let mut plan = ReparentChanges {
+            baked: !baked_sources.is_empty(),
             report,
             hierarchy,
             meshes,

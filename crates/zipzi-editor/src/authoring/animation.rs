@@ -418,11 +418,29 @@ pub(crate) fn row_menu<E: ContextMenuExt + IntoElement + 'static>(
         items.sort_by_key(|(section, _)| *section);
         let mut previous = None;
         for (section, item) in items {
+            if previous == Some(1) && section != 1 {
+                menu = crate::authoring::object_clipboard::append_menu(
+                    menu.separator(),
+                    &entity,
+                    document,
+                    &object,
+                    cx,
+                );
+            }
             if previous.is_some_and(|previous| previous != section) {
                 menu = menu.separator();
             }
             menu = menu.item(item);
             previous = Some(section);
+        }
+        if previous.is_none_or(|section| section == 1) {
+            menu = crate::authoring::object_clipboard::append_menu(
+                menu.separator(),
+                &entity,
+                document,
+                &object,
+                cx,
+            );
         }
         menu
     })

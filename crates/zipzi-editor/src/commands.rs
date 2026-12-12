@@ -100,7 +100,11 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let id = command.id;
-        if id == CommandId::DeleteObject && self.has_focused_input(window, cx) {
+        if (id == CommandId::DeleteObject
+            || id.is_object_clipboard()
+            || matches!(id, CommandId::TimelineCopy | CommandId::TimelinePaste))
+            && self.has_focused_input(window, cx)
+        {
             return;
         }
         if self.authoring.mesh_generation.is_some() && id == CommandId::CancelGesture {
@@ -137,6 +141,13 @@ impl EditorView {
             }
         }
         if !self.editor.command_available(command) {
+            if id.is_object_clipboard()
+                && !self.editor.object_clipboard_ready()
+                && self.editor.editing_context()
+                    == Some(zipzi_editor_core::EditingContext::Modeling)
+            {
+                self.set_status_message(t!("object_clipboard.finish_tool").into_owned(), cx);
+            }
             return;
         }
         if let Some(document) = self.editor.active_id() {
@@ -299,6 +310,20 @@ impl EditorView {
                 | CommandId::EditParameterGroup
                 | CommandId::DeleteParameterGroup => {
                     self.handle_parameter_command(command, window, cx);
+                }
+                CommandId::CopyObjects | CommandId::PasteObjects | CommandId::DuplicateObjects => {
+                    let objects = self
+                        .editor
+                        .object_clipboard_selection(command.target)
+                        .to_vec();
+                    self.run_object_clipboard(
+                        command.document().unwrap(),
+                        id,
+                        &objects,
+                        Default::default(),
+                        window,
+                        cx,
+                    );
                 }
                 CommandId::DeleteObject => self.handle_object_deletion_command(command, window, cx),
                 CommandId::CreatePart

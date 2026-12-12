@@ -521,6 +521,13 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
     })
     .unwrap();
     physics_context_action(&harness, cx, 0, "Duplicate");
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    harness.view.read_with(cx, |view, _| {
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
+    });
+    cx.simulate_prompt_answer("Continue Paste");
+    cx.run_until_parked();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {

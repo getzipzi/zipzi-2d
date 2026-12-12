@@ -80,6 +80,12 @@ pub struct MenuState {
     pub creation_reasons: Vec<Option<String>>,
     pub targets: Vec<zipzi_editor_core::CommandTarget>,
     pub text: bool,
+    pub clipboard_counts: (usize, usize),
+    pub clipboard_kinds: (
+        Option<zipzi_editor_core::ObjectKind>,
+        Option<zipzi_editor_core::ObjectKind>,
+    ),
+    pub timeline_clipboard: bool,
     pub modal: bool,
     pub welcome: bool,
     pub recent_files: Vec<PathBuf>,
@@ -259,14 +265,43 @@ impl EditorView {
             .collect();
         let settings = cx.global::<settings::Settings>();
         let mut targets = Vec::with_capacity(COMMANDS.len());
+        let clipboard_target = self
+            .focused_input_target(window, cx)
+            .or(self.input_router.menu_target.get());
+        let timeline_clipboard = matches!(
+            clipboard_target,
+            Some(crate::input_routing::LocalTarget::Timeline(_))
+        );
+        let copy_target = crate::input_routing::command_at(
+            &self.editor,
+            CommandId::CopyObjects,
+            clipboard_target,
+        )
+        .target;
+        let rows = self.editor.object_clipboard_selection(copy_target);
+        let clipboard_counts = (rows.len(), self.editor.object_clipboard_count());
+        let clipboard_kinds = (
+            rows.first()
+                .map(|o| o.kind)
+                .filter(|kind| rows.iter().all(|o| o.kind == *kind)),
+            self.editor.object_clipboard_kind(),
+        );
         let state = MenuState {
+            clipboard_counts,
+            clipboard_kinds,
+            timeline_clipboard,
             color_theme: theme::current(cx),
             workspace: self.editor.workspace(),
             deformer_visibility: self.editor.deformer_visibility(),
             commands: COMMANDS
                 .iter()
                 .map(|s| {
-                    let command = if s.id == CommandId::DeleteObject {
+                    let command = if s.id.is_object_clipboard()
+                        || matches!(s.id, CommandId::TimelineCopy | CommandId::TimelinePaste)
+                    {
+                        crate::input_routing::command_at(&self.editor, s.id, clipboard_target)
+                            .with_source(zipzi_editor_core::CommandSource::NativeMenu)
+                    } else if s.id == CommandId::DeleteObject {
                         self.object_deletion_invocation(
                             zipzi_editor_core::CommandSource::NativeMenu,
                             window,
@@ -338,7 +373,36 @@ impl EditorView {
                 source: zipzi_editor_core::CommandSource::NativeMenu,
             };
             let state = self.menus.state.commands[ordinal];
-            let mut label = t!(id.spec().label).into_owned();
+            let mut label = match id {
+                CommandId::CopyObjects
+                    if clipboard_kinds.0
+                        == Some(zipzi_editor_core::ObjectKind::MotionRegistration) =>
+                {
+                    t!(
+                        "object_clipboard.copy_reference",
+                        count = clipboard_counts.0
+                    )
+                    .into_owned()
+                }
+                CommandId::PasteObjects
+                    if clipboard_kinds.1
+                        == Some(zipzi_editor_core::ObjectKind::MotionRegistration) =>
+                {
+                    t!("object_clipboard.paste_reference").into_owned()
+                }
+                CommandId::PasteObjects
+                    if clipboard_kinds.1 == Some(zipzi_editor_core::ObjectKind::Motion) =>
+                {
+                    t!("object_clipboard.paste_content").into_owned()
+                }
+                CommandId::CopyObjects if clipboard_counts.0 > 0 => {
+                    t!("object_clipboard.copy_count", count = clipboard_counts.0).into_owned()
+                }
+                CommandId::PasteObjects if clipboard_counts.1 > 0 => {
+                    t!("object_clipboard.paste_count", count = clipboard_counts.1).into_owned()
+                }
+                _ => t!(id.spec().label).into_owned(),
+            };
             if !state.enabled {
                 if let Some(reason) = crate::authoring::creation_commands()
                     .position(|command| command == id)
@@ -351,7 +415,9 @@ impl EditorView {
                 .disabled(
                     (modal && !(self.welcome.is_some() && crate::ui::welcome::allows_command(id)))
                         || !state.enabled
-                        || (text && id == CommandId::DeleteObject),
+                        || (text && (id == CommandId::DeleteObject || id.is_object_clipboard()))
+                        || (matches!(id, CommandId::CopyObjects | CommandId::DuplicateObjects)
+                            && clipboard_counts.0 == 0),
                 )
                 .checked(state.checked)
         };
@@ -433,8 +499,21 @@ impl EditorView {
                 edit.into_iter().chain([
                     MenuItem::separator(),
                     MenuItem::os_action(t!("menu.cut"), input::Cut, OsAction::Cut),
-                    MenuItem::os_action(t!("menu.copy"), input::Copy, OsAction::Copy),
-                    MenuItem::os_action(t!("menu.paste"), input::Paste, OsAction::Paste),
+                    if text {
+                        MenuItem::os_action(t!("menu.copy"), input::Copy, OsAction::Copy)
+                    } else if timeline_clipboard {
+                        item(CommandId::TimelineCopy)
+                    } else {
+                        item(CommandId::CopyObjects)
+                    },
+                    if text {
+                        MenuItem::os_action(t!("menu.paste"), input::Paste, OsAction::Paste)
+                    } else if timeline_clipboard {
+                        item(CommandId::TimelinePaste)
+                    } else {
+                        item(CommandId::PasteObjects)
+                    },
+                    item(CommandId::DuplicateObjects),
                     if text {
                         MenuItem::os_action(
                             t!("menu.select_all"),

@@ -149,9 +149,17 @@ pub(super) fn decide(
                             )
                     }
                     CommandScope::Timeline => {
+                        let timeline_target = if matches!(
+                            binding.command,
+                            CommandId::TimelineCopy | CommandId::TimelinePaste
+                        ) {
+                            object_target
+                        } else {
+                            target
+                        };
                         !text
                             && matches!(
-                                target.map(|target| target.local),
+                                timeline_target.map(|target| target.local),
                                 Some(LocalTarget::Timeline(_))
                             )
                     }
@@ -174,7 +182,9 @@ pub(super) fn decide(
         Some(id) if facts.held && !id.spec().repeat => KeyDecision::Consume,
         Some(id) => KeyDecision::Invoke {
             id,
-            target: if id.spec().scope == CommandScope::Objects {
+            target: if id.spec().scope == CommandScope::Objects
+                || matches!(id, CommandId::TimelineCopy | CommandId::TimelinePaste)
+            {
                 object_target
             } else {
                 target

@@ -24,7 +24,7 @@ pub struct OrganizationEffects {
     /// Drawing membership is exclusive. External members stay in the original group.
     pub external_drawing_members: Vec<String>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct OrganizationChanges {
     pub(crate) delta: Delta,
     pub(crate) affected: Vec<String>,
@@ -292,7 +292,7 @@ impl Model<'_> {
         }
         Ok(())
     }
-    fn explicit_parameter_info(&self) -> DisplayInfo {
+    pub(crate) fn explicit_parameter_info(&self) -> DisplayInfo {
         let mut info = self.display_info().clone();
         let entries = info.parameters.get_or_insert_with(Vec::new);
         for id in self.parameter_order() {
