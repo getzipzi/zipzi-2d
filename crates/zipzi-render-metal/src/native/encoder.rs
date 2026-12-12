@@ -1,7 +1,7 @@
 //! Metal resource bindings and pass encoding for the shared color and mask plans.
 use super::context::create_texture;
 use super::geometry::MeshBuffers;
-use super::mask::{CachedMask, MaskAttachment, MaskCacheKey};
+use super::mask::MaskAttachment;
 use super::pipeline::Uniform;
 use super::{MetalOutputMode, MetalRenderStats, MetalRenderer, MetalTextureCatalog};
 use metal::{
@@ -9,7 +9,6 @@ use metal::{
     MTLPrimitiveType, MTLSize, MTLStoreAction, MTLTextureUsage, MTLWinding, RenderPassDescriptor,
     RenderPipelineState, Texture, TextureRef,
 };
-use std::collections::HashMap;
 use zipzi_core::{BlendMode, DrawableFrame, Status};
 use zipzi_render::{
     draw::{DrawBlend, DrawParams, DrawSource},
@@ -102,8 +101,7 @@ impl MetalRenderer {
             .collect();
         // Preflight failures must preserve cached coverage and upload accounting.
         // Transfer ownership only once the command is ready to encode passes.
-        let mask_cache = std::mem::take(&mut self.mask_cache);
-        let atlas_pages = std::mem::take(&mut self.mask_atlas_pages);
+        let mut mask_cache = std::mem::take(&mut self.mask_cache);
         let buffer_uploads = std::mem::take(&mut self.pending_uploads);
         let mut state = FrameEncoder {
             renderer: self,
@@ -111,11 +109,9 @@ impl MetalRenderer {
             mask_jobs: &plan,
             textures,
             command,
-            masks: Vec::with_capacity(plan.jobs.len()),
+            masks: Vec::new(),
             pass: None,
             draw_state: None,
-            mask_cache,
-            atlas_pages,
             stats: MetalRenderStats {
                 buffer_uploads,
                 attachment_budget_bytes: plan.attachment_bytes,
@@ -125,9 +121,9 @@ impl MetalRenderer {
                 ..Default::default()
             },
         };
-        state.encode_masks()?;
-        state.stats.attachment_budget_bytes += state
-            .atlas_pages
+        state.encode_masks(&mut mask_cache)?;
+        state.stats.attachment_budget_bytes += mask_cache
+            .pages()
             .iter()
             .map(|texture| texture.width() * texture.height() * 4)
             .sum::<u64>();
@@ -143,13 +139,10 @@ impl MetalRenderer {
             );
         }
         state.finish_pass();
-        let mask_cache = std::mem::take(&mut state.mask_cache);
-        let atlas_pages = std::mem::take(&mut state.atlas_pages);
         let stats = state.stats;
         debug_assert_eq!(stats.color_attachment_bytes, color.layout.bytes);
         drop(state);
         self.mask_cache = mask_cache;
-        self.mask_atlas_pages = atlas_pages;
         Ok(stats)
     }
 
@@ -180,8 +173,6 @@ pub(super) struct FrameEncoder<'a, 'tex> {
     pub(super) masks: Vec<MaskAttachment>,
     draw_state: Option<(MTLCullMode, MTLWinding, bool)>,
     pub(super) pass: Option<(Texture, metal::RenderCommandEncoder)>,
-    pub(super) mask_cache: HashMap<MaskCacheKey, CachedMask>,
-    pub(super) atlas_pages: Vec<Texture>,
     pub(super) stats: MetalRenderStats,
 }
 

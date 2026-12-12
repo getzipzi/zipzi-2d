@@ -20,10 +20,11 @@ Only the first draw in a batch can sample its snapshot.
 
 Pass `ColorLayout::bytes_with_output()` to `mask_jobs::MaskJobs::fit` to budget
 the remaining mask storage. Hidden meshes can still supply mask geometry.
-Metal and wgpu share matching sampling grids and can cache versioned inputs
-across ordered submissions. D3D11 keeps separate slots for different requested
-scales and records each command list independently. Each backend owns its GPU
-resources and submission order.
+Metal and wgpu use `MaskCache::resolve` to reuse versioned coverage across
+ordered submissions. Each cache belongs to one queue. A changed atlas is
+rebuilt in full. When packing exceeds the budget, standalone textures can
+still be reused individually. D3D11 keeps separate slots for different
+requested scales and records each command list independently.
 
 `ColorBatch::draws` yields the source, optional destination and parameters for
 each visible item in order. Meshes with an explicit raw blend code (including

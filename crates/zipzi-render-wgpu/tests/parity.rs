@@ -179,9 +179,20 @@ fn atlas_caches_geometry_and_survives_pan_and_source_change() {
     assert_eq!(first.mask_redraws, 40);
     let warm = h.render(&frame, view(1., 1.), false, "atlas pan");
     assert_eq!(warm.mask_redraws, 0);
-    let same = h.render(&frame, view(1., 1.), true, "same model");
+    let (same, visible) = h.render_rgba(&frame, view(1., 1.), true, "same model");
     assert_eq!(same.mask_redraws, 0);
     assert_eq!(same.vertex_upload_bytes, 0);
+
+    frame.drawables[1].visible = false;
+    let (subset, hidden) = h.render_rgba(&frame, view(1., 1.), true, "hide one consumer");
+    assert_eq!(subset.mask_cache_hits, 39);
+    assert_eq!(subset.mask_redraws, 0);
+    assert_ne!(hidden, visible);
+    frame.drawables[1].visible = true;
+    let (restored, pixels) = h.render_rgba(&frame, view(1., 1.), true, "restore consumer");
+    assert_eq!(restored.mask_redraws, 40);
+    assert_eq!(pixels, visible);
+
     frame.drawables[0].positions[0].x += 2.;
     let changed = h.render(&frame, view(1., 1.), true, "changed source");
     assert!(changed.mask_redraws > 0);

@@ -422,51 +422,49 @@ mod physical_masks {
 
     #[test]
     fn standalone_coverage_survives_repeated_atlas_budget_fallback() {
-        use zipzi_render::mask_jobs::{CachedMask, MaskAttachment, MaskSourceStamp};
+        use zipzi_render::mask_jobs::{MaskCache, MaskSourceStamp};
 
         let f = frame();
         let mut scene = ScenePlan::default();
         scene.update(&f, &textures()).unwrap();
         let mut jobs = plan(&f, 1., ResolvedLayout, 0);
         jobs.use_atlas = true;
-        jobs.attachment_bytes = OFFSCREEN_BUDGET_BYTES as u64;
-        let stamp = |geometry| MaskSourceStamp {
-            texture: 1,
-            revision: Some(1),
-            geometry,
-            repeat: false,
-            double_sided: true,
-        };
-        let input = jobs.jobs[0].inputs(&scene, |_| Ok(stamp(2))).unwrap();
-        let mut pages = vec![(4, 4)];
-        let mut cache = HashMap::new();
-        let prepare = |cache: &mut HashMap<_, _>, pages: &mut Vec<_>| {
-            jobs.prepare_atlas(
-                std::slice::from_ref(&input),
-                cache,
-                pages,
+        let mut cache = MaskCache::default();
+        let allocations = std::cell::Cell::new(0);
+        let mut redraws = 0;
+        for (geometry, over_budget) in [(1, false), (1, true), (2, true), (2, true)] {
+            let input = jobs.jobs[0]
+                .inputs(&scene, |_| {
+                    Ok(MaskSourceStamp {
+                        texture: 1,
+                        revision: Some(1),
+                        geometry,
+                        repeat: false,
+                        double_sided: true,
+                    })
+                })
+                .unwrap();
+            if over_budget {
+                jobs.attachment_bytes = OFFSCREEN_BUDGET_BYTES as u64;
+            }
+            cache.resolve(
+                &jobs,
+                vec![input],
                 4096,
                 |&size| size,
-                |s| s,
-            )
-        };
-        assert!(prepare(&mut cache, &mut pages).is_empty());
-        assert!(pages.is_empty());
-        cache.insert(
-            input.key.clone(),
-            CachedMask {
-                attachment: MaskAttachment {
-                    texture: (1, 1),
-                    region: [0., 0., 1., 1.],
+                |size| {
+                    allocations.set(allocations.get() + 1);
+                    size
                 },
-                sources: vec![stamp(1)],
-            },
-        );
-        // A changed source can reuse its standalone allocation for a redraw.
-        assert!(prepare(&mut cache, &mut pages).is_empty());
-        cache.get_mut(&input.key).unwrap().sources = vec![stamp(2)];
-        assert!(prepare(&mut cache, &mut pages).is_empty());
-        assert!(input.matches(&cache[&input.key].sources));
+                |draw| {
+                    redraws += 1;
+                    assert_eq!(draw.page.is_none(), over_budget);
+                },
+            );
+            assert_eq!(cache.pages().is_empty(), over_budget);
+        }
+        assert_eq!(allocations.get(), 2);
+        assert_eq!(redraws, 3);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Command-local targets and batched render passes. No queued uniform overwrites.
 use crate::{
     geometry::MeshBuffers,
-    mask::{CachedMask, MaskAttachment},
+    mask::MaskAttachment,
     pipeline::{Uniform, UniformKey},
     surface::PooledTexture,
     WgpuEncodeTarget, WgpuOutputMode, WgpuRenderStats, WgpuRenderer, WgpuTextureCatalog,
@@ -9,7 +9,6 @@ use crate::{
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 use zipzi_core::{BlendMode, Status};
-use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 use zipzi_render::mask_jobs::{MaskJobs, MaskSharing};
 use zipzi_render::{
     draw::{DrawBlend, DrawParams, DrawSource, FaceMode},
@@ -104,8 +103,7 @@ impl WgpuRenderer {
             self.geometry[i].as_ref().map_or(0, |g| g.revision)
         })?;
         let mut cache = std::mem::take(&mut self.mask_cache);
-        let mut pages = std::mem::take(&mut self.atlas_pages);
-        let mut stats = WgpuRenderStats {
+        let stats = WgpuRenderStats {
             vertex_upload_bytes: std::mem::take(&mut self.pending_vertex_bytes),
             index_upload_bytes: std::mem::take(&mut self.pending_index_bytes),
             geometry_buffer_creations: std::mem::take(&mut self.pending_uploads),
@@ -115,18 +113,6 @@ impl WgpuRenderer {
             mask_resolution_limit: plan.resolution_limit,
             ..Default::default()
         };
-        let slots = plan.prepare_atlas(
-            &inputs,
-            &mut cache,
-            &mut pages,
-            self.device.limits().max_texture_dimension_2d,
-            |t| t.size,
-            |size| PooledTexture::new(&self.device, size, wgpu::TextureFormat::Rgba8Unorm),
-        );
-        stats.attachment_bytes += pages
-            .iter()
-            .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
-            .sum::<u64>();
         let uniforms = std::mem::take(&mut self.uniforms);
         let bindings = std::mem::take(&mut self.bindings);
         let mut state = FrameEncoder {
@@ -135,89 +121,60 @@ impl WgpuRenderer {
             renderer: self,
             encoder: target.encoder,
             textures,
-            masks: Vec::with_capacity(plan.jobs.len()),
+            masks: Vec::new(),
             mask_jobs: &plan,
             stats,
         };
         // Repacking invalidates the whole atlas. Clear every rebuilt page
         // once, including pages whose jobs have no drawable coverage.
         let mut atlas_draws = vec![];
-        if !slots.is_empty() {
-            atlas_draws.resize_with(pages.len(), Vec::new);
-        }
-        let mut previous = cache;
-        let mut cache = HashMap::with_capacity(inputs.len());
-        for (index, (job, input)) in plan.jobs.iter().zip(inputs).enumerate() {
-            let l = job.layout.unwrap_or(EMPTY_MASK_LAYOUT);
-            let old = match previous.remove(&input.key) {
-                Some(cached) if input.matches(&cached.sources) => {
-                    state.masks.push(cached.attachment.clone());
-                    state.stats.mask_cache_hits += 1;
-                    cache.insert(input.key, cached);
-                    continue;
+        state.masks = cache.resolve(
+            &plan,
+            inputs,
+            self.device.limits().max_texture_dimension_2d,
+            |t| t.size,
+            |size| PooledTexture::new(&self.device, size, wgpu::TextureFormat::Rgba8Unorm),
+            |draw| {
+                let (x, y) = draw.origin;
+                let mut local_draws = Vec::new();
+                let draws = if let Some(page) = draw.page {
+                    if page == atlas_draws.len() {
+                        atlas_draws.push(Vec::new());
+                    }
+                    &mut atlas_draws[page]
+                } else {
+                    &mut local_draws
+                };
+                if let Some(layout) = draw.job.layout {
+                    let transform = draw.job.transform(x, y);
+                    let sources = &scene.masks()[draw.job.mask.0].sources;
+                    for (id, stamp) in sources.iter().zip(draw.sources) {
+                        let Some(mesh) = &self.geometry[id.0] else {
+                            continue;
+                        };
+                        let params = stamp.draw_params(draw.size, transform);
+                        let mut call =
+                            state.draw_call(mesh, &params, &stamp.texture, None, |mode| {
+                                self.pipelines.mask.get(mode)
+                            });
+                        call.scissor = Some((x, y, layout.width, layout.height));
+                        draws.push(call);
+                    }
                 }
-                old => old,
-            };
-            let atlas_page = slots.get(index).copied();
-            let (texture, x, y) = if let Some((page, x, y)) = atlas_page {
-                (pages[page].clone(), x, y)
-            } else {
-                let texture = old
-                    .as_ref()
-                    .filter(|c| {
-                        c.attachment.region == [0., 0., 1., 1.]
-                            && c.attachment.texture.size == (l.width, l.height)
-                    })
-                    .map(|c| c.attachment.texture.clone())
-                    .unwrap_or_else(|| {
-                        PooledTexture::new(
-                            &self.device,
-                            (l.width, l.height),
-                            wgpu::TextureFormat::Rgba8Unorm,
-                        )
-                    });
-                (texture, 0, 0)
-            };
-            let transform = job.transform(x, y);
-            let mut local_draws = Vec::new();
-            let draws = if let Some((page, _, _)) = atlas_page {
-                &mut atlas_draws[page]
-            } else {
-                &mut local_draws
-            };
-            if job.layout.is_some() {
-                let sources = &scene.masks()[job.mask.0].sources;
-                for (id, stamp) in sources.iter().zip(&input.stamps) {
-                    let Some(mesh) = &self.geometry[id.0] else {
-                        continue;
-                    };
-                    let params = stamp.draw_params(texture.size, transform);
-                    let mut call = state.draw_call(mesh, &params, &stamp.texture, None, |mode| {
-                        self.pipelines.mask.get(mode)
-                    });
-                    call.scissor = Some((x, y, l.width, l.height));
-                    draws.push(call);
+                if draw.page.is_none() {
+                    state.flush(&draw.texture.view, &mut local_draws, true);
                 }
-            }
-            if atlas_page.is_none() {
-                state.flush(&texture.view, &mut local_draws, true);
-            }
-            let attachment = MaskAttachment {
-                region: job.region(x, y, texture.size),
-                texture,
-            };
-            cache.insert(
-                input.key,
-                CachedMask {
-                    attachment: attachment.clone(),
-                    sources: input.stamps,
-                },
-            );
-            state.masks.push(attachment);
-            state.stats.mask_redraws += 1;
-        }
-        for (page, mut draws) in atlas_draws.into_iter().enumerate() {
-            state.flush(&pages[page].view, &mut draws, true);
+                state.stats.mask_redraws += 1;
+            },
+        );
+        state.stats.mask_cache_hits = plan.jobs.len() - state.stats.mask_redraws;
+        state.stats.attachment_bytes += cache
+            .pages()
+            .iter()
+            .map(|t| u64::from(t.size.0) * u64::from(t.size.1) * 4)
+            .sum::<u64>();
+        for (page, mut draws) in cache.pages().iter().zip(atlas_draws) {
+            state.flush(&page.view, &mut draws, true);
         }
         let host = PooledTexture {
             texture: output.clone(),
@@ -253,7 +210,6 @@ impl WgpuRenderer {
         (self.bindings, self.uniforms) = (state.bindings, state.uniforms);
         debug_assert_eq!(stats.color_attachment_bytes, color.layout.bytes);
         self.mask_cache = cache;
-        self.atlas_pages = pages;
         Ok(stats)
     }
 }

@@ -2,7 +2,7 @@
 use crate::{
     api::*,
     geometry::MeshBuffers,
-    mask::{CachedMask, MaskCacheKey},
+    mask::MaskCache,
     pipeline::{Pipelines, UniformKey},
 };
 use std::collections::HashMap;
@@ -18,8 +18,7 @@ pub struct WgpuRenderer {
     pub(crate) pending_uploads: u64,
     pub(crate) pending_vertex_bytes: u64,
     pub(crate) pending_index_bytes: u64,
-    pub(crate) mask_cache: HashMap<MaskCacheKey, CachedMask>,
-    pub(crate) atlas_pages: Vec<crate::surface::PooledTexture>,
+    pub(crate) mask_cache: MaskCache,
     pub(crate) quad: MeshBuffers,
     pub(crate) bindings:
         HashMap<crate::encoding::BindingKey, crate::encoding::Cached<wgpu::BindGroup>>,
@@ -73,8 +72,7 @@ impl WgpuRenderer {
             pending_uploads: 0,
             pending_vertex_bytes: 0,
             pending_index_bytes: 0,
-            mask_cache: HashMap::new(),
-            atlas_pages: Vec::new(),
+            mask_cache: MaskCache::default(),
             quad: MeshBuffers::quad(device),
             bindings: HashMap::new(),
             uniforms: HashMap::new(),
@@ -96,7 +94,6 @@ impl WgpuRenderer {
         self.pending_vertex_bytes = 0;
         self.pending_index_bytes = 0;
         self.mask_cache.clear();
-        self.atlas_pages.clear();
         self.bindings.clear();
         self.uniforms.clear();
     }

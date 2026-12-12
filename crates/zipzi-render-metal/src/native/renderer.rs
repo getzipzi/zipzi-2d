@@ -1,11 +1,11 @@
 //! Persistent scene, view, and geometry state for the Metal renderer.
 use super::context::{validate_target, MAX_TEXTURE_DIMENSION};
 use super::geometry::{upload_buffer, MeshBuffers};
-use super::mask::{CachedMask, MaskCacheKey};
+use super::mask::MaskCache;
 use super::pipeline::{sampler, Pipelines};
 use super::{MetalContext, MetalTargetConfig, MetalTextureCatalog};
-use metal::{CommandQueue, Device, SamplerState, Texture};
-use std::{collections::HashMap, sync::Arc};
+use metal::{CommandQueue, Device, SamplerState};
+use std::sync::Arc;
 use zipzi_core::{evaluation::DrawableFrame, Status};
 use zipzi_render::geometry::{upload_slabs, validate_buffer_sizes, Changes};
 use zipzi_render::gpu::{append_vertices_for, quad_indices, quad_vertices, Vertex};
@@ -24,8 +24,7 @@ pub struct MetalRenderer {
     pub(super) quad: MeshBuffers,
     pub(super) next_geometry_revision: u64,
     pub(super) pending_uploads: usize,
-    pub(super) mask_cache: HashMap<MaskCacheKey, CachedMask>,
-    pub(super) mask_atlas_pages: Vec<Texture>,
+    pub(super) mask_cache: MaskCache,
 }
 
 impl MetalRenderer {
@@ -49,8 +48,7 @@ impl MetalRenderer {
             ),
             next_geometry_revision: 1,
             pending_uploads: 0,
-            mask_cache: HashMap::new(),
-            mask_atlas_pages: Vec::new(),
+            mask_cache: MaskCache::default(),
         })
     }
 
@@ -63,7 +61,6 @@ impl MetalRenderer {
         self.meshes.clear();
         self.pending_uploads = 0;
         self.mask_cache.clear();
-        self.mask_atlas_pages.clear();
     }
 
     pub fn resize(&mut self, target: MetalTargetConfig) -> Result<(), Status> {

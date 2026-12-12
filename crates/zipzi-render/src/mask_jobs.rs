@@ -1,5 +1,5 @@
-//! Physical mask requests for one validated scene and view. GPU handles, source
-//! revision tracking and submission ordering stay in the individual encoders.
+//! Physical mask requests and coverage reuse for one validated scene and view.
+//! Each backend supplies texture identities, allocation and submission order.
 use crate::gpu::{fit_mask_budget, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT};
 use crate::{Affine2, MaskId, MeshId, ScenePlan, TargetId, ViewportConfig, OFFSCREEN_BUDGET_BYTES};
 use std::{collections::HashMap, sync::Arc};
@@ -59,9 +59,9 @@ pub struct MaskAttachment<P> {
     pub region: [f32; 4],
 }
 
-pub struct CachedMask<P, S> {
-    pub attachment: MaskAttachment<P>,
-    pub sources: Vec<MaskSourceStamp<S>>,
+struct CachedMask<P, S> {
+    attachment: MaskAttachment<P>,
+    sources: Vec<MaskSourceStamp<S>>,
 }
 
 pub struct MaskInputs<T> {
@@ -264,60 +264,6 @@ impl MaskJobs {
             .collect()
     }
 
-    /// Atlas pages are invalidated as a unit. Reuse a page allocation only
-    /// when its dimensions still match, and never cache across command queues.
-    pub fn prepare_atlas<P, S: PartialEq>(
-        &self,
-        inputs: &[MaskInputs<S>],
-        cache: &mut HashMap<MaskCacheKey, CachedMask<P, S>>,
-        pages: &mut Vec<P>,
-        limit: u32,
-        size: impl Fn(&P) -> (u32, u32),
-        allocate: impl Fn((u32, u32)) -> P,
-    ) -> Vec<(usize, u32, u32)> {
-        if !self.use_atlas || self.jobs.is_empty() {
-            if !pages.is_empty() {
-                cache.clear();
-                pages.clear();
-            }
-            return Vec::new();
-        }
-        let bytes = pages.iter().fold(self.attachment_bytes, |total, page| {
-            let (w, h) = size(page);
-            total.saturating_add(u64::from(w) * u64::from(h) * 4)
-        });
-        // A previous frame can have standalone masks when atlas padding
-        // would exceed the budget. Their coverage is still reusable.
-        if bytes <= OFFSCREEN_BUDGET_BYTES as u64
-            && inputs.iter().all(|input| {
-                cache
-                    .get(&input.key)
-                    .is_some_and(|entry| input.matches(&entry.sources))
-            })
-        {
-            return Vec::new();
-        }
-        let Some(atlas) = self.pack_atlas(limit) else {
-            if !pages.is_empty() {
-                cache.clear();
-                pages.clear();
-            }
-            return Vec::new();
-        };
-        cache.clear();
-        pages.truncate(atlas.sizes.len());
-        for (index, extent) in atlas.sizes.into_iter().enumerate() {
-            if let Some(page) = pages.get_mut(index) {
-                if size(page) != extent {
-                    *page = allocate(extent);
-                }
-            } else {
-                pages.push(allocate(extent));
-            }
-        }
-        atlas.slots
-    }
-
     /// Pack shelves in job order. Oversized masks occupy a page of their own.
     /// Keep logical bytes in the budget as well as physical page storage.
     pub fn pack_atlas(&self, page_limit: u32) -> Option<MaskAtlas> {
@@ -361,4 +307,158 @@ impl MaskJobs {
 pub struct MaskAtlas {
     pub sizes: Vec<(u32, u32)>,
     pub slots: Vec<(usize, u32, u32)>,
+}
+
+/// Retained coverage for one ordered submission queue. Pages and cache entries
+/// must always be invalidated together when changing atlas layouts.
+pub struct MaskCache<P, S> {
+    entries: HashMap<MaskCacheKey, CachedMask<P, S>>,
+    pages: Vec<P>,
+}
+
+impl<P, S> Default for MaskCache<P, S> {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            pages: Vec::new(),
+        }
+    }
+}
+
+/// Only dirty coverage reaches a backend. A missing page denotes a standalone texture.
+pub struct MaskRedraw<'a, P, S> {
+    pub job: MaskJob,
+    pub sources: &'a [MaskSourceStamp<S>],
+    pub texture: &'a P,
+    pub size: (u32, u32),
+    pub page: Option<usize>,
+    pub origin: (u32, u32),
+}
+
+impl<P: Clone, S: PartialEq> MaskCache<P, S> {
+    pub fn pages(&self) -> &[P] {
+        &self.pages
+    }
+
+    pub fn clear(&mut self) {
+        self.pages.clear();
+        self.entries.clear();
+    }
+
+    /// Resolve attachments in job order. A dirty page is rendered in full,
+    /// starting at (0, 0), but independent textures can be reused individually.
+    pub fn resolve(
+        &mut self,
+        jobs: &MaskJobs,
+        inputs: Vec<MaskInputs<S>>,
+        limit: u32,
+        size: impl Fn(&P) -> (u32, u32),
+        allocate: impl Fn((u32, u32)) -> P,
+        mut redraw: impl FnMut(MaskRedraw<'_, P, S>),
+    ) -> Vec<MaskAttachment<P>> {
+        debug_assert_eq!(jobs.jobs.len(), inputs.len());
+        let mut masks = Vec::with_capacity(inputs.len());
+        if !self.pages.is_empty() && (!jobs.use_atlas || inputs.is_empty()) {
+            self.clear();
+        }
+        // Avoid rebuilding or rehashing the map on a warm pan. Validate all
+        // entries before reusing an atlas, including its full storage cost.
+        let bytes = self
+            .pages
+            .iter()
+            .fold(jobs.attachment_bytes, |total, page| {
+                let (w, h) = size(page);
+                total.saturating_add(u64::from(w) * u64::from(h) * 4)
+            });
+        if bytes <= OFFSCREEN_BUDGET_BYTES as u64 && !self.entries.is_empty() {
+            for input in &inputs {
+                let Some(mask) = self
+                    .entries
+                    .get(&input.key)
+                    .filter(|m| input.matches(&m.sources))
+                else {
+                    break;
+                };
+                masks.push(mask.attachment.clone());
+            }
+        }
+        let all_cached = masks.len() == inputs.len();
+        if all_cached && self.entries.len() == inputs.len() {
+            return masks;
+        }
+        // A subset can keep the old pages. Drop unused entries below.
+        masks.clear();
+        let slots = if jobs.use_atlas && !all_cached {
+            self.repack(jobs, limit, &size, &allocate)
+        } else {
+            Vec::new()
+        };
+        let mut previous = (!self.entries.is_empty()).then(|| std::mem::take(&mut self.entries));
+        self.entries.reserve(inputs.len());
+        for (index, (&job, input)) in jobs.jobs.iter().zip(inputs).enumerate() {
+            let old = previous.as_mut().and_then(|map| map.remove(&input.key));
+            let mask = match old {
+                Some(mask) if input.matches(&mask.sources) => mask,
+                old => {
+                    let (texture, page, x, y) = if let Some(&(page, x, y)) = slots.get(index) {
+                        (self.pages[page].clone(), Some(page), x, y)
+                    } else {
+                        let [w, h] = job.extent();
+                        let texture = old
+                            .map(|m| m.attachment.texture)
+                            .filter(|t| size(t) == (w, h))
+                            .unwrap_or_else(|| allocate((w, h)));
+                        (texture, None, 0, 0)
+                    };
+                    let size = size(&texture);
+                    redraw(MaskRedraw {
+                        job,
+                        sources: &input.stamps,
+                        texture: &texture,
+                        size,
+                        page,
+                        origin: (x, y),
+                    });
+                    CachedMask {
+                        attachment: MaskAttachment {
+                            texture,
+                            region: job.region(x, y, size),
+                        },
+                        sources: input.stamps,
+                    }
+                }
+            };
+            masks.push(mask.attachment.clone());
+            self.entries.insert(input.key, mask);
+        }
+        masks
+    }
+
+    fn repack(
+        &mut self,
+        jobs: &MaskJobs,
+        limit: u32,
+        size: impl Fn(&P) -> (u32, u32),
+        allocate: impl Fn((u32, u32)) -> P,
+    ) -> Vec<(usize, u32, u32)> {
+        let Some(atlas) = jobs.pack_atlas(limit) else {
+            // Keep matching standalone allocations on repeated budget fallback.
+            if !self.pages.is_empty() {
+                self.clear();
+            }
+            return Vec::new();
+        };
+        self.entries.clear();
+        self.pages.truncate(atlas.sizes.len());
+        for (index, extent) in atlas.sizes.into_iter().enumerate() {
+            if let Some(page) = self.pages.get_mut(index) {
+                if size(page) != extent {
+                    *page = allocate(extent);
+                }
+            } else {
+                self.pages.push(allocate(extent));
+            }
+        }
+        atlas.slots
+    }
 }
