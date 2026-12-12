@@ -2,9 +2,9 @@
 //! on the renderer's queue may reuse the previous coverage.
 use super::context::create_texture;
 use super::encoder::FrameEncoder;
-use metal::{MTLPixelFormat, Texture, TextureRef};
+use metal::{MTLPixelFormat, Texture};
 use zipzi_core::Status;
-use zipzi_render::draw::{texture_repeat, DrawParams};
+use zipzi_render::draw::texture_repeat;
 use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 pub(super) use zipzi_render::mask_jobs::MaskCacheKey;
 use zipzi_render::mask_jobs::{MaskInputs, MaskJob, MaskSourceStamp};
@@ -15,18 +15,28 @@ pub(super) struct MaskAttachment {
     pub(super) region: [f32; 4],
 }
 
+// Keep the texture alive for as long as its identity participates in cache lookup.
+struct SourceTexture(Texture);
+
+impl PartialEq for SourceTexture {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0.as_ref(), other.0.as_ref())
+    }
+}
+
 pub(super) struct CachedMask {
-    pub(super) attachment: MaskAttachment,
-    pub(super) sources: Vec<MaskSourceStamp<usize>>,
-    // Keep source identities alive while their raw pointers are in the stamps.
-    pub(super) _textures: Vec<Texture>,
+    attachment: MaskAttachment,
+    sources: Vec<MaskSourceStamp<SourceTexture>>,
 }
 
 impl FrameEncoder<'_, '_> {
     /// Batch large sets of raw masks into shelves at their original pixel
     /// density. A dirty atlas is rebuilt as a unit; unchanged atlases still
     /// reuse their rendered coverage. Queue ordering protects in-flight reads.
-    fn prepare_mask_atlas(&mut self, inputs: &[MaskInputs<usize>]) -> Vec<(usize, u32, u32)> {
+    fn prepare_mask_atlas(
+        &mut self,
+        inputs: &[MaskInputs<SourceTexture>],
+    ) -> Vec<(usize, u32, u32)> {
         if !self.mask_jobs.use_atlas {
             if !self.atlas_pages.is_empty() {
                 self.mask_cache.clear();
@@ -89,7 +99,7 @@ impl FrameEncoder<'_, '_> {
             let old = previous.remove(&input.key);
             let mask = match old {
                 Some(mask) if input.matches(&mask.sources) => mask,
-                old => self.encode_mask(job, input.stamps, old, slots.get(index).copied())?,
+                old => self.encode_mask(job, input.stamps, old, slots.get(index).copied()),
             };
             self.masks.push(mask.attachment.clone());
             self.mask_cache.insert(input.key, mask);
@@ -100,7 +110,7 @@ impl FrameEncoder<'_, '_> {
     }
 
     /// Atlas validation and individual masks must compare the same source state.
-    fn mask_source_stamp(&self, index: usize) -> Result<MaskSourceStamp<usize>, Status> {
+    fn mask_source_stamp(&self, index: usize) -> Result<MaskSourceStamp<SourceTexture>, Status> {
         let source = &self.frame.drawables[index];
         let texture = self
             .textures
@@ -109,7 +119,7 @@ impl FrameEncoder<'_, '_> {
         Ok(MaskSourceStamp {
             double_sided: source.double_sided,
             geometry: self.renderer.meshes[index].revision,
-            texture: texture.view as *const TextureRef as usize,
+            texture: SourceTexture(texture.view.to_owned()),
             revision: self.textures.revision(&source.texture_asset_id),
             repeat: texture_repeat(source, |id| self.textures.repeats(id)),
         })
@@ -118,10 +128,10 @@ impl FrameEncoder<'_, '_> {
     fn encode_mask(
         &mut self,
         job: MaskJob,
-        stamps: Vec<MaskSourceStamp<usize>>,
+        stamps: Vec<MaskSourceStamp<SourceTexture>>,
         old: Option<CachedMask>,
         atlas_slot: Option<(usize, u32, u32)>,
-    ) -> Result<CachedMask, Status> {
+    ) -> CachedMask {
         let layout = job.layout.unwrap_or(EMPTY_MASK_LAYOUT);
         let source_indices = &self.renderer.scene.masks()[job.mask.0].sources;
         let texture = if let Some((page, _, _)) = atlas_slot {
@@ -157,45 +167,29 @@ impl FrameEncoder<'_, '_> {
                 width: layout.width as u64,
                 height: layout.height as u64,
             });
-        let retained_textures = source_indices
-            .iter()
-            .map(|&index| {
-                self.textures
-                    .get(&self.frame.drawables[index.0].texture_asset_id)
-                    .unwrap()
-                    .view
-                    .to_owned()
-            })
-            .collect();
-        for id in source_indices.iter().filter(|_| job.layout.is_some()) {
-            let index = id.0;
-            let source = &self.frame.drawables[index];
-            if source.indices.is_empty() {
-                continue;
+        if job.layout.is_some() {
+            for (id, stamp) in source_indices.iter().zip(&stamps) {
+                let mesh = &self.renderer.meshes[id.0];
+                if mesh.index_count == 0 {
+                    continue;
+                }
+                self.draw(
+                    &self.renderer.pipelines.mask,
+                    &stamp.texture.0,
+                    None,
+                    mesh,
+                    &stamp.draw_params(size, transform),
+                );
             }
-            let texture_view = self
-                .textures
-                .get(&source.texture_asset_id)
-                .ok_or_else(|| Status::error("MISSING_TEXTURE", &source.texture_asset_id))?;
-            let params =
-                DrawParams::mask_source(size, transform, source, |id| self.textures.repeats(id));
-            self.draw(
-                &self.renderer.pipelines.mask,
-                texture_view.view,
-                None,
-                &self.renderer.meshes[index],
-                &params,
-            );
         }
         let attachment = MaskAttachment {
             texture,
             region: job.region(x, y, size),
         };
         self.stats.masks += 1;
-        Ok(CachedMask {
+        CachedMask {
             attachment,
             sources: stamps,
-            _textures: retained_textures,
-        })
+        }
     }
 }

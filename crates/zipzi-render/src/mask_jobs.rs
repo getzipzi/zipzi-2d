@@ -2,6 +2,7 @@
 //! revision tracking and submission ordering stay in the individual encoders.
 use crate::gpu::{fit_mask_budget, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT};
 use crate::{Affine2, MaskId, MeshId, ScenePlan, TargetId, ViewportConfig, OFFSCREEN_BUDGET_BYTES};
+use std::sync::Arc;
 use zipzi_core::{DrawableFrame, Status, Vec2};
 
 /// Some recorders allocate independent slots for distinct requested densities,
@@ -37,7 +38,7 @@ fn layout_bits(layout: Option<MaskLayout>) -> Option<[u32; 7]> {
 /// includes ordered source names and the exact sampling grid, including origin.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct MaskCacheKey {
-    sources: Vec<String>,
+    sources: Arc<[String]>,
     layout: Option<[u32; 7]>,
 }
 
@@ -82,11 +83,7 @@ impl MaskJob {
 
     fn cache_key(self, scene: &ScenePlan) -> MaskCacheKey {
         MaskCacheKey {
-            sources: scene.masks()[self.mask.0]
-                .sources
-                .iter()
-                .map(|i| scene.meshes()[i.0].id.clone())
-                .collect(),
+            sources: scene.mask_source_names[self.mask.0].clone(),
             layout: layout_bits(self.layout),
         }
     }

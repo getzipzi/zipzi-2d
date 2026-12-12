@@ -85,16 +85,8 @@ impl WgpuRenderer {
                 .items
                 .iter()
                 .any(|&item| self.item_reads_destination(item))
-            && !self
-                .frame
-                .drawables
-                .iter()
-                .filter(|d| d.renderable)
-                .any(|d| {
-                    textures
-                        .get(&d.texture_asset_id)
-                        .is_some_and(|t| t.view.texture() == output)
-                });
+            && !zipzi_render::texture_runs(&self.frame)
+                .any(|id| textures.get(id).is_some_and(|t| t.view.texture() == output));
         let color = ColorPlan::new(
             &self.scene,
             &self.frame,
@@ -190,19 +182,13 @@ impl WgpuRenderer {
                 &mut local_draws
             };
             if job.layout.is_some() {
-                for id in &self.scene.masks()[job.mask.0].sources {
-                    let i = id.0;
-                    let Some(mesh) = &self.geometry[i] else {
+                let sources = &self.scene.masks()[job.mask.0].sources;
+                for (id, stamp) in sources.iter().zip(&input.stamps) {
+                    let Some(mesh) = &self.geometry[id.0] else {
                         continue;
                     };
-                    let d = &self.frame.drawables[i];
-                    let params = DrawParams::mask_source(texture.size, transform, d, |id| {
-                        textures.repeats(id)
-                    });
-                    let t = textures
-                        .get(&d.texture_asset_id)
-                        .expect("preflight textures");
-                    let mut call = state.draw_call(mesh, &params, t.view, None, |mode| {
+                    let params = stamp.draw_params(texture.size, transform);
+                    let mut call = state.draw_call(mesh, &params, &stamp.texture, None, |mode| {
                         self.pipelines.mask.get(mode)
                     });
                     call.scissor = Some((x, y, l.width, l.height));

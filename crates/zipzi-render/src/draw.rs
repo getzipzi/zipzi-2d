@@ -2,7 +2,7 @@
 //! values into its shader's existing constant layout.
 use crate::{
     gpu::{MaskLayout, EMPTY_MASK_LAYOUT},
-    mask_jobs::MaskJobs,
+    mask_jobs::{MaskJobs, MaskSourceStamp},
     Affine2, ColorLayout, ColorPass, SurfaceLayout, TargetItem,
 };
 use zipzi_core::{BlendMode, Drawable, DrawableFrame, Status};
@@ -198,6 +198,17 @@ impl DrawParams {
                 1. - 2. * view.origin.y / h,
             ],
         ]
+    }
+}
+
+impl<T> MaskSourceStamp<T> {
+    /// Encode coverage with exactly the addressing and culling used for cache lookup.
+    pub fn draw_params(&self, size: (u32, u32), view: Affine2) -> DrawParams {
+        DrawParams {
+            repeat: self.repeat,
+            double_sided: self.double_sided,
+            ..DrawParams::plain(size, view)
+        }
     }
 }
 

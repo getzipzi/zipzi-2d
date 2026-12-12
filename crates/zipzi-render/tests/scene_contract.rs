@@ -63,6 +63,27 @@ fn frame() -> DrawableFrame {
 }
 
 #[test]
+fn texture_checks_skip_adjacent_repeats_but_include_hidden_sources_and_new_bindings() {
+    let mut f = frame();
+    let mut scene = ScenePlan::default();
+    f.drawables[1].visible = false;
+    assert!(zipzi_render::texture_runs(&f).eq(["atlas"]));
+    scene.update(&f, &textures()).unwrap();
+
+    f.drawables[1].texture_asset_id = "mask".into();
+    assert!(zipzi_render::texture_runs(&f).eq(["atlas", "mask", "atlas"]));
+    let error = scene.update(&f, &textures()).unwrap_err();
+    assert_eq!(error.code, "MISSING_TEXTURE");
+    let mut catalog = textures();
+    catalog.insert("mask".into(), catalog["atlas"]);
+    scene.update(&f, &catalog).unwrap();
+
+    f.drawables[0].renderable = false;
+    f.drawables[0].texture_asset_id.clear();
+    assert!(zipzi_render::texture_runs(&f).eq(["mask", "atlas"]));
+}
+
+#[test]
 fn targets_preserve_order_and_mask_inputs_do_not_depend_on_their_color_target() {
     let mut frame = frame();
     frame.drawables[1].visible = false;
@@ -461,6 +482,12 @@ fn mask_cache_identity_survives_slot_reassignment_and_requires_versioned_sources
     scene.update(&f, &textures()).unwrap();
     assert_eq!(scene.targets()[1].mask, Some(MaskId(0)));
     assert!(first.key != inputs(&scene, Some(1)).key);
+
+    // Rebuilding can change mesh indices. Match using the ordered, deduplicated names.
+    f.drawables.swap(0, 1);
+    f.offscreens[0].masks = vec!["source".into(), "source".into()];
+    scene.update(&f, &textures()).unwrap();
+    assert!(first.key == inputs(&scene, Some(1)).key);
 }
 
 mod color_passes {

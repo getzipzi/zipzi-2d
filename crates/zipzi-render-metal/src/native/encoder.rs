@@ -62,10 +62,10 @@ impl MetalRenderer {
                 "Metal output texture extent, format, or usage differs from target.",
             ));
         }
-        for drawable in frame.drawables.iter().filter(|d| d.renderable) {
+        for id in zipzi_render::texture_runs(frame) {
             let texture = textures
-                .get(&drawable.texture_asset_id)
-                .ok_or_else(|| Status::error("MISSING_TEXTURE", &drawable.texture_asset_id))?;
+                .get(id)
+                .ok_or_else(|| Status::error("MISSING_TEXTURE", id))?;
             if texture.view.width() != texture.width as u64
                 || texture.view.height() != texture.height as u64
                 || texture.view.texture_type() != metal::MTLTextureType::D2
@@ -73,7 +73,7 @@ impl MetalRenderer {
                 || !texture.view.usage().contains(MTLTextureUsage::ShaderRead)
                 || !std::ptr::eq(texture.view.device(), self.device.as_ref())
             {
-                return Err(Status::error("INVALID_TEXTURE", &drawable.texture_asset_id));
+                return Err(Status::error("INVALID_TEXTURE", id));
             }
         }
         if !std::ptr::eq(output.device(), self.device.as_ref()) {
