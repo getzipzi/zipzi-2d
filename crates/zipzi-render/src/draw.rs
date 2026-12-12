@@ -270,3 +270,75 @@ impl ColorPass {
         })
     }
 }
+
+/// The child surface is alive until the end of its parent's current batch.
+pub enum DrawSource<'a> {
+    Mesh(crate::MeshId, &'a str),
+    Composite(usize),
+}
+
+/// A command-local view of one color pass. T is a borrowed backend target.
+pub struct ColorBatch<'a, T> {
+    plan: &'a crate::ColorPlan,
+    pass: &'a ColorPass,
+    items: &'a [TargetItem],
+    pub target: T,
+    pub snapshot: Option<T>,
+    pub clear_before_copy: bool,
+    pub clear_on_load: bool,
+}
+
+impl crate::ColorPlan {
+    /// Finish all reads from one batch before starting the next. A slot can
+    /// become a writable attachment immediately after its last read.
+    #[inline]
+    pub fn batches<'a, T: Copy + 'a>(
+        &'a self,
+        output: T,
+        slot: impl Fn(usize) -> T + Copy + 'a,
+    ) -> impl Iterator<Item = ColorBatch<'a, T>> {
+        self.passes().map(move |(pass, items)| ColorBatch {
+            plan: self,
+            pass,
+            items,
+            target: self.slot(pass.target).map_or(output, slot),
+            snapshot: pass.snapshot.map(slot),
+            clear_before_copy: pass.clear && pass.snapshot.is_some(),
+            clear_on_load: pass.clear && pass.snapshot.is_none(),
+        })
+    }
+}
+
+impl<'a, T: Copy + 'a> ColorBatch<'a, T> {
+    pub fn size(&self) -> (u32, u32) {
+        self.plan.layout.surfaces[self.pass.target.0].size
+    }
+
+    /// Resolve the source and parameters lazily. Only the first item can read
+    /// the snapshot, even when legacy draws follow it in the same pass.
+    #[inline]
+    pub fn draws(
+        self,
+        frame: &'a DrawableFrame,
+        masks: &'a MaskJobs,
+        repeat: impl Fn(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = Result<(DrawSource<'a>, Option<T>, DrawParams), Status>> + 'a {
+        let mut destination = self.snapshot;
+        self.items.iter().map(move |&item| {
+            let params = self
+                .pass
+                .draw_params(&self.plan.layout, frame, masks, item, &repeat)?;
+            let source = match item {
+                TargetItem::Draw(id) => {
+                    DrawSource::Mesh(id, &frame.drawables[id.0].texture_asset_id)
+                }
+                TargetItem::Composite(child) => DrawSource::Composite(
+                    self.plan
+                        .slot(child)
+                        .expect("a composited child has its own color slot"),
+                ),
+            };
+            Ok((source, destination.take(), params))
+        })
+    }
+}

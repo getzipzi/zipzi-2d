@@ -12,9 +12,9 @@ use metal::{
 use std::collections::HashMap;
 use zipzi_core::{BlendMode, DrawableFrame, Status};
 use zipzi_render::{
-    draw::{DrawBlend, DrawParams},
+    draw::{DrawBlend, DrawParams, DrawSource},
     mask_jobs::{MaskJobs, MaskSharing},
-    ColorPlan, TargetId, TargetItem, ViewportConfig,
+    ColorPlan, TargetId, ViewportConfig,
 };
 
 impl MetalRenderer {
@@ -192,37 +192,23 @@ impl FrameEncoder<'_, '_> {
         colors: &[Texture],
         output: &TextureRef,
     ) -> Result<(), Status> {
-        let surface = |id| color.slot(id).map_or(output, |slot| colors[slot].as_ref());
-        for (pass, items) in color.passes() {
-            // End reads from the previous batch before a slot can be overwritten.
+        let r = self.renderer;
+        let textures = self.textures;
+        let mut resolve = textures.resolver();
+        for batch in color.batches(output, |slot| colors[slot].as_ref()) {
             self.finish_pass();
-            let target = surface(pass.target);
-            let layout = color.layout.surfaces[pass.target.0];
-            if pass.clear && pass.snapshot.is_some() {
-                self.begin_pass(target, true);
+            if batch.clear_before_copy {
+                self.begin_pass(batch.target, true);
             }
-            let mut destination = pass.snapshot.map(|slot| {
-                let copy = colors[slot].as_ref();
-                self.snapshot(target, copy, layout.size);
-                copy
-            });
-            self.begin_pass(target, pass.clear && destination.is_none());
-            let r = self.renderer;
-            for &item in items {
-                let params =
-                    pass.draw_params(&color.layout, self.frame, self.mask_jobs, item, |id| {
-                        self.textures.repeats(id)
-                    })?;
-                let (mesh, source) = match item {
-                    TargetItem::Draw(id) => {
-                        let asset = &self.frame.drawables[id.0].texture_asset_id;
-                        let texture = self
-                            .textures
-                            .get(asset)
-                            .ok_or_else(|| Status::error("MISSING_TEXTURE", asset))?;
-                        (&r.meshes[id.0], texture.view)
-                    }
-                    TargetItem::Composite(child) => (&r.quad, surface(child)),
+            if let Some(copy) = batch.snapshot {
+                self.snapshot(batch.target, copy, batch.size());
+            }
+            self.begin_pass(batch.target, batch.clear_on_load);
+            for draw in batch.draws(self.frame, self.mask_jobs, |id| textures.repeats(id)) {
+                let (input, destination, params) = draw?;
+                let (mesh, source) = match input {
+                    DrawSource::Mesh(id, asset) => (&r.meshes[id.0], resolve(asset)?),
+                    DrawSource::Composite(slot) => (&r.quad, colors[slot].as_ref()),
                 };
                 let pipelines = &r.pipelines;
                 let pipeline = match params.blend {
@@ -233,7 +219,7 @@ impl FrameEncoder<'_, '_> {
                     DrawBlend::Legacy(BlendMode::Additive) => &pipelines.additive,
                     DrawBlend::Legacy(BlendMode::Multiplicative) => &pipelines.multiplicative,
                 };
-                self.draw(pipeline, source, destination.take(), mesh, &params);
+                self.draw(pipeline, source, destination, mesh, &params);
             }
         }
         Ok(())

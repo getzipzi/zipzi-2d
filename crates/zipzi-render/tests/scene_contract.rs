@@ -630,17 +630,22 @@ mod draw_parameters {
         )
         .unwrap();
         let mut result = Vec::new();
-        for (pass, items) in color.passes() {
+        let batches = color.batches(None, Some);
+        for ((pass, items), batch) in color.passes().zip(batches) {
+            assert_eq!(batch.target, color.slot(pass.target));
+            assert_eq!(
+                batch.clear_before_copy,
+                pass.clear && pass.snapshot.is_some()
+            );
+            assert_eq!(batch.clear_on_load, pass.clear && pass.snapshot.is_none());
+            let mut draws = batch.draws(f, &masks, |id| id == "atlas");
             for (index, &item) in items.iter().enumerate() {
-                let p = pass
-                    .draw_params(&color.layout, f, &masks, item, |id| id == "atlas")
-                    .unwrap();
-                assert_eq!(
-                    p.blend.reads_destination(),
-                    index == 0 && pass.snapshot.is_some()
-                );
-                result.push((item, p));
+                let (_, destination, params) = draws.next().unwrap().unwrap();
+                assert_eq!(params.blend.reads_destination(), destination.is_some());
+                assert_eq!(destination, pass.snapshot.filter(|_| index == 0).map(Some));
+                result.push((item, params));
             }
+            assert!(draws.next().is_none());
         }
         result
     }

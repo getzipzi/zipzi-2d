@@ -5,9 +5,9 @@ use windows::Win32::Graphics::{
     Dxgi::Common::DXGI_FORMAT_R32_UINT,
 };
 use zipzi_render::{
-    draw::{DrawBlend, DrawParams, FaceMode},
+    draw::{DrawBlend, DrawParams, DrawSource, FaceMode},
     mask_jobs::MaskJobs,
-    ColorPlan, TargetItem,
+    ColorPlan,
 };
 
 use crate::{
@@ -154,38 +154,40 @@ pub(crate) fn encode(
             }
         }
     }
-    let surface = |id| color.slot(id).map_or(output, |slot| &renderer.colors[slot]);
-    for (pass, items) in color.passes() {
-        let target = surface(pass.target);
-        if pass.clear {
-            encoder.clear(target);
+    for batch in color.batches(output, |slot| &renderer.colors[slot]) {
+        if batch.clear_before_copy || batch.clear_on_load {
+            encoder.clear(batch.target);
         }
-        let mut destination = encoder.snapshot(target, pass.snapshot);
-        encoder.bind(target);
-        for &item in items {
-            // Native D3D11 textures repeat by default unless the mesh overrides it.
-            let params = pass
-                .draw_params(&color.layout, frame, masks, item, |_| true)
-                .map_err(|s| anyhow::anyhow!("{}", s.message))?;
-            let (range, source) = match item {
-                TargetItem::Draw(id) => (
-                    geometry.ranges[id.0],
-                    textures.view(&frame.drawables[id.0].texture_asset_id)?,
-                ),
-                TargetItem::Composite(id) => (
+        if let Some(copy) = batch.snapshot {
+            encoder.snapshot(batch.target, copy);
+        }
+        encoder.bind(batch.target);
+        // D3D11 textures repeat by default unless the mesh overrides it.
+        for draw in batch.draws(frame, masks, |_| true) {
+            let (input, destination, params) =
+                draw.map_err(|s| anyhow::anyhow!("{}", s.message))?;
+            let (range, source) = match input {
+                DrawSource::Mesh(id, asset) => (geometry.ranges[id.0], textures.view(asset)?),
+                DrawSource::Composite(slot) => (
                     DrawRange {
                         count: 6,
                         first_index: 0,
                         base_vertex: 0,
                     },
-                    &surface(id).view,
+                    &renderer.colors[slot].view,
                 ),
             };
             let program = match params.blend {
                 DrawBlend::Legacy(_) => Program::Legacy(params.blend.legacy_code() as usize),
                 DrawBlend::Extended { .. } => Program::Raw,
             };
-            encoder.draw(program, range, source, destination.take(), &params)?;
+            encoder.draw(
+                program,
+                range,
+                source,
+                destination.map(|t| &t.view),
+                &params,
+            )?;
         }
     }
     encoder.unbind();
@@ -240,19 +242,13 @@ impl<'a> Encoder<'a, '_> {
         };
     }
 
-    fn snapshot(
-        &mut self,
-        source: &D3d11Target,
-        slot: Option<usize>,
-    ) -> Option<&'a ID3D11ShaderResourceView> {
-        let target = &self.renderer.colors[slot?];
+    fn snapshot(&mut self, source: &D3d11Target, target: &D3d11Target) {
         self.unbind();
         unsafe {
             self.renderer
                 .deferred
                 .CopyResource(&target.texture, &source.texture)
         };
-        Some(&target.view)
     }
 
     fn draw(

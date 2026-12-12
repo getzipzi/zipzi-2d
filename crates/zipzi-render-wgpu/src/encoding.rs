@@ -12,8 +12,8 @@ use zipzi_core::{BlendMode, Status};
 use zipzi_render::gpu::EMPTY_MASK_LAYOUT;
 use zipzi_render::mask_jobs::{MaskJobs, MaskSharing};
 use zipzi_render::{
-    draw::{DrawBlend, DrawParams, FaceMode},
-    ColorPlan, TargetId, TargetItem,
+    draw::{DrawBlend, DrawParams, DrawSource, FaceMode},
+    ColorPlan, TargetId,
 };
 
 /// Only immutable bindings to source textures and masks survive an encoding.
@@ -200,8 +200,7 @@ impl WgpuRenderer {
                 }
             }
             if atlas_page.is_none() {
-                let mut clear = true;
-                state.flush(&texture.view, &mut local_draws, &mut clear);
+                state.flush(&texture.view, &mut local_draws, true);
             }
             let attachment = MaskAttachment {
                 region: job.region(x, y, texture.size),
@@ -218,7 +217,7 @@ impl WgpuRenderer {
             state.stats.mask_redraws += 1;
         }
         for (page, mut draws) in atlas_draws.into_iter().enumerate() {
-            state.flush(&pages[page].view, &mut draws, &mut true);
+            state.flush(&pages[page].view, &mut draws, true);
         }
         let host = PooledTexture {
             texture: output.clone(),
@@ -245,8 +244,8 @@ impl WgpuRenderer {
                 &self.pipelines.present
             };
             let call = state.draw_call(&self.quad, &params, &main.view, None, |_| pipeline);
-            let mut present_clear = target.output_mode == WgpuOutputMode::Replace;
-            state.flush(target.output, &mut vec![call], &mut present_clear);
+            let present_clear = target.output_mode == WgpuOutputMode::Replace;
+            state.flush(target.output, &mut vec![call], present_clear);
         }
         let stats = state.stats;
         state.uniforms.retain(|_, u| std::mem::take(&mut u.used));
@@ -369,8 +368,8 @@ impl FrameEncoder<'_, '_> {
             scissor: None,
         }
     }
-    fn flush(&mut self, target: &wgpu::TextureView, draws: &mut Vec<DrawCall>, clear: &mut bool) {
-        if draws.is_empty() && !*clear {
+    fn flush(&mut self, target: &wgpu::TextureView, draws: &mut Vec<DrawCall>, clear: bool) {
+        if draws.is_empty() && !clear {
             return;
         }
         let colors = [Some(wgpu::RenderPassColorAttachment {
@@ -378,7 +377,7 @@ impl FrameEncoder<'_, '_> {
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: if std::mem::replace(clear, false) {
+                load: if clear {
                     wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                 } else {
                     wgpu::LoadOp::Load
@@ -427,36 +426,32 @@ impl FrameEncoder<'_, '_> {
     ) -> Result<(), Status> {
         let r = self.renderer;
         let mut draws = Vec::new();
-        let surface = |id| color.slot(id).map_or(host, |slot| &colors[slot]);
-        for (pass, items) in color.passes() {
-            let target = surface(pass.target);
-            let mut clear = pass.clear;
-            let mut destination = pass.snapshot.map(|slot| {
-                self.flush(&target.view, &mut draws, &mut clear);
-                let snapshot = &colors[slot];
+        let textures = self.textures;
+        let mut resolve = textures.resolver();
+        for batch in color.batches(host, |slot| &colors[slot]) {
+            let target = batch.target;
+            if batch.clear_before_copy {
+                self.flush(&target.view, &mut draws, true);
+            }
+            if let Some(copy) = batch.snapshot {
                 self.encoder.copy_texture_to_texture(
                     target.texture.as_image_copy(),
-                    snapshot.texture.as_image_copy(),
+                    copy.texture.as_image_copy(),
                     target.texture.size(),
                 );
                 self.stats.destination_copies += 1;
-                &snapshot.view
-            });
-            for &item in items {
-                let params =
-                    pass.draw_params(&color.layout, r.state.frame(), self.mask_jobs, item, |id| {
-                        self.textures.repeats(id)
-                    })?;
-                let (mesh, source) = match item {
-                    TargetItem::Draw(id) => {
-                        let mesh = r.geometry[id.0]
+            }
+            let clear = batch.clear_on_load;
+            for draw in batch.draws(r.state.frame(), self.mask_jobs, |id| textures.repeats(id)) {
+                let (input, destination, params) = draw?;
+                let (mesh, source) = match input {
+                    DrawSource::Mesh(id, asset) => (
+                        r.geometry[id.0]
                             .as_ref()
-                            .expect("visible mesh has packed geometry");
-                        let asset = &r.state.frame().drawables[id.0].texture_asset_id;
-                        let texture = self.textures.get(asset).expect("validated textures");
-                        (mesh, texture.view)
-                    }
-                    TargetItem::Composite(child) => (&r.quad, &surface(child).view),
+                            .expect("visible mesh has packed geometry"),
+                        resolve(asset)?,
+                    ),
+                    DrawSource::Composite(slot) => (&r.quad, &colors[slot].view),
                 };
                 let pipelines = match params.blend {
                     DrawBlend::Extended { .. } => &r.pipelines.extended_draw,
@@ -464,13 +459,15 @@ impl FrameEncoder<'_, '_> {
                     DrawBlend::Legacy(BlendMode::Additive) => &r.pipelines.additive,
                     DrawBlend::Legacy(BlendMode::Multiplicative) => &r.pipelines.multiplicative,
                 };
-                draws.push(
-                    self.draw_call(mesh, &params, source, destination.take(), |mode| {
-                        pipelines.get(mode)
-                    }),
-                );
+                draws.push(self.draw_call(
+                    mesh,
+                    &params,
+                    source,
+                    destination.map(|t| &t.view),
+                    |mode| pipelines.get(mode),
+                ));
             }
-            self.flush(&target.view, &mut draws, &mut clear);
+            self.flush(&target.view, &mut draws, clear);
         }
         Ok(())
     }

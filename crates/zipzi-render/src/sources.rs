@@ -36,6 +36,29 @@ impl<V> SourceTextures<V> {
         self.textures.get(id)
     }
 
+    /// Consecutive draws often share a source atlas. Keep the most recent
+    /// lookup local to one encoding so a later catalog can replace its view.
+    #[inline]
+    pub fn resolver<'a>(&'a self) -> impl FnMut(&'a str) -> Result<V, zipzi_core::Status> + 'a
+    where
+        V: Copy,
+    {
+        let mut last = None;
+        move |id| {
+            if let Some((key, view)) = last {
+                if key == id {
+                    return Ok(view);
+                }
+            }
+            let view = self
+                .get(id)
+                .ok_or_else(|| zipzi_core::Status::error("MISSING_TEXTURE", id))?
+                .view;
+            last = Some((id, view));
+            Ok(view)
+        }
+    }
+
     pub fn set_repeat(&mut self, id: impl Into<String>, repeat: bool) {
         let id = id.into();
         if repeat {
