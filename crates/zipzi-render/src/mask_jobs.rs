@@ -275,7 +275,7 @@ impl MaskJobs {
         size: impl Fn(&P) -> (u32, u32),
         allocate: impl Fn((u32, u32)) -> P,
     ) -> Vec<(usize, u32, u32)> {
-        if !self.use_atlas {
+        if !self.use_atlas || self.jobs.is_empty() {
             if !pages.is_empty() {
                 cache.clear();
                 pages.clear();
@@ -286,8 +286,9 @@ impl MaskJobs {
             let (w, h) = size(page);
             total.saturating_add(u64::from(w) * u64::from(h) * 4)
         });
-        if !pages.is_empty()
-            && bytes <= OFFSCREEN_BUDGET_BYTES as u64
+        // A previous frame can have standalone masks when atlas padding
+        // would exceed the budget. Their coverage is still reusable.
+        if bytes <= OFFSCREEN_BUDGET_BYTES as u64
             && inputs.iter().all(|input| {
                 cache
                     .get(&input.key)
@@ -296,11 +297,14 @@ impl MaskJobs {
         {
             return Vec::new();
         }
-        cache.clear();
         let Some(atlas) = self.pack_atlas(limit) else {
-            pages.clear();
+            if !pages.is_empty() {
+                cache.clear();
+                pages.clear();
+            }
             return Vec::new();
         };
+        cache.clear();
         pages.truncate(atlas.sizes.len());
         for (index, extent) in atlas.sizes.into_iter().enumerate() {
             if let Some(page) = pages.get_mut(index) {

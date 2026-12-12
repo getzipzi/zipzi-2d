@@ -421,6 +421,55 @@ mod physical_masks {
     }
 
     #[test]
+    fn standalone_coverage_survives_repeated_atlas_budget_fallback() {
+        use zipzi_render::mask_jobs::{CachedMask, MaskAttachment, MaskSourceStamp};
+
+        let f = frame();
+        let mut scene = ScenePlan::default();
+        scene.update(&f, &textures()).unwrap();
+        let mut jobs = plan(&f, 1., ResolvedLayout, 0);
+        jobs.use_atlas = true;
+        jobs.attachment_bytes = OFFSCREEN_BUDGET_BYTES as u64;
+        let stamp = |geometry| MaskSourceStamp {
+            texture: 1,
+            revision: Some(1),
+            geometry,
+            repeat: false,
+            double_sided: true,
+        };
+        let input = jobs.jobs[0].inputs(&scene, |_| Ok(stamp(2))).unwrap();
+        let mut pages = vec![(4, 4)];
+        let mut cache = HashMap::new();
+        let prepare = |cache: &mut HashMap<_, _>, pages: &mut Vec<_>| {
+            jobs.prepare_atlas(
+                std::slice::from_ref(&input),
+                cache,
+                pages,
+                4096,
+                |&size| size,
+                |s| s,
+            )
+        };
+        assert!(prepare(&mut cache, &mut pages).is_empty());
+        assert!(pages.is_empty());
+        cache.insert(
+            input.key.clone(),
+            CachedMask {
+                attachment: MaskAttachment {
+                    texture: (1, 1),
+                    region: [0., 0., 1., 1.],
+                },
+                sources: vec![stamp(1)],
+            },
+        );
+        // A changed source can reuse its standalone allocation for a redraw.
+        assert!(prepare(&mut cache, &mut pages).is_empty());
+        cache.get_mut(&input.key).unwrap().sources = vec![stamp(2)];
+        assert!(prepare(&mut cache, &mut pages).is_empty());
+        assert!(input.matches(&cache[&input.key].sources));
+    }
+
+    #[test]
     fn atlas_shelves_wrap_isolate_oversized_masks_and_charge_padding() {
         let mut f = frame();
         f.offscreens.clear();
