@@ -241,6 +241,9 @@ See [distribution](#local-distribution-artifacts) for packaging commands.
 See [benchmark workloads and report interpretation](benchmarks/README.md) for
 the native Mesh/Physics Properties and CPU property-editing-chain harnesses.
 
+The [standalone GPUI comparison](benchmarks/gpui-standalone/README.md) runs
+the pre-migration Kit and Fast stack, official GPUI and upstream Fast on macOS.
+
 `benchmarks/timeline-benchmark.sh`, `benchmarks/timeline-number-benchmark.sh`, `benchmarks/properties-benchmark.sh`, `benchmarks/physics-properties-benchmark.sh`
 and `benchmarks/window-benchmark.sh` run native Editor benchmarks. `benchmarks/property-chain-benchmark.py`
 and `benchmarks/*-trace-report.py` measure and analyze editing/frame work. Native runs require
