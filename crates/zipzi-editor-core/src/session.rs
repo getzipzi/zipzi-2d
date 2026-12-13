@@ -650,9 +650,6 @@ impl DocumentSession {
             EditorCommand::FinishEdit => self.document.finish_edit(),
             EditorCommand::CancelEdit => {
                 self.document.cancel_edit();
-                if had_property && !display_only {
-                    self.animation.playback.property_preview_changed();
-                }
                 Ok(())
             }
             EditorCommand::Undo | EditorCommand::Redo => self
@@ -676,6 +673,15 @@ impl DocumentSession {
                 unreachable!("tool command was routed separately")
             }
         };
+        // A gesture can finish back at its baseline without a new model revision.
+        // Retire outstanding inspector frames even for a generic FinishEdit.
+        if had_property
+            && !display_only
+            && matches!(effect, E::Finish | E::Cancel)
+            && !self.document.has_inspector_edit()
+        {
+            self.animation.playback.property_preview_changed();
+        }
         if selection && self.modeling.tools.original_points {
             self.invalidate_scene();
         }

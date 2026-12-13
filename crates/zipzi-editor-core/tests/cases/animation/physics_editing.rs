@@ -1218,3 +1218,166 @@ fn physics_axis_patch_refreshes_channel_labels_through_history() -> anyhow::Resu
     );
     Ok(())
 }
+
+fn start_mobility_drag(editor: &mut Editor) -> anyhow::Result<(PropertyEditToken, PropertyPatch)> {
+    let object = target(editor);
+    let spec = indexed(editor, property::physics::MOBILITY, 1);
+    let first = patch(editor, &object, spec, 0.2);
+    let token = editor.begin_property_edit(
+        editor.editing_context_token().unwrap(),
+        object.clone(),
+        &first,
+    )?;
+    editor.update_property_edit(&token, &first)?;
+    Ok((token, patch(editor, &object, spec, 0.7)))
+}
+
+#[test]
+fn physics_drag_can_present_in_flight_values_without_replaying_old_errors() -> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let binding = editor
+        .visible_viewport_bindings()
+        .into_iter()
+        .find(|b| b.kind == ViewportKind::Animation)
+        .unwrap();
+    let initial = editor.animation_request().unwrap();
+    let mut evaluator = AnimationEvaluator::default();
+    let (token, second) = start_mobility_drag(&mut editor)?;
+    let a = editor.animation_request().unwrap();
+    assert!(!editor.accepts_animation(initial.identity));
+    let frame_a = evaluator.evaluate(&a, |_, _| true)?;
+    let (view_a, _) = editor
+        .animation_viewport_request(binding, a.identity)
+        .unwrap();
+    assert!(editor.accepts_animation_viewport_error(view_a));
+
+    // The worker completes A after the pointer moved, but before B was issued.
+    editor.update_property_edit(&token, &second)?;
+    assert!(editor.accepts_animation(a.identity));
+    assert!(!editor.accepts_animation_viewport_error(view_a));
+    editor.fail_animation(a.identity, AnimationFailure::Other("obsolete".into()));
+    assert!(editor.animation().unwrap().error.is_none());
+    let b = editor.animation_request().unwrap();
+    assert_eq!(a.identity.time, b.identity.time);
+    assert_ne!(
+        a.source.evaluation_snapshot().content_id(),
+        b.source.evaluation_snapshot().content_id()
+    );
+    assert!(editor.animation_request().is_none());
+    let frame_b = evaluator.evaluate(&b, |_, _| true)?;
+    let fresh = AnimationEvaluator::default().evaluate(&b, |_, _| true)?;
+    assert_eq!(frame_b.snapshot, fresh.snapshot);
+    // At rest, mobility changes the model but not the drawable pose.
+    assert!(std::sync::Arc::ptr_eq(
+        &frame_a.scene.runtime_frame,
+        &frame_b.scene.runtime_frame
+    ));
+    assert_eq!(frame_b.model.content_id(), b.source.document().content_id());
+    assert_eq!(frame_b.scene.runtime_frame, fresh.scene.runtime_frame);
+    assert_eq!(frame_b.scene.viewport_frame, fresh.scene.viewport_frame);
+    let (view_b, _) = editor
+        .animation_viewport_request(binding, b.identity)
+        .unwrap();
+    assert!(editor.accepts_animation_viewport_error(view_b));
+    assert!(editor.present_animation_viewport(view_a, frame_a.snapshot.clone()));
+    assert!(editor.present_animation_viewport(view_b, frame_b.snapshot));
+    assert!(!editor.accepts_animation(a.identity));
+    assert!(!editor.present_animation_viewport(view_a, frame_a.snapshot));
+    Ok(())
+}
+
+#[test]
+fn ending_a_physics_drag_invalidates_all_pending_samples() -> anyhow::Result<()> {
+    for commit in [false, true] {
+        let (mut editor, _assets) = setup()?;
+        let binding = editor
+            .visible_viewport_bindings()
+            .into_iter()
+            .find(|b| b.kind == ViewportKind::Animation)
+            .unwrap();
+        let mut evaluator = AnimationEvaluator::default();
+        let (token, second) = start_mobility_drag(&mut editor)?;
+        let a = editor.animation_request().unwrap();
+
+        editor.update_property_edit(&token, &second)?;
+        let b = editor.animation_request().unwrap();
+        let frame = evaluator.evaluate(&b, |_, _| true)?;
+        let (view, _) = editor
+            .animation_viewport_request(binding, b.identity)
+            .unwrap();
+        if commit {
+            editor.finish_property_edit(&token)?;
+        } else {
+            editor.cancel_property_edit(&token);
+        }
+        let settled = editor.animation_request().unwrap();
+        assert!(!editor.accepts_animation(a.identity));
+        assert!(!editor.accepts_animation(b.identity));
+        assert!(!editor.accepts_animation_viewport_error(view));
+        assert!(!editor.present_animation_viewport(view, frame.snapshot));
+        let final_frame = evaluator.evaluate(&settled, |_, _| true)?;
+        assert!(editor.present_animation(settled.identity, final_frame.snapshot));
+        assert_eq!(
+            editor.document().unwrap().history_lengths(),
+            (usize::from(commit), 0)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn finishing_a_physics_drag_back_at_baseline_retires_older_values() -> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let (token, mut change) = start_mobility_drag(&mut editor)?;
+    let pending = editor.animation_request().unwrap();
+    change.changes.clear();
+    editor.update_property_edit(&token, &change)?;
+    // A generic FinishEdit can settle a gesture without publishing a revision.
+    editor.execute(EditorCommand::FinishEdit)?;
+    assert!(!editor.property_edit_owned(&token));
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    assert!(!editor.animation_content_valid(pending.identity));
+    assert!(editor.animation_request().is_some());
+    Ok(())
+}
+
+#[test]
+fn physics_drag_rebuilds_geometry_when_a_solved_output_changes() -> anyhow::Result<()> {
+    let (mut editor, _assets) = setup()?;
+    let doc = editor.active_id().unwrap();
+    super::common::select(&mut editor, 0)?;
+    editor.seek_animation(doc, 0.35)?;
+    let object = target(&editor);
+    let asset = editor.document().unwrap().physics_definition().unwrap();
+    let output = &asset.data.settings[0].outputs[0];
+    let parameter = output.destination.parameter_id().unwrap();
+    let mut spec = property::physics::OUTPUT_WEIGHT;
+    spec.key = spec.key.for_entity(&output.id);
+    let first = patch(&editor, &object, spec, 0.);
+    let token = editor.begin_property_edit(
+        editor.editing_context_token().unwrap(),
+        object.clone(),
+        &first,
+    )?;
+    let mut evaluator = AnimationEvaluator::default();
+    editor.update_property_edit(&token, &first)?;
+    let a = sample(&mut editor, &mut evaluator)?;
+    let second = patch(&editor, &object, spec, 80.);
+    editor.update_property_edit(&token, &second)?;
+    let request = editor.animation_request().unwrap();
+    let b = evaluator.evaluate(&request, |_, _| true)?;
+    let fresh = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+    assert_ne!(
+        a.snapshot.parameters[parameter],
+        b.snapshot.parameters[parameter]
+    );
+    assert!(!std::sync::Arc::ptr_eq(
+        &a.scene.runtime_frame,
+        &b.scene.runtime_frame
+    ));
+    assert_eq!(b.snapshot, fresh.snapshot);
+    assert_eq!(b.scene.runtime_frame, fresh.scene.runtime_frame);
+    assert_eq!(b.scene.viewport_frame, fresh.scene.viewport_frame);
+    assert_eq!(b.model.content_id(), request.source.document().content_id());
+    Ok(())
+}

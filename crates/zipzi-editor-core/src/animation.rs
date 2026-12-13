@@ -24,6 +24,8 @@ use zipzi_animation::MotionSnapshot;
 use zipzi_sdk::{Snapshot, SourcedSnapshot};
 
 pub struct AnimationSource {
+    /// Only a typed physics inspector gesture can share geometry across drafts.
+    pub(crate) physics_edit: Option<u64>,
     /// Captured model/resource pair with its exact published or inspector source.
     pub snapshot: Arc<SourcedSnapshot>,
     pub textures: Arc<[SceneTexture]>,
