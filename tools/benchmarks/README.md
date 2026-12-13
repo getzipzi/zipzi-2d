@@ -9,6 +9,7 @@ and how to interpret their output. Historical results are kept in
 | [Authoring workflow comparison](#authoring-workflow-comparison) | Paired SDK history, project I/O, latency and process memory |
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
+| [Standalone GPUI comparison](gpui-standalone/README.md) | Compare Kit and GPUI backends with five display-paced macOS workloads |
 | [Canvas frame pacing](#canvas-frame-pacing) | Compare macOS shared Metal canvas scheduling and visible input age |
 | [Manual Mesh drag](#manual-mesh-drag) | Continuous model-space topology dragging, CPU cost and native presentation |
 | [Modeling bone drags](#modeling-bone-drags) | Setup-pose translation, rotation and local X scale, with native preview presentation and undo verification |
