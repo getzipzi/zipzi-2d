@@ -2,30 +2,27 @@
 use crate::{
     api::*,
     geometry::MeshBuffers,
-    mask::{CachedMask, MaskCacheKey},
+    mask::MaskCache,
     pipeline::{Pipelines, UniformKey},
 };
-use std::{collections::HashMap, sync::Arc};
-use zipzi_core::{evaluation::DrawableFrame, Status, Vec2};
-use zipzi_render::{ScenePlan, ViewportConfig};
+use std::collections::HashMap;
+use zipzi_core::{evaluation::DrawableFrame, Status};
+use zipzi_render::{RetainedScene, ViewportConfig};
 
 pub struct WgpuRenderer {
     pub(crate) device: wgpu::Device,
-    pub(crate) target: WgpuTargetConfig,
+    pub(crate) state: RetainedScene<WgpuTargetConfig>,
     pub(crate) pipelines: Pipelines,
-    pub(crate) scene: ScenePlan,
-    pub(crate) frame: Arc<DrawableFrame>,
-    pub(crate) viewport: Option<ViewportConfig>,
     pub(crate) geometry: Vec<Option<MeshBuffers>>,
     pub(crate) next_geometry_revision: u64,
     pub(crate) pending_uploads: u64,
     pub(crate) pending_vertex_bytes: u64,
     pub(crate) pending_index_bytes: u64,
-    pub(crate) mask_cache: HashMap<MaskCacheKey, CachedMask>,
-    pub(crate) atlas_pages: Vec<crate::surface::PooledTexture>,
+    pub(crate) mask_cache: MaskCache,
     pub(crate) quad: MeshBuffers,
-    pub(crate) bindings: HashMap<crate::encoding::BindingKey, crate::encoding::CachedBinding>,
-    pub(crate) uniforms: HashMap<UniformKey, wgpu::Buffer>,
+    pub(crate) bindings:
+        HashMap<crate::encoding::BindingKey, crate::encoding::Cached<wgpu::BindGroup>>,
+    pub(crate) uniforms: HashMap<UniformKey, crate::encoding::Cached<wgpu::Buffer>>,
     pub(crate) fallback: crate::surface::PooledTexture,
 }
 
@@ -68,18 +65,14 @@ impl WgpuRenderer {
         validate_target(device, target)?;
         Ok(Self {
             device: device.clone(),
-            target,
+            state: RetainedScene::new(target),
             pipelines: Pipelines::new(device, target.format),
-            scene: ScenePlan::default(),
-            frame: Arc::default(),
-            viewport: None,
             geometry: Vec::new(),
             next_geometry_revision: 1,
             pending_uploads: 0,
             pending_vertex_bytes: 0,
             pending_index_bytes: 0,
-            mask_cache: HashMap::new(),
-            atlas_pages: Vec::new(),
+            mask_cache: MaskCache::default(),
             quad: MeshBuffers::quad(device),
             bindings: HashMap::new(),
             uniforms: HashMap::new(),
@@ -91,19 +84,16 @@ impl WgpuRenderer {
         })
     }
     pub fn target(&self) -> WgpuTargetConfig {
-        self.target
+        self.state.target()
     }
 
     pub fn clear_model(&mut self) {
-        self.scene = ScenePlan::default();
-        self.frame = Arc::default();
-        self.viewport = None;
+        self.state.clear();
         self.geometry.clear();
         self.pending_uploads = 0;
         self.pending_vertex_bytes = 0;
         self.pending_index_bytes = 0;
         self.mask_cache.clear();
-        self.atlas_pages.clear();
         self.bindings.clear();
         self.uniforms.clear();
     }
@@ -114,14 +104,11 @@ impl WgpuRenderer {
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
         validate_target(device, target)?;
-        if target.format != self.target.format {
+        if target.format != self.state.target().format {
             self.pipelines = Pipelines::new(device, target.format);
             self.bindings.clear();
         }
-        if target != self.target {
-            self.viewport = None;
-        }
-        self.target = target;
+        self.state.resize(target);
         Ok(())
     }
     pub fn update_view(
@@ -130,26 +117,19 @@ impl WgpuRenderer {
         view: ViewportConfig,
     ) -> Result<(), Status> {
         self.ensure_device(device)?;
-        if self.scene.targets().is_empty() {
-            return Err(Status::error("MISSING_MODEL", "Submit a model first"));
-        }
-        if view.target_extent != Vec2::new(self.target.width as f32, self.target.height as f32) {
-            return Err(Status::error(
-                "INVALID_TARGET",
-                "Viewport extent must match output",
-            ));
-        }
-        if !view.mask_scale.is_finite() || view.mask_scale <= 0. {
-            return Err(Status::error(
-                "INVALID_MASK_SCALE",
-                "Mask scale must be positive and finite",
-            ));
-        }
-        zipzi_render::gpu::inverse_affine(view.transform)?;
-        let layouts = self.color_layout(view, false)?;
-        self.validate_layouts(&layouts)?;
-        self.viewport = Some(view);
-        Ok(())
+        let size = (self.target().width, self.target().height);
+        self.state.update_view(view, size, |scene, frame| {
+            zipzi_render::gpu::inverse_affine(view.transform)?;
+            let layout = zipzi_render::color_layout(
+                scene,
+                view,
+                size,
+                true,
+                cfg!(feature = "benchmark-global-surfaces"),
+                |item| zipzi_render::item_reads_destination(scene, frame, item),
+            )?;
+            Self::validate_layouts(device, &layout)
+        })
     }
     pub(crate) fn ensure_device(&self, device: &wgpu::Device) -> Result<(), Status> {
         if *device != self.device {
@@ -161,10 +141,10 @@ impl WgpuRenderer {
         Ok(())
     }
     pub(crate) fn validate_layouts(
-        &self,
+        device: &wgpu::Device,
         layout: &crate::surface::ColorLayout,
     ) -> Result<(), Status> {
-        let limit = self.device.limits().max_texture_dimension_2d;
+        let limit = device.limits().max_texture_dimension_2d;
         if layout
             .surfaces
             .iter()

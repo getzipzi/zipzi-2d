@@ -7,6 +7,7 @@ members = [
     "crates/zipzi-live2d",
     "crates/zipzi-animation",
     "crates/zipzi-render",
+    "crates/zipzi-render-shaders",
     "crates/zipzi-render-d3d11",
     "crates/zipzi-render-wgpu",
     "crates/zipzi-render-metal",
@@ -63,6 +64,7 @@ zipzi-sdk = { version = "=0.8.0-alpha.2", path = "crates/zipzi-sdk" }
 zipzi-runtime = { version = "=0.8.0-alpha.2", path = "crates/zipzi-runtime" }
 zipzi-project = { version = "=0.8.0-alpha.2", path = "crates/zipzi-project" }
 zipzi-project-preview = { version = "=0.8.0-alpha.2", path = "crates/zipzi-project-preview" }
+zipzi-render-shaders = { version = "=0.8.0-alpha.2", path = "crates/zipzi-render-shaders" }
 zipzi-render = { version = "=0.8.0-alpha.2", path = "crates/zipzi-render" }
 zipzi-editor-core = { version = "=0.8.0-alpha.2", path = "crates/zipzi-editor-core" }
 zipzi-editor-render = { version = "=0.8.0-alpha.2", path = "crates/zipzi-editor-render" }

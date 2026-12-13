@@ -1,7 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use zipzi_render::Affine2;
-
-use crate::mask::MaskAttachment;
+use zipzi_render::draw::{DrawBlend, DrawParams, FaceMode};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Pod, Zeroable)]
@@ -24,88 +22,38 @@ pub(crate) struct Uniform {
 pub(crate) type UniformKey = [u8; std::mem::size_of::<Uniform>()];
 
 impl Uniform {
-    pub fn new(
-        size: (u32, u32),
-        view: Affine2,
-        multiply_color: [f32; 4],
-        screen_color: [f32; 4],
-        opacity: f32,
-    ) -> Self {
-        let w = size.0.max(1) as f32;
-        let h = size.1.max(1) as f32;
+    pub fn new(p: &DrawParams, region: Option<[f32; 4]>) -> Self {
+        let [view_a, view_b] = p.clip_rows();
+        let [mask_a, mask_b] = p
+            .mask
+            .as_ref()
+            .map_or([[1., 0., 0., 0.], [0., 1., 0., 0.]], |m| {
+                m.uv_rows().map(|[x, y, offset]| [x, y, 0., offset])
+            });
+        // WGSL shares this field between fixed-function and extended pipelines.
+        let [color, alpha] = match p.blend {
+            DrawBlend::Legacy(_) => [p.blend.legacy_code(), 0],
+            DrawBlend::Extended { color, alpha } => [color, alpha],
+        };
         Self {
-            view_a: [
-                2.0 * view.a.x / w,
-                2.0 * view.b.x / w,
-                0.0,
-                2.0 * view.origin.x / w - 1.0,
+            view_a,
+            view_b,
+            mask_a,
+            mask_b,
+            mask_region: region.unwrap_or([0., 0., 1., 1.]),
+            base_color: [p.size.0 as f32, p.size.1 as f32, 0., 0.],
+            multiply_color: p.multiply_color,
+            screen_color: p.screen_color,
+            dark_color: p.dark_color,
+            opacity: [p.opacity, 0., 0., 0.],
+            flags: [
+                u32::from(p.mask.is_some()),
+                u32::from(p.composite),
+                u32::from(p.mask.is_some_and(|m| m.inverted)),
+                0,
             ],
-            view_b: [
-                -2.0 * view.a.y / h,
-                -2.0 * view.b.y / h,
-                0.0,
-                1.0 - 2.0 * view.origin.y / h,
-            ],
-            mask_a: [1.0, 0.0, 0.0, 0.0],
-            mask_b: [0.0, 1.0, 0.0, 0.0],
-            mask_region: [0.0, 0.0, 1.0, 1.0],
-            base_color: [size.0 as f32, size.1 as f32, 0.0, 0.0],
-            multiply_color,
-            screen_color,
-            dark_color: [0.0; 4],
-            opacity: [opacity, 0.0, 0.0, 0.0],
-            flags: [0; 4],
-            blend_mode: [0; 4],
-            alpha_mode: [0; 4],
-        }
-    }
-
-    pub fn mask(&mut self, attachment: &MaskAttachment, mask_view: Affine2, inverted: bool) {
-        let layout = attachment.layout;
-        let lw = layout.logical_size.x.max(f32::EPSILON);
-        let lh = layout.logical_size.y.max(f32::EPSILON);
-        self.mask_a = [
-            mask_view.a.x / lw,
-            mask_view.b.x / lw,
-            0.0,
-            (mask_view.origin.x - layout.origin.x) / lw,
-        ];
-        self.mask_b = [
-            mask_view.a.y / lh,
-            mask_view.b.y / lh,
-            0.0,
-            (mask_view.origin.y - layout.origin.y) / lh,
-        ];
-        self.mask_region = attachment.region;
-        self.flags[0] = 1;
-        self.flags[2] = u32::from(inverted);
-    }
-
-    pub fn raw_blend(&mut self, raw: u32) {
-        self.blend_mode[0] = raw & 0xff;
-        self.alpha_mode[0] = (raw >> 8) & 0xff;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FaceMode {
-    DoubleSided = 0,
-    CullBackCcw = 1,
-    CullBackCw = 2,
-}
-
-impl FaceMode {
-    pub fn for_draw(double_sided: bool, uniform: &Uniform) -> Self {
-        if double_sided {
-            Self::DoubleSided
-        } else {
-            let determinant =
-                uniform.view_a[0] * uniform.view_b[1] - uniform.view_a[1] * uniform.view_b[0];
-            if determinant < 0.0 {
-                Self::CullBackCw
-            } else {
-                Self::CullBackCcw
-            }
+            blend_mode: [color, 0, 0, 0],
+            alpha_mode: [alpha, 0, 0, 0],
         }
     }
 }
@@ -135,7 +83,7 @@ impl Pipelines {
     pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("zipzi.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("zipzi.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(zipzi_render_shaders::WGSL.into()),
         });
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("zipzi.bind_group_layout"),

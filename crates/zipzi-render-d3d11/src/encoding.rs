@@ -4,222 +4,23 @@ use windows::Win32::Graphics::{
     Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Direct3D11::*,
     Dxgi::Common::DXGI_FORMAT_R32_UINT,
 };
-use zipzi_core::{BlendMode, Drawable, DrawableFrame, Status, Vec2};
 use zipzi_render::{
-    gpu::{compose_affine, inverse_affine, MaskLayout, MaskViewport, EMPTY_MASK_LAYOUT},
-    Affine2, ColorPool, MaskId, MeshId, ScenePlan, SurfaceLayout, TargetId, TargetItem,
-    ViewportConfig,
+    draw::{DrawBlend, DrawParams, DrawSource, FaceMode},
+    mask_jobs::MaskJobs,
+    ColorPlan,
 };
 
 use crate::{
     renderer::DrawRange,
-    resources::{dynamic_buffer, valid_extent, write_discard},
+    resources::{dynamic_buffer, write_discard},
     D3d11Renderer, D3d11Target, D3d11TextureCatalog,
 };
-
-#[derive(Clone, Copy)]
-struct Attachment {
-    target: TargetId,
-    slot: Option<usize>,
-}
-
-enum ColorOp {
-    Clear(Attachment),
-    Draw(Attachment, MeshId, Option<usize>),
-    Composite {
-        parent: Attachment,
-        child: Attachment,
-        snapshot: Option<usize>,
-    },
-}
-
-pub(crate) struct ColorPlan {
-    pub(crate) sizes: Vec<[u32; 2]>,
-    layouts: Vec<SurfaceLayout>,
-    ops: Vec<ColorOp>,
-}
-
-impl ColorPlan {
-    pub(crate) fn new(
-        plan: &ScenePlan,
-        frame: &DrawableFrame,
-        view: ViewportConfig,
-        extent: [u32; 2],
-    ) -> Result<Self, Status> {
-        let layout =
-            zipzi_render::color_layout(plan, view, (extent[0], extent[1]), false, false, |item| {
-                if let TargetItem::Draw(id) = item {
-                    if !frame.drawables[id.0].renderable {
-                        return false;
-                    }
-                }
-                zipzi_render::item_reads_destination(plan, frame, item)
-            })?;
-        let selected = Self::lower(plan, frame, layout.surfaces);
-        if !selected.sizes.iter().copied().all(valid_extent) {
-            return Err(Status::error(
-                "OFFSCREEN_BUDGET_EXCEEDED",
-                "D3D11 offscreen exceeds device limits",
-            ));
-        }
-        Ok(selected)
-    }
-
-    fn lower(plan: &ScenePlan, frame: &DrawableFrame, layouts: Vec<SurfaceLayout>) -> Self {
-        let mut pool = ColorPool::default();
-        let main = Attachment {
-            target: TargetId::MAIN,
-            slot: None,
-        };
-        let mut ops = vec![ColorOp::Clear(main)];
-        let mut stack = vec![(main, 0)];
-        while let Some((target, next)) = stack.last_mut() {
-            let attachment = *target;
-            let target = &plan.targets()[target.target.0];
-            let Some(&item) = target.items.get(*next) else {
-                stack.pop();
-                if let Some(&(parent, _)) = stack.last() {
-                    let snapshot = target
-                        .reads_destination
-                        .then(|| pool.acquire(layouts[parent.target.0].size));
-                    ops.push(ColorOp::Composite {
-                        parent,
-                        child: attachment,
-                        snapshot,
-                    });
-                    if let Some(slot) = snapshot {
-                        pool.release(slot);
-                    }
-                    pool.release(attachment.slot.expect("each child owns a color slot"));
-                }
-                continue;
-            };
-            *next += 1;
-            match item {
-                TargetItem::Draw(id) if visible(&frame.drawables[id.0]) => {
-                    let snapshot = plan.meshes()[id.0]
-                        .reads_destination
-                        .then(|| pool.acquire(layouts[attachment.target.0].size));
-                    ops.push(ColorOp::Draw(attachment, id, snapshot));
-                    if let Some(slot) = snapshot {
-                        pool.release(slot);
-                    }
-                }
-                TargetItem::Composite(child) if plan.targets()[child.0].active => {
-                    let slot = pool.acquire(layouts[child.0].size);
-                    let child = Attachment {
-                        target: child,
-                        slot: Some(slot),
-                    };
-                    ops.push(ColorOp::Clear(child));
-                    stack.push((child, 0));
-                }
-                _ => {}
-            }
-        }
-        Self {
-            sizes: pool
-                .into_sizes()
-                .into_iter()
-                .map(|(width, height)| [width, height])
-                .collect(),
-            layouts,
-            ops,
-        }
-    }
-}
-
-fn visible(mesh: &Drawable) -> bool {
-    mesh.renderable && mesh.visible && mesh.opacity > 0. && !mesh.indices.is_empty()
-}
-
-#[derive(Default)]
-pub(crate) struct MaskPlan {
-    jobs: Vec<(MaskId, Option<MaskLayout>)>,
-    meshes: Vec<Option<usize>>,
-    groups: Vec<Option<usize>>,
-}
-
-impl MaskPlan {
-    pub(crate) fn new(
-        plan: &ScenePlan,
-        frame: &DrawableFrame,
-        scale: f64,
-        view: MaskViewport,
-    ) -> Result<Self, Status> {
-        let mut jobs = Vec::new();
-        let mut slots = HashMap::new();
-        let mut add = |mask: MaskId, scale: f64| {
-            let slot = match slots.entry((mask, scale.to_bits())) {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => {
-                    let layout = view.layout(plan.masks()[mask.0].bounds, scale)?;
-                    jobs.push((mask, layout));
-                    *entry.insert(jobs.len() - 1)
-                }
-            };
-            Ok(slot)
-        };
-        let meshes = plan
-            .meshes()
-            .iter()
-            .zip(&frame.drawables)
-            .map(|(mesh, drawable)| {
-                mesh.mask
-                    .filter(|_| visible(drawable) && plan.targets()[mesh.target.0].active)
-                    .map(|mask| add(mask, scale))
-                    .transpose()
-            })
-            .collect::<Result<_, Status>>()?;
-        let groups = plan
-            .targets()
-            .iter()
-            .skip(1)
-            .map(|target| {
-                target
-                    .mask
-                    .filter(|_| target.active)
-                    .map(|mask| add(mask, scale.max(1.)))
-                    .transpose()
-            })
-            .collect::<Result<_, Status>>()?;
-        Ok(Self {
-            jobs,
-            meshes,
-            groups,
-        })
-    }
-
-    pub(crate) fn extents(&self) -> impl Iterator<Item = [u32; 2]> + '_ {
-        self.jobs
-            .iter()
-            .map(|(_, layout)| layout.map_or([1, 1], |l| [l.width, l.height]))
-    }
-
-    fn apply<'a>(
-        &self,
-        draw: &mut Draw<'a>,
-        targets: &'a [D3d11Target],
-        slot: Option<usize>,
-        space: Affine2,
-        inverted: bool,
-    ) {
-        if let Some(slot) = slot {
-            draw.masked(
-                &targets[slot],
-                self.jobs[slot].1.unwrap_or(EMPTY_MASK_LAYOUT),
-                space,
-                inverted,
-            );
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Program {
     Mask,
-    Legacy(BlendMode),
-    Raw(u32),
+    Legacy(usize),
+    Raw,
 }
 
 type Constants = [[f32; 4]; 9];
@@ -267,88 +68,30 @@ impl ConstantBuffers {
     }
 }
 
-struct Draw<'a> {
-    range: DrawRange,
-    source: &'a ID3D11ShaderResourceView,
-    mask: Option<&'a ID3D11ShaderResourceView>,
-    destination: Option<&'a ID3D11ShaderResourceView>,
-    data: Constants,
-    program: Program,
-    double_sided: bool,
-    repeat: bool,
-}
-
-impl<'a> Draw<'a> {
-    fn new(
-        range: DrawRange,
-        source: &'a ID3D11ShaderResourceView,
-        view: Affine2,
-        extent: [u32; 2],
-        program: Program,
-    ) -> Self {
-        let [w, h] = extent.map(|n| n as f32);
-        let (legacy, raw_color, raw_alpha) = match program {
-            Program::Mask | Program::Legacy(BlendMode::Normal) => (0., 0., 0.),
-            Program::Legacy(BlendMode::Additive) => (1., 0., 0.),
-            Program::Legacy(BlendMode::Multiplicative) => (2., 0., 0.),
-            Program::Raw(mode) => (0., (mode & 255) as f32, ((mode >> 8) & 255) as f32),
-        };
-        Self {
-            range,
-            source,
-            mask: None,
-            destination: None,
-            program,
-            double_sided: true,
-            repeat: true,
-            data: [
-                [
-                    2. * view.a.x / w,
-                    2. * view.b.x / w,
-                    0.,
-                    2. * view.origin.x / w - 1.,
-                ],
-                [
-                    -2. * view.a.y / h,
-                    -2. * view.b.y / h,
-                    0.,
-                    1. - 2. * view.origin.y / h,
-                ],
-                [1.; 4],
-                [0.; 4],
-                [0.; 4],
-                [0.; 4],
-                [1., 0., 0., legacy],
-                [0., raw_color, raw_alpha, 0.],
-                [0.; 4],
-            ],
-        }
-    }
-
-    fn masked(
-        &mut self,
-        target: &'a D3d11Target,
-        layout: MaskLayout,
-        space: Affine2,
-        inverted: bool,
-    ) {
-        let size = layout.logical_size;
-        self.mask = Some(&target.view);
-        self.data[4] = [
-            space.a.x / size.x,
-            space.b.x / size.x,
-            (space.origin.x - layout.origin.x) / size.x,
-            0.,
-        ];
-        self.data[5] = [
-            space.a.y / size.y,
-            space.b.y / size.y,
-            (space.origin.y - layout.origin.y) / size.y,
-            0.,
-        ];
-        self.data[6][1] = 1.;
-        self.data[6][2] = u8::from(inverted) as f32;
-    }
+/// Pack the nine HLSL registers. Mask translation occupies z, clip translation w.
+fn draw_constants(p: &DrawParams) -> Constants {
+    let [clip_x, clip_y] = p.clip_rows();
+    let [mask_x, mask_y] = p.mask.as_ref().map_or([[0.; 4]; 2], |m| {
+        m.uv_rows().map(|[x, y, offset]| [x, y, offset, 0.])
+    });
+    let [color, alpha] = p.blend.raw_modes();
+    let flag = |value| u8::from(value) as f32;
+    [
+        clip_x,
+        clip_y,
+        p.multiply_color,
+        p.screen_color,
+        mask_x,
+        mask_y,
+        [
+            p.opacity,
+            flag(p.mask.is_some()),
+            flag(p.mask.is_some_and(|m| m.inverted)),
+            p.blend.legacy_code() as f32,
+        ],
+        [flag(p.composite), color as f32, alpha as f32, 0.],
+        p.dark_color,
+    ]
 }
 
 pub(crate) fn encode(
@@ -356,7 +99,7 @@ pub(crate) fn encode(
     output: &D3d11Target,
     textures: &D3d11TextureCatalog<'_>,
     color: &ColorPlan,
-    masks: &MaskPlan,
+    masks: &MaskJobs,
     constants: &mut ConstantBuffers,
 ) -> Result<()> {
     let geometry = renderer.geometry.as_ref().unwrap();
@@ -390,135 +133,61 @@ pub(crate) fn encode(
     };
     // An Editor frame may be discarded before submission. Each list establishes
     // the contents of every scratch attachment it reads, including pooled masks.
-    for (&(mask, layout), target) in masks.jobs.iter().zip(&renderer.masks) {
+    for (job, target) in masks.jobs.iter().zip(&renderer.masks) {
         encoder.clear(target);
-        if let Some(layout) = layout {
-            let view = Affine2 {
-                a: Vec2::new(layout.scale, 0.),
-                b: Vec2::new(0., layout.scale),
-                origin: Vec2::new(
-                    -layout.origin.x * layout.scale,
-                    -layout.origin.y * layout.scale,
-                ),
-            };
-            for id in &renderer.plan.masks()[mask.0].sources {
+        if job.layout.is_some() {
+            let view = job.transform(0, 0);
+            for id in &renderer.plan.masks()[job.mask.0].sources {
                 let mesh = &frame.drawables[id.0];
                 let range = geometry.ranges[id.0];
                 if range.count > 0 {
-                    let mut draw = Draw::new(
+                    let [w, h] = target.extent;
+                    let params = DrawParams::mask_source((w, h), view, mesh, |_| true);
+                    encoder.draw(
+                        Program::Mask,
                         range,
                         textures.view(&mesh.texture_asset_id)?,
-                        view,
-                        target.extent,
-                        Program::Mask,
-                    );
-                    draw.double_sided = mesh.double_sided;
-                    draw.repeat = mesh.texture_repeat.unwrap_or(true);
-                    encoder.draw(&draw)?;
+                        None,
+                        &params,
+                    )?;
                 }
             }
         }
     }
-    let target = |attachment: Attachment| {
-        attachment
-            .slot
-            .map_or(output, |slot| &renderer.colors[slot])
-    };
-    for op in &color.ops {
-        match *op {
-            ColorOp::Clear(binding) => encoder.clear(target(binding)),
-            ColorOp::Draw(binding, id, snapshot) => {
-                let mesh = &frame.drawables[id.0];
-                let target = target(binding);
-                let program = mesh
-                    .raw_blend_mode
-                    .map_or(Program::Legacy(mesh.blend_mode), Program::Raw);
-                let mut draw = Draw::new(
-                    geometry.ranges[id.0],
-                    textures.view(&mesh.texture_asset_id)?,
-                    color.layouts[binding.target.0].transform,
-                    target.extent,
-                    program,
-                );
-                draw.data[2] = mesh.multiply_color;
-                draw.data[3] = mesh.screen_color;
-                draw.data[6][0] = mesh.opacity;
-                draw.data[8] = [
-                    mesh.dark_color[0],
-                    mesh.dark_color[1],
-                    mesh.dark_color[2],
-                    0.,
-                ];
-                draw.double_sided = mesh.double_sided;
-                draw.repeat = mesh.texture_repeat.unwrap_or(true);
-                masks.apply(
-                    &mut draw,
-                    &renderer.masks,
-                    masks.meshes[id.0],
-                    Affine2::IDENTITY,
-                    mesh.inverted_mask,
-                );
-                draw.destination = encoder.snapshot(target, snapshot);
-                encoder.bind(target);
-                encoder.draw(&draw)?;
-            }
-            ColorOp::Composite {
-                parent,
-                child,
-                snapshot,
-            } => {
-                let group = &frame.offscreens[child.target.0 - 1];
-                let layout = color.layouts[child.target.0];
-                let parent_layout = color.layouts[parent.target.0];
-                let pixels = Affine2 {
-                    a: Vec2::new(layout.size.0 as f32, 0.),
-                    b: Vec2::new(0., layout.size.1 as f32),
-                    origin: Vec2::default(),
-                };
-                let view = Affine2 {
-                    origin: Vec2::new(
-                        layout.screen_origin.x - parent_layout.screen_origin.x,
-                        layout.screen_origin.y - parent_layout.screen_origin.y,
-                    ),
-                    ..pixels
-                };
-                let program = if group.blend_mode == 0 {
-                    Program::Legacy(BlendMode::Normal)
-                } else {
-                    Program::Raw(group.blend_mode)
-                };
-                let mut draw = Draw::new(
+    for batch in color.batches(output, |slot| &renderer.colors[slot]) {
+        if batch.clear_before_copy || batch.clear_on_load {
+            encoder.clear(batch.target);
+        }
+        if let Some(copy) = batch.snapshot {
+            encoder.snapshot(batch.target, copy);
+        }
+        encoder.bind(batch.target);
+        // D3D11 textures repeat by default unless the mesh overrides it.
+        for draw in batch.draws(frame, masks, |_| true) {
+            let (input, destination, params) =
+                draw.map_err(|s| anyhow::anyhow!("{}", s.message))?;
+            let (range, source) = match input {
+                DrawSource::Mesh(id, asset) => (geometry.ranges[id.0], textures.view(asset)?),
+                DrawSource::Composite(slot) => (
                     DrawRange {
                         count: 6,
                         first_index: 0,
                         base_vertex: 0,
                     },
-                    &target(child).view,
-                    view,
-                    [parent_layout.size.0, parent_layout.size.1],
-                    program,
-                );
-                draw.repeat = false;
-                draw.data[2] = group.multiply_color;
-                draw.data[3] = group.screen_color;
-                draw.data[6][0] = group.opacity;
-                draw.data[7][0] = 1.;
-                if let Some(slot) = masks.groups[child.target.0 - 1] {
-                    let inverse = inverse_affine(layout.transform)
-                        .map_err(|s| anyhow::anyhow!("{}", s.message))?;
-                    masks.apply(
-                        &mut draw,
-                        &renderer.masks,
-                        Some(slot),
-                        compose_affine(inverse, pixels),
-                        group.flags & 8 != 0,
-                    );
-                }
-                let parent = target(parent);
-                draw.destination = encoder.snapshot(parent, snapshot);
-                encoder.bind(parent);
-                encoder.draw(&draw)?;
-            }
+                    &renderer.colors[slot].view,
+                ),
+            };
+            let program = match params.blend {
+                DrawBlend::Legacy(_) => Program::Legacy(params.blend.legacy_code() as usize),
+                DrawBlend::Extended { .. } => Program::Raw,
+            };
+            encoder.draw(
+                program,
+                range,
+                source,
+                destination.map(|t| &t.view),
+                &params,
+            )?;
         }
     }
     encoder.unbind();
@@ -530,7 +199,7 @@ struct Encoder<'a, 'cache> {
     bound: Option<&'a D3d11Target>,
     repeat: Option<bool>,
     program: Option<Program>,
-    face: Option<usize>,
+    face: Option<FaceMode>,
     constant_key: Option<ConstantKey>,
     constants: &'cache mut ConstantBuffers,
 }
@@ -573,27 +242,29 @@ impl<'a> Encoder<'a, '_> {
         };
     }
 
-    fn snapshot(
-        &mut self,
-        source: &D3d11Target,
-        slot: Option<usize>,
-    ) -> Option<&'a ID3D11ShaderResourceView> {
-        let target = &self.renderer.colors[slot?];
+    fn snapshot(&mut self, source: &D3d11Target, target: &D3d11Target) {
         self.unbind();
         unsafe {
             self.renderer
                 .deferred
                 .CopyResource(&target.texture, &source.texture)
         };
-        Some(&target.view)
     }
 
-    fn draw(&mut self, draw: &Draw<'_>) -> Result<()> {
+    fn draw(
+        &mut self,
+        program: Program,
+        range: DrawRange,
+        source: &ID3D11ShaderResourceView,
+        destination: Option<&ID3D11ShaderResourceView>,
+        params: &DrawParams,
+    ) -> Result<()> {
         let renderer = self.renderer;
         let c = &renderer.deferred;
-        let key = draw.data.map(|row| row.map(f32::to_bits));
+        let data = draw_constants(params);
+        let key = data.map(|row| row.map(f32::to_bits));
         if self.constant_key != Some(key) {
-            let constant = self.constants.get(renderer, key, &draw.data)?;
+            let constant = self.constants.get(renderer, key, &data)?;
             let constants = [Some(constant.clone())];
             unsafe {
                 c.VSSetConstantBuffers(0, Some(&constants));
@@ -601,64 +272,44 @@ impl<'a> Encoder<'a, '_> {
             }
             self.constant_key = Some(key);
         }
-        let determinant = draw.data[0][0] * draw.data[1][1] - draw.data[0][1] * draw.data[1][0];
-        let face = if draw.double_sided {
-            0
-        } else if determinant < 0. {
-            2
-        } else {
-            1
-        };
-        let program = match draw.program {
-            Program::Raw(_) => Program::Raw(0),
-            program => program,
-        };
+        let face = FaceMode::from_clip_rows(params.double_sided, data[0], data[1]);
         unsafe {
-            if self.repeat != Some(draw.repeat) {
+            if self.repeat != Some(params.repeat) {
                 c.PSSetSamplers(
                     0,
                     Some(&[
-                        renderer.samplers[usize::from(!draw.repeat)].clone(),
+                        renderer.samplers[usize::from(!params.repeat)].clone(),
                         renderer.samplers[1].clone(),
                     ]),
                 );
-                self.repeat = Some(draw.repeat);
+                self.repeat = Some(params.repeat);
             }
             if self.program != Some(program) {
                 let (pixel, blend) = match program {
                     Program::Mask => (&renderer.mask_pixel, Some(&renderer.blend[0])),
-                    Program::Legacy(BlendMode::Normal) => {
-                        (&renderer.pixel, Some(&renderer.blend[0]))
-                    }
-                    Program::Legacy(BlendMode::Additive) => {
-                        (&renderer.pixel, Some(&renderer.blend[1]))
-                    }
-                    Program::Legacy(BlendMode::Multiplicative) => {
-                        (&renderer.pixel, Some(&renderer.blend[2]))
-                    }
-                    Program::Raw(_) => (&renderer.raw_pixel, None),
+                    Program::Legacy(index) => (&renderer.pixel, Some(&renderer.blend[index])),
+                    Program::Raw => (&renderer.raw_pixel, None),
                 };
                 c.PSSetShader(pixel, None);
                 c.OMSetBlendState(blend, None, u32::MAX);
                 self.program = Some(program);
             }
             if self.face != Some(face) {
-                c.RSSetState(&renderer.raster[face]);
+                c.RSSetState(&renderer.raster[face as usize]);
                 self.face = Some(face);
             }
             c.PSSetShaderResources(
                 0,
                 Some(&[
-                    Some(draw.source.clone()),
-                    draw.mask.cloned(),
-                    draw.destination.cloned(),
+                    Some(source.clone()),
+                    params
+                        .mask
+                        .as_ref()
+                        .map(|m| renderer.masks[m.slot].view.clone()),
+                    destination.cloned(),
                 ]),
             );
-            c.DrawIndexed(
-                draw.range.count,
-                draw.range.first_index,
-                draw.range.base_vertex,
-            );
+            c.DrawIndexed(range.count, range.first_index, range.base_vertex);
         }
         Ok(())
     }

@@ -1,0 +1,15 @@
+[package]
+name = "zipzi-render-shaders"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shared blend equations and platform shader sources for Zipzi"
+
+[features]
+wgsl = []
+msl = ["dep:naga", "naga/msl-out"]
+hlsl = ["dep:naga", "naga/hlsl-out"]
+
+[build-dependencies]
+naga = { version = "=29.0.4", optional = true, features = ["wgsl-in"] }

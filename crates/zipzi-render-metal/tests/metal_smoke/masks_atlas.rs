@@ -428,10 +428,10 @@ fn rejected_encoding_preserves_mask_cache_and_pending_upload_stats() {
                 ..target
             })
             .unwrap();
-        let encode = |renderer: &mut MetalRenderer| {
+        let encode = |renderer: &mut MetalRenderer, catalog: &MetalTextureCatalog| {
             let command = context.queue().new_command_buffer();
             let stats = renderer
-                .encode(command, &output, MetalOutputMode::Replace, &catalog)
+                .encode(command, &output, MetalOutputMode::Replace, catalog)
                 .unwrap();
             command.commit();
             command.wait_until_completed();
@@ -445,7 +445,7 @@ fn rejected_encoding_preserves_mask_cache_and_pending_upload_stats() {
                 .code,
             "INVALID_TARGET"
         );
-        let stats = encode(&mut renderer);
+        let stats = encode(&mut renderer, &catalog);
         assert_eq!(stats.buffer_uploads, 2);
         assert_eq!(stats.masks, count);
         let expected = read_rgba8(&output).unwrap();
@@ -459,11 +459,26 @@ fn rejected_encoding_preserves_mask_cache_and_pending_upload_stats() {
                 .code,
             "MISSING_TEXTURE"
         );
-        let stats = encode(&mut renderer);
+        let stats = encode(&mut renderer, &catalog);
         assert_eq!(stats.masks, 0);
         assert_eq!(stats.mask_cache_hits, count);
         assert_eq!(stats.buffer_uploads, 0);
         assert_eq!(read_rgba8(&output).unwrap(), expected);
+
+        // A new native texture invalidates coverage even with the same asset ID and revision.
+        let replacement = context.upload_rgba8(1, 1, &[255, 0, 0, 255], &[]).unwrap();
+        let mut rebound = MetalTextureCatalog::new(HashMap::from([(
+            "red".into(),
+            MetalTexture {
+                view: &replacement,
+                width: 1,
+                height: 1,
+            },
+        )]));
+        rebound.set_revision("red", 1);
+        assert_eq!(encode(&mut renderer, &rebound).masks, count);
+        assert_eq!(center(&read_rgba8(&output).unwrap()), [255, 0, 0, 255]);
+        assert_eq!(encode(&mut renderer, &rebound).masks, 0);
     }
 }
 

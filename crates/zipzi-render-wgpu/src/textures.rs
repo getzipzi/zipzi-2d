@@ -11,10 +11,10 @@ impl WgpuRenderer {
         textures: &WgpuTextureCatalog<'_>,
     ) -> Result<(), Status> {
         let limit = self.device.limits().max_texture_dimension_2d;
-        for drawable in frame.drawables.iter().filter(|d| d.renderable) {
+        for id in zipzi_render::texture_runs(frame) {
             let texture = textures
-                .get(&drawable.texture_asset_id)
-                .ok_or_else(|| Status::error("MISSING_TEXTURE", &drawable.texture_asset_id))?;
+                .get(id)
+                .ok_or_else(|| Status::error("MISSING_TEXTURE", id))?;
             let raw = texture.view.texture();
             if texture.width == 0
                 || texture.height == 0
@@ -34,7 +34,7 @@ impl WgpuRenderer {
                         | wgpu::TextureFormat::Bgra8UnormSrgb
                 )
             {
-                return Err(Status::error("INVALID_TEXTURE", &drawable.texture_asset_id));
+                return Err(Status::error("INVALID_TEXTURE", id));
             }
         }
         Ok(())

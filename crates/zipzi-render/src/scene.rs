@@ -1,10 +1,28 @@
 //! Persistent logical scene description. No frame positions or host handles are retained.
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use zipzi_core::evaluation::{DrawableFrame, RenderCommand};
+use zipzi_core::evaluation::{Drawable, DrawableFrame, RenderCommand};
 use zipzi_core::types::{Status, Vec2};
 
-use crate::{Affine2, Size2, TextureCatalog};
+use crate::{draw::DrawBlend, Affine2, Size2, TextureCatalog};
+
+/// Texture checks include hidden mask sources. Adjacent meshes often share an
+/// atlas, so skip repeated IDs without allocating or retaining catalog state.
+pub fn texture_runs(frame: &DrawableFrame) -> impl Iterator<Item = &str> {
+    let mut last = None;
+    frame
+        .drawables
+        .iter()
+        .filter(|d| d.renderable)
+        .map(|d| d.texture_asset_id.as_str())
+        .filter(move |&id| last.replace(id) != Some(id))
+}
+
+/// A hidden drawable can still supply raw geometry to another mesh's mask.
+pub(crate) fn draws_color(d: &Drawable) -> bool {
+    d.renderable && d.visible && d.opacity > 0. && !d.indices.is_empty()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MeshId(pub usize);
@@ -124,6 +142,8 @@ pub struct ScenePlan {
     meshes: Vec<MeshPlan>,
     targets: Vec<TargetPlan>,
     masks: Vec<MaskPlan>,
+    // Indexed by MaskId. Cache keys retain these names across scene rebuilds.
+    pub(crate) mask_source_names: Vec<Arc<[String]>>,
     mesh_ids: HashMap<String, MeshId>,
     target_ids: HashMap<String, TargetId>,
     stack: Vec<TargetId>,
@@ -171,12 +191,12 @@ impl ScenePlan {
         if !status.is_ok() {
             return Err(status);
         }
-        for mesh in frame.drawables.iter().filter(|d| d.renderable) {
+        for id in texture_runs(frame) {
             let texture = textures
-                .texture_info(&mesh.texture_asset_id)
-                .ok_or_else(|| Status::error("MISSING_TEXTURE", &mesh.texture_asset_id))?;
+                .texture_info(id)
+                .ok_or_else(|| Status::error("MISSING_TEXTURE", id))?;
             if texture.width == 0 || texture.height == 0 {
-                return Err(Status::error("INVALID_TEXTURE", &mesh.texture_asset_id));
+                return Err(Status::error("INVALID_TEXTURE", id));
             }
         }
         let same_structure = self.meshes.len() == frame.drawables.len()
@@ -203,10 +223,10 @@ impl ScenePlan {
         self.stack.clear();
         self.stack.push(TargetId::MAIN);
         for (record, mesh) in self.meshes.iter_mut().zip(&frame.drawables) {
-            record.reads_destination = mesh.raw_blend_mode.is_some();
+            record.reads_destination = DrawBlend::mesh(mesh).reads_destination();
         }
         for (record, group) in self.targets.iter_mut().skip(1).zip(&frame.offscreens) {
-            record.reads_destination = group.blend_mode != 0;
+            record.reads_destination = DrawBlend::group(group.blend_mode).reads_destination();
         }
         if frame.render_plan.is_empty() {
             self.ordered.clear();
@@ -239,11 +259,7 @@ impl ScenePlan {
                         let target = *self.stack.last().unwrap();
                         self.meshes[id.0].target = target;
                         self.targets[target.0].items.push(TargetItem::Draw(id));
-                        let mesh = &frame.drawables[id.0];
-                        if mesh.renderable
-                            && mesh.visible
-                            && mesh.opacity > 0.0
-                            && !mesh.indices.is_empty()
+                        if draws_color(&frame.drawables[id.0])
                             && self.stack.iter().skip(1).all(|id| {
                                 let group = &frame.offscreens[id.0 - 1];
                                 group.renderable && group.enabled && group.opacity > 0.0
@@ -309,8 +325,7 @@ impl ScenePlan {
             for item in &self.targets[id.0].items {
                 let bounds = match item {
                     TargetItem::Draw(mesh_id) => {
-                        let d = &frame.drawables[mesh_id.0];
-                        if d.renderable && d.visible && d.opacity > 0.0 && !d.indices.is_empty() {
+                        if draws_color(&frame.drawables[mesh_id.0]) {
                             self.bounds[mesh_id.0]
                         } else {
                             None
@@ -336,6 +351,7 @@ impl ScenePlan {
         self.meshes.clear();
         self.targets.clear();
         self.masks.clear();
+        self.mask_source_names.clear();
         for (i, mesh) in frame.drawables.iter().enumerate() {
             self.mesh_ids.insert(mesh.id.clone(), MeshId(i));
         }
@@ -353,6 +369,12 @@ impl ScenePlan {
             }
             Some(*masks.entry(inputs.clone()).or_insert_with(|| {
                 let id = MaskId(self.masks.len());
+                self.mask_source_names.push(
+                    inputs
+                        .iter()
+                        .map(|id| frame.drawables[id.0].id.clone())
+                        .collect(),
+                );
                 self.masks.push(MaskPlan {
                     sources: inputs,
                     bounds: Bounds2::default(),

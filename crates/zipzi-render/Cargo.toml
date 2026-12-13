@@ -7,6 +7,9 @@ license.workspace = true
 authors.workspace = true
 description = "Backend-neutral frame validation and render planning for Zipzi 2D"
 
+[features]
+test-support = []
+
 [dependencies]
 bytemuck = { workspace = true }
 zipzi-core = { version = "=0.8.0-alpha.2", path = "../zipzi-core" }

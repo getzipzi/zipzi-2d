@@ -83,34 +83,7 @@ impl MetalContext {
         mipmaps: &[(u32, u32, Vec<u8>)],
         premultiplied: bool,
     ) -> Result<Texture, Status> {
-        if width == 0
-            || height == 0
-            || width > MAX_TEXTURE_DIMENSION
-            || height > MAX_TEXTURE_DIMENSION
-            || rgba.len() != width as usize * height as usize * 4
-        {
-            return Err(Status::error(
-                "INVALID_TEXTURE",
-                "Invalid RGBA8 texture dimensions or bytes.",
-            ));
-        }
-        let (mut expected_width, mut expected_height) = (width, height);
-        for (w, h, bytes) in mipmaps {
-            expected_width = (expected_width / 2).max(1);
-            expected_height = (expected_height / 2).max(1);
-            if (*w, *h) != (expected_width, expected_height)
-                || bytes.len() != *w as usize * *h as usize * 4
-            {
-                return Err(Status::error("INVALID_TEXTURE", "Invalid RGBA8 mip level."));
-            }
-        }
-        let max_mip_levels = 32 - width.max(height).leading_zeros();
-        if mipmaps.len() >= max_mip_levels as usize {
-            return Err(Status::error(
-                "INVALID_TEXTURE",
-                "Too many RGBA8 mip levels.",
-            ));
-        }
+        zipzi_render::texture::validate_rgba8(width, height, rgba, mipmaps, MAX_TEXTURE_DIMENSION)?;
         let descriptor = texture_descriptor(
             width,
             height,

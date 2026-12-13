@@ -21,6 +21,7 @@ after adding or removing a member. All owned crates live directly under `crates/
 | `zipzi-spine` | Spine JSON, binary skeleton and atlas import |
 | `zipzi-moc3-psd` | MOC3-to-PSD export |
 | `zipzi-render` | Backend-independent render planning |
+| [`zipzi-render-shaders`](crates/zipzi-render-shaders/README.md) | Shared blend math and platform shader sources |
 | `zipzi-render-wgpu` | WGPU rendering |
 | `zipzi-render-metal` | Native Metal rendering |
 | `zipzi-render-d3d11` | Native Direct3D 11 rendering |

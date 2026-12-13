@@ -6,13 +6,14 @@ use windows::{
 };
 use zipzi_core::DrawableFrame;
 use zipzi_render::{
-    gpu::{fit_mask_budget, inverse_affine},
-    ScenePlan, ViewportConfig,
+    gpu::inverse_affine,
+    mask_jobs::{MaskJobs, MaskSharing},
+    ColorPlan, ScenePlan, ViewportConfig,
 };
 
 use crate::{
-    encoding::{ColorPlan, ConstantBuffers, MaskPlan},
-    resources::{buffer, bytes, dynamic_buffer, MAX_TEXTURE_DIMENSION},
+    encoding::ConstantBuffers,
+    resources::{buffer, dynamic_buffer, valid_extent, MAX_TEXTURE_DIMENSION},
     D3d11Target, D3d11TextureCatalog, D3d11ValidationError,
 };
 
@@ -98,31 +99,45 @@ impl D3d11Renderer {
         }
         boundary("model_synced");
         boundary("encode_begin");
-        let color = ColorPlan::new(&self.plan, &frame, view, output.extent).map_err(status)?;
-        let color_bytes =
-            bytes(output.extent) + color.sizes.iter().copied().map(bytes).sum::<u64>();
+        let color = ColorPlan::new(
+            &self.plan,
+            &frame,
+            view,
+            (output.extent[0], output.extent[1]),
+            false,
+            false,
+        )
+        .map_err(status)?;
+        let sizes = color.sizes.iter().map(|&(w, h)| [w, h]);
+        if !sizes.clone().all(valid_extent) {
+            return Err(status(zipzi_core::Status::error(
+                "OFFSCREEN_BUDGET_EXCEEDED",
+                "D3D11 offscreen exceeds device limits",
+            )));
+        }
+        let color_bytes = color.layout.bytes_with_output();
         if color_bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
             return Err(status(zipzi_core::Status::error(
                 "OFFSCREEN_BUDGET_EXCEEDED",
                 "D3D11 color attachments exceed the budget",
             )));
         }
-        let mut masks = MaskPlan::default();
-        fit_mask_budget(view, MAX_TEXTURE_DIMENSION, |view, visible| {
-            masks = MaskPlan::new(&self.plan, &frame, view.mask_scale, visible)?;
-            let bytes = color_bytes + masks.extents().map(bytes).sum::<u64>();
-            if bytes > zipzi_render::OFFSCREEN_BUDGET_BYTES as u64 {
-                return Err(zipzi_core::Status::error(
-                    "OFFSCREEN_BUDGET_EXCEEDED",
-                    "D3D11 color and mask attachments exceed the budget",
-                ));
-            }
-            Ok(bytes)
-        })
+        let masks = MaskJobs::fit(
+            &self.plan,
+            &frame,
+            view,
+            MAX_TEXTURE_DIMENSION,
+            color_bytes,
+            MaskSharing::RequestedScale,
+        )
         .map_err(status)?;
         boundary("native_d3d11_layout_ready");
-        prepare_targets(&self.device, &mut self.colors, color.sizes.iter().copied())?;
-        prepare_targets(&self.device, &mut self.masks, masks.extents())?;
+        prepare_targets(&self.device, &mut self.colors, sizes)?;
+        prepare_targets(
+            &self.device,
+            &mut self.masks,
+            masks.jobs.iter().map(|job| job.extent()),
+        )?;
         boundary("native_d3d11_targets_ready");
 
         let mut constants = std::mem::take(&mut self.constants);
@@ -159,12 +174,7 @@ impl Geometry {
     fn update_vertices(&mut self, frame: &DrawableFrame) {
         self.vertices.truncate(4);
         for mesh in frame.drawables.iter().filter(|mesh| mesh.renderable) {
-            self.vertices.extend(
-                mesh.positions
-                    .iter()
-                    .zip(mesh.uvs.iter())
-                    .map(|(p, uv)| [p.x, p.y, uv.x, 1. - uv.y]),
-            );
+            self.vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
         }
     }
 
@@ -182,12 +192,7 @@ impl Geometry {
             let base_vertex = i32::try_from(vertices.len())?;
             let first_index = u32::try_from(indices.len())?;
             if mesh.renderable {
-                vertices.extend(
-                    mesh.positions
-                        .iter()
-                        .zip(mesh.uvs.iter())
-                        .map(|(p, uv)| [p.x, p.y, uv.x, 1. - uv.y]),
-                );
+                vertices.extend(zipzi_render::gpu::mesh_vertices(mesh));
                 indices.extend_from_slice(&mesh.indices);
             }
             ranges.push(DrawRange {
@@ -239,7 +244,7 @@ fn status(error: zipzi_core::Status) -> anyhow::Error {
 
 impl D3d11Renderer {
     pub fn new(device: ID3D11Device) -> Result<Self> {
-        let shader = include_bytes!("model.hlsl");
+        let shader = zipzi_render_shaders::HLSL.as_bytes();
         let compile = crate::compile_shader;
         let vertex_code = compile(shader, "vs_draw", "vs_5_0")?;
         let pixel_code = compile(shader, "ps_draw", "ps_5_0")?;

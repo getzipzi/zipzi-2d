@@ -6,13 +6,22 @@
 
 mod color_surfaces;
 pub use color_surfaces::{
-    color_layout, item_reads_destination, ColorLayout, ColorPool, SurfaceLayout,
+    color_layout, item_reads_destination, ColorLayout, ColorPass, ColorPlan, ColorPool,
+    SurfaceLayout,
 };
+pub mod draw;
+pub mod geometry;
 pub mod gpu;
+pub mod mask_jobs;
 mod plan;
 mod polygon_clip;
 pub use polygon_clip::clip_render_geometry;
+mod retained;
+pub use retained::RetainedScene;
 mod scene;
+pub mod sources;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 pub mod texture;
 mod validation;
 
@@ -22,8 +31,8 @@ use zipzi_core::types::Vec2;
 
 pub use plan::{build_plan, prepare_frame};
 pub use scene::{
-    surface_layout, surface_layout_bounds, Bounds2, MaskId, MaskPlan, MeshId, MeshPlan, ScenePlan,
-    TargetId, TargetItem, TargetPlan,
+    surface_layout, surface_layout_bounds, texture_runs, Bounds2, MaskId, MaskPlan, MeshId,
+    MeshPlan, ScenePlan, TargetId, TargetItem, TargetPlan,
 };
 pub use validation::validate_frame;
 
