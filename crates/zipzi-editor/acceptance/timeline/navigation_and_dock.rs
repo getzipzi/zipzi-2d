@@ -3,7 +3,7 @@ use super::common::{drain, elapsed, pointer, pump, select, stats};
 use anyhow::{Context as _, ensure};
 use gpui_kit::{
     InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ScrollDelta, ScrollWheelEvent, Window, point, px, test::TestWindowExt,
+    ScrollDelta, ScrollEvent, Window, point, px, test::TestWindowExt,
 };
 use serde_json::{Value, json};
 use std::{
@@ -292,7 +292,7 @@ pub(crate) fn canvas_dock_resize(
             for _ in 0..4 {
                 h.cx.update_window(h.window, |_, w, cx| {
                     w.dispatch_event(
-                        ScrollWheelEvent {
+                        ScrollEvent {
                             position: w.find("object-properties").bounds().center(),
                             delta: ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
                             ..Default::default()

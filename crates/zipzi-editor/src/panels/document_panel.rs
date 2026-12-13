@@ -229,7 +229,7 @@ impl DocumentPanel {
         {
             return self.run(document, EditorCommand::Navigate(row.clone()), window, cx);
         }
-        if !(modifiers.shift || modifiers.secondary()) {
+        if !(modifiers.shift || crate::settings::primary_modifier(modifiers)) {
             // Navigating a resource normally leaves the canvas selection alone.
             // A plain click after a resource range must collapse that range.
             if self.kind == PanelKind::Resources

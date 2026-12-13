@@ -555,7 +555,7 @@ fn workspace_restoration_keeps_each_windows_own_panel_instances(cx: &mut TestApp
     })
     .unwrap();
     let (_other_window, other) = cx.update(|cx| {
-        gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
+        crate::host::open_test_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| crate::EditorView::new(window, cx))
         })
         .unwrap()

@@ -504,7 +504,8 @@ impl Timeline {
                     window.focus(&this.focus, cx);
                     let id = id.clone();
                     let channel = channel.clone();
-                    let additive = event.modifiers.shift || event.modifiers.secondary();
+                    let additive =
+                        event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
                     this.finish_number(cx);
                     if id == TimelineRowId::Parameters {
                         this.change_view(
@@ -684,7 +685,9 @@ impl Timeline {
                         .editor
                         .motion_field_key_at_head_for_track(&channel.id, source),
                 );
-                let row = row.clone();
+                // Retain just the command target, not the row's entire key list.
+                let channel = channel.id.clone();
+                let track_id = row.track_id.clone();
                 element = element.child(
                     mark.button(
                         SharedString::from(format!("timeline-insert-{:?}", row.id)),
@@ -692,12 +695,11 @@ impl Timeline {
                         reason.as_deref(),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        let channel = row.channel.clone().unwrap();
                         let Some(command) = this.owner.upgrade().and_then(|owner| {
                             owner
                                 .read(cx)
                                 .editor
-                                .toggle_motion_key(&channel, row.track_id.as_deref())
+                                .toggle_motion_key(&channel, track_id.as_deref())
                                 .ok()
                         }) else {
                             return;

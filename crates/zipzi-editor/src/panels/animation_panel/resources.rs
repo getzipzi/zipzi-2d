@@ -77,7 +77,9 @@ pub(super) fn select_rows(
     visible: &[ObjectRef],
     anchor: Option<&ObjectRef>,
 ) -> anyhow::Result<()> {
-    if !row.kind.is_library_object() || !(modifiers.shift || modifiers.secondary()) {
+    if !row.kind.is_library_object()
+        || !(modifiers.shift || crate::settings::primary_modifier(modifiers))
+    {
         if editor
             .workspace_selection()
             .iter()
@@ -122,7 +124,7 @@ impl AnimationPanel {
                 return;
             }
             window.focus(&focus, cx);
-            if modifiers.shift || modifiers.secondary() {
+            if modifiers.shift || crate::settings::primary_modifier(modifiers) {
                 let view = &self.content.resources().view;
                 let result = select_rows(
                     &mut owner.editor,

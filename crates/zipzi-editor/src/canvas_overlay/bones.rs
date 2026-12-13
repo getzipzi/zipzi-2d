@@ -11,9 +11,9 @@ fn paint_outlined(
     face_color: [f32; 4],
     trace: impl Fn(&mut PathBuilder, bool),
 ) {
-    let mut outline = PathBuilder::fill().with_style(PathStyle::Fill(
-        FillOptions::default().with_fill_rule(FillRule::EvenOdd),
-    ));
+    let mut outline = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions {
+        fill_rule: FillRule::EvenOdd,
+    }));
     trace(&mut outline, true);
     trace(&mut outline, false);
     if let Ok(path) = outline.build() {

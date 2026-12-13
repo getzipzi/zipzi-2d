@@ -3,12 +3,12 @@
 
 use crate::{
     AbsoluteLength, App, AvailableSpace, DefiniteLength, Edges, GridTemplate, LayoutId, Length,
-    Pixels, Size, Style, TaffyLayoutEngine, Window,
+    Pixels, Size, Style, Window,
     fast::stats::LayoutStats,
-    taffy::{MeasureFn, NodeContext, ToTaffy as _},
+    taffy::{MeasureFn, NodeContext, TaffyLayoutEngine, ToTaffy as _},
     util::round_to_device_pixel,
 };
-use collections::{FxHashMap, FxHasher};
+use gpui_util::collections::{FxHashMap, FxHashSet, FxHasher};
 use smallvec::SmallVec;
 use std::{
     any::Any,
@@ -18,7 +18,7 @@ use std::{
     mem,
     rc::Rc,
 };
-use taffy::{TaffyTree, TraversePartialTree};
+use taffy::{TaffyTree, TraversePartialTree as _};
 
 /// What a Taffy call that cannot fail by construction panics with, as
 /// upstream's layout engine does.
@@ -74,6 +74,12 @@ pub(crate) struct LayoutRetention {
     /// computations so that its table is not allocated for each one. See
     /// [`settle_measured_leaves`].
     pub(crate) measured_leaves: MeasuredLeaves,
+    /// Measured nodes claimed again this frame after going unclaimed, that
+    /// took over an earlier element's measurement instead of being measured.
+    /// Taffy can answer for them from its cache, so nothing records them in
+    /// `measured_leaves`, and what they carried may have been measured at
+    /// another width elsewhere in the meantime. See [`settle_measured_leaves`].
+    carried_leaves: Vec<taffy::NodeId>,
     /// Measured nodes given a new closure this frame and left clean for what
     /// their [`MeasureLog`] vouches for, to be measured with it before they
     /// are laid out. See [`replay_pending_measures`].
@@ -81,11 +87,56 @@ pub(crate) struct LayoutRetention {
     /// How many list rows are being laid out, nested. See
     /// [`RetainedNode::lingers`].
     list_rows: usize,
+    /// Nodes another node took a child from. Taffy detaches a child from its
+    /// old parent when a new one is given it, so the old parent no longer
+    /// holds the tree it was laid out with. Requesting it again writes its
+    /// children back, but a subtree kept without being requested would keep
+    /// it as it is, so [`TaffyLayoutEngine::try_keep_retained`] refuses one
+    /// holding any of these.
+    robbed_parents: FxHashSet<LayoutId>,
+    /// Whether a child taken from a node that claimed it earlier in the same
+    /// frame has been reported. See [`TaffyLayoutEngine::set_children`].
+    #[cfg(debug_assertions)]
+    reported_double_parent: bool,
 }
 
 /// How many frames a node of a list row is kept unclaimed before it is
 /// released. See [`RetainedNode::lingers`].
 const LIST_ROW_NODE_LINGER_FRAMES: u64 = 240;
+
+/// How many nodes of unclaimed list rows are kept at most, the youngest
+/// first. The age limit alone lets a list that shows new rows on every frame,
+/// as one following its tail or flung by a wheel does, keep the nodes of 240
+/// frames of rows: tens of thousands, a hundred megabytes or more, which the
+/// tree's storage grows to hold, each doubling a reallocation inside one
+/// frame's layout. The rows last laid out, those a layer shows and those
+/// around them, are the ones a repaint or a scroll back asks for again.
+pub(crate) const LIST_ROW_NODE_LINGER_MAX: usize = 8192;
+
+/// The age below which unclaimed row nodes are kept in `frame`: at most
+/// [`LIST_ROW_NODE_LINGER_FRAMES`], and less while keeping every node that
+/// young would keep more than [`LIST_ROW_NODE_LINGER_MAX`] of them.
+fn row_node_linger_frames(retained: &FxHashMap<u64, RetainedNode>, frame: u64) -> u64 {
+    let mut by_age = [0_usize; LIST_ROW_NODE_LINGER_FRAMES as usize];
+    for node in retained.values().filter(|node| node.lingers) {
+        let age = frame - node.claimed_in_frame;
+        if age > 0
+            && let Some(count) = by_age.get_mut(age as usize)
+        {
+            *count += 1;
+        }
+    }
+    let mut kept = 0_usize;
+    let mut limit = 1;
+    for (age, count) in by_age.iter().enumerate().skip(1) {
+        kept += count;
+        if kept > LIST_ROW_NODE_LINGER_MAX {
+            return limit;
+        }
+        limit = age as u64 + 1;
+    }
+    LIST_ROW_NODE_LINGER_FRAMES
+}
 
 /// The leaves a layout computation measured, each with the width it was last
 /// measured at: the width it was given, or the definite width it was offered,
@@ -125,58 +176,119 @@ impl MeasuredLeaves {
 /// measured again each time it is asked. Its last measurement is then a probe:
 /// a `flex_1` text whose row is sized to its content is measured at width zero,
 /// and painted one glyph to a line in the box it was laid out in.
+///
+/// Leaves claimed again after going unclaimed that carried an earlier
+/// element's measurement over (see
+/// [`TaffyLayoutEngine::request_carried_measured_layout`]) are settled too
+/// once a computation under them runs. A lingering list row's node keeps
+/// Taffy's cache from its last place, so Taffy lays it out at that width
+/// without measuring it, while text kept across frames may have been measured
+/// at another width elsewhere in between (moved to another row, then back).
+/// What they were last measured at is not known to this function, so they are
+/// measured at their final size, which costs a comparison when it stands.
 pub(crate) fn settle_measured_leaves(
     engine: &mut TaffyLayoutEngine,
+    root: taffy::NodeId,
     window: &mut Window,
     cx: &mut App,
 ) {
     let mut leaves = mem::take(&mut engine.retention.measured_leaves);
     let scale_factor = window.scale_factor();
+    let mut settled_carried = Vec::new();
+    if !engine.retention.carried_leaves.is_empty() {
+        let mut carried = mem::take(&mut engine.retention.carried_leaves);
+        carried.retain(|node| {
+            // Measured in this computation: the loop below settles it already.
+            if leaves.0.contains_key(node) {
+                return false;
+            }
+            // Under another root: left for the computation that lays it out.
+            if !is_under(&engine.taffy, *node, root) {
+                return true;
+            }
+            settled_carried.push(*node);
+            false
+        });
+        engine.retention.carried_leaves = carried;
+    }
     for (node, width) in leaves.0.drain() {
-        let Ok(layout) = engine.taffy.layout(node) else {
-            continue;
-        };
-        let content = Size {
-            width: Pixels(
-                (layout.size.width
-                    - layout.padding.left
-                    - layout.padding.right
-                    - layout.border.left
-                    - layout.border.right)
-                    .max(0.)
-                    / scale_factor,
-            ),
-            height: Pixels(
-                (layout.size.height
-                    - layout.padding.top
-                    - layout.padding.bottom
-                    - layout.border.top
-                    - layout.border.bottom)
-                    .max(0.)
-                    / scale_factor,
-            ),
-        };
-        if width == Some(content.width) {
-            continue;
-        }
-        let Some(context) = engine.taffy.get_node_context_mut(node) else {
-            continue;
-        };
-        engine.retention.stats.measure_calls += 1;
-        (context.measure)(
-            Size {
-                width: Some(content.width),
-                height: Some(content.height),
-            },
-            Size {
-                width: AvailableSpace::Definite(content.width),
-                height: AvailableSpace::Definite(content.height),
-            },
-            window,
-            cx,
-        );
+        settle_measured_leaf(engine, node, width, scale_factor, window, cx);
+    }
+    for node in settled_carried {
+        settle_measured_leaf(engine, node, None, scale_factor, window, cx);
     }
     engine.retention.measured_leaves = leaves;
+}
+
+/// Measures `node` again at the size it was laid out at, unless `last_width`
+/// says it was last measured at that width already.
+///
+/// `last_width` is `None` when that width is not known, as for a leaf last
+/// asked for its content size (see [`MeasuredLeaves`]): it is then always
+/// measured.
+fn settle_measured_leaf(
+    engine: &mut TaffyLayoutEngine,
+    node: taffy::NodeId,
+    last_width: Option<Pixels>,
+    scale_factor: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Ok(layout) = engine.taffy.layout(node) else {
+        return;
+    };
+    let content = Size {
+        width: Pixels(
+            (layout.size.width
+                - layout.padding.left
+                - layout.padding.right
+                - layout.border.left
+                - layout.border.right)
+                .max(0.)
+                / scale_factor,
+        ),
+        height: Pixels(
+            (layout.size.height
+                - layout.padding.top
+                - layout.padding.bottom
+                - layout.border.top
+                - layout.border.bottom)
+                .max(0.)
+                / scale_factor,
+        ),
+    };
+    if last_width == Some(content.width) {
+        return;
+    }
+    let Some(context) = engine.taffy.get_node_context_mut(node) else {
+        return;
+    };
+    engine.retention.stats.measure_calls += 1;
+    (context.measure)(
+        Size {
+            width: Some(content.width),
+            height: Some(content.height),
+        },
+        Size {
+            width: AvailableSpace::Definite(content.width),
+            height: AvailableSpace::Definite(content.height),
+        },
+        window,
+        cx,
+    );
+}
+
+/// Whether `node` is `root` or lies under it.
+fn is_under(taffy: &TaffyTree<NodeContext>, mut node: taffy::NodeId, root: taffy::NodeId) -> bool {
+    loop {
+        if node == root {
+            return true;
+        }
+        match taffy.parent(node) {
+            Some(parent) => node = parent,
+            None => return false,
+        }
+    }
 }
 
 /// Removes a node from the tree, and with it what its measurement captured.
@@ -508,11 +620,11 @@ impl TaffyLayoutEngine {
 
     pub(crate) fn try_keep_retained(&mut self, keys: &[u64]) -> bool {
         let frame = self.retention.frame;
+        let robbed = &self.retention.robbed_parents;
         let all_there = keys.iter().all(|key| {
-            self.retention
-                .retained
-                .get(key)
-                .is_some_and(|node| node.claimed_in_frame != frame)
+            self.retention.retained.get(key).is_some_and(|node| {
+                node.claimed_in_frame != frame && (robbed.is_empty() || !robbed.contains(&node.id))
+            })
         });
         if all_there {
             self.keep_retained(keys);
@@ -638,25 +750,66 @@ impl TaffyLayoutEngine {
             .expect(EXPECT_MESSAGE);
     }
 
-    /// Writes `children` to a retained node only when its actual children
-    /// differ. Reparenting a child changes Taffy's tree without another
-    /// request to its old parent, so a separate remembered list can go stale.
-    /// `child_ids` borrows the tree's child list without allocating.
+    /// Writes `children` to a retained node, but only if Taffy holds a
+    /// different list. Comparing against Taffy rather than against the last
+    /// request catches a child another node took since.
     fn apply_children(&mut self, id: LayoutId, children: &[LayoutId]) {
+        let retention = &mut self.retention;
+        if !retention.robbed_parents.is_empty() {
+            retention.robbed_parents.remove(&id);
+        }
         if self
             .taffy
             .child_ids(id.into())
-            .eq(children.iter().map(|child| (*child).into()))
+            .eq(LayoutId::to_taffy_slice(children).iter().copied())
         {
             return;
         }
-        let retention = &mut self.retention;
         retention.stats.children_writes += 1;
         retention.layout_changes += 1;
+        self.set_children(id, children);
+    }
+
+    /// Gives `id` its `children`, noting each node a child is taken from in
+    /// [`LayoutRetention::robbed_parents`].
+    fn set_children(&mut self, id: LayoutId, children: &[LayoutId]) {
+        for child in children {
+            if let Some(parent) = self.taffy.parent((*child).into())
+                && parent != id.into()
+            {
+                let parent = LayoutId::from(parent);
+                #[cfg(debug_assertions)]
+                self.report_double_parent(parent, *child);
+                self.retention.robbed_parents.insert(parent);
+            }
+        }
         self.taffy
             // This is safe because LayoutId is repr(transparent) to taffy::tree::NodeId.
             .set_children(id.into(), LayoutId::to_taffy_slice(children))
             .expect(EXPECT_MESSAGE);
+    }
+
+    /// Reports, once, a child requested under two parents in the same frame.
+    /// Each takes it from the other as it is requested, so both, and every
+    /// node above them, are laid out again every frame.
+    #[cfg(debug_assertions)]
+    fn report_double_parent(&mut self, parent: LayoutId, child: LayoutId) {
+        let retention = &mut self.retention;
+        if retention.reported_double_parent {
+            return;
+        }
+        let frame = retention.frame;
+        if retention
+            .retained
+            .values()
+            .any(|node| node.id == parent && node.claimed_in_frame == frame)
+        {
+            retention.reported_double_parent = true;
+            log::warn!(
+                "layout node {child:?} was given to two parents in one frame; \
+                 an element is passing the same LayoutId as a child twice"
+            );
+        }
     }
 
     /// Adds a self-measuring leaf to the layout tree as
@@ -725,8 +878,14 @@ impl TaffyLayoutEngine {
                     && node.measured
                     && node.style_fingerprint == style_fingerprint
             })
-            .map(|node| (node.measurement.clone(), node.measure_log.clone()));
-        if let Some((previous, log)) = reusable {
+            .map(|node| {
+                (
+                    node.measurement.clone(),
+                    node.measure_log.clone(),
+                    node.claimed_in_frame,
+                )
+            });
+        if let Some((previous, log, last_claimed)) = reusable {
             let adopted = previous.map_or(Adopted::No, |previous| adopt(&state, &*previous));
             let kept = if adopted != Adopted::No {
                 self.retention.stats.measurements_kept += 1;
@@ -750,6 +909,11 @@ impl TaffyLayoutEngine {
                 && let Claim::Reused(key, id) = self.claim(key)
                 && let Some(context) = self.taffy.get_node_context_mut(id.into())
             {
+                // A node left unclaimed for a frame (a lingering list row's)
+                // may carry lines another node measured in the meantime.
+                if last_claimed.saturating_add(1) < frame {
+                    self.retention.carried_leaves.push(id.into());
+                }
                 if adopted == Adopted::Node {
                     return id;
                 }
@@ -880,6 +1044,9 @@ pub(crate) fn release_unclaimed_nodes(engine: &mut TaffyLayoutEngine) {
 
     for id in retention.transient.drain(..) {
         retention.unstretched_styles.remove(&id);
+        if !retention.robbed_parents.is_empty() {
+            retention.robbed_parents.remove(&id);
+        }
         remove_node(&mut engine.taffy, id);
         retention.stats.nodes_freed += 1;
     }
@@ -888,16 +1055,19 @@ pub(crate) fn release_unclaimed_nodes(engine: &mut TaffyLayoutEngine) {
     // nothing to sweep.
     if retention.retained.len() != retention.claimed_this_frame {
         let frame = retention.frame;
+        let linger_frames = row_node_linger_frames(&retention.retained, frame);
         let taffy = &mut engine.taffy;
         let unstretched_styles = &mut retention.unstretched_styles;
+        let robbed_parents = &mut retention.robbed_parents;
         let freed = &mut retention.stats.nodes_freed;
         retention.retained.retain(|_, node| {
             if node.claimed_in_frame == frame
-                || node.lingers && frame - node.claimed_in_frame < LIST_ROW_NODE_LINGER_FRAMES
+                || node.lingers && frame - node.claimed_in_frame < linger_frames
             {
                 return true;
             }
             unstretched_styles.remove(&node.id);
+            robbed_parents.remove(&node.id);
             remove_node(taffy, node.id);
             *freed += 1;
             false
@@ -905,6 +1075,7 @@ pub(crate) fn release_unclaimed_nodes(engine: &mut TaffyLayoutEngine) {
     }
 
     retention.claimed_this_frame = 0;
+    retention.carried_leaves.clear();
     retention.frame += 1;
 }
 
@@ -993,11 +1164,7 @@ pub(crate) fn request_retained_layout(
         // child would lose its parent link, and with it the offset
         // `layout_bounds` adds up from its ancestors. `set_children`
         // detaches each child from wherever it was first.
-        engine
-            .taffy
-            // This is safe because LayoutId is repr(transparent) to taffy::tree::NodeId.
-            .set_children(id.into(), LayoutId::to_taffy_slice(children))
-            .expect(EXPECT_MESSAGE);
+        engine.set_children(id, children);
     }
     engine.retain(key, id, false, style_fingerprint);
     id
@@ -1124,37 +1291,6 @@ fn request_measured_node(
     id
 }
 
-/// The tree as [`TaffyLayoutEngine::compute_layout`] lays it out: each leaf is
-/// measured by a function of the constraints Taffy measures it under. Since
-/// 0.14, Taffy hands that function the leaf's whole layout instead; this lays
-/// the leaf out around the measurement, as Taffy did before.
-pub(crate) struct MeasuredTaffy<'a>(pub(crate) &'a mut TaffyTree<NodeContext>);
-
-impl MeasuredTaffy<'_> {
-    pub(crate) fn compute_layout_with_measure(
-        self,
-        node: taffy::NodeId,
-        available_space: taffy::Size<taffy::AvailableSpace>,
-        mut measure: impl FnMut(
-            taffy::Size<Option<f32>>,
-            taffy::Size<taffy::AvailableSpace>,
-            taffy::NodeId,
-            Option<&mut NodeContext>,
-            &taffy::Style,
-        ) -> taffy::Size<f32>,
-    ) -> taffy::TaffyResult<()> {
-        self.0
-            .compute_layout_with_measure(node, available_space, |inputs, id, context, style| {
-                taffy::compute_leaf_layout(
-                    inputs,
-                    style,
-                    |_, _| 0.0,
-                    |known, available| measure(known, available, id, context, style),
-                )
-            })
-    }
-}
-
 /// Measures, with the closures they were given this frame, the measured
 /// nodes [`request_retained_measured_layout`] left clean, under every
 /// constraint their [`MeasureLog`] holds, dirtying those whose size came out
@@ -1211,6 +1347,14 @@ pub(crate) fn laying_out_list_row<R>(window: &mut Window, f: impl FnOnce(&mut Wi
     let result = f(window);
     window.layout_engine.as_mut().unwrap().retention.list_rows -= 1;
     result
+}
+
+/// Whether a list row is being laid out: see [`laying_out_list_row`].
+pub(crate) fn is_laying_out_list_row(window: &Window) -> bool {
+    window
+        .layout_engine
+        .as_ref()
+        .is_some_and(|engine| engine.retention.list_rows > 0)
 }
 
 /// Treats any `auto` dimension of the given node's style as filling `size`.

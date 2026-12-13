@@ -1,0 +1,905 @@
+diff --git a/vendor/gpui-kit/Cargo.toml b/vendor/gpui-kit/Cargo.toml
+index 6eff1e08..36a3b175 100644
+--- a/vendor/gpui-kit/Cargo.toml
++++ b/vendor/gpui-kit/Cargo.toml
+@@ -1,61 +1,15 @@
++# GPUI Kit e4017e99e9bf629be9122f70dd29906b9c702b71. Only the patched component builds locally.
+ [workspace]
+-default-members = ["crates/story"]
+-members = [
+-    "crates/kit",
+-    "crates/base",
+-    "crates/base/examples/wasm",
+-    "crates/base/examples/native",
+-    "crates/component-macros",
+-    "crates/story",
+-    "crates/story-web",
+-    "crates/native-http",
+-    "crates/component",
+-    "crates/assets",
+-    "crates/fps",
+-    "crates/webview",
+-    "examples/app_assets",
+-    "examples/fps_monitor",
+-    "examples/hello_world",
+-    "examples/input",
+-    "examples/editor",
+-    "examples/syntect",
+-    "examples/tig",
+-    "examples/brush",
+-    "examples/dock",
+-    "examples/html",
+-    "examples/large-text",
+-    "examples/markdown",
+-    "examples/stream-markdown",
+-    "examples/window_title",
+-    "examples/dialog_overlay",
+-    "examples/webview",
+-    "examples/system_monitor",
+-    "examples/focus_trap",
+-    "examples/tooltip_top_edge",
+-    "examples/link_tooltip",
+-    "examples/sidebar",
+-    "examples/text_max_lines",
+-    "examples/text_selection",
+-    "examples/touch_selection",
+-    "examples/table_in_scrollable",
+-    "examples/markdown_table",
+-    "examples/ai_recipes",
+-    "examples/speech",
+-    "crates/shell",
+-]
++members = ["crates/component"]
+ resolver = "2"
+ 
+ [workspace.package]
+ edition = "2024"
+ 
+ [workspace.dependencies]
+-gpui-kit = { path = "crates/kit", version = "0.13.0" }
+-gpui-component = { path = "crates/component", version = "0.13.0", default-features = false }
+-gpui-base = { path = "crates/base", version = "0.13.0", default-features = false }
+-gpui-component-macros = { path = "crates/component-macros", version = "0.13.0" }
+-gpui-kit-assets = { path = "crates/assets", version = "0.13.0", default-features = false }
+-gpui-fps = { path = "crates/fps", version = "0.13.0", default-features = false }
+-gpui-webview = { path = "crates/webview", version = "0.13.0", default-features = false }
++gpui-base = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", version = "0.13.0", default-features = false }
++gpui-component-macros = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", version = "0.13.0" }
++gpui-kit-assets = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", version = "0.13.0", default-features = false }
+ 
+ # Pin the official family together so Kit and direct GPUI users share one
+ # runtime.
+@@ -144,61 +98,3 @@ useless_conversion = "allow"
+ # Keep Cargo's default of 256 codegen units. Incremental builds re-codegen
+ # whole units, so with 16 units a one-line change in gpui-component or
+ # gpui-base took about 50% more CPU to rebuild.
+-[profile.dev]
+-debug = "limited"
+-split-debuginfo = "unpacked"
+-
+-# These speed up the debug application at run time; opt-level 1 rendered the
+-# `text_view_scroll` bench frames 22-25% slower to save about 9% of a clean
+-# build's CPU, and nothing on an incremental one. Proc-macro crates are left
+-# out: they only run inside the compiler, and expanding gpui's macros takes as
+-# long unoptimized, so optimizing them only adds compile time.
+-[profile.dev.package]
+-resvg = { opt-level = 3 }
+-taffy = { opt-level = 3 }
+-ttf-parser = { opt-level = 3 }
+-smol = { opt-level = 3 }
+-gpui = { opt-level = 3 }
+-gpui-fast = { opt-level = 3 }
+-gpui-fast-platform = { opt-level = 3 }
+-gpui_platform = { opt-level = 3 }
+-# Screenshots and driver recordings swap every read-back pixel from BGRA.
+-gpui_platform_apple = { opt-level = 3 }
+-gpui-fast-apple = { opt-level = 3 }
+-gpui_renderer_wgpu = { opt-level = 3 }
+-gpui-fast-wgpu = { opt-level = 3 }
+-# PNG encoding of screenshots filters and compresses every pixel.
+-png = { opt-level = 3 }
+-fdeflate = { opt-level = 3 }
+-miniz_oxide = { opt-level = 3 }
+-crc32fast = { opt-level = 3 }
+-tree-sitter = { opt-level = 3 }
+-gpui_sum_tree = { opt-level = 3 }
+-ropey = { opt-level = 3 }
+-lsp-types = { opt-level = 3 }
+-markdown = { opt-level = 3 }
+-xml5ever = { opt-level = 3 }
+-# `quickjs-jit` is a facade that re-exports `quickjs-jit-core`, so naming it alone
+-# optimises neither the interpreter nor the bindings. `quickjs-jit-sys` builds
+-# QuickJS itself through `cc`, which reads this package's opt-level; without
+-# these two a debug build spends roughly three times as long in every script
+-# render. See `website/shell/hosting.md`.
+-quickjs-jit = { opt-level = 3 }
+-quickjs-jit-runtime = { opt-level = 3 }
+-quickjs-jit-sys = { opt-level = 3 }
+-quickjs-jit-core = { opt-level = 3 }
+-cap-std = { opt-level = 3 }
+-
+-# Stripping the symbol table costs no build time and removes about a quarter of
+-# a release binary (`gpui-shell`: 106 MB to 78 MB on Linux x86_64).
+-[profile.release]
+-strip = "symbols"
+-
+-[workspace.metadata.typos]
+-files.extend-exclude = ["**/fixtures/*"]
+-
+-[workspace.metadata.typos.default.extend-identifiers]
+-consts = "consts"
+-
+-[workspace.metadata.cargo-machete]
+-ignored = ["log", "anyhow", "serde"]
+diff --git a/vendor/gpui-kit/crates/component/src/button/button.rs b/vendor/gpui-kit/crates/component/src/button/button.rs
+index c820ccd7..3ca73b98 100644
+--- a/vendor/gpui-kit/crates/component/src/button/button.rs
++++ b/vendor/gpui-kit/crates/component/src/button/button.rs
+@@ -690,8 +690,6 @@ impl RenderOnce for Button {
+         let children = self.children;
+         let instance_style = base.style().clone();
+         let normal_style = style.normal(self.outline, cx);
+-        let selected_style = style.selected(self.outline, cx);
+-        let disabled_style = style.disabled(self.outline, cx);
+         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
+             Size::Size(v) => Size::Size(v * 0.75),
+             _ => self.size,
+@@ -897,23 +895,36 @@ impl RenderOnce for Button {
+         .disabled(disabled)
+         // Base layers semantic states over the builder chain, so the caller's
+         // own style is replayed inside each state to keep it the closest layer.
+-        .styles(|styles| {
+-            styles
+-                .selected(|style| {
+-                    style
+-                        .bg(selected_style.bg)
+-                        .border_color(selected_style.border)
+-                        .text_color(selected_style.fg)
+-                        .refine_style(&instance_style)
+-                })
+-                .disabled(|style| {
+-                    style
+-                        .bg(disabled_style.bg)
+-                        .text_color(disabled_style.fg)
+-                        .border_color(disabled_style.border)
+-                        .shadow_none()
+-                        .refine_style(&instance_style)
+-                })
++        // Base resolves only active layers for this frame. Do not build
++        // either refinement on the common enabled, unselected path.
++        .when(selected || disabled, |button| {
++            button.styles(|styles| {
++                let styles = if selected {
++                    let selected_style = style.selected(self.outline, cx);
++                    styles.selected(|style| {
++                        style
++                            .bg(selected_style.bg)
++                            .border_color(selected_style.border)
++                            .text_color(selected_style.fg)
++                            .refine_style(&instance_style)
++                    })
++                } else {
++                    styles
++                };
++                if disabled {
++                    let disabled_style = style.disabled(self.outline, cx);
++                    styles.disabled(|style| {
++                        style
++                            .bg(disabled_style.bg)
++                            .text_color(disabled_style.fg)
++                            .border_color(disabled_style.border)
++                            .shadow_none()
++                            .refine_style(&instance_style)
++                    })
++                } else {
++                    styles
++                }
++            })
+         })
+         .when_some(accessibility_label, |this, label| {
+             this.accessibility_label(label)
+diff --git a/vendor/gpui-kit/crates/component/src/dialog/dialog.rs b/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
+index 43ece9a2..dd6efcf7 100644
+--- a/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
++++ b/vendor/gpui-kit/crates/component/src/dialog/dialog.rs
+@@ -208,6 +208,7 @@ pub(crate) struct DialogProps {
+     margin_top: Option<Pixels>,
+     centered: bool,
+     close_button: bool,
++    close_button_size: crate::Size,
+ 
+     overlay: bool,
+     overlay_closable: bool,
+@@ -227,6 +228,7 @@ impl Default for DialogProps {
+             keyboard: true,
+             overlay_visible: false,
+             close_button: true,
++            close_button_size: crate::Size::Small,
+             overlay_closable: true,
+             entrance: DialogEntrance::default(),
+         }
+@@ -531,6 +533,12 @@ impl Dialog {
+         self
+     }
+ 
++    /// Set the size of the title bar's close button.
++    pub fn close_button_size(mut self, size: crate::Size) -> Self {
++        self.props.close_button_size = size;
++        self
++    }
++
+     /// Set the top offset of the dialog, defaults to None, will use the 1/10 of the viewport height.
+     pub fn margin_top(mut self, margin_top: impl Into<Pixels>) -> Self {
+         self.props.margin_top = Some(margin_top.into());
+@@ -918,14 +926,15 @@ impl RenderOnce for Dialog {
+                                             let top = (paddings.top - px(10.)).max(px(8.));
+                                             let right = (paddings.right - px(10.)).max(px(8.));
+ 
++                                            let size = self.props.close_button_size;
+                                             gpui_base::DialogClose::new()
+                                                 .absolute()
+                                                 .top(top)
+                                                 .inset_e(right, cx)
+-                                                .trigger(|button| {
++                                                .trigger(move |button| {
+                                                     Button::new("close")
+                                                         .with_base(button)
+-                                                        .small()
++                                                        .with_size(size)
+                                                         .ghost()
+                                                         .icon(IconName::Close)
+                                                         .accessibility_label("Close")
+diff --git a/vendor/gpui-kit/crates/component/src/dock/dock.rs b/vendor/gpui-kit/crates/component/src/dock/dock.rs
+index 92ef91ff..8ece277f 100644
+--- a/vendor/gpui-kit/crates/component/src/dock/dock.rs
++++ b/vendor/gpui-kit/crates/component/src/dock/dock.rs
+@@ -64,7 +64,7 @@ impl DockAreaRenderer for DockSkin {
+         window: &mut Window,
+         cx: &mut App,
+     ) -> Option<AnyElement> {
+-        let line = self.shared().split_divider_line_visible.get();
++        let line = self.shared().split_divider_line_visible.get() && self.resize_handle_line_visible.get();
+         Some(render_resize_handle_with(handle, line, window, cx))
+     }
+ 
+@@ -150,15 +150,23 @@ impl DockSkin {
+             _ => HandleEdge::Leading,
+         };
+ 
+-        resize_handle(id, placement.axis()).inside(edge).on_drag(
+-            ResizePanel,
+-            move |info, _, _, cx| {
++        let line_visible = self.resize_handle_line_visible.get();
++        resize_handle(id, placement.axis())
++            .with_appearance(Rc::new(move |handle, window, cx| {
++                Some(render_resize_handle_with(
++                    handle,
++                    line_visible,
++                    window,
++                    cx,
++                ))
++            }))
++            .inside(edge)
++            .on_drag(ResizePanel, move |info, _, _, cx| {
+                 cx.stop_propagation();
+                 shared.resizing_dock().set(Some(placement));
+                 shared.resize_started_open().set(open);
+                 cx.new(|_| info.clone())
+-            },
+-        )
++            })
+     }
+ }
+ 
+diff --git a/vendor/gpui-kit/crates/component/src/dock/mod.rs b/vendor/gpui-kit/crates/component/src/dock/mod.rs
+index 9321cb17..6a7a253e 100644
+--- a/vendor/gpui-kit/crates/component/src/dock/mod.rs
++++ b/vendor/gpui-kit/crates/component/src/dock/mod.rs
+@@ -186,6 +186,7 @@ impl SkinShared {
+ /// clone and the installed renderer are the same skin.
+ pub struct DockSkin {
+     shared: Rc<SkinShared>,
++    resize_handle_line_visible: Cell<bool>,
+ }
+ 
+ impl DockSkin {
+@@ -225,6 +226,7 @@ impl DockSkin {
+                 resizing_dock: Cell::new(None),
+                 resize_started_open: Cell::new(false),
+             }),
++            resize_handle_line_visible: Cell::new(true),
+         })
+     }
+ 
+@@ -232,6 +234,13 @@ impl DockSkin {
+         &self.shared
+     }
+ 
++    /// Configure the divider beneath split and dock-edge indicators before
++    /// installing the skin. Hiding it preserves the native indicator animations.
++    pub fn with_resize_handle_line(self: Rc<Self>, visible: bool) -> Rc<Self> {
++        self.resize_handle_line_visible.set(visible);
++        self
++    }
++
+     /// Whether a single-panel tab group draws a plain title or a full tab bar.
+     pub fn panel_style(&self) -> PanelStyle {
+         self.shared.panel_style()
+diff --git a/vendor/gpui-kit/crates/component/src/highlighter/languages/proto/highlights.scm b/vendor/gpui-kit/crates/component/src/highlighter/languages/proto/highlights.scm
+index cd9c146c..ae1a9f5f 100644
+--- a/vendor/gpui-kit/crates/component/src/highlighter/languages/proto/highlights.scm
++++ b/vendor/gpui-kit/crates/component/src/highlighter/languages/proto/highlights.scm
+@@ -49,4 +49,3 @@
+   "{"
+   "}"
+ ]  @punctuation.bracket
+-
+diff --git a/vendor/gpui-kit/crates/component/src/input/input.rs b/vendor/gpui-kit/crates/component/src/input/input.rs
+index aa4a8c2a..b3ef9777 100644
+--- a/vendor/gpui-kit/crates/component/src/input/input.rs
++++ b/vendor/gpui-kit/crates/component/src/input/input.rs
+@@ -237,6 +237,7 @@ pub struct Input {
+     cleanable: bool,
+     mask_toggle: bool,
+     disabled: bool,
++    disabled_display_text: Option<SharedString>,
+     readonly: bool,
+     bordered: bool,
+     focus_bordered: bool,
+@@ -353,6 +354,7 @@ impl Input {
+             cleanable: false,
+             mask_toggle: false,
+             disabled: false,
++            disabled_display_text: None,
+             readonly: false,
+             bordered: true,
+             focus_bordered: true,
+@@ -495,6 +497,13 @@ impl Input {
+         self
+     }
+ 
++    /// Override the visible and accessible text of a disabled single-line input.
++    /// The bound input state retains its original text.
++    pub fn disabled_display_text(mut self, text: impl Into<SharedString>) -> Self {
++        self.disabled_display_text = Some(text.into());
++        self
++    }
++
+     /// Set the input field to read-only, default is `false`.
+     ///
+     /// Unlike [`Self::disabled`], a read-only input keeps the normal appearance
+@@ -808,6 +817,9 @@ impl RenderOnce for Input {
+             _ => None,
+         };
+         let is_multi_line = presentation.is_multi_line();
++        let display_text = self
++            .disabled_display_text
++            .filter(|_| disabled && !is_multi_line && !presentation.is_masked());
+         // Without a content type, a masked input is a password field to screen
+         // readers, so they announce it as one.
+         // An input with a list is a combo box, which tells whether its popup
+@@ -875,24 +887,36 @@ impl RenderOnce for Input {
+             None if placeholder_is_mask => None,
+             None => placeholder.clone(),
+         };
+-        state.set_accessibility(
+-            gpui_base::input::InputAccessibility::new(accessibility_role)
+-                .with_label(aria_label)
+-                .with_placeholder(placeholder)
+-                .with_accessibility_id(self.accessibility_id)
+-                .with_expanded(list_expanded)
+-                .with_value_exposed(exposes_accessibility_value(content_type)),
+-            cx,
+-        );
+         let id = self
+             .id
+             .unwrap_or_else(|| ("input", state.entity_id()).into());
+-        BaseInput::new(id)
+-            // The editor owns text semantics. Delegating `semantic_owner` keeps
+-            // this frame presentational while scoping addon controls, custom
+-            // IDs and focus styling without registering the editor's
+-            // FocusHandle a second time.
+-            .semantic_owner(state.entity_id())
++        let expose_value = exposes_accessibility_value(content_type);
++        let frame = BaseInput::new(id);
++        let frame = if let Some(text) = display_text.as_ref() {
++            use gpui::StatefulInteractiveElement as _;
++            // Disabled readouts paint plain text instead of the editor. The
++            // frame is the only semantic node for the displayed value.
++            frame
++                .role(accessibility_role)
++                .when_some(aria_label, |frame, label| frame.accessibility_label(label))
++                .when_some(self.accessibility_id, |frame, id| {
++                    frame.accessibility_id(id)
++                })
++                .when(expose_value, |frame| frame.aria_value(text.clone()))
++        } else {
++            state.set_accessibility(
++                gpui_base::input::InputAccessibility::new(accessibility_role)
++                    .with_label(aria_label)
++                    .with_placeholder(placeholder)
++                    .with_accessibility_id(self.accessibility_id)
++                    .with_expanded(list_expanded)
++                    .with_value_exposed(expose_value),
++                cx,
++            );
++            // The editor owns semantics whenever it is actually painted.
++            frame.semantic_owner(state.entity_id())
++        };
++        frame
+             .focused(focused)
+             .disabled(disabled)
+             .track_focus(&frame_focus_handle)
+@@ -973,9 +997,21 @@ impl RenderOnce for Input {
+                     window,
+                 ))
+             })
+-            .when(!presentation.is_multi_line(), |this| {
++            .when(!is_multi_line && display_text.is_none(), |this| {
+                 this.child(state.clone().into_any_element())
+             })
++            .when_some(display_text, |this, text| {
++                this.child(
++                    div()
++                        .min_w_0()
++                        .flex_1()
++                        .text_align(text_align)
++                        .text_color(cx.theme().muted_foreground)
++                        .whitespace_nowrap()
++                        .overflow_hidden()
++                        .child(text),
++                )
++            })
+             .when(has_suffix, |this| {
+                 this.pe(self.size.input_px(), cx).child(
+                     h_flex()
+diff --git a/vendor/gpui-kit/crates/component/src/menu/menu_item.rs b/vendor/gpui-kit/crates/component/src/menu/menu_item.rs
+index 6e6c4685..d7a5fa26 100644
+--- a/vendor/gpui-kit/crates/component/src/menu/menu_item.rs
++++ b/vendor/gpui-kit/crates/component/src/menu/menu_item.rs
+@@ -20,6 +20,7 @@ pub(crate) struct MenuItemElement {
+     danger: bool,
+     selected: bool,
+     checked: Option<bool>,
++    highlighted: bool,
+     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+     on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
+     children: SmallVec<[AnyElement; 2]>,
+@@ -39,6 +40,7 @@ impl MenuItemElement {
+             danger: false,
+             selected: false,
+             checked: None,
++            highlighted: false,
+             on_click: None,
+             on_hover: None,
+             children: SmallVec::new(),
+@@ -65,6 +67,11 @@ impl MenuItemElement {
+         self
+     }
+ 
++    pub(crate) fn highlighted(mut self, highlighted: bool) -> Self {
++        self.highlighted = highlighted;
++        self
++    }
++
+     /// Set the accessible label for the menu item.
+     pub(crate) fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+         self.aria_label = Some(label.into());
+@@ -170,7 +177,7 @@ impl RenderOnce for MenuItemElement {
+                 // Not `group_hover` on the item's own group: GPUI styles an
+                 // element before registering its group, and that fallback keeps
+                 // the pointer's item lit after a key moves the highlight away.
+-                this.when(self.danger, |this| this.text_color(cx.theme().danger))
++                this.when(self.highlighted, |this| this.bg(cx.theme().tokens.selection)).when(self.danger, |this| this.text_color(cx.theme().danger))
+                     .hover(|this| this.bg(highlight_bg).text_color(highlight_fg))
+                     .when(self.selected, |this| {
+                         this.bg(highlight_bg).text_color(highlight_fg)
+diff --git a/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs b/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
+index 235aa011..38c00d38 100644
+--- a/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
++++ b/vendor/gpui-kit/crates/component/src/menu/popup_menu.rs
+@@ -56,6 +56,7 @@ pub enum PopupMenuItem {
+         checked: bool,
+         /// Destructive command: the label, icon, and highlight use the theme danger color.
+         danger: bool,
++        highlighted: bool,
+         is_link: bool,
+         action: Option<Box<dyn Action>>,
+         // For link item
+@@ -69,6 +70,7 @@ pub enum PopupMenuItem {
+         accessibility_label: Option<SharedString>,
+         disabled: bool,
+         checked: bool,
++        highlighted: bool,
+         action: Option<Box<dyn Action>>,
+         render: Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>,
+         handler: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+@@ -93,6 +95,7 @@ impl PopupMenuItem {
+             disabled: false,
+             checked: false,
+             danger: false,
++            highlighted: false,
+             action: None,
+             is_link: false,
+             handler: None,
+@@ -111,6 +114,7 @@ impl PopupMenuItem {
+             accessibility_label: None,
+             disabled: false,
+             checked: false,
++            highlighted: false,
+             action: None,
+             render: Box::new(move |window, cx| builder(window, cx).into_any_element()),
+             handler: None,
+@@ -240,6 +244,20 @@ impl PopupMenuItem {
+         self
+     }
+ 
++    /// Give an item a persistent highlight while allowing normal menu navigation.
++    pub fn highlighted(mut self, highlighted: bool) -> Self {
++        match &mut self {
++            PopupMenuItem::Item {
++                highlighted: state, ..
++            }
++            | PopupMenuItem::ElementItem {
++                highlighted: state, ..
++            } => *state = highlighted,
++            _ => {}
++        }
++        self
++    }
++
+     /// Add a click handler for the menu item.
+     ///
+     /// Only works for [`PopupMenuItem::Item`] and [`PopupMenuItem::ElementItem`].
+@@ -269,6 +287,7 @@ impl PopupMenuItem {
+             disabled: false,
+             checked: false,
+             danger: false,
++            highlighted: false,
+             action: None,
+             is_link: true,
+             handler: Some(Rc::new(move |_, _, cx| cx.open_url(&href))),
+@@ -1379,6 +1398,7 @@ impl PopupMenu {
+         let clickable = item.is_clickable();
+ 
+         let (item_height, radius) = match self.size {
++            Size::XSmall => (rems(1.125), options.radius.half()),
+             Size::Small => (rems(1.25), options.radius.half()),
+             _ => (rems(1.625), options.radius),
+         };
+@@ -1386,6 +1406,9 @@ impl PopupMenu {
+         let this = MenuItemElement::new(ix)
+             .relative()
+             .text_sm()
++            .when(matches!(self.size, Size::XSmall | Size::Small), |this| {
++                this.text_xs()
++            })
+             .py_0()
+             .px(INNER_PADDING)
+             .rounded(radius)
+@@ -1458,6 +1481,7 @@ impl PopupMenu {
+                 icon,
+                 disabled,
+                 action,
++                highlighted,
+                 ..
+             } => {
+                 // The custom element is the item content; the row around it is
+@@ -1470,6 +1494,7 @@ impl PopupMenu {
+                     }))
+                 })
+                 .disabled(*disabled)
++                .highlighted(*highlighted)
+                 .child(
+                     h_flex()
+                         .flex_row_dir(cx)
+@@ -1494,6 +1519,7 @@ impl PopupMenu {
+                 label,
+                 action,
+                 disabled,
++                highlighted,
+                 is_link,
+                 danger,
+                 ..
+@@ -1514,6 +1540,7 @@ impl PopupMenu {
+                 })
+                 .disabled(*disabled)
+                 .danger(*danger)
++                .highlighted(*highlighted)
+                 .h(item_height)
+                 .gap_x_1()
+                 .children(Self::render_icon(
+@@ -1678,6 +1705,13 @@ impl PopupMenu {
+ }
+ 
+ impl FluentBuilder for PopupMenu {}
++impl crate::Sizable for PopupMenu {
++    fn with_size(mut self, size: impl Into<Size>) -> Self {
++        self.size = size.into();
++        self
++    }
++}
++
+ impl EventEmitter<DismissEvent> for PopupMenu {}
+ impl Focusable for PopupMenu {
+     fn focus_handle(&self, _: &App) -> FocusHandle {
+@@ -1723,11 +1757,14 @@ impl Render for PopupMenu {
+         let parent_priority = self.priority;
+         for item in &self.menu_items {
+             if let PopupMenuItem::Submenu { label, menu, .. } = item {
+-                if menu.read(cx).parent_menu.is_none() {
++                if menu.read(cx).parent_menu.is_none() || menu.read(cx).size != self.size {
+                     menu.update(cx, |menu, _| {
+-                        menu.parent_menu = Some(parent.clone());
+-                        menu.priority = parent_priority + 1;
+-                        menu.accessibility_label
++                        if menu.parent_menu.is_none() {
++                            menu.parent_menu = Some(parent.clone());
++                            menu.priority = parent_priority + 1;
++                        }
++                        menu.size = self.size;
++menu.accessibility_label
+                             .get_or_insert_with(|| label.clone());
+                     });
+                 }
+diff --git a/vendor/gpui-kit/crates/component/src/progress/progress_circle.rs b/vendor/gpui-kit/crates/component/src/progress/progress_circle.rs
+index ee386cfa..1974c973 100644
+--- a/vendor/gpui-kit/crates/component/src/progress/progress_circle.rs
++++ b/vendor/gpui-kit/crates/component/src/progress/progress_circle.rs
+@@ -3,8 +3,7 @@ use gpui::Bounds;
+ use gpui::prelude::FluentBuilder as _;
+ use gpui::{
+     Animation, AnimationExt as _, AnyElement, App, ElementId, Hsla, IntoElement, ParentElement,
+-    Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, canvas, ease_in_out, px,
+-    relative,
++    Pixels, RenderOnce, SharedString, StyleRefinement, Styled, Window, canvas, px, relative,
+ };
+ use gpui_base::{Progress as BaseProgress, Transition, transition};
+ use std::f32::consts::TAU;
+@@ -42,8 +41,8 @@ impl ProgressCircle {
+ 
+     /// Enable indeterminate loading animation.
+     ///
+-    /// When `loading` is `true`, the `value` is ignored and an infinite
+-    /// rotating arc animation is shown instead.
++    /// When `loading` is `true`, a rotating arc indicates indeterminate progress.
++    /// With reduced motion, the arc stays visible in its starting position.
+     pub fn loading(mut self, loading: bool) -> Self {
+         self.loading = loading;
+         self
+@@ -74,7 +73,7 @@ impl ProgressCircle {
+         self
+     }
+ 
+-    /// Render the arc canvas. `start_value` and `end_value` are in 0.0–100.0 percentage.
++    /// Render the arc canvas. One full turn spans 100 units.
+     /// The progress arc is skipped when `end_value <= 0`.
+     fn render_circle(start_value: f32, end_value: f32, color: Hsla) -> impl IntoElement {
+         struct PrepaintState {
+@@ -190,9 +189,8 @@ impl RenderOnce for ProgressCircle {
+                         "progress-circle-loading",
+                         Animation::new(Duration::from_secs(1)).repeat(),
+                         move |this, delta| {
+-                            let end = ease_in_out(delta) * 100.;
+-                            let start = ease_in_out(((delta - 0.5) / 0.5).clamp(0., 1.)) * 100.;
+-                            this.child(Self::render_circle(start, end, color))
++                            let start = delta * 100.;
++                            this.child(Self::render_circle(start, start + 30., color))
+                         },
+                     )
+                     .into_any_element()
+diff --git a/vendor/gpui-kit/crates/component/src/select.rs b/vendor/gpui-kit/crates/component/src/select.rs
+index c5de2482..3832b06f 100644
+--- a/vendor/gpui-kit/crates/component/src/select.rs
++++ b/vendor/gpui-kit/crates/component/src/select.rs
+@@ -80,9 +80,13 @@ where
+ 
+ // MARK: SelectOptions (builder only — applied to SearchableListState during render)
+ 
++type SelectAdornment = Box<dyn Fn() -> AnyElement>;
++
+ struct SelectOptions {
+     style: StyleRefinement,
+     size: Size,
++    prefix: Option<SelectAdornment>,
++    suffix: Option<SelectAdornment>,
+     icon: Option<Icon>,
+     cleanable: bool,
+     placeholder: Option<SharedString>,
+@@ -103,6 +107,8 @@ impl Default for SelectOptions {
+         Self {
+             style: StyleRefinement::default(),
+             size: Size::default(),
++            prefix: None,
++            suffix: None,
+             icon: None,
+             cleanable: false,
+             placeholder: None,
+@@ -133,6 +139,8 @@ where
+ 
+     // Select-specific fields
+     searchable: bool,
++    prefix: Option<SelectAdornment>,
++    suffix: Option<SelectAdornment>,
+     icon: Option<Icon>,
+     title_prefix: Option<SharedString>,
+     focus_ring_enabled: bool,
+@@ -301,6 +309,8 @@ where
+         Self {
+             state,
+             searchable: false,
++            prefix: None,
++            suffix: None,
+             icon: None,
+             title_prefix: None,
+             focus_ring_enabled: true,
+@@ -383,6 +393,11 @@ where
+         self.state.selection.first().map(|(_, i)| i.value())
+     }
+ 
++    /// Whether the dropdown menu is currently open.
++    pub fn is_open(&self) -> bool {
++        self.state.open
++    }
++
+     /// Focus the select trigger input.
+     pub fn focus(&self, window: &mut Window, cx: &mut App) {
+         self.state.focus_handle.focus(window, cx);
+@@ -595,6 +610,7 @@ where
+                                 .items_center()
+                                 .justify_between()
+                                 .gap_1()
++                                .when_some(self.prefix.as_ref(), |row, prefix| row.child(prefix()))
+                                 .child(
+                                     div()
+                                         .id("title")
+@@ -605,6 +621,7 @@ where
+                                         .truncate()
+                                         .child(self.display_title(window, cx)),
+                                 )
++                                .when_some(self.suffix.as_ref(), |row, suffix| row.child(suffix()))
+                                 .when(show_clean, |this| {
+                                     this.child(clear_button(cx).map(|this| {
+                                         if self.state.disabled {
+@@ -719,6 +736,18 @@ where
+         self
+     }
+ 
++    /// Render leading content before the selected value or placeholder.
++    pub fn prefix(mut self, render: impl Fn() -> AnyElement + 'static) -> Self {
++        self.options.prefix = Some(Box::new(render));
++        self
++    }
++
++    /// Render trailing content between the selected value and the clear button or caret.
++    pub fn suffix(mut self, render: impl Fn() -> AnyElement + 'static) -> Self {
++        self.options.suffix = Some(Box::new(render));
++        self
++    }
++
+     /// Override the trailing icon, replacing the default chevron.
+     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+         self.options.icon = Some(icon.into());
+@@ -875,6 +904,8 @@ where
+             this.state.disabled = opts.disabled;
+             this.state.appearance = opts.appearance;
+             this.focus_ring_enabled = opts.focus_ring_enabled;
++            this.prefix = opts.prefix;
++            this.suffix = opts.suffix;
+             this.icon = opts.icon;
+             this.title_prefix = opts.title_prefix;
+ 
+diff --git a/vendor/gpui-kit/crates/component/src/tooltip.rs b/vendor/gpui-kit/crates/component/src/tooltip.rs
+index ff430174..bf9b4eae 100644
+--- a/vendor/gpui-kit/crates/component/src/tooltip.rs
++++ b/vendor/gpui-kit/crates/component/src/tooltip.rs
+@@ -7,13 +7,13 @@ use std::{
+ 
+ use gpui::{
+     Action, AnyElement, AnyView, App, AppContext, AvailableSpace, Bounds, Context, ElementId,
+-    GlobalElementId, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString, Size,
+-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
+-    size,
++    GlobalElementId, InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render,
++    SharedString, Size, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
++    prelude::FluentBuilder, px, rems, size,
+ };
+ pub use gpui_base::TooltipDefaults;
+ use gpui_base::{
+-    Tooltip as BaseTooltip, TooltipOverlay as BaseTooltipOverlay,
++    TestSupportExt as _, Tooltip as BaseTooltip, TooltipOverlay as BaseTooltipOverlay,
+     TooltipRequest as BaseTooltipRequest, TooltipTransition as BaseTooltipTransition,
+ };
+ 
+@@ -97,6 +97,10 @@ impl Styled for Tooltip {
+ }
+ impl Render for Tooltip {
+     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++        // Long descriptions must wrap before the overlay is positioned. Account
++        // for the outer margin so even narrow windows can contain the popup.
++        let max_width = (window.rem_size() * 22.5)
++            .min((window.viewport_size().width - window.rem_size() * 3.).max(px(1.)));
+         let key_binding = if let Some(key_binding) = &self.key_binding {
+             Some(key_binding.clone())
+         } else {
+@@ -111,7 +115,7 @@ impl Render for Tooltip {
+             }
+         };
+ 
+-        div().child(
++        div().id("tooltip").test_support().child(
+             // Wrap in a child, to ensure the left margin is applied to the tooltip
+             BaseTooltip::new("tooltip-popup")
+                 .h_flex()
+@@ -125,16 +129,21 @@ impl Render for Tooltip {
+                 .shadow_md()
+                 .rounded(cx.theme().radius)
+                 .justify_between()
+-                .py_0p5()
+-                .px_2()
+-                .text_sm()
+-                .gap_3()
++                // Compact editor density, proportional to the window's UI scale.
++                .py(rems(1. / 16.))
++                .px(rems(6. / 16.))
++                .text_size(rems(11. / 16.))
++                .line_height(rems(14. / 16.))
++                .gap(rems(6. / 16.))
++                .max_w(max_width)
++                .whitespace_normal()
+                 .refine_style(&self.style)
+                 .map(|this| {
+                     this.child(
+                         div()
+                             .min_w_0()
+-                            .overflow_hidden()
++                            .max_w((max_width - px(12.)).max(px(1.)))
++                            .whitespace_normal()
+                             .map(|this| match self.content {
+                                 TooltipContext::Text(ref text) => this.child(text.clone()),
+                                 TooltipContext::Element(ref builder) => {
+@@ -146,7 +155,6 @@ impl Render for Tooltip {
+                 .when_some(key_binding, |this, kbd| {
+                     this.child(
+                         div()
+-                            .text_xs()
+                             .flex_shrink_0()
+                             .text_color(cx.theme().muted_foreground)
+                             .child(kbd.appearance(false)),
+@@ -321,9 +329,8 @@ struct TooltipTrigger {
+     bounds: Bounds<Pixels>,
+ }
+ 
+-pub(crate) trait ManagedTooltipExt:
+-    StatefulInteractiveElement + crate::ElementExt + Sized
+-{
++/// Attach a managed tooltip to a stateful element.
++pub trait ManagedTooltipExt: StatefulInteractiveElement + crate::ElementExt + Sized {
+     fn managed_tooltip(
+         self,
+         build_tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+@@ -353,15 +360,21 @@ pub(crate) trait ManagedTooltipExt:
+             let id = window.with_global_id("managed-tooltip-trigger".into(), |id, _| id.clone());
+             // GPUI retains keyed element state for cached subtrees too, and
+             // drops it after a frame that no longer contains the trigger.
+-            let pointer = window.mouse_position();
+             let (lifetime, moved) =
+-                window.with_element_state(&id, |state: Option<TooltipLifetime>, _| {
++                window.with_element_state(&id, |state: Option<TooltipLifetime>, window| {
+                     let state = state.unwrap_or_default();
+                     // The tooltip is anchored to the bounds the pointer
+                     // entered, so a trigger that moved away from under it
+                     // contains the pointer before the move, not after.
+                     let moved = state.last_bounds.get().is_some_and(|last| {
+-                        last != bounds && (last.contains(&pointer) || bounds.contains(&pointer))
++                        // Reading the pointer during prepaint makes the whole
++                        // retained subtree depend on every mouse move. A fixed
++                        // trigger has no movement to dismiss a tooltip for.
++                        if last == bounds {
++                            return false;
++                        }
++                        let pointer = window.mouse_position();
++                        last.contains(&pointer) || bounds.contains(&pointer)
+                     });
+                     state.last_bounds.set(Some(bounds));
+                     ((Rc::downgrade(&state.keep_alive), moved), state)

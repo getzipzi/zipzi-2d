@@ -5,6 +5,21 @@ pub(super) fn clip_ids(clip: &MotionClip) -> impl Iterator<Item = &str> {
     std::iter::once(clip.id.as_str()).chain(clip.child_ids())
 }
 
+/// The base owns a valid, unique ID set. A point edit usually detaches
+/// exactly one segment array. Other arrays still contain the very same IDs.
+fn same_track_ids(old: &MotionClip, next: &MotionClip) -> bool {
+    old.tracks.len() == next.tracks.len()
+        && old.tracks.iter().zip(&next.tracks).all(|(a, b)| {
+            a.id == b.id
+                && a.initial.id == b.initial.id
+                && (Arc::ptr_eq(&a.segments, &b.segments)
+                    || a.segments
+                        .iter()
+                        .map(|s| &s.end.id)
+                        .eq(b.segments.iter().map(|s| &s.end.id)))
+        })
+}
+
 #[derive(Debug)]
 pub(super) struct MotionIdentityCheck {
     source: ContentId,
@@ -342,10 +357,17 @@ impl DocumentBuilder {
             {
                 return None;
             }
-        } else if !clip_ids(old).eq(clip_ids(clip))
-            && !self.valid_motion_id_changes(clip_ids(old), clip_ids(clip))
-        {
-            return None;
+        } else {
+            let same_ids = old.skeletal.is_none()
+                && clip.skeletal.is_none()
+                && std::ptr::eq(&*old.events, &*clip.events)
+                && same_track_ids(old, clip);
+            if !same_ids
+                && !clip_ids(old).eq(clip_ids(clip))
+                && !self.valid_motion_id_changes(clip_ids(old), clip_ids(clip))
+            {
+                return None;
+            }
         }
         // CAN3 expression source scenes are also validated as motions on load.
         if old.name != clip.name
@@ -356,7 +378,7 @@ impl DocumentBuilder {
         {
             return Some(Status::error("DUPLICATE_MOTION_NAME", &clip.name));
         }
-        Some(self.content.model().validate_admitted_motion(clip))
+        Some(self.content.model().validate_motion_replacement(old, clip))
     }
 
     pub fn create_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {

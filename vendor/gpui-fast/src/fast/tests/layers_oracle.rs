@@ -38,7 +38,7 @@ use crate::{
     KeyDownEvent, LayerFrame, LayerKey, ListAlignment, ListOffset, ListState, Modifiers,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NoopTextSystem, ParentElement as _,
     Pixels, PlatformInput, Point, PolychromeSprite, Quad, Render, ScaledPixels, Scene, ScrollDelta,
-    ScrollHandle, ScrollStrategy, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _,
+    ScrollEvent, ScrollHandle, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestAppContext, TileCoord, TouchPhase, UniformListScrollHandle, Window,
     WindowHandle, canvas, div, hsla, layer_tile_id, layer_tile_texture_id, list, point, px, rgba,
     size, uniform_list, util::FluentBuilder as _, white,
@@ -306,18 +306,20 @@ fn framed(id: u64) -> impl IntoElement {
                         (bounds.top_right(), -1., 1.),
                         (bounds.bottom_right(), -1., -1.),
                     ] {
-                        let mut path = crate::Path::new(corner);
+                        let mut path = crate::PathBuilder::fill();
+                        path.move_to(corner);
                         path.line_to(corner + point(px(3. * x), px(0.)));
                         path.curve_to(corner + point(px(0.), px(3. * y)), corner);
                         path.line_to(corner);
-                        window.paint_path(path, PALETTE[4]);
+                        window.paint_path(path.build().expect("path"), PALETTE[4]);
                     }
                     if id % 8 == 1 {
                         let origin = bounds.origin + point(px(8.), px(2.));
-                        let mut path = crate::Path::new(origin);
+                        let mut path = crate::PathBuilder::fill();
+                        path.move_to(origin);
                         path.line_to(origin + point(px(6.), px(0.)));
                         path.line_to(origin + point(px(0.), px(5.)));
-                        window.paint_path(path, PALETTE[2]);
+                        window.paint_path(path.build().expect("path"), PALETTE[2]);
                     }
                 },
             )
@@ -650,7 +652,7 @@ fn apply(cx: &mut TestAppContext, window: WindowHandle<LayerOracleView>, change:
         } => dispatch(
             cx,
             window,
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: point(
                     px(container_left(container) + CONTAINER_WIDTH / 2.),
                     px(CONTAINER_TOP + y),
@@ -658,6 +660,7 @@ fn apply(cx: &mut TestAppContext, window: WindowHandle<LayerOracleView>, change:
                 delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
                 modifiers: Modifiers::default(),
                 touch_phase: TouchPhase::Moved,
+                ..Default::default()
             }
             .to_platform_input(),
         ),

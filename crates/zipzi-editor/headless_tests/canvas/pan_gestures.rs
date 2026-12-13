@@ -3,8 +3,8 @@ use crate::viewports::toolbar::ToolbarItemConfig;
 use gpui_kit::assets::IconName;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    App, AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollWheelEvent,
-    TestAppContext, TouchPhase, point, px,
+    App, AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext,
+    TouchPhase, point, px,
 };
 
 #[gpui_kit::test]
@@ -293,7 +293,7 @@ fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut Te
         let canvas_bounds = window.find("canvas-body").bounds();
         let mouse_pos = canvas_bounds.origin + point(px(100.), px(50.));
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: mouse_pos,
                 delta: ScrollDelta::Lines(point(0., 1.)),
                 ..Default::default()
@@ -465,7 +465,7 @@ fn trackpad_scroll_pans_both_axes_without_notifying_document_panels(cx: &mut Tes
     ] {
         cx.update_window(harness.window, |_, window, cx| {
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta: ScrollDelta::Pixels(point(px(delta.0), px(delta.1))),
                     touch_phase: phase,
@@ -610,7 +610,7 @@ fn control_or_command_trackpad_scroll_zooms_at_pointer(cx: &mut TestAppContext) 
                 )
             });
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta: ScrollDelta::Pixels(point(px(80.), px(16.))),
                     modifiers,

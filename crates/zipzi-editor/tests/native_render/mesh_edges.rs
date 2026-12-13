@@ -45,10 +45,13 @@ fn edges_scene(batched: bool, scale: f32, zoom: f32, alpha: u8) -> Scene {
     .map(|(a, b)| (p(a.x * zoom, a.y * zoom), p(b.x * zoom, b.y * zoom)))
     .collect();
     let origin = point(px(4.25), px(-2.5));
-    let mut paint = |mut path: Path<Pixels>| {
-        path.color = rgba(0xa0b0c000 | u32::from(alpha)).into();
-        path.content_mask = ContentMask { bounds: viewport };
-        scene.insert_primitive(path.scale(scale));
+    let mut paint = |path: Path| {
+        scene.insert_primitive(gpui_kit::PaintedPath::new(
+            path,
+            scale,
+            ContentMask { bounds: viewport },
+            rgba(0xa0b0c000 | u32::from(alpha)).into(),
+        ));
     };
     if batched {
         strokes::paint_edges(&edges, origin, &mut paint);
@@ -57,11 +60,7 @@ fn edges_scene(batched: bool, scale: f32, zoom: f32, alpha: u8) -> Scene {
             let mut path = PathBuilder::stroke(px(1.));
             path.move_to(origin + point(px(a.x), px(a.y)));
             path.line_to(origin + point(px(b.x), px(b.y)));
-            let mut path = path.build().unwrap();
-            // The original tight sprite bounds can cut off MSAA fringe pixels.
-            // Pad the reference to compare complete strokes, not that old cutoff.
-            path.bounds = path.bounds.dilate(px(1.));
-            paint(path);
+            paint(path.build().unwrap());
         }
     }
     // Selected and hovered vertex handles must stay above all edges.
@@ -80,7 +79,7 @@ fn edges_scene(batched: bool, scale: f32, zoom: f32, alpha: u8) -> Scene {
 #[test]
 fn native_batched_edges_preserve_geometry_clipping_and_handles() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let mut renderer = MetalRenderer::new_headless(Default::default());
+        let mut renderer = MetalRenderer::new_headless(Default::default())?;
         for scale in [1., 2.] {
             for zoom in [0.5, 1., 2.25] {
                 for alpha in [115, 255] {
@@ -147,7 +146,7 @@ fn native_batched_edges_preserve_geometry_clipping_and_handles() -> anyhow::Resu
 #[test]
 fn native_translucent_crossing_keeps_source_over_blending() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let mut renderer = MetalRenderer::new_headless(Default::default());
+        let mut renderer = MetalRenderer::new_headless(Default::default())?;
         for scale in [1., 2.] {
             let bounds = Bounds::new(point(px(0.), px(0.)), size(px(64.), px(64.)));
             let mut scene = Scene::default();
@@ -166,10 +165,13 @@ fn native_translucent_crossing_keeps_source_over_blending() -> anyhow::Result<()
             strokes::paint_edges(
                 &[(p(8., 32.5), p(56., 32.5)), (p(32.5, 8.), p(32.5, 56.))],
                 point(px(0.), px(0.)),
-                |mut path| {
-                    path.color = rgba(0xa0b0c073).into();
-                    path.content_mask = ContentMask { bounds };
-                    scene.insert_primitive(path.scale(scale));
+                |path| {
+                    scene.insert_primitive(gpui_kit::PaintedPath::new(
+                        path,
+                        scale,
+                        ContentMask { bounds },
+                        rgba(0xa0b0c073).into(),
+                    ));
                 },
             );
             scene.finish();
@@ -204,13 +206,15 @@ fn large_mesh_retains_every_edge_past_u16_tessellation_capacity() {
     let mut paths = Vec::new();
     strokes::paint_edges(&edges, point(px(3.), px(7.)), |path| paths.push(path));
     assert_eq!(paths.len(), 5, "large mesh must use bounded batches");
-    // Straight butt-capped strokes have two triangles. Check each edge's actual
-    // tessellated rectangle, including all chunk boundaries and the final edge.
-    let vertices: Vec<_> = paths.iter().flat_map(|path| &path.vertices).collect();
-    assert_eq!(vertices.len(), edges.len() * 6);
-    for (i, rectangle) in vertices.chunks_exact(6).enumerate() {
-        let xs: Vec<_> = rectangle.iter().map(|v| v.xy_position.x.as_f32()).collect();
-        let ys: Vec<_> = rectangle.iter().map(|v| v.xy_position.y.as_f32()).collect();
+    // Verify all four sides of every closed rectangle across chunk boundaries.
+    let vertices: Vec<_> = paths
+        .iter()
+        .flat_map(|path| path.contour_segments().flatten())
+        .collect();
+    assert_eq!(vertices.len(), edges.len() * 8);
+    for (i, rectangle) in vertices.chunks_exact(8).enumerate() {
+        let xs: Vec<_> = rectangle.iter().map(|v| v.x).collect();
+        let ys: Vec<_> = rectangle.iter().map(|v| v.y).collect();
         assert_eq!(
             xs.iter().copied().fold(f32::INFINITY, f32::min),
             i as f32 + 2.5

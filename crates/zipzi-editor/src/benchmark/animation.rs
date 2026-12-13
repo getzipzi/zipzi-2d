@@ -344,14 +344,14 @@ async fn run_timeline_navigation(
             } else {
                 dispatch_pointer(
                     window,
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position: bounds.center(),
                         delta: ScrollDelta::Lines(point(
                             0.,
                             if sample % 40 < 20 { -2. } else { 2. },
                         )),
                         modifiers: if kind == "timeline_zoom" {
-                            Modifiers::secondary_key()
+                            Modifiers::secondary_key(cx)
                         } else {
                             Modifiers::default()
                         },

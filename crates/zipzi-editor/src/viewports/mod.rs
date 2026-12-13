@@ -550,7 +550,7 @@ impl Render for ViewportSurface {
                     .top_0()
                     .w(px(metrics.width))
                     .h(px(metrics.height))
-                    .child(preview::element(image))
+                    .child(preview::element(image, self.kind()))
             }))
             .when(active.is_none(), |e| {
                 e.child(

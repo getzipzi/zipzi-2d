@@ -24,7 +24,13 @@ delaying a result until the next UI frame when its normal callback is waiting
 behind the current draw. Async delivery remains active for later results and
 animation; existing binding/version checks reject obsolete frames. Set
 `ZIPZI_PREVIEW_LATCH=0` to compare the previous callback-only delivery path.
-Rendering stays on the preview worker; GPUI itself is unchanged.
+Rendering stays on the preview worker.
+
+The optional macOS Modeling canvas scheduling experiment is independent of
+the mailbox. Launch with `GPUI_METAL_FRAME_PACING=1` to try it. Unset it or
+use `0` to keep immediate dispatch. Compare input latency, visible input age
+and new preview FPS alongside GPU timings using the
+[window benchmark](../../tools/benchmarks/README.md#canvas-frame-pacing).
 
 Ordinary Mesh vertex drags apply every move to the Core candidate. The first
 changed candidate requests a preview immediately. Subsequent changes share one

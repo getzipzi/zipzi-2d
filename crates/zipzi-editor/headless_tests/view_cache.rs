@@ -45,7 +45,7 @@ fn variable_list_resize_preserves_scroll_estimates_and_remeasures_visible_rows(
     let last = Rc::new(Cell::new(0));
     let (window, view) = cx.update(|cx| {
         gpui_kit::init(cx);
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |_, cx| {
             cx.new(|_| VariableList {
                 state: state.clone(),
                 width: 200.,
@@ -79,7 +79,7 @@ fn variable_list_resize_preserves_scroll_estimates_and_remeasures_visible_rows(
     for _ in 0..3 {
         cx.update_window(window, |_, w, cx| {
             w.dispatch_event(
-                gpui_kit::ScrollWheelEvent {
+                gpui_kit::ScrollEvent {
                     position: point(px(30.), px(30.)),
                     delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-100_000.))),
                     ..Default::default()
@@ -165,7 +165,7 @@ fn virtual_list_cached_rows_ignore_render_writes_but_refresh_notified_inputs(
         let input_counts = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
         let (window, list) = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
                 window.set_view_retention(retention);
                 // Two inputs use the same options. The later row's render
                 // writes a dependency of the earlier row without notifying it.
@@ -383,7 +383,7 @@ fn editor_dock_preserves_row_caches_and_delegates_other_panel_caches(cx: &mut Te
         let counts = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
         let (window, composer) = cx.update(|cx| {
             gpui_kit::init(cx);
-            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
                 window.set_view_retention(retention);
                 let children = ["cached-first", "cached-second"]
                     .into_iter()

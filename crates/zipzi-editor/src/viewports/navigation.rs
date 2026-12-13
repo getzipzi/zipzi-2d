@@ -64,7 +64,7 @@ impl WheelZoom {
 impl ViewportSurface {
     pub(super) fn scroll(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

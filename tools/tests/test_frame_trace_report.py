@@ -41,6 +41,26 @@ def composition(id, start, texture=123, present=None):
 
 
 class TraceReportTest(unittest.TestCase):
+    def test_animation_drag_requires_a_fresh_presentation(self):
+        records = capture(
+            event(1, "input_begin", 0, parent=0),
+            event(1, "benchmark_tick", 0, mode=9, sample=0, warmup=0, timer_late_ns=0),
+            event(10, "animation_enqueued", 0.5, request=1, input=1, time_us=0),
+            event(1, "input_end", 1),
+            event(10, "enqueued", 2),
+            event(10, "published", 3, texture=123),
+            event(10, "accepted", 4),
+            *composition(20, 5, present=10),
+            event(99, "benchmark_done", 20),
+        )
+        records[0].update(automatic=True, workloads=[9], samples=1, warmup=0)
+        _, summary = report.analyze(records)
+        self.assertFalse(summary["issues"])
+        mode = summary["modes"]["animation_drag"]
+        self.assertEqual(mode["metrics_ms"]["input_to_present_ms"]["p95"], 10)
+        _, missing = report.analyze([e for e in records if e.get("stage") != "presented"])
+        self.assertTrue(any("no correlated presentation" in issue for issue in missing["issues"]))
+
     def test_preview_latched_during_its_composing_draw_has_no_ui_wait(self):
         compose = composition(100, 4, present=10)
         next(e for e in compose if e["stage"] == "ui_draw_begin")["at_ns"] = 2_500_000
@@ -135,6 +155,26 @@ class TraceReportTest(unittest.TestCase):
         self.assertEqual(pan["window_present_fps"], 100)
         self.assertEqual(pan["new_preview_present_fps"], 40)
         self.assertEqual(pan["new_preview_present_interval_ms"]["p95"], 25)
+
+    def test_repeated_composition_does_not_reset_visible_input_age(self):
+        raw = capture(
+            *request(10, 1, 0), *request(20, 2, 155, texture=456),
+            event(1, "benchmark_tick", 0, mode=1, sample=0, warmup=0, timer_late_ns=0),
+            event(2, "benchmark_tick", 155, mode=1, sample=1, warmup=0, timer_late_ns=0),
+            event(3, "benchmark_tick", 170, mode=1, sample=2, warmup=0, timer_late_ns=0),
+            event(4, "view_frame_dispatch", 162, offset_us=3125),
+            event(5, "view_frame_drain", 122),
+            event(6, "view_frame_drain", 172),
+            *composition(100, 4, present=5), *composition(200, 140, present=150),
+            *composition(300, 159, texture=456, present=160),
+        )
+        _, summary = report.analyze(raw)
+        self.assertFalse(summary["issues"])
+        pan = summary["modes"]["pan"]
+        self.assertEqual(pan["visible_input_age_ms"],
+                         {"count": 20, "p50": 14, "p95": 158, "p99": 159, "max": 159})
+        self.assertEqual(pan["view_frame_dispatch_ms"]["p95"], 3.125)
+        self.assertEqual(pan["view_frame_drain_count"], 1)
 
     def test_recycled_pointer_never_relabels_old_frame(self):
         rows, _ = report.analyze(capture(*request(10, 1, 0), *composition(100, 4, present=10),

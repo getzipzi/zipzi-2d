@@ -41,7 +41,7 @@ fn application_menu_dispatches_text_actions_to_the_original_input(cx: &mut TestA
         ])]);
     });
     let (window, view) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| MenuHarness {
                 input: cx.new(|cx| InputState::new(window, cx).default_value("original")),
                 editor: None,
@@ -105,7 +105,7 @@ fn application_menu_dispatches_text_actions_to_the_original_input(cx: &mut TestA
 fn application_menu_preserves_text_undo_when_editor_rebuilds_menus(cx: &mut TestAppContext) {
     let harness = super::setup(cx);
     let (window, view) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| MenuHarness {
                 input: cx.new(|cx| InputState::new(window, cx).default_value("original")),
                 editor: Some(harness.view.clone()),

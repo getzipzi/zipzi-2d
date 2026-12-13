@@ -1,0 +1,958 @@
+diff --git a/vendor/gpui-fast-macos/Cargo.toml b/vendor/gpui-fast-macos/Cargo.toml
+index 00abfc6b..c6b1947f 100644
+--- a/vendor/gpui-fast-macos/Cargo.toml
++++ b/vendor/gpui-fast-macos/Cargo.toml
+@@ -156,6 +156,8 @@ features = [
+     "NSColor",
+     "NSControl",
+     "NSCursor",
++    "NSImageRep",
++    "NSBitmapImageRep",
+     "NSDocumentController",
+     "NSDragging",
+     "NSDraggingItem",
+diff --git a/vendor/gpui-fast-macos/src/cursor.rs b/vendor/gpui-fast-macos/src/cursor.rs
+new file mode 100644
+index 00000000..535555f8
+--- /dev/null
++++ b/vendor/gpui-fast-macos/src/cursor.rs
+@@ -0,0 +1,58 @@
++use gpui::{CursorStyle, CustomCursor, CustomCursorId};
++use objc2::{AnyThread, MainThreadMarker, rc::Retained};
++use objc2_app_kit::{NSBitmapImageRep, NSCursor, NSDeviceRGBColorSpace, NSImage};
++use objc2_foundation::{NSPoint, NSSize};
++use std::{cell::RefCell, collections::HashMap, rc::Rc};
++
++/// Shared by the platform and its windows; all access stays on the AppKit thread.
++pub(crate) type CustomCursors = Rc<RefCell<HashMap<CustomCursorId, Retained<NSCursor>>>>;
++
++pub(crate) fn register(
++    cursors: &CustomCursors,
++    cursor: CustomCursor,
++    marker: MainThreadMarker,
++) -> CursorStyle {
++    if cursors.borrow().contains_key(&cursor.id()) {
++        return CursorStyle::Custom(cursor.id());
++    }
++    match create(&cursor, marker) {
++        Some(native) => {
++            cursors.borrow_mut().insert(cursor.id(), native);
++            CursorStyle::Custom(cursor.id())
++        }
++        None => cursor.fallback(),
++    }
++}
++
++fn create(cursor: &CustomCursor, _marker: MainThreadMarker) -> Option<Retained<NSCursor>> {
++    let logical_size = NSSize::new(cursor.size().width as f64, cursor.size().height as f64);
++    let image = NSImage::initWithSize(NSImage::alloc(), logical_size);
++    for bitmap in cursor.images() {
++        // A null planes pointer asks AppKit to own the backing storage. The default
++        // bitmap format is premultiplied RGBA, matching CustomCursorImage.
++        let representation = unsafe {
++            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
++                NSBitmapImageRep::alloc(), std::ptr::null_mut(),
++                bitmap.size().width as isize, bitmap.size().height as isize,
++                8, 4, true, false, NSDeviceRGBColorSpace,
++                bitmap.size().width as isize * 4, 32,
++            )
++        }?;
++        let destination = representation.bitmapData();
++        if destination.is_null() {
++            return None;
++        }
++        // AppKit allocated height * bytesPerRow bytes; the validated source has
++        // exactly that length and does not overlap the new representation.
++        unsafe {
++            std::ptr::copy_nonoverlapping(bitmap.rgba().as_ptr(), destination, bitmap.rgba().len());
++        }
++        representation.setSize(logical_size);
++        image.addRepresentation(&representation);
++    }
++    Some(NSCursor::initWithImage_hotSpot(
++        NSCursor::alloc(),
++        &image,
++        NSPoint::new(cursor.hotspot().x as f64, cursor.hotspot().y as f64),
++    ))
++}
+diff --git a/vendor/gpui-fast-macos/src/events.rs b/vendor/gpui-fast-macos/src/events.rs
+index 029862d1..3f18fe91 100644
+--- a/vendor/gpui-fast-macos/src/events.rs
++++ b/vendor/gpui-fast-macos/src/events.rs
+@@ -27,6 +27,15 @@ use objc2_app_kit::{
+ };
+ use std::{borrow::Cow, ffi::c_void};
+ 
++fn touch_phase(phase: NSEventPhase) -> TouchPhase {
++    match phase {
++        NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
++        NSEventPhase::Ended => TouchPhase::Ended,
++        NSEventPhase::Cancelled => TouchPhase::Cancelled,
++        _ => TouchPhase::Moved,
++    }
++}
++
+ pub(crate) const ESCAPE_KEY: u16 = 0x1b;
+ 
+ const BACKSPACE_KEY: u32 = 0x7f;
+@@ -248,11 +257,7 @@ pub(crate) unsafe fn platform_input_from_native(
+                 }
+             }
+             NSEventType::Magnify => window_height.map(|window_height| {
+-                let phase = match native_event.phase() {
+-                    NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
+-                    NSEventPhase::Ended => TouchPhase::Ended,
+-                    _ => TouchPhase::Moved,
+-                };
++                let phase = touch_phase(native_event.phase());
+ 
+                 let magnification = native_event.magnification() as f32;
+ 
+@@ -267,11 +272,7 @@ pub(crate) unsafe fn platform_input_from_native(
+                 })
+             }),
+             NSEventType::ScrollWheel => window_height.map(|window_height| {
+-                let phase = match native_event.phase() {
+-                    NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
+-                    NSEventPhase::Ended => TouchPhase::Ended,
+-                    _ => TouchPhase::Moved,
+-                };
++                let phase = touch_phase(native_event.phase());
+ 
+                 let raw_data = point(
+                     native_event.scrollingDeltaX() as f32,
+diff --git a/vendor/gpui-fast-macos/src/fast/frame_pacing.rs b/vendor/gpui-fast-macos/src/fast/frame_pacing.rs
+new file mode 100644
+index 00000000..19f12c47
+--- /dev/null
++++ b/vendor/gpui-fast-macos/src/fast/frame_pacing.rs
+@@ -0,0 +1,239 @@
++//! Sample continuous Metal canvas updates a little later in a 60 Hz tick.
++//! The display link remains the clock. Never wait on the main thread.
++use std::time::{Duration, Instant};
++
++#[derive(Default)]
++pub(crate) struct FramePacing {
++    tick: Option<Instant>,
++    pending: bool,
++    consecutive: u8,
++    canvas: bool,
++    cost: Duration,
++    late: u8,
++    cooldown: u8,
++    last_surface: Option<usize>,
++    repeats: u8,
++    immediate: u8,
++}
++
++impl FramePacing {
++    pub(crate) fn reset(&mut self) {
++        *self = Self::default();
++    }
++
++    /// A steady window FPS can hide a preview that is being drawn twice.
++    /// Two repeats in eight draws temporarily restore immediate dispatch.
++    /// A recycled address can only cause a conservative fallback. Never use
++    /// the hint to skip rendering or drop an input.
++    pub(crate) fn observe_surface(&mut self, surface: Option<usize>) -> bool {
++        let previous = std::mem::replace(&mut self.last_surface, surface);
++        self.repeats = (self.repeats << 1) | u8::from(surface.is_some() && surface == previous);
++        if self.repeats.count_ones() >= 2 {
++            self.repeats = 0;
++            self.immediate = 60;
++        }
++        if self.immediate > 0 {
++            self.immediate -= 1;
++            return false;
++        }
++        surface.is_some()
++    }
++
++    /// A newer tick supersedes an outstanding timer. In that case draw now.
++    pub(crate) fn begin(&mut self, now: Instant) -> Option<Duration> {
++        let elapsed = self
++            .tick
++            .replace(now)
++            .map(|t| now.saturating_duration_since(t));
++        let ready = self.canvas && !self.pending;
++        self.pending = false;
++        self.canvas = false;
++        let Some(period) =
++            elapsed.filter(|v| (Duration::from_millis(15)..=Duration::from_millis(18)).contains(v))
++        else {
++            self.consecutive = 0;
++            if elapsed.is_none_or(|d| d > Duration::from_millis(80)) {
++                self.last_surface = None;
++                self.repeats = 0;
++                self.immediate = 0;
++            }
++            return None;
++        };
++        self.consecutive = self.consecutive.saturating_add(1);
++        if !ready || self.consecutive < 2 {
++            return None;
++        }
++        // Leave at least half the refresh period for GPU work. The cap avoids
++        // trading away a full input sample even on very cheap frames.
++        let delay = (period / 2)
++            .saturating_sub(self.cost)
++            .min(Duration::from_micros(3500));
++        if delay < Duration::from_millis(1) {
++            return None;
++        }
++        self.pending = true;
++        Some(delay)
++    }
++
++    /// The previous draw was an eligible shared frame. If the compositor
++    /// consistently presents three ticks behind, let one outstanding frame
++    /// drain. Do not consume the display link wake or discard input.
++    pub(crate) fn drain(&mut self, late: Option<bool>) -> bool {
++        if !self.pending {
++            self.late = 0;
++            return false;
++        }
++        if self.cooldown > 0 {
++            self.cooldown -= 1;
++            return false;
++        }
++        if late != Some(true) {
++            self.late = 0;
++            return false;
++        }
++        self.late += 1;
++        if self.late < 2 {
++            return false;
++        }
++        self.late = 0;
++        self.cooldown = 30;
++        self.pending = false;
++        true
++    }
++
++    pub(crate) fn take(&mut self, tick: Instant) -> bool {
++        self.tick == Some(tick) && std::mem::take(&mut self.pending)
++    }
++
++    pub(crate) fn finish(&mut self, tick: Instant, cost: Duration, canvas: bool) {
++        if self.tick == Some(tick) {
++            self.cost = cost;
++            self.canvas = canvas;
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const STEP: Duration = Duration::from_micros(16_666);
++    const FAST: Duration = Duration::from_millis(2);
++
++    fn steady(cost: Duration) -> (FramePacing, Instant) {
++        let now = Instant::now();
++        let mut state = FramePacing::default();
++        for tick in [now, now + STEP] {
++            assert_eq!(state.begin(tick), None);
++            state.finish(tick, cost, true);
++        }
++        (state, now + 2 * STEP)
++    }
++
++    #[test]
++    fn only_recent_shared_frames_are_eligible() {
++        let (mut state, tick) = steady(FAST);
++        assert_eq!(state.begin(tick), Some(Duration::from_micros(3500)));
++        assert!(state.take(tick));
++        assert!(!state.take(tick));
++        state.finish(tick, FAST, false);
++        assert_eq!(state.begin(tick + STEP), None);
++    }
++
++    #[test]
++    fn reduce_delay_or_skip_it_on_expensive_frames() {
++        let (mut state, tick) = steady(Duration::from_millis(6));
++        assert_eq!(state.begin(tick), Some(Duration::from_micros(2333)));
++        assert!(state.take(tick));
++        state.finish(tick, Duration::from_millis(8), true);
++        assert_eq!(state.begin(tick + STEP), None);
++    }
++
++    #[test]
++    fn fast_or_interrupted_callbacks_need_to_reestablish_cadence() {
++        for duration in [STEP / 2, STEP * 2] {
++            let (mut state, next) = steady(FAST);
++            let tick = next - STEP + duration;
++            assert_eq!(state.begin(tick), None);
++            state.finish(tick, FAST, true);
++            assert_eq!(state.begin(tick + STEP), None);
++            state.finish(tick + STEP, FAST, true);
++            assert!(state.begin(tick + STEP * 2).is_some());
++        }
++    }
++
++    #[test]
++    fn late_timer_cannot_run_or_cancel_another_frame() {
++        let (mut state, tick) = steady(FAST);
++        assert!(state.begin(tick).is_some());
++        assert_eq!(state.begin(tick + STEP), None);
++        state.finish(tick + STEP, FAST, true);
++        state.finish(tick, STEP, false);
++        let new = tick + STEP * 2;
++        assert!(state.begin(new).is_some());
++        assert!(!state.take(tick));
++        assert!(state.take(new));
++    }
++
++    #[test]
++    fn backlog_needs_repeated_feedback_and_cannot_starve_delivery() {
++        let (mut state, mut tick) = steady(FAST);
++        for late in [true, false, true, true] {
++            assert!(state.begin(tick).is_some());
++            if state.drain(Some(late)) {
++                assert_eq!(state.cooldown, 30);
++                assert!(!state.take(tick));
++                break;
++            }
++            assert!(state.take(tick));
++            state.finish(tick, FAST, true);
++            tick += STEP;
++        }
++        assert_eq!(state.cooldown, 30);
++        tick += STEP;
++        assert_eq!(state.begin(tick), None);
++        state.finish(tick, FAST, true);
++        for _ in 0..30 {
++            tick += STEP;
++            assert!(state.begin(tick).is_some());
++            assert!(!state.drain(Some(true)));
++            assert!(state.take(tick));
++            state.finish(tick, FAST, true);
++        }
++    }
++
++    #[test]
++    fn repeated_previews_back_off_then_recover() {
++        let mut state = FramePacing::default();
++        for id in [1, 1, 2, 3, 4] {
++            assert!(state.observe_surface(Some(id)));
++        }
++        assert!(!state.observe_surface(Some(4)));
++        for id in 5..64 {
++            assert!(!state.observe_surface(Some(id)));
++        }
++        assert!(state.observe_surface(Some(64)));
++        assert!(!state.observe_surface(None));
++    }
++
++    #[test]
++    fn isolated_repeat_does_not_penalize_a_later_drag() {
++        let mut state = FramePacing::default();
++        for id in [1, 1, 2, 3, 4, 5, 6, 7, 8, 8] {
++            assert!(state.observe_surface(Some(id)));
++        }
++        assert!(!state.observe_surface(Some(8)));
++        state.reset();
++        assert!(state.observe_surface(Some(8)));
++    }
++
++    #[test]
++    fn restart_cancels_the_timer_and_forgets_previous_cost() {
++        let (mut state, tick) = steady(FAST);
++        assert!(state.begin(tick).is_some());
++        state.reset();
++        assert!(!state.take(tick));
++        state.finish(tick, FAST, true);
++        assert_eq!(state.begin(tick + STEP), None);
++    }
++}
+diff --git a/vendor/gpui-fast-macos/src/fast/mod.rs b/vendor/gpui-fast-macos/src/fast/mod.rs
+index f086218f..94ce8074 100644
+--- a/vendor/gpui-fast-macos/src/fast/mod.rs
++++ b/vendor/gpui-fast-macos/src/fast/mod.rs
+@@ -10,6 +10,7 @@
+ 
+ pub(crate) mod anchored_popup;
+ pub(crate) mod composition;
++pub(crate) mod frame_pacing;
+ pub(crate) mod marked_text;
+ pub(crate) mod menu;
+ pub(crate) mod popup_host;
+diff --git a/vendor/gpui-fast-macos/src/gpui_macos.rs b/vendor/gpui-fast-macos/src/gpui_macos.rs
+index 38be879c..91fe4e84 100644
+--- a/vendor/gpui-fast-macos/src/gpui_macos.rs
++++ b/vendor/gpui-fast-macos/src/gpui_macos.rs
+@@ -5,6 +5,7 @@
+ //! macOS screens have a y axis that goes up from the bottom of the screen and
+ //! an origin at the bottom left of the main display.
+ 
++mod cursor;
+ mod display;
+ mod display_link;
+ mod events;
+@@ -12,6 +13,7 @@ mod fast;
+ mod keyboard;
+ mod pasteboard;
+ mod quick_look;
++mod save_panel;
+ mod system_notifications;
+ 
+ #[cfg(feature = "screen-capture")]
+diff --git a/vendor/gpui-fast-macos/src/platform.rs b/vendor/gpui-fast-macos/src/platform.rs
+index 916884ff..e1ddd628 100644
+--- a/vendor/gpui-fast-macos/src/platform.rs
++++ b/vendor/gpui-fast-macos/src/platform.rs
+@@ -196,6 +196,7 @@ pub(crate) struct MacPlatformState {
+     keyboard_mapper: Rc<MacKeyboardMapper>,
+     /// Mirrors `[NSCursor setHiddenUntilMouseMoves:]` state, which AppKit doesn't expose.
+     cursor_visible: Arc<AtomicBool>,
++    custom_cursors: crate::cursor::CustomCursors,
+     system_notifications: crate::system_notifications::SystemNotificationState,
+ }
+ 
+@@ -265,6 +266,7 @@ impl MacPlatform {
+             menus: None,
+             keyboard_mapper,
+             cursor_visible: Arc::new(AtomicBool::new(true)),
++            custom_cursors: Default::default(),
+             system_notifications: crate::system_notifications::SystemNotificationState::new(),
+         });
+         Self(state, marker)
+@@ -741,10 +743,11 @@ impl Platform for MacPlatform {
+         handle: AnyWindowHandle,
+         options: WindowParams,
+     ) -> Result<Box<dyn PlatformWindow>> {
+-        let (cursor_visible, foreground_executor, background_executor, renderer_context) = {
++        let (cursor_visible, custom_cursors, foreground_executor, background_executor, renderer_context) = {
+             let guard = self.0.lock();
+             (
+                 guard.cursor_visible.clone(),
++                guard.custom_cursors.clone(),
+                 guard.foreground_executor.clone(),
+                 guard.background_executor.clone(),
+                 guard.renderer_context.clone(),
+@@ -755,6 +758,7 @@ impl Platform for MacPlatform {
+             handle,
+             options,
+             cursor_visible,
++            custom_cursors,
+             foreground_executor,
+             background_executor,
+             renderer_context,
+@@ -849,9 +853,14 @@ impl Platform for MacPlatform {
+     }
+ 
+     fn prompt_for_paths(
+-        &self,
+-        options: PathPromptOptions,
++        &self, options: PathPromptOptions,
++    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
++        self.prompt_for_paths_with_extension(options, "")
++    }
++    fn prompt_for_paths_with_extension(
++        &self, options: PathPromptOptions, extension: &str,
+     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
++        let extension = extension.to_owned();
+         let (done_tx, done_rx) = oneshot::channel();
+         self.foreground_executor()
+             .spawn(async move {
+@@ -867,6 +876,11 @@ impl Platform for MacPlatform {
+                     _ = done_tx.send(Err(anyhow!("macOS could not create the open dialog")));
+                     return;
+                 };
++                if !extension.is_empty() {
++                    #[allow(deprecated)]
++                    panel.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_slice(&[&*NSString::from_str(&extension)])));
++                    panel.setAllowsOtherFileTypes(false);
++                }
+                 panel.setCanChooseDirectories(options.directories);
+                 panel.setCanChooseFiles(options.files);
+                 panel.setAllowsMultipleSelection(options.multiple);
+@@ -905,10 +919,15 @@ impl Platform for MacPlatform {
+     }
+ 
+     fn prompt_for_new_path(
+-        &self,
+-        directory: &Path,
+-        suggested_name: Option<&str>,
++        &self, directory: &Path, suggested_name: Option<&str>,
++    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
++        self.prompt_for_new_path_with_extension(directory, suggested_name, "")
++    }
++    fn prompt_for_new_path_with_extension(
++        &self, directory: &Path, suggested_name: Option<&str>, extension: &str,
+     ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
++        let extension = extension.to_owned();
++        let marker = self.1;
+         let url = NSURL::from_directory_path(directory);
+         let suggested_name = suggested_name.map(NSString::from_str);
+         let (done_tx, done_rx) = oneshot::channel();
+@@ -927,6 +946,21 @@ impl Platform for MacPlatform {
+                     return;
+                 };
+                 panel.setDirectoryURL(url.as_deref());
++                let delegate = (!extension.is_empty()).then(|| {
++                    crate::save_panel::ExtensionSavePanelDelegate::new(marker, extension.clone())
++                });
++                if let Some(delegate) = &delegate {
++                    // SAFETY: the completion block below retains the weak delegate.
++                    unsafe { panel.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&**delegate))) };
++                }
++                if !extension.is_empty() {
++                    #[allow(deprecated)]
++                    panel.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_slice(&[&*NSString::from_str(&extension)])));
++                    // Preserve an explicitly typed other suffix for caller validation.
++                    // Disallowing it silently turns `name.png` into `name.png.zipzi`,
++                    // before the caller can explain the invalid extension.
++                    panel.setAllowsOtherFileTypes(true);
++                }
+ 
+                 if let Some(suggested_name) = suggested_name {
+                     panel.setNameFieldStringValue(&suggested_name);
+@@ -936,6 +970,7 @@ impl Platform for MacPlatform {
+                 let handler = RcBlock::new({
+                     let panel = panel.clone();
+                     move |response: NSModalResponse| {
++                        let _delegate = &delegate;
+                         let Some(done_tx) = done_tx.take() else {
+                             return;
+                         };
+@@ -961,7 +996,10 @@ impl Platform for MacPlatform {
+                                     // This is conditional on OS version because I'd like to get rid of it, so that
+                                     // you can manually create a file called `a.sql.s`. That said it seems better
+                                     // to break that use-case than breaking `a.sql`.
+-                                    if let &[_, second, third] = chunks.as_slice()
++                                    // Filtered saves normalize in the delegate before confirmation;
++                                    // never rewrite their confirmed path (including `a.ext.ext`).
++                                    if extension.is_empty()
++                                        && let &[_, second, third] = chunks.as_slice()
+                                         && second.starts_with(third)
+                                         && Self::os_version() >= Version::new(15, 0, 0)
+                                     {
+@@ -1214,6 +1252,11 @@ impl Platform for MacPlatform {
+         }
+     }
+ 
++    fn register_custom_cursor(&self, cursor: gpui::CustomCursor) -> CursorStyle {
++        let cursors = self.0.lock().custom_cursors.clone();
++        crate::cursor::register(&cursors, cursor, self.1)
++    }
++
+     fn hide_cursor_until_mouse_moves(&self) {
+         let cursor_visible = self.0.lock().cursor_visible.clone();
+         if !cursor_visible.swap(false, Ordering::Relaxed) {
+diff --git a/vendor/gpui-fast-macos/src/save_panel.rs b/vendor/gpui-fast-macos/src/save_panel.rs
+new file mode 100644
+index 00000000..0c915831
+--- /dev/null
++++ b/vendor/gpui-fast-macos/src/save_panel.rs
+@@ -0,0 +1,43 @@
++//! Normalize missing suffixes before AppKit checks replacement of the final URL.
++use objc2::rc::Retained;
++use objc2::runtime::AnyObject;
++use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
++use objc2_app_kit::NSOpenSavePanelDelegate;
++use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
++use std::path::Path;
++
++define_class!(
++    // SAFETY: NSObject has no additional subclassing requirements.
++    #[unsafe(super(NSObject))]
++    #[thread_kind = MainThreadOnly]
++    #[ivars = String]
++    pub(crate) struct ExtensionSavePanelDelegate;
++
++    unsafe impl NSObjectProtocol for ExtensionSavePanelDelegate {}
++
++    unsafe impl NSOpenSavePanelDelegate for ExtensionSavePanelDelegate {
++        #[unsafe(method_id(panel:userEnteredFilename:confirmed:))]
++        unsafe fn panel_userEnteredFilename_confirmed(
++            &self,
++            _sender: &AnyObject,
++            filename: &NSString,
++            _confirmed: bool,
++        ) -> Option<Retained<NSString>> {
++            let name = filename.to_string();
++            let name = if Path::new(&name).extension().is_none() {
++                format!("{name}.{}", self.ivars())
++            } else {
++                name
++            };
++            Some(NSString::from_str(&name))
++        }
++    }
++);
++
++impl ExtensionSavePanelDelegate {
++    pub(crate) fn new(marker: MainThreadMarker, extension: String) -> Retained<Self> {
++        let this = Self::alloc(marker).set_ivars(extension);
++        // SAFETY: NSObject's designated initializer takes no arguments.
++        unsafe { msg_send![super(this), init] }
++    }
++}
+diff --git a/vendor/gpui-fast-macos/src/window.rs b/vendor/gpui-fast-macos/src/window.rs
+index ce815431..061e642a 100644
+--- a/vendor/gpui-fast-macos/src/window.rs
++++ b/vendor/gpui-fast-macos/src/window.rs
+@@ -14,7 +14,7 @@ use gpui::{
+     KeybindingKeystroke, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+     MouseMoveEvent, MouseUpEvent, Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal,
+     PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel,
+-    RequestFrameOptions, SharedString, Size, SystemWindowTab, WindowAppearance,
++    RelativeMouseMoveEvent, Subscription, RequestFrameOptions, SharedString, Size, SystemWindowTab, WindowAppearance,
+     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowKind, WindowParams,
+     WindowVisibility, point, px, size,
+ };
+@@ -24,7 +24,7 @@ use image::RgbaImage;
+ use core_foundation::base::{CFRelease, CFTypeRef};
+ use core_foundation_sys::base::CFEqual;
+ use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
+-use core_graphics::display::CGDirectDisplayID;
++use core_graphics::display::{CGDirectDisplayID, CGDisplay};
+ use ctor::ctor;
+ use futures::channel::oneshot;
+ use gpui_apple::display_link::DisplayLinkFrames;
+@@ -670,8 +670,11 @@ pub(crate) struct MacWindowState {
+     blurred_view: Option<*mut AnyObject>,
+     background_appearance: WindowBackgroundAppearance,
+     cursor_style: CursorStyle,
++    custom_cursors: crate::cursor::CustomCursors,
+     cursor_visible: Arc<AtomicBool>,
++    relative_pointer: Option<Arc<RelativePointer>>,
+     pub(crate) frame_source: FrameSource,
++    frame_pacing: crate::fast::frame_pacing::FramePacing,
+     pub(crate) renderer: renderer::Renderer,
+     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
+     pub(crate) event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
+@@ -722,6 +725,15 @@ pub(crate) struct MacWindowState {
+     native_views: native_views::NativeViews,
+ }
+ 
++struct RelativePointer(CGDisplay);
++
++impl Drop for RelativePointer {
++    fn drop(&mut self) {
++        let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
++        let _ = self.0.show_cursor();
++    }
++}
++
+ impl MacWindowState {
+     fn move_traffic_light(&mut self) {
+         if !self.native_titlebar_visible {
+@@ -885,6 +897,7 @@ impl MacWindowState {
+     }
+ 
+     pub(crate) fn start_display_link(&mut self) {
++        self.frame_pacing.reset();
+         if !self
+             .native_window()
+             .occlusionState()
+@@ -914,6 +927,7 @@ impl MacWindowState {
+     }
+ 
+     pub(crate) fn stop_display_link(&mut self) {
++        self.frame_pacing.reset();
+         match &mut self.frame_source {
+             FrameSource::View(link) => link.stop(),
+             FrameSource::DisplayLink(Some(frame_source)) => frame_source.stop(),
+@@ -1039,6 +1053,7 @@ impl MacWindow {
+             ..
+         }: WindowParams,
+         cursor_visible: Arc<AtomicBool>,
++        custom_cursors: crate::cursor::CustomCursors,
+         foreground_executor: ForegroundExecutor,
+         background_executor: BackgroundExecutor,
+         renderer_context: renderer::Context,
+@@ -1193,8 +1208,11 @@ impl MacWindow {
+                     blurred_view: None,
+                     background_appearance: WindowBackgroundAppearance::Opaque,
+                     cursor_style: CursorStyle::Arrow,
++                    relative_pointer: None,
++                    custom_cursors,
+                     cursor_visible,
+                     frame_source,
++                    frame_pacing: Default::default(),
+                     renderer,
+                     request_frame_callback: None,
+                     event_callback: None,
+@@ -1473,6 +1491,7 @@ impl MacWindow {
+ impl Drop for MacWindow {
+     fn drop(&mut self) {
+         let mut this = self.0.lock();
++        this.relative_pointer.take();
+         // `accesskit_macos::SubclassingAdapter::for_window` strong-retains the
+         // window's content view, and that content view keeps the `GPUIView` it
+         // hosts alive. Together with the `Rc<Mutex<MacWindowState>>` parked in
+@@ -1482,6 +1501,7 @@ impl Drop for MacWindow {
+         // the adapter here so the native view, its `CAMetalLayer` and the
+         // renderer's command queue are actually released with the window.
+         drop(this.accesskit_adapter.take());
++        this.frame_pacing.reset();
+         this.renderer.destroy();
+         let window = this.native_window;
+         let sheet_parent = this.sheet_parent.take();
+@@ -1546,6 +1566,62 @@ fn perform_on_main_run_loop(f: impl FnOnce() + 'static) {
+ }
+ 
+ impl PlatformWindow for MacWindow {
++    fn has_relative_pointer_capture(&self) -> bool {
++        self.0.lock().relative_pointer.is_some()
++    }
++
++    fn capture_relative_pointer(&self) -> Option<Subscription> {
++        let mut state = self.0.lock();
++        let pressed: NSUInteger = unsafe { msg_send![class!(NSEvent), pressedMouseButtons] };
++        if state.relative_pointer.is_some()
++            || !synthetic_drag_button_is_pressed(Some(MouseButton::Left), pressed)
++            || !state.native_window().isKeyWindow()
++        {
++            return None;
++        }
++        let display = CGDisplay::main();
++        display.hide_cursor().ok()?;
++        if CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_err() {
++            let _ = display.show_cursor();
++            return None;
++        }
++        let capture = Arc::new(RelativePointer(display));
++        let token = Arc::downgrade(&capture);
++        state.relative_pointer = Some(capture);
++        state.synthetic_drag_counter += 1;
++        let window = Rc::downgrade(&self.0);
++        Some(Subscription::new(move || {
++            if let Some(window) = window.upgrade() {
++                let mut state = window.lock();
++                if state
++                    .relative_pointer
++                    .as_ref()
++                    .is_some_and(|capture| Arc::as_ptr(capture) == token.as_ptr())
++                {
++                    state.relative_pointer.take();
++                }
++            }
++        }))
++    }
++
++    fn set_cursor_style(&self, style: CursorStyle) -> bool {
++        let (native_window, native_view) = {
++            let mut state = self.0.lock();
++            if state.cursor_style == style {
++                return true;
++            }
++            state.cursor_style = style;
++            (state.native_window, state.native_view)
++        };
++        // Invalidate the requesting view, including inactive hovered windows.
++        // Release the state lock before AppKit can call resetCursorRects.
++        unsafe {
++            let _: () =
++                msg_send![native_window, invalidateCursorRectsForView: native_view.as_ptr()];
++        }
++        true
++    }
++
+     fn bounds(&self) -> Bounds<Pixels> {
+         self.0.as_ref().lock().bounds()
+     }
+@@ -2348,6 +2424,10 @@ impl PlatformWindow for MacWindow {
+         self.0.lock().renderer.sprite_atlas().clone()
+     }
+ 
++    fn metal_context(&self) -> Option<gpui::SharedMetalContext> {
++        Some(self.0.lock().renderer.shared_metal_context())
++    }
++
+     fn gpu_specs(&self) -> Option<gpui::GpuSpecs> {
+         None
+     }
+@@ -2855,6 +2935,7 @@ pub(crate) unsafe fn native_cursor(style: CursorStyle) -> *mut AnyObject {
+     // SAFETY: Each selector is an `NSCursor` class method returning a cursor.
+     unsafe {
+         match style {
++            CursorStyle::Custom(_) => msg_send![class!(NSCursor), arrowCursor],
+             CursorStyle::Arrow => msg_send![class!(NSCursor), arrowCursor],
+             CursorStyle::IBeam => msg_send![class!(NSCursor), IBeamCursor],
+             CursorStyle::Crosshair => msg_send![class!(NSCursor), crosshairCursor],
+@@ -2908,7 +2989,11 @@ extern "C" fn reset_cursor_rects(this: &AnyObject, _: Sel) {
+             lock.cursor_style
+         };
+ 
+-        let cursor = native_cursor(cursor_style);
++        let custom = match cursor_style {
++            CursorStyle::Custom(id) => window_state.lock().custom_cursors.borrow().get(&id).cloned(),
++            _ => None,
++        };
++        let cursor = custom.as_ref().map(|c| Retained::as_ptr(c).cast_mut().cast::<AnyObject>()).unwrap_or_else(|| native_cursor(cursor_style));
+ 
+         let bounds = crate::fast::composition::cursor_rect(&window_state, msg_send![this, bounds]);
+         let _: () = msg_send![this, addCursorRect: bounds, cursor: cursor];
+@@ -3241,7 +3326,7 @@ pub(crate) extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_even
+                     modifiers: Modifiers { control: true, .. },
+                     ..
+                 },
+-            ) => {
++            ) if lock.relative_pointer.is_none() => {
+                 *event = MouseUpEvent {
+                     button: MouseButton::Right,
+                     modifiers: Modifiers {
+@@ -3268,7 +3353,7 @@ pub(crate) extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_even
+                 lock = window_state.as_ref().lock();
+             }
+             PlatformInput::MouseMove(
+-                event @ MouseMoveEvent {
++                movement @ MouseMoveEvent {
+                     pressed_button: Some(_),
+                     ..
+                 },
+@@ -3276,22 +3361,39 @@ pub(crate) extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_even
+                 // Synthetic drag is used for selecting long buffer contents while buffer is being scrolled.
+                 // External file drag and drop is able to emit its own synthetic mouse events which will conflict
+                 // with these ones.
+-                if !lock.external_files_dragged {
++                if lock.relative_pointer.is_some() {
++                    event = PlatformInput::RelativeMouseMove(RelativeMouseMoveEvent {
++                        delta: unsafe {
++                            let dx: f64 = msg_send![native_event, deltaX];
++                            let dy: f64 = msg_send![native_event, deltaY];
++                            point(px(dx as f32), px(dy as f32))
++                        },
++                        pressed_button: movement.pressed_button,
++                        modifiers: movement.modifiers,
++                    });
++                } else if !lock.external_files_dragged {
+                     lock.synthetic_drag_counter += 1;
+                     let executor = lock.foreground_executor.clone();
+                     executor
+                         .spawn(synthetic_drag(
+                             weak_window_state,
+                             lock.synthetic_drag_counter,
+-                            event.clone(),
++                            movement.clone(),
+                             lock.background_executor.clone(),
+                         ))
+                         .detach();
+                 }
+             }
+ 
+-            PlatformInput::MouseUp(MouseUpEvent { .. }) => {
++            PlatformInput::MouseUp(MouseUpEvent { button, .. }) => {
+                 lock.synthetic_drag_counter += 1;
++                if *button == MouseButton::Left {
++                    lock.relative_pointer.take();
++                }
++            }
++
++            PlatformInput::MouseMove(_) => {
++                lock.relative_pointer.take();
+             }
+ 
+             PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+@@ -3552,8 +3654,9 @@ fn report_display_change(window_state: &Rc<Mutex<MacWindowState>>) {
+ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *mut AnyObject) {
+     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+     let window_state = unsafe { get_window_state(this) };
+-    let lock = window_state.lock();
++    let mut lock = window_state.lock();
+     let is_active = lock.native_window().isKeyWindow();
++    if !is_active { lock.relative_pointer.take(); }
+ 
+     // AppKit also unhides the cursor on activation changes, so mirror that here.
+     lock.cursor_visible.store(true, Ordering::Relaxed);
+@@ -3779,6 +3882,63 @@ extern "C" fn step(view: *mut c_void) {
+ }
+ 
+ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let tick = std::time::Instant::now();
++    let mut state = window_state.lock();
++    let FrameSource::View(_) = &state.frame_source else {
++        return;
++    };
++    let enabled = *ENABLED
++        .get_or_init(|| std::env::var("GPUI_METAL_FRAME_PACING").is_ok_and(|value| value == "1"));
++    if !enabled {
++        drop(state);
++        run_view_frame(window_state, tick, None);
++        return;
++    }
++    let late = state.renderer.take_canvas_late();
++    let delay = state.frame_pacing.begin(tick);
++    if state.frame_pacing.drain(late) {
++        gpui::frame_trace::emit(gpui::frame_trace::next_id(), "view_frame_drain", &[]);
++        return;
++    }
++    if let Some(delay) = delay {
++        // Two refresh intervals are normal on this path. Check against a
++        // midpoint between the second and third, measured from the tick.
++        const DEADLINE_NS: u64 = 1_000_000_000 * 5 / (2 * 60);
++        let deadline = gpui::frame_trace::now_ns() + DEADLINE_NS;
++        let weak = Rc::downgrade(window_state);
++        let timer = state.background_executor.timer(delay);
++        state
++            .foreground_executor
++            .spawn(async move {
++                timer.await;
++                if let Some(state) = weak.upgrade() {
++                    let current = state.lock().frame_pacing.take(tick);
++                    if current {
++                        run_view_frame(&state, tick, Some(deadline));
++                    }
++                }
++            })
++            .detach();
++        return;
++    }
++    drop(state);
++    run_view_frame(window_state, tick, None);
++}
++
++fn run_view_frame(
++    window_state: &Rc<Mutex<MacWindowState>>,
++    tick: std::time::Instant,
++    deadline: Option<u64>,
++) {
++    let started = std::time::Instant::now();
++    if gpui::frame_trace::enabled() {
++        gpui::frame_trace::emit(
++            gpui::frame_trace::next_id(),
++            "view_frame_dispatch",
++            &[("offset_us", started.duration_since(tick).as_micros() as u64)],
++        );
++    }
+     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+     let mut lock = window_state.lock();
+     let FrameSource::View(frames) = &lock.frame_source else {
+@@ -3788,6 +3948,8 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
+     let Some(mut callback) = lock.request_frame_callback.take() else {
+         return;
+     };
++    let _ = lock.renderer.take_paced_surface();
++    lock.renderer.set_canvas_deadline(deadline);
+     drop(lock);
+     frames.begin_frame();
+     callback(RequestFrameOptions {
+@@ -3795,7 +3957,14 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
+         signal_source: FrameRequestSource::NativeCallback,
+         ..Default::default()
+     });
+-    window_state.lock().request_frame_callback = Some(callback);
++    {
++        let mut state = window_state.lock();
++        state.request_frame_callback = Some(callback);
++        state.renderer.set_canvas_deadline(None);
++        let surface = state.renderer.take_paced_surface();
++        let canvas = state.frame_pacing.observe_surface(surface);
++        state.frame_pacing.finish(tick, started.elapsed(), canvas);
++    }
+     frames.end_frame();
+     native_views::check_pointer_after_frame(window_state);
+ }
+@@ -3817,6 +3986,7 @@ fn draw_after_input(this: &AnyObject) {
+     let Some(mut callback) = lock.request_frame_callback.take() else {
+         return;
+     };
++    lock.frame_pacing.reset();
+     drop(lock);
+     view_link.clear_pending_wake();
+     callback(RequestFrameOptions {

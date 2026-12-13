@@ -1,7 +1,5 @@
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{
-    AppContext as _, InputEvent as _, ScrollDelta, ScrollWheelEvent, TestAppContext, point,
-};
+use gpui_kit::{AppContext as _, InputEvent as _, ScrollDelta, ScrollEvent, TestAppContext, point};
 
 pub(super) fn advance_zoom(
     harness: &super::super::Harness,
@@ -25,7 +23,7 @@ pub(super) fn wheel(
 ) {
     cx.update_window(harness.window, |_, window, cx| {
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Lines(point(0., lines)),
                 ..Default::default()

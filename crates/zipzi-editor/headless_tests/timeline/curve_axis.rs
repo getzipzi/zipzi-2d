@@ -2,7 +2,7 @@ use super::super::{document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, point, px,
+    MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use zipzi_editor_core::{NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
 
@@ -410,7 +410,7 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
             (ScrollDelta::Pixels(point(px(0.), px(8.))), true),
         ] {
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta,
                     ..Default::default()

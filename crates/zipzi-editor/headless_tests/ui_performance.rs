@@ -1905,10 +1905,15 @@ fn physics_resource_commits_reuse_controls_but_keep_revision_and_structure_guard
             })
             .expect("Physics Duplicate command");
         window.within("popup-menu").click(duplicate, cx);
-        window.render_frame(cx);
     })
     .unwrap();
     cx.run_until_parked();
+    // Duplicating a physics group asks for confirmation before pasting.
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Continue Paste");
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
     panel.read_with(cx, |p, _| {
         assert_ne!(p.current_target().unwrap().object, initial.object);
         assert_ne!(p.field_input(schema::physics::NAME.key), after_structure);
@@ -2349,7 +2354,8 @@ fn draw_order_keyboard_preview_crosses_neighbor_and_commits_or_cancels(cx: &mut 
         cx.update_window(h.window, |_, w, cx| {
             w.dispatch_event(
                 KeyDownEvent {
-                    keystroke: Keystroke::parse(key).unwrap(),
+                    keystroke: Keystroke::parse_with_os(key, crate::settings::keyboard_os())
+                        .unwrap(),
                     is_held: held,
                     prefer_character_input: false,
                 }

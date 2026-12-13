@@ -315,8 +315,18 @@ fn primary_modifier_for(
     }
 }
 
+pub(crate) fn keyboard_os() -> gpui_kit::OperatingSystem {
+    use gpui_kit::OperatingSystem;
+    use zipzi_editor_core::ShortcutPlatform;
+    match keyboard_policy().platform {
+        ShortcutPlatform::Macos => OperatingSystem::Mac,
+        ShortcutPlatform::Windows => OperatingSystem::Windows,
+        ShortcutPlatform::Linux => OperatingSystem::Linux,
+    }
+}
+
 pub fn normalize_key(key: &str, mapper: &dyn PlatformKeyboardMapper) -> anyhow::Result<String> {
-    let key = Keystroke::parse(key)?;
+    let key = Keystroke::parse_with_os(key, crate::settings::keyboard_os())?;
     let named = [
         "escape",
         "enter",
@@ -345,7 +355,7 @@ pub fn normalize_key(key: &str, mapper: &dyn PlatformKeyboardMapper) -> anyhow::
         "Unknown key: {}",
         key.key
     );
-    Ok(KeybindingKeystroke::new_with_mapper(key, true, mapper).unparse())
+    Ok(KeybindingKeystroke::new_with_mapper(key, true, mapper).unparse(keyboard_os()))
 }
 
 #[cfg(test)]

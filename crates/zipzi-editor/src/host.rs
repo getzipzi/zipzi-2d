@@ -214,10 +214,58 @@ impl Drop for EditorView {
     }
 }
 
-pub(super) fn open_window(
-    cx: &mut App,
+fn editor_options(cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1100.), px(740.)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(800.), px(480.))),
+        ..workspace::title_bar::window_options()
+    }
+}
+
+// These tests reopen before pending host jobs complete, so advancing the
+// dispatcher here would remove the race they exercise.
+#[cfg(test)]
+pub(crate) fn reopen_fixture(cx: &mut App) -> (AnyWindowHandle, Entity<EditorView>) {
+    assert!(cx.windows().is_empty());
+    open_test_window(editor_options(cx), cx, |window, cx| {
+        cx.new(|cx| EditorView::new(window, cx))
+    })
+    .unwrap()
+}
+
+type OnOpen = Box<dyn FnOnce(AnyWindowHandle, Entity<EditorView>, &mut App)>;
+
+#[derive(Default)]
+struct PendingWindow {
     activate: bool,
-) -> Option<(AnyWindowHandle, Entity<EditorView>)> {
+    actions: Vec<OnOpen>,
+}
+impl Global for PendingWindow {}
+
+pub(super) fn open_window(cx: &mut App, activate: bool) {
+    request_window(cx, activate, None);
+}
+
+pub(super) fn on_open(
+    cx: &mut App,
+    action: impl FnOnce(AnyWindowHandle, Entity<EditorView>, &mut App) + 'static,
+) {
+    request_window(cx, true, Some(Box::new(action)));
+}
+
+fn request_window(cx: &mut App, activate: bool, action: Option<OnOpen>) {
+    // Kit creates the window on the next event-loop turn. Coalesce launch,
+    // file-open and menu requests while the first window is in flight.
+    if cx.has_global::<PendingWindow>() {
+        let pending = cx.global_mut::<PendingWindow>();
+        pending.activate |= activate;
+        pending.actions.extend(action);
+        return;
+    }
     if !cx.windows().is_empty() {
         if activate {
             cx.activate(true);
@@ -225,29 +273,47 @@ pub(super) fn open_window(
                 let _ = handle.update(cx, |_, window, _| window.activate_window());
             }
         }
-        return None;
+        return;
     }
-    let opened = gpui_kit::open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1100.), px(740.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(800.), px(480.))),
-            ..workspace::title_bar::window_options()
-        },
-        cx,
-        |window, cx| cx.new(|cx| EditorView::new(window, cx)),
-    )
-    .expect("open Editor window");
-    #[cfg(windows)]
-    crate::tray::sync(cx);
-    if activate {
-        cx.activate(true);
-        let _ = opened.0.update(cx, |_, window, _| window.activate_window());
-    }
-    Some(opened)
+    cx.set_global(PendingWindow {
+        activate,
+        actions: action.into_iter().collect(),
+    });
+    let opened = gpui_kit::open_window(editor_options(cx), cx, |window, cx| {
+        cx.new(|cx| EditorView::new(window, cx))
+    });
+    cx.spawn(async move |cx| {
+        let result = opened.await;
+        cx.update(|cx| {
+            let pending = cx.remove_global::<PendingWindow>();
+            let (handle, view) = result.expect("open Editor window");
+            #[cfg(windows)]
+            crate::tray::sync(cx);
+            if pending.activate {
+                cx.activate(true);
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+            for action in pending.actions {
+                action(handle, view.clone(), cx);
+            }
+        });
+    })
+    .detach();
+}
+
+#[cfg(any(test, all(feature = "test-support", target_os = "macos")))]
+pub(crate) fn open_test_window<V: gpui_kit::Render>(
+    options: WindowOptions,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
+) -> anyhow::Result<(AnyWindowHandle, Entity<V>)> {
+    let mut content = None;
+    let handle = cx.open_fixture_window(options, |window, cx| {
+        let view = build(window, cx);
+        content = Some(view.clone());
+        cx.new(|cx| gpui_kit::component::Root::new(view, window, cx))
+    })?;
+    Ok((handle.into(), content.expect("window builder ran")))
 }
 
 /// Platform events may arrive during launch or while no window exists.

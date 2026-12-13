@@ -279,7 +279,7 @@ impl Timeline {
                     clicked_range.set(this.loop_from_playhead(event.position, window, cx));
                 }),
             )
-            .on_scroll_wheel(cx.listener(Self::wheel))
+            .on_scroll(cx.listener(Self::wheel))
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
             })

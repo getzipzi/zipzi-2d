@@ -20,7 +20,8 @@ ANIMATION_BONE_MODES = {17: "animation_bone_translate", 18: "animation_bone_rota
 MESH_MODES = {5: "mesh_single_vertex", 6: "mesh_multi_vertex",
               14: "mesh_scale", 15: "mesh_rotate", 16: "mesh_move"}
 MODES = {1: "pan", 2: "zoom", 3: "opacity", 4: "parameter_slider",
-         7: "warp_deformer", 8: "rotation_deformer", 23: "bone_parameter_slider",
+         7: "warp_deformer", 8: "rotation_deformer", 9: "animation_drag",
+         23: "bone_parameter_slider",
          **MESH_MODES, **BONE_MODES, **BONE_PARAM_MODES, **ANIMATION_BONE_MODES}
 # Each metric is a difference on ONE correlated request, never a sum of percentiles.
 PAIRS = {
@@ -268,6 +269,25 @@ def overlap_fraction(rows, overlap, duration):
     return sum(row.get(overlap, 0) for row in rows) / total if total else None
 
 
+def visible_input_age_ms(rows, groups, ticks):
+    """Sample the age of the last presented input even when the image is reused."""
+    if not ticks:
+        return
+    shown = sorted((row["presented_ns"], groups[row["input_id"]]["input_begin"]["at_ns"])
+                   for row in rows if "input_to_present_ms" in row)
+    if not shown:
+        return
+    # Ignore the startup transient. Bound sampling cost for long captures.
+    start, stop = ticks[0] + 150_000_000, ticks[-1]
+    step = max(1_000_000, math.ceil((stop - start) / 100_000))
+    latest = -1
+    for now in range(start, stop, step):
+        while latest + 1 < len(shown) and shown[latest + 1][0] <= now:
+            latest += 1
+        if latest >= 0:
+            yield (now - shown[latest][1]) / 1e6
+
+
 def summarize_modes(rows, groups, events, metadata, budget_ms, issues):
     measured_by_mode = collections.defaultdict(list)
     for row in rows:
@@ -275,6 +295,8 @@ def summarize_modes(rows, groups, events, metadata, budget_ms, issues):
         if not row["warmup"]:
             selected.append(row)
     presentations = sorted({event["at_ns"] for event in events if event["stage"] == "presented"})
+    dispatches = [event for event in events if event["stage"] == "view_frame_dispatch"]
+    drains = [event["at_ns"] for event in events if event["stage"] == "view_frame_drain"]
     modes = {}
     for mode, selected in sorted(measured_by_mode.items()):
         latencies = [r["input_to_present_ms"] for r in selected if "input_to_present_ms" in r]
@@ -305,6 +327,14 @@ def summarize_modes(rows, groups, events, metadata, budget_ms, issues):
             "actual_input_interval_ms": interval_ms(tick_times),
             "input_to_present_over_budget": sum(t > budget_ms for t in latencies),
             "new_preview_present_interval_ms": interval_ms(timestamps),
+            "visible_input_age_ms": quantiles(visible_input_age_ms(selected, groups, tick_times)),
+            "view_frame_dispatch_ms": quantiles(
+                e["fields"]["offset_us"] / 1000 for e in dispatches
+                if tick_times and tick_times[0] <= e["at_ns"] <= tick_times[-1]
+            ),
+            "view_frame_drain_count": sum(
+                1 for t in drains if tick_times and tick_times[0] <= t <= tick_times[-1]
+            ),
         }
         if metadata.get("automatic") and mode != "manual":
             if len(ticks) != metadata["samples"]:

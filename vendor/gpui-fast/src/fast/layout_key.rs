@@ -5,7 +5,7 @@ use crate::{
     AnyElement, App, AvailableSpace, ElementId, Pixels, SharedString, Size, Window,
     fast::stats::FramePhaseTimes,
 };
-use collections::FxHasher;
+use gpui_util::collections::FxHasher;
 use smallvec::SmallVec;
 use std::{
     hash::{Hash, Hasher},
@@ -149,7 +149,7 @@ impl Window {
     /// State the application can observe, such as element state, is kept.
     #[cfg(test)]
     pub(crate) fn forget_retained_state(&mut self) {
-        self.layout_engine = Some(crate::TaffyLayoutEngine::new());
+        self.layout_engine = Some(crate::taffy::TaffyLayoutEngine::new());
         self.rendered_frame.scene.forget_orderings();
         self.next_frame.scene.forget_orderings();
         self.refresh();

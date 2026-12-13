@@ -169,7 +169,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
             store.clone(),
             cx.keyboard_mapper().as_ref(),
         ));
-        gpui_kit::open_window(
+        crate::host::open_test_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),

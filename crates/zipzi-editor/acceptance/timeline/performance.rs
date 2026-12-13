@@ -1,7 +1,7 @@
 use super::super::harness::{Harness, command, update};
 use super::common::{clip, drain, elapsed, pointer, pump, select, stats};
 use anyhow::{Context as _, ensure};
-use gpui_kit::{InputEvent as _, ScrollDelta, ScrollWheelEvent, point, px, test::TestWindowExt};
+use gpui_kit::{InputEvent as _, ScrollDelta, ScrollEvent, point, px, test::TestWindowExt};
 use serde_json::{Value, json};
 use std::{
     path::Path,
@@ -33,7 +33,7 @@ pub(crate) fn performance(
         h.cx.update_window(h.window, |_, window, cx| {
             let position = window.find("timeline-graph").bounds().center();
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta: ScrollDelta::Lines(point(0., if i % 40 < 20 { -2. } else { 2. })),
                     ..Default::default()

@@ -54,7 +54,7 @@ fn setup(cx: &mut TestAppContext, color: Rgba, alpha: bool) -> TestPicker {
     cx.update(gpui_kit::init);
     crate::i18n::activate(Some("en"));
     let (window, harness) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| {
                 let state = cx.new(|cx| ColorPickerState::new(color, alpha, window, cx));
                 let log = events.clone();

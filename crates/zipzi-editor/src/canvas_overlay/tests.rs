@@ -5,7 +5,7 @@ use zipzi_editor_render::canvas_overlay::{CanvasDrawList, CanvasOptions};
 #[derive(Default)]
 struct Recorder {
     quads: Vec<gpui_kit::PaintQuad>,
-    paths: Vec<gpui_kit::Path<Pixels>>,
+    paths: Vec<gpui_kit::Path>,
     layer: Option<Bounds<Pixels>>,
     layers: usize,
 }
@@ -18,7 +18,7 @@ impl Painter for Recorder {
         self.quads.push(q);
     }
 
-    fn paint_path(&mut self, path: gpui_kit::Path<Pixels>, _: Hsla) {
+    fn paint_path(&mut self, path: gpui_kit::Path, _: Hsla) {
         assert!(self.layer.is_none());
         self.paths.push(path);
     }
@@ -61,8 +61,14 @@ fn bone_shaft_fallback_caps_only_exposed_tips() {
         let [outline, fill] = recorder.paths.as_slice() else {
             panic!("Expected outline and fill paths");
         };
-        assert_eq!(fill.bounds.right(), px(90. - trim));
-        assert_eq!(outline.bounds.right() - fill.bounds.right(), px(cap));
+        let right = |p: &gpui_kit::Path| {
+            px(p.contour_segments()
+                .flatten()
+                .map(|p| p.x)
+                .fold(f32::NEG_INFINITY, f32::max))
+        };
+        assert_eq!(right(fill), px(90. - trim));
+        assert_eq!(right(outline) - right(fill), px(cap));
     }
 }
 
@@ -158,11 +164,21 @@ fn translucent_triangles_batch_each_polygon_and_keep_overlapping_groups_in_order
             recorder
                 .paths
                 .iter()
-                .map(|p| p.vertices.len())
+                .map(|p| p.contour_segments().len())
                 .collect::<Vec<_>>(),
             [6, 3]
         );
-        assert_eq!(recorder.paths[0].vertices[5].xy_position.x, px(24.));
-        assert_eq!(recorder.paths[1].vertices[2].xy_position.x, px(18.));
+        assert!(
+            recorder.paths[0]
+                .contour_segments()
+                .flatten()
+                .any(|p| p.x == 24. && p.y == 22.)
+        );
+        assert!(
+            recorder.paths[1]
+                .contour_segments()
+                .flatten()
+                .any(|p| p.x == 18. && p.y == 22.)
+        );
     }
 }

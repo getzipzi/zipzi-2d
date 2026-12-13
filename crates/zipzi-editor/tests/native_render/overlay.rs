@@ -99,7 +99,7 @@ fn make_scene(viewport: OverlayViewport, texture: metal::Texture) -> Scene {
 fn prepared_overlay_retains_old_frames_after_resize_theme_and_queue_changes() -> anyhow::Result<()>
 {
     objc2::rc::autoreleasepool(|_| {
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let mut renderer = MetalOverlayRenderer::new(gpu.device.clone())?;
         let overlay = geometry();
@@ -204,10 +204,13 @@ impl canvas_overlay::Painter for ScenePainter {
             border_widths: q.border_widths.scale(self.scale),
         });
     }
-    fn paint_path(&mut self, mut path: gpui_kit::Path<Pixels>, color: gpui_kit::Hsla) {
-        path.color = color.into();
-        path.content_mask = self.mask;
-        self.scene.insert_primitive(path.scale(self.scale));
+    fn paint_path(&mut self, path: gpui_kit::Path, color: gpui_kit::Hsla) {
+        self.scene.insert_primitive(gpui_kit::PaintedPath::new(
+            path,
+            self.scale,
+            self.mask,
+            color.into(),
+        ));
     }
 }
 
@@ -218,7 +221,7 @@ fn semantic_markers_survive_crossing_lines_and_coincident_glue() -> anyhow::Resu
         GluePointState as S, OverlayDeformer, OverlayGlue, OverlayGluePoint, OverlayVertexKind as K,
     };
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         for dark in [false, true] {
             let palette = CanvasPalette::new(dark);
             let mut painter = ScenePainter {
@@ -521,7 +524,7 @@ fn full_canvas_matches_expected_pixels_in_native_and_fallback_at_fractional_dpi(
     };
     use zipzi_editor_render::canvas_overlay::*;
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let mut renderer = MetalOverlayRenderer::new(gpu.device.clone())?;
         let mut overlay = geometry();
@@ -722,7 +725,7 @@ fn native_canvas_cpu_submission_benchmark() -> anyhow::Result<()> {
     use zipzi_editor_core::{ControlKind, OverlayDeformer};
     use zipzi_editor_render::canvas_overlay::*;
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let gpui = MetalRenderer::new_headless(Default::default());
+        let gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let mut renderer = MetalOverlayRenderer::new(gpu.device.clone())?;
         let viewport = OverlayViewport {

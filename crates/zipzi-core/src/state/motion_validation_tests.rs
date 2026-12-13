@@ -474,3 +474,66 @@ fn scoped_skeletal_scalar_replacement_reuses_layout_and_validates_identities_and
         "INVALID_SKELETAL_CLIP"
     );
 }
+
+#[test]
+fn scoped_curve_checks_match_full_validation_for_shared_and_detached_segments() {
+    use crate::document::{
+        MotionCurve, MotionEasingPreset, MotionFrameStep, MotionKey, MotionSegment,
+    };
+    let mut d = fixture();
+    let mut source = clip();
+    let mut second = source.tracks[0].clone();
+    second.id = id(120);
+    second.initial.id = id(121);
+    let end = MotionKey {
+        id: id(122),
+        time: 1.,
+        value: 1.,
+    };
+    let [control1, control2] = MotionEasingPreset::EaseIn
+        .mapped_controls(second.initial.point(), end.point())
+        .unwrap();
+    second.segments = Arc::new(vec![MotionSegment::new(
+        end,
+        MotionCurve::Bezier {
+            control1,
+            control2,
+            preset: Some(MotionEasingPreset::EaseIn),
+        },
+    )]);
+    source.tracks.push(second);
+    d.create_motion(source).unwrap();
+    let base = d.freeze().unwrap().state;
+    let edit = base.builder();
+    let original = base.motion(&id(100)).unwrap();
+    let check = |change: fn(&mut MotionClip), valid: bool| {
+        let mut candidate = original.clone();
+        candidate.tracks[0].initial.value = 0.7;
+        change(&mut candidate);
+        let full = edit.content.model().validate_motion(&candidate);
+        assert_eq!(full.is_ok(), valid);
+        assert_eq!(edit.validate_motion(&candidate).code, full.code);
+    };
+    check(|_| {}, true);
+    check(|c| c.duration = 0.3, false);
+    check(|c| c.restricted_beziers = true, false);
+    check(|c| c.tracks[1].initial.value = 0.5, false);
+    check(|c| c.tracks[1].fade_in = Some(-1.), false);
+    check(|c| c.tracks[0].initial.id = id(122), false);
+    check(|c| c.events[0].id = id(122), false);
+    check(
+        |c| Arc::make_mut(&mut c.tracks[1].segments)[0].end.id = id(102),
+        false,
+    );
+    check(
+        |c| {
+            Arc::make_mut(&mut c.tracks[1].segments)[0].frame_step =
+                MotionFrameStep::EveryFrames { frames: 0 }
+        },
+        false,
+    );
+    check(
+        |c| Arc::make_mut(&mut c.tracks[1].segments)[0].curve = MotionCurve::Linear {},
+        true,
+    );
+}

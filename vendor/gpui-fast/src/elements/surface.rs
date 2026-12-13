@@ -1,6 +1,6 @@
 use crate::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
-    ObjectFit, Pixels, Style, StyleRefinement, Styled, Window,
+    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, ObjectFit,
+    Pixels, Style, StyleRefinement, Styled, Window,
 };
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 use objc2_core_foundation::CFRetained;
@@ -24,6 +24,10 @@ pub enum SurfaceSource {
     /// Premultiplied texture submitted on the window shared Metal queue.
     #[cfg(target_os = "macos")]
     MetalTexture(metal::Texture),
+    /// Shared Metal texture whose producer permits optional display-link pacing.
+    /// Retained draws keep the same hint. Ordinary overlays use MetalTexture.
+    #[cfg(target_os = "macos")]
+    PacedMetalTexture(metal::Texture),
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -41,7 +45,10 @@ impl PartialEq for SurfaceSource {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             (Self::Surface(a), Self::Surface(b)) => a == b,
             #[cfg(target_os = "macos")]
-            (Self::MetalTexture(a), Self::MetalTexture(b)) => std::ptr::eq(a.as_ref(), b.as_ref()),
+            (Self::MetalTexture(a), Self::MetalTexture(b))
+            | (Self::PacedMetalTexture(a), Self::PacedMetalTexture(b)) => {
+                std::ptr::eq(a.as_ref(), b.as_ref())
+            }
             #[allow(unreachable_patterns)]
             _ => false,
         }
@@ -151,7 +158,7 @@ impl Element for Surface {
                 window.paint_surface(new_bounds, surface.clone());
             }
             #[cfg(target_os = "macos")]
-            SurfaceSource::MetalTexture(texture) => {
+            SurfaceSource::MetalTexture(texture) | SurfaceSource::PacedMetalTexture(texture) => {
                 let size = crate::size(
                     crate::DevicePixels(texture.width() as i32),
                     crate::DevicePixels(texture.height() as i32),
@@ -164,14 +171,6 @@ impl Element for Surface {
             #[allow(unreachable_patterns)]
             _ => {}
         }
-    }
-}
-
-impl IntoElement for Surface {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

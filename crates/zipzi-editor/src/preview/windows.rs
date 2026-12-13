@@ -204,7 +204,7 @@ pub fn paint_in_bounds(
     }
     Ok(())
 }
-pub fn element(image: Image) -> impl IntoElement {
+pub fn element(image: Image, _kind: zipzi_editor_core::ViewportKind) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {

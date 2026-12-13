@@ -129,7 +129,7 @@ mod tests {
 }
 
 fn key(window: &mut Window, value: &str, cx: &mut App) {
-    let keystroke = Keystroke::parse(value).unwrap();
+    let keystroke = Keystroke::parse_with_os(value, cx.platform_info().os).unwrap();
     window.dispatch_event(
         KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -156,7 +156,7 @@ fn text(window: &mut Window, value: &str, cx: &mut App) {
     for character in value.chars() {
         let _input = frame_trace::InputScope::begin(6);
         let value = character.to_string();
-        let mut keystroke = Keystroke::parse(&value).unwrap();
+        let mut keystroke = Keystroke::parse_with_os(&value, cx.platform_info().os).unwrap();
         keystroke.key_char = Some(value);
         window.dispatch_keystroke(keystroke, cx);
     }
@@ -235,7 +235,7 @@ async fn show(cx: &mut AsyncWindowContext, id: &str) -> anyhow::Result<Bounds<Pi
             };
             dispatch_pointer(
                 window,
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: viewport.center(),
                     delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
                     ..Default::default()
@@ -587,13 +587,14 @@ pub(super) async fn run(
                             }
                             let actual = value(view, cx, &object, field)?;
                             ensure!(
-                                match actual {
-                                    PropertyValue::Text(id) => id == choices[target].1,
+                                match &actual {
+                                    PropertyValue::Text(id) => id == &choices[target].1,
                                     PropertyValue::References(ids) =>
                                         ids.contains(&choices[target].1),
                                     _ => false,
                                 },
-                                "{case}: selection did not reach the requested value"
+                                "{case} sample {sample}: expected ID {:?}, got {actual:?}",
+                                choices[target].1
                             );
                         }
                     }
@@ -725,6 +726,23 @@ pub(super) async fn run(
                 ensure!(v.render_error().is_none(), "property render failed");
                 Ok::<_, anyhow::Error>(())
             })??;
+            // Enter dismisses a deferred popup. A repeat click before the
+            // next draw can hit its old rows instead of the trigger. Wait for
+            // the window to cycle once outside the input scope. Continuous
+            // pointer samples never take this path.
+            if matches!(case, "part" | "color_blend" | "masks")
+                && sample + 1 < config.samples + config.warmup
+            {
+                let (tx, rx) = async_channel::bounded(1);
+                cx.update(|window, _| {
+                    window.on_next_frame(move |window, _| {
+                        window.on_next_frame(move |_, _| {
+                            let _ = tx.try_send(());
+                        });
+                    });
+                })?;
+                rx.recv().await?;
+            }
             deadline += interval;
             if deadline < Instant::now() {
                 deadline = Instant::now() + interval;

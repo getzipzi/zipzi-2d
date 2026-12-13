@@ -4,8 +4,8 @@ use super::super::{
 };
 use gpui_kit::{
     App, AppContext as _, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    TouchPhase, Window, component::WindowExt, point, px, test::TestWindowExt,
+    MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase,
+    Window, component::WindowExt, point, px, test::TestWindowExt,
 };
 use zipzi_editor_core::CommandId;
 
@@ -17,7 +17,7 @@ fn wheel(
     cx: &mut App,
 ) {
     window.dispatch_event(
-        ScrollWheelEvent {
+        ScrollEvent {
             position,
             delta: ScrollDelta::Lines(point(0., lines)),
             touch_phase: phase,
@@ -72,7 +72,7 @@ fn touch_scroll(
     cx: &mut App,
 ) {
     window.dispatch_event(
-        ScrollWheelEvent {
+        ScrollEvent {
             position,
             delta: ScrollDelta::Pixels(delta),
             touch_phase: phase,

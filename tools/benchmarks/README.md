@@ -9,6 +9,7 @@ and how to interpret their output. Historical results are kept in
 | [Authoring workflow comparison](#authoring-workflow-comparison) | Paired SDK history, project I/O, latency and process memory |
 | [Project import and open](#project-import-and-open) | Fresh-process project I/O and Editor CPU preparation |
 | [Viewport first frame](#viewport-first-frame) | Native load-to-GPU completion and first model presentation |
+| [Canvas frame pacing](#canvas-frame-pacing) | Compare macOS shared Metal canvas scheduling and visible input age |
 | [Manual Mesh drag](#manual-mesh-drag) | Continuous model-space topology dragging, CPU cost and native presentation |
 | [Modeling bone drags](#modeling-bone-drags) | Setup-pose translation, rotation and local X scale, with native preview presentation and undo verification |
 | [Modeling mesh drags](#modeling-mesh-drags) | Single and multiple vertex moves, whole-mesh scale, rotation and translation |
@@ -28,6 +29,46 @@ See the [tool index](../README.md#benchmarks-and-research-tools) for Timeline,
 window and offscreen benchmark commands. Native window harnesses require macOS,
 Metal and the documented local model; CPU chain measurements do not measure
 window or GPU latency.
+
+## Canvas frame pacing
+
+On macOS, use the same Release binary and keep display scale, foreground
+window, native overlays and drawable settings fixed. Start with a short
+parameter drag, then reverse the order and repeat. Never compile in parallel
+with a timed window.
+
+```sh
+base="$PWD/target/pacing-$(date +%Y%m%d-%H%M%S)"
+model="$PWD/models/local/mao/runtime/mao_pro.model3.json"
+for trial in 1-0 1-1 2-1 2-0; do
+  env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+    GPUI_METAL_FRAME_PACING="${trial#*-}" ZIPZI_BENCH_PARAMETERS=1 \
+    ZIPZI_BENCH_WARMUP=45 tools/benchmarks/window-benchmark.sh \
+    "$model" "$base/$trial" 180 120 || exit 1
+done
+```
+
+Repeat at 60 and 240 Hz input, with `ZIPZI_BENCH_PARAMETER_INPUT=pad` or
+`number`, or with `ZIPZI_BENCH_INPUT_BURST=4` for four events per timer
+tick. Remove `ZIPZI_BENCH_PARAMETERS` to exercise pan, zoom and opacity.
+For separate modeling runs enable `ZIPZI_BENCH_DEFORMATIONS=1` or
+`ZIPZI_BENCH_MESH_TRANSFORMS=1` on an editable mesh. Check changed vertices
+and the verified release. Animation number dragging uses
+`ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_ANIMATION_DRAG=number`. For that mode
+also run `uv run --locked python tools/benchmarks/frame-trace-report.py
+"$dir/trace.jsonl" --output "$dir/presentation"` to check actual preview
+presentations alongside the animation-specific report.
+
+`frame-trace-report.py` reports `visible_input_age_ms` by sampling the time
+since the input responsible for the last displayed preview. It excludes the
+first 150 ms and samples every millisecond through the last measured input,
+with at most 100,000 samples per mode. Repainting a previous preview does
+not make its input younger. Short captures and captures with no correlated
+presentation have no samples. `view_frame_dispatch_ms` includes timer jitter.
+`view_frame_drain_count` counts ticks deliberately left for queued work.
+These fields help distinguish GPU duration from the time an edit spends
+waiting for the next display update. The presentation timestamps do not
+measure physical input-to-photon latency.
 
 ## Authoring workflow comparison
 
@@ -374,6 +415,35 @@ it excludes OS input delivery and actual screen presentation. A requested 120 Hz
 input timer is not evidence of 120 Hz input delivery or display/FPS. Build,
 prepaint, paint and atlas scopes are nested; do not add their independent P95s.
 
+## Native Timeline on macOS
+
+Build the Editor with `benchmark,test-support` and run each probe in a fresh
+window with a separate Runtime/config and trace. For example, from the repo
+root on an unlocked Mac with the Mao assets installed, run
+
+```sh
+cargo build --release --locked -p zipzi-editor --features benchmark,test-support
+out=$(mktemp -d /tmp/zipzi-timeline.XXXXXX)
+env -u ZIPZI_DEV_SESSION_DIR -u ZIPZI_RUNTIME_OWNER_FD \
+  ZIPZI_RUNTIME_PROFILE=benchmark ZIPZI_RUNTIME_DIR="$out" \
+  ZIPZI_CONFIG_DIR="$out/config" ZIPZI_CACHE_DIR="$out/cache" \
+  ZIPZI_BENCH_MODEL="$PWD/models/local/mao/runtime/mao_pro.model3.json" \
+  ZIPZI_WINDOW_BENCH=1 ZIPZI_BENCH_ANIMATION=1 ZIPZI_BENCH_HZ=120 \
+  ZIPZI_BENCH_TIMELINE_VARIANT=Dense ZIPZI_BENCH_ANIMATION_DRAG=timeline_key \
+  ZIPZI_BENCH_SAMPLES=144 ZIPZI_FRAME_TRACE="$out/trace.jsonl" \
+  "${CARGO_TARGET_DIR:-target}/release/zipzi-editor"
+uv run --locked python tools/benchmarks/animation-trace-report.py "$out/trace.jsonl"
+```
+
+Use `timeline_scroll`, `timeline_zoom`, `timeline_seek`, or `timeline_key` for
+navigation. The report's `timeline` section counts input scopes and window
+draws during the measured phase even if navigation reused the canvas texture.
+The driver's changed count includes warmup. The dispatch distribution omits it.
+The `playback` section tracks animation requests and their first presentation.
+The reporter verifies the preview ID and Metal texture together on tagged
+captures. Keep `frame-trace-report.py` beside the animation reporter. Run it
+separately for measured input latency on `number` and `timeline_seek`.
+
 ## Windows visible Timeline diagnosis
 
 For visible Timeline diagnosis on Windows, build with `test-support` and use
@@ -602,7 +672,11 @@ Multiply Color is RGB; its picker has no Alpha control. Color-channel gestures
 start from a non-grey color. Number scrubs use the existing Timeline number
 probe's repeated 7-pixel movement pattern so quantized controls receive meaningful
 changes. Continuous inputs never wait for a preview frame. Searchable selects
-wait for their actual debounce; popup lifecycle cases wait for their new UI.
+wait for their actual debounce. Popup lifecycle cases wait for their new UI.
+Between repeated part, mask or blend selections, the driver allows a window
+draw to retire the previous deferred popup before querying the next hitbox.
+That window cycle falls outside the interaction scope and contributes to
+the phase duration and input interval. Use the same driver on both sides.
 
 Only observation and pointer-isolation hooks require `test-support`. The native
 runner reads observed bounds, dispatches actual pointer/key/IME text events, and

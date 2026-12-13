@@ -94,7 +94,7 @@ pub(crate) fn setup_with_document(
     });
 
     let (window, view) = cx.update(|cx| {
-        gpui_kit::open_window(
+        crate::host::open_test_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),

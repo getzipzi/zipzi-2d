@@ -1,7 +1,7 @@
 use super::{Harness, manual_mesh::present, setup_with_document};
 use gpui_kit::{
-    AppContext as _, InputEvent as _, MouseButton, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    point, px,
+    AppContext as _, InputEvent as _, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, point,
+    px,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_core::{Canvas, Part, Vec2};
@@ -389,7 +389,7 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
         assert!(submenu.top() >= px(0.));
         assert!(submenu.bottom() <= window.viewport_size().height);
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: submenu.center(),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-3000.))),
                 ..Default::default()

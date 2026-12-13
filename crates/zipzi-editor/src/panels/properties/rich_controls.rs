@@ -252,7 +252,7 @@ impl PropertiesPanel {
                     // The inner list handles wheel input before this wrapper. Keep the
                     // inspector from scrolling the reference field out of view with it.
                     .when(count > 4, |field| {
-                        field.on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                        field.on_scroll(|_, _, cx| cx.stop_propagation())
                     })
                     .child(list)
                     .vertical_scrollbar(&scroll),

@@ -755,8 +755,9 @@ impl Render for SlideNumberInput {
                         NumberInput::new(&self.input)
                             .w_full()
                             .h_full()
-                            .decrement_button(|button| button.hidden())
-                            .increment_button(|button| button.hidden())
+                            // The drag surface replaces the step buttons. Keep
+                            // keyboard stepping without laying out hidden buttons.
+                            .stepper(false)
                             .input(input),
                     )
                 }

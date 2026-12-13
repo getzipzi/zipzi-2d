@@ -834,7 +834,7 @@ impl Render for HierarchyTreePanel {
             .when(self.show_influences(), |panel| {
                 // A virtualized row can disappear while the pointer is stationary.
                 panel
-                    .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                    .on_scroll(cx.listener(|this, _, _, cx| {
                         this.set_influence_hover(None, cx);
                     }))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {

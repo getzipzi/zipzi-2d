@@ -59,7 +59,7 @@ fn menus_scale_inherit_density_and_keep_multiline_rows(cx: &mut TestAppContext) 
         cx.set_reduce_motion(true);
     });
     let (handle, _) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |_, cx| {
             cx.new(|_| MenuHarness)
         })
         .unwrap()
