@@ -98,7 +98,7 @@ fn setup(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<ToolbarHarness>) {
         cx.set_reduce_motion(true);
     });
     let result = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| ToolbarHarness {
                 width: px(310.),
                 search: cx.new(|cx| InputState::new(window, cx).placeholder("Search name or ID")),

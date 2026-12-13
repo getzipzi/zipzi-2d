@@ -444,6 +444,11 @@ impl Document {
             self.session.sourced_snapshot()
         };
         crate::AnimationSource {
+            physics_edit: self.property_edit_serial().filter(|_| {
+                self.gesture().is_some_and(|p| {
+                    p.property_write == Some(crate::property::PropertyWrite::Physics)
+                })
+            }),
             snapshot: Arc::new(snapshot),
             textures: self.textures.snapshot(),
             candidate: None,

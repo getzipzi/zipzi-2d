@@ -928,8 +928,10 @@ fn quit_from_background_reopens_and_prompts_for_unsaved_work(cx: &mut TestAppCon
         cx.dispatch_action(&crate::actions::RunCommand::new(
             zipzi_editor_core::CommandId::Quit,
         ));
-        assert_eq!(cx.windows().len(), 1);
     });
+    // Kit creates the window on the next event-loop turn.
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert!(
@@ -1102,7 +1104,7 @@ fn save_and_close(cx: &mut TestAppContext, fail: bool, reopen_before_completion:
     drop(view); // Release the last strong view; task keeps only host + weak view.
     assert!(cx.update(|cx| cx.windows().is_empty()));
     let reopened = if reopen_before_completion {
-        Some(cx.update(|cx| crate::host::open_window(cx, false).unwrap()))
+        Some(cx.update(crate::host::reopen_fixture))
     } else {
         None
     };
@@ -1118,7 +1120,7 @@ fn save_and_close(cx: &mut TestAppContext, fail: bool, reopen_before_completion:
             cx.update(|cx| cx.windows().is_empty()),
             "completion reopened a window"
         );
-        cx.update(|cx| crate::host::open_window(cx, false).unwrap())
+        cx.update(crate::host::reopen_fixture)
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
@@ -1172,7 +1174,7 @@ fn host_accepts_typed_creation_without_any_window_then_attaches_editor(cx: &mut 
         .unwrap();
     assert!(cx.update(|cx| cx.windows().is_empty()));
     cx.update(|cx| cx.set_global(host.clone()));
-    let (window, view) = cx.update(|cx| crate::host::open_window(cx, false).unwrap());
+    let (window, view) = cx.update(crate::host::reopen_fixture);
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(
@@ -1251,7 +1253,7 @@ fn r2_reopen_catches_up_external_edits(cx: &mut TestAppContext) {
             .name,
         "UPDATED WHILE HIDDEN"
     );
-    let (window, view) = cx.update(|cx| crate::host::open_window(cx, false).unwrap());
+    let (window, view) = cx.update(crate::host::reopen_fixture);
     cx.run_until_parked();
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);

@@ -236,7 +236,7 @@ impl Render for Calibration {
             )
             .on_key_down(cx.listener(|cal, e, _, cx| cal.nudge(e, cx)))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
-            .on_scroll_wheel(cx.listener(|cal, e, _, cx| cal.scroll(e, cx)))
+            .on_scroll(cx.listener(|cal, e, _, cx| cal.scroll(e, cx)))
             .on_pinch(cx.listener(|cal, e, _, cx| cal.pinch(e, cx)))
             .test_support()
             .relative()

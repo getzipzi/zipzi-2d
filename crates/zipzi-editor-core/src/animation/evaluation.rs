@@ -228,8 +228,12 @@ impl AnimationEvaluator {
                 return Ok(frame);
             }
         }
-        self.completed = None;
-        let frame = self.evaluate_pose(request, progress)?;
+        let prior = self
+            .completed
+            .take()
+            .filter(|(previous, _)| previous.same_physics_edit(request))
+            .map(|(_, frame)| frame);
+        let frame = self.evaluate_pose(request, progress, prior)?;
         self.completed = Some((request.clone(), frame.clone()));
         Ok(frame)
     }
@@ -237,6 +241,7 @@ impl AnimationEvaluator {
         &mut self,
         request: &AnimationRequest,
         progress: impl FnMut(u32, u32) -> bool,
+        prior: Option<AnimationEvaluated>,
     ) -> Result<AnimationEvaluated> {
         let id = request.identity;
         if id.preview_mode == AnimationPreviewMode::Editing && !request.physics.manual {
@@ -311,10 +316,13 @@ impl AnimationEvaluator {
         // Runtime/manual evaluation updates the shared source identity. Any
         // editing cache retained here would no longer have its own provenance.
         self.editing = None;
-        if self
-            .source
-            .as_ref()
-            .is_none_or(|old| !old.same_document(&request.source))
+        // A numeric physics edit preserves topology. For a changed pose,
+        // CanvasScene still compares each mesh before sharing its vertices.
+        if prior.is_none()
+            && self
+                .source
+                .as_ref()
+                .is_none_or(|old| !old.same_document(&request.source))
         {
             self.mesh_geometry = None;
         }
@@ -406,6 +414,31 @@ impl AnimationEvaluator {
         let mut snapshot = preview.snapshot().clone();
         snapshot.physics = preview.physics_snapshot();
         let snapshot = Arc::new(snapshot);
+        // Physics diagnostics can change even when the drawable pose does not.
+        // Always keep the new simulation, snapshot, document and request identity.
+        if let Some(mut frame) = prior
+            && frame.snapshot.time == snapshot.time
+            && frame.snapshot.model_opacity == snapshot.model_opacity
+            && frame.snapshot.parameters == snapshot.parameters
+            && frame.snapshot.part_opacities == snapshot.part_opacities
+            && frame.snapshot.motion_positions == snapshot.motion_positions
+        {
+            frame.identity = AnimationIdentity {
+                time: snapshot.time,
+                ..id
+            };
+            frame.model = request.source.document().clone();
+            frame.snapshot = snapshot;
+            if let Some(geometry) = frame.geometry.take() {
+                frame.geometry = Some(Arc::new(AnimationCanvasGeometry {
+                    model: frame.model.clone(),
+                    constraint_values: geometry.constraint_values.clone(),
+                    skeleton: geometry.skeleton.clone(),
+                    meshes: geometry.meshes.clone(),
+                }));
+            }
+            return Ok(frame);
+        }
         let mut pose = zipzi_core::evaluation::EvaluatedRigPose::default();
         let frame = Arc::new(if request.capture_pose {
             preview.evaluate_drawables_with_pose(&mut pose)?

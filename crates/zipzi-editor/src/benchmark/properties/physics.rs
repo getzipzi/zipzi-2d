@@ -25,7 +25,7 @@ async fn reveal(cx: &mut AsyncWindowContext, id: &str) -> anyhow::Result<Bounds<
             };
             dispatch_pointer(
                 w,
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: viewport.center(),
                     delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
                     ..Default::default()

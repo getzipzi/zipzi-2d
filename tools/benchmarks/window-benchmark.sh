@@ -24,15 +24,15 @@ if ioreg -n Root -d1 | rg '"IOConsoleLocked" = Yes' > /dev/null; then
     echo "Unlock the Mac before running the window benchmark." >&2
     exit 2
 fi
+# Builds without this feature silently use benchmark_disabled.rs.
+features=benchmark
 if [[ "${ZIPZI_BENCH_PROPERTIES:-0}" == 1 ]]; then
-    features=test-support
+    features+=,test-support
     if [[ "${ZIPZI_BENCH_CHAIN_STAGES:-0}" == 1 ]]; then
-        features=test-support,bench-instrumentation
+        features+=,bench-instrumentation
     fi
-    cargo build --locked --message-format=json-render-diagnostics --profile "$cargo_profile" -p zipzi-editor --features "$features" > "$output/build.jsonl" 2> "$output/build.log"
-else
-    cargo build --locked --message-format=json-render-diagnostics --profile "$cargo_profile" -p zipzi-editor > "$output/build.jsonl" 2> "$output/build.log"
 fi
+cargo build --locked --message-format=json-render-diagnostics --profile "$cargo_profile" -p zipzi-editor --features "$features" > "$output/build.jsonl" 2> "$output/build.log"
 {
     sw_vers
     sysctl hw.model machdep.cpu.brand_string hw.memsize

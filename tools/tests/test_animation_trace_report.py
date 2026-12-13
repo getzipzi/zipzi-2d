@@ -74,6 +74,35 @@ class AnimationTraceTests(unittest.TestCase):
         self.assertEqual(result["presented_textures"], 3)
         self.assertEqual(result["presented_hz"], 100)
 
+    def test_non_preview_surface_cannot_present_an_old_texture(self):
+        events = [event(10, "animation_workload", 0, model=0, phase=1),
+                  event(1, "animation_enqueued", 1), event(1, "published", 8, texture=7),
+                  event(20, "compose_surface", 9, texture=7, preview=0), event(20, "presented", 12)]
+        end = dict(type="end", lost_events=0)
+        self.assertEqual(report.report(events + [end])["playback"]["0"]["presented"], 0)
+        events[3]["fields"]["preview"] = 1
+        self.assertEqual(report.report(events + [end])["playback"]["0"]["presented"], 1)
+        events[3]["fields"]["texture"] = 8
+        with self.assertRaises(ValueError):
+            report.report(events + [end])
+
+    def test_timeline_can_measure_ui_without_texture_requests(self):
+        events = [event(1, "animation_workload", 0, model=2, phase=1),
+                  event(2, "timeline_tick", 1, kind=2), event(2, "benchmark_tick", 1, warmup=1),
+                  event(2, "input_end", 9), event(3, "timeline_tick", 10, kind=2),
+                  event(3, "input_end", 11), event(4, "ui_draw_begin", 12), event(4, "ui_draw_end", 14),
+                  event(5, "compose_begin", 15), event(6, "animation_workload", 16, model=2, phase=0),
+                  event(5, "compose_gpu_start", 17), event(5, "compose_gpu_end", 20),
+                  event(7, "timeline_checked", 21, kind=2, samples=1, changed_samples=2)]
+        end = dict(type="end", lost_events=0)
+        result = report.report(events + [end])
+        self.assertEqual(result["playback"], {})
+        self.assertEqual(result["timeline"]["warmup"], 1)
+        for k, ms in (("dispatch_ms", 1), ("ui_draw_ms", 2), ("compose_gpu_ms", 3)):
+            self.assertEqual(result["timeline"][k]["p50"], ms)
+        with self.assertRaises(ValueError):
+            report.report(events[:-1] + [end])
+
     def test_refuses_lost_or_unfinished_trace_and_excess_cache(self):
         for records in [[], [dict(type="end",lost_events=1)],
                         [event(1,"animation_enqueued",0), event(1,"animation_cache",1,bytes=1025,budget=1024),dict(type="end",lost_events=0)]]:

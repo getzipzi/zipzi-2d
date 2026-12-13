@@ -9,6 +9,9 @@ pub(crate) struct AnimationFramePipeline {
     floor: u64,
     shown: u64,
     target_dirty: bool,
+    // Gesture serial and first request for its current value. Earlier values
+    // may still produce useful images, but their errors are obsolete.
+    physics_edit: Option<(u64, u64)>,
 }
 impl AnimationFramePipeline {
     pub(super) fn latest(&self) -> Option<AnimationIdentity> {
@@ -37,6 +40,7 @@ impl AnimationFramePipeline {
     pub(super) fn barrier(&mut self) {
         self.floor = self.next();
         self.requested = None;
+        self.physics_edit = None;
     }
     fn accepts(&self, request: u64) -> bool {
         request >= self.floor
@@ -79,6 +83,27 @@ pub struct AnimationRequest {
 }
 impl AnimationRequest {
     pub(super) fn same_pose(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.source, &other.source) && self.same_recipe(other)
+    }
+
+    pub(super) fn same_physics_edit(&self, other: &Self) -> bool {
+        self.source.physics_edit.is_some()
+            && self.source.physics_edit == other.source.physics_edit
+            && self.identity.acceptance_floor == other.identity.acceptance_floor
+            && self.identity.preview_mode == AnimationPreviewMode::Result
+            && !self.physics.manual
+            && self.eye_blink_seed.is_none()
+            && self.identity.candidate.is_none()
+            && self.source.candidate.is_none()
+            && other.source.candidate.is_none()
+            && Arc::ptr_eq(&self.source.textures, &other.source.textures)
+            && self.same_recipe(other)
+            // Skeletal constraints also depend on solver state outside the snapshot.
+            && self.source.document().rig().is_none_or(|rig| !rig.constraints.iter()
+                .any(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_))))
+    }
+
+    fn same_recipe(&self, other: &Self) -> bool {
         // Navigation and acceptance barriers change frame provenance, not pose.
         // Compare the full recipe as well: detached callers may replace it
         // without going through the editor's preview-generation bookkeeping.
@@ -88,7 +113,6 @@ impl AnimationRequest {
             range_progress: other.identity.range_progress,
             ..self.identity
         } == other.identity
-            && Arc::ptr_eq(&self.source, &other.source)
             && Arc::ptr_eq(&self.object_states, &other.object_states)
             && self.capture_pose == other.capture_pose
             && self.capture_meshes == other.capture_meshes
@@ -101,6 +125,35 @@ impl AnimationRequest {
 }
 
 impl AnimationSession {
+    /// A numeric inspector edit is producing successive physics previews.
+    pub fn previewing_physics_property(&self) -> bool {
+        self.frames.physics_edit.is_some()
+    }
+
+    pub(crate) fn physics_property_changed(&mut self, serial: u64) {
+        if self
+            .frames
+            .physics_edit
+            .is_some_and(|(edit, _)| edit == serial)
+        {
+            // Keep in-flight samples from this drag eligible, as for timeline
+            // edits. Rebuild the source even when the playhead has not moved.
+            self.frames.source = None;
+            self.physics_input_changed();
+        } else {
+            self.property_preview_changed();
+        }
+        self.frames.physics_edit = Some((serial, self.frames.next()));
+    }
+
+    fn current_edit_value(&self, id: AnimationIdentity) -> bool {
+        self.candidate == id.candidate
+            && self
+                .frames
+                .physics_edit
+                .is_none_or(|(_, first)| id.request >= first)
+    }
+
     pub(super) fn accepts_content(&self, id: AnimationIdentity) -> bool {
         id.model_generation == self.model_generation
             && (id.candidate == self.candidate
@@ -254,7 +307,7 @@ impl Editor {
         if self.accepts_animation(identity)
             && self
                 .animation()
-                .is_some_and(|a| a.candidate == identity.candidate)
+                .is_some_and(|a| a.current_edit_value(identity))
         {
             if identity.range_progress.is_some() {
                 self.pause_animation();
@@ -377,7 +430,7 @@ impl Editor {
             && self.animation_content_valid(identity.content)
             && self
                 .animation()
-                .is_some_and(|animation| animation.candidate == identity.content.candidate)
+                .is_some_and(|animation| animation.current_edit_value(identity.content))
             && self
                 .viewport_presentation(identity.binding.viewport)
                 .is_some_and(|state| {

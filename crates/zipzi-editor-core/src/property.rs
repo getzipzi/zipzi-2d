@@ -974,35 +974,25 @@ impl crate::Editor {
         } else {
             session.invalidate_scene();
         }
-        session.animation.playback.property_preview_changed();
+        if token.object.kind == ObjectKind::PhysicsGroup {
+            session
+                .animation
+                .playback
+                .physics_property_changed(token.serial);
+        } else {
+            session.animation.playback.property_preview_changed();
+        }
         Ok(())
     }
 
     pub fn finish_property_edit(&mut self, token: &PropertyEditToken) -> Result<()> {
         ensure!(self.property_edit_owned(token), "Property edit ended");
-        self.execute_for(token.document, crate::EditorCommand::FinishEdit)?;
-        if token.property.is_display_color() {
-            return Ok(());
-        }
-        self.active_session_mut()
-            .unwrap()
-            .animation
-            .playback
-            .property_preview_changed();
-        Ok(())
+        self.execute_for(token.document, crate::EditorCommand::FinishEdit)
     }
 
     pub fn cancel_property_edit(&mut self, token: &PropertyEditToken) {
         if self.property_edit_owned(token) {
             let _ = self.execute_for(token.document, crate::EditorCommand::CancelEdit);
-            if token.property.is_display_color() {
-                return;
-            }
-            self.active_session_mut()
-                .unwrap()
-                .animation
-                .playback
-                .property_preview_changed();
         }
     }
 }

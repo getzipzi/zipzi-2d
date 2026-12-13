@@ -44,7 +44,7 @@ pub(crate) fn hide_mesh_edges() -> bool {
 /// The native regression tests paint these same primitives into a headless scene.
 pub(crate) trait Painter {
     fn paint_quad(&mut self, quad: gpui_kit::PaintQuad);
-    fn paint_path(&mut self, path: gpui_kit::Path<Pixels>, color: Hsla);
+    fn paint_path(&mut self, path: gpui_kit::Path, color: Hsla);
     /// Only quads may be emitted inside this scope. GPUI retains their insertion
     /// order, including overlaps, without an individual bounds-tree entry.
     fn quad_layer(&mut self, _bounds: Bounds<Pixels>, paint: impl FnOnce(&mut Self))
@@ -58,7 +58,7 @@ impl Painter for Window {
     fn paint_quad(&mut self, quad: gpui_kit::PaintQuad) {
         Window::paint_quad(self, quad);
     }
-    fn paint_path(&mut self, path: gpui_kit::Path<Pixels>, color: Hsla) {
+    fn paint_path(&mut self, path: gpui_kit::Path, color: Hsla) {
         Window::paint_path(self, path, color);
     }
     fn quad_layer(&mut self, bounds: Bounds<Pixels>, paint: impl FnOnce(&mut Self)) {
@@ -210,18 +210,16 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                     };
                     let mut paint = |vertices: [([f32; 2], [f32; 2]); 3]| {
                         let p = vertices.map(|(p, _)| point_at(p[0], p[1]));
-                        let mut path = gpui_kit::Path::new(p[0]);
-                        path.push_triangle(
-                            (p[0], p[1], p[2]),
-                            (point(0., 1.), point(0., 1.), point(0., 1.)),
-                        );
-                        path.bounds = path.bounds.dilate(px(1.));
+                        let mut path = strokes::solid_contours();
+                        triangle(&mut path, p);
                         let u = vertices.iter().map(|(_, uv)| uv[0]).sum::<f32>() / 3.;
                         let v = vertices.iter().map(|(_, uv)| uv[1]).sum::<f32>() / 3.;
                         let [r, g, b, a] = std::array::from_fn(|i| {
                             colors[0][i] * (1. - u - v) + colors[1][i] * u + colors[2][i] * v
                         });
-                        if a > 0. {
+                        if a > 0.
+                            && let Ok(path) = path.build()
+                        {
                             window.paint_path(path, color([r / a, g / a, b / a, a]));
                         }
                     };
@@ -236,22 +234,35 @@ pub(crate) fn paint_prepared_with_options<P: Painter>(
                 }
             }
             K::Triangle | K::IconOutline => {
-                let first = run[0].geometry;
-                let mut path = gpui_kit::Path::new(point_at(first[0], first[1]));
+                let mut path = strokes::solid_contours();
                 for p in run {
                     let [x, y, a, b] = p.geometry;
-                    path.push_triangle(
-                        (
+                    triangle(
+                        &mut path,
+                        [
                             point_at(x, y),
                             point_at(a, b),
                             point_at(p.parameters[1], p.parameters[2]),
-                        ),
-                        (point(0., 1.), point(0., 1.), point(0., 1.)),
+                        ],
                     );
                 }
-                path.bounds = path.bounds.dilate(px(1.));
-                window.paint_path(path, color(run[0].color));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color(run[0].color));
+                }
             }
         }
     }
+}
+
+// Normalize winding so overlapping triangles of either orientation add coverage.
+fn triangle(path: &mut gpui_kit::PathBuilder, [a, mut b, mut c]: [Point<Pixels>; 3]) {
+    let ab = b - a;
+    let ac = c - a;
+    if ab.x.as_f32() * ac.y.as_f32() < ab.y.as_f32() * ac.x.as_f32() {
+        std::mem::swap(&mut b, &mut c);
+    }
+    path.move_to(a);
+    path.line_to(b);
+    path.line_to(c);
+    path.close();
 }

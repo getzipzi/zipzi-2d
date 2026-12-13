@@ -567,13 +567,13 @@ pub(crate) fn export_framing(directory: &std::path::Path) -> anyhow::Result<()> 
         let image = h.cx.capture_screenshot(h.window)?;
         save(&h.dialog_image(&image)?, directory, filename)?;
         if control == "render-crop" {
-            use gpui_kit::{InputEvent as _, ScrollDelta, ScrollWheelEvent};
+            use gpui_kit::{InputEvent as _, ScrollDelta, ScrollEvent};
             h.cx.update_window(h.window, |_, window, cx| {
                 let frame = window.find("render-frame-body").bounds();
                 let anchor =
                     frame.origin + point(frame.size.width * 0.81, frame.size.height * 0.30);
                 window.dispatch_event(
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position: anchor,
                         delta: ScrollDelta::Lines(point(0., 8.)),
                         ..Default::default()

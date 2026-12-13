@@ -81,7 +81,7 @@ fn alpha_mesh_outside_texture_renders_transparent_in_preview_and_history() -> an
         frames.push(doc.snapshot()?);
         doc.redo()?;
         frames.push(doc.snapshot()?);
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 64,
@@ -152,7 +152,7 @@ fn canvas_zoom_renders_actual_pixels_at_multiple_viewport_sizes_and_display_scal
             })
             .collect::<Vec<_>>()
             .into();
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let mut renderer = MetalSceneRenderer::new(
             gpu.device.clone(),
@@ -241,7 +241,7 @@ fn editor_hidden_mask_source_still_clips_native_metal_output() -> anyhow::Result
         let hidden = document.snapshot()?;
         assert!(hidden.runtime_frame.drawables[0].visible);
         assert!(!hidden.viewport_frame.drawables[0].visible);
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 256,
@@ -277,14 +277,19 @@ fn editor_hidden_mask_source_still_clips_native_metal_output() -> anyhow::Result
 }
 
 #[test]
-#[ignore = "requires models/local/heijao/heijiao.psd"]
+#[ignore = "requires models/local/heijiao/2024.6.24.psd or heijao/heijiao.psd"]
 fn imported_heijiao_renders_with_clipping_groups() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/local/heijao/heijiao.psd");
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/local");
+        let source = models.join("heijiao/2024.6.24.psd");
+        let source = if source.is_file() {
+            source
+        } else {
+            models.join("heijao/heijiao.psd")
+        };
         let (mut document, _) = Document::import_psd(&source)?;
         let mut imported = document.snapshot()?;
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 800,
@@ -292,8 +297,23 @@ fn imported_heijiao_renders_with_clipping_groups() -> anyhow::Result<()> {
             format: MTLPixelFormat::RGBA8Unorm,
         };
         let mut renderer = MetalSceneRenderer::new(gpu.device.clone(), config)?;
+        // At actual size the center crop can miss every visible clipping edge.
+        // Keep both captures at the same scale and position.
+        let [x0, y0, x1, y1] = zipzi_editor_core::CanvasScene::new(&document, imported.clone())
+            .content_bounds()
+            .ok_or_else(|| anyhow::anyhow!("expected visible PSD artwork"))?;
+        let zoom = (config.width as f32 / (x1 - x0).max(1.))
+            .min(config.height as f32 / (y1 - y0).max(1.))
+            * 0.9;
+        let view = ViewState {
+            zoom,
+            pan: ViewportPoint {
+                x: -(x0 + x1) * zoom * 0.5,
+                y: (y0 + y1) * zoom * 0.5,
+            },
+        };
         let mut capture = |snapshot: &SceneSnapshot| -> anyhow::Result<image::RgbaImage> {
-            let texture = renderer.draw(&gpu.queue, config, snapshot, ViewState::default())?;
+            let texture = renderer.draw(&gpu.queue, config, snapshot, view)?;
             let mut output = Scene::default();
             let bounds = bounds(0., 0., config.width as f32, config.height as f32);
             output.insert_primitive(quad(bounds, 0xffffff));
@@ -314,13 +334,22 @@ fn imported_heijiao_renders_with_clipping_groups() -> anyhow::Result<()> {
             )?)
         };
         let masked = capture(&imported)?;
+        let mut clipped = 0;
         for drawable in &mut std::sync::Arc::make_mut(&mut imported.viewport_frame).drawables {
-            drawable.raw_blend_mode = None;
+            if let Some(mode) = drawable.raw_blend_mode
+                && mode >> 8 == 1
+            {
+                // Remove only the clipping operator, preserving the color blend.
+                let color = mode & 0xff;
+                drawable.raw_blend_mode = (color != 0).then_some(color);
+                clipped += 1;
+            }
         }
+        assert!(clipped > 0, "expected imported clipping layers");
         let unmasked = capture(&imported)?;
-        assert_ne!(
-            masked, unmasked,
-            "Imported clipping must affect rendered pixels"
+        assert!(
+            masked != unmasked,
+            "Imported clipping must affect rendered pixels ({clipped} clipped layers)"
         );
         assert!(masked.pixels().any(|pixel| pixel.0 != [255; 4]));
         let directory =
@@ -350,6 +379,10 @@ fn quad(bounds: Bounds<ScaledPixels>, color: u32) -> Quad {
     }
 }
 fn scene(texture: metal::Texture, side: f32, clipped: bool) -> Scene {
+    scene_with_source(SurfaceSource::MetalTexture(texture), side, clipped)
+}
+
+fn scene_with_source(source: SurfaceSource, side: f32, clipped: bool) -> Scene {
     let mut scene = Scene::default();
     scene.insert_primitive(quad(bounds(0., 0., side, side), 0xffffff));
     scene.insert_primitive(PaintSurface {
@@ -362,7 +395,7 @@ fn scene(texture: metal::Texture, side: f32, clipped: bool) -> Scene {
                 bounds(0., 0., side, side)
             },
         },
-        source: SurfaceSource::MetalTexture(texture),
+        source,
         opacity: 0.5,
     });
     if clipped {
@@ -374,7 +407,7 @@ fn scene(texture: metal::Texture, side: f32, clipped: bool) -> Scene {
 #[test]
 fn native_metal_composes_zipzi_without_readback_between_renderers() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let mut config = MetalTargetConfig {
             width: 256,
@@ -390,9 +423,16 @@ fn native_metal_composes_zipzi_without_readback_between_renderers() -> anyhow::R
         let frame = zipzi.draw(&gpu.queue, config, &document.snapshot()?, fixture_view(1.))?;
         assert!(std::ptr::eq(frame.device(), gpu.device.as_ref()));
         // No producer wait: GPUI uses the same queue and samples the published texture.
-        let original = scene(frame, 256., true);
+        let original = scene(frame.clone(), 256., true);
         let image =
             gpui.render_scene_to_image(&original, size(DevicePixels(256), DevicePixels(256)))?;
+        assert!(gpui.take_paced_surface().is_none());
+        let paced = scene_with_source(SurfaceSource::PacedMetalTexture(frame), 256., true);
+        let paced_image =
+            gpui.render_scene_to_image(&paced, size(DevicePixels(256), DevicePixels(256)))?;
+        assert!(gpui.take_paced_surface().is_some());
+        assert!(gpui.take_paced_surface().is_none());
+        assert_eq!(image, paced_image, "pacing must preserve every pixel");
         assert_eq!(
             image.get_pixel(128, 128).0,
             [255, 0, 0, 255],
@@ -479,7 +519,7 @@ fn native_metal_composes_zipzi_without_readback_between_renderers() -> anyhow::R
 fn native_metal_preserves_premultiplied_alpha_for_transparent_targets() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
         // A layer-backed renderer with transparency enabled; no window is opened.
-        let mut gpui = MetalRenderer::new(Default::default(), true);
+        let mut gpui = MetalRenderer::new(Default::default(), true, false)?;
         let gpu = gpui.shared_metal_context();
         for format in [MTLPixelFormat::RGBA8Unorm, MTLPixelFormat::BGRA8Unorm] {
             let config = MetalTargetConfig {
@@ -518,7 +558,7 @@ fn native_metal_preserves_premultiplied_alpha_for_transparent_targets() -> anyho
 #[test]
 fn content_cache_isolates_same_asset_ids_and_reuses_textures_across_views() -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| {
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 256,
@@ -599,7 +639,7 @@ fn mesh_candidate_preview_renders_only_its_triangles() -> anyhow::Result<()> {
             full.viewport_frame.drawables[0].indices[..3]
                 .to_vec()
                 .into();
-        let mut gpui = MetalRenderer::new_headless(Default::default());
+        let mut gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         for size_px in [32, 208, 416] {
             let config = MetalTargetConfig {
@@ -716,7 +756,7 @@ fn check_animation_opacity(
                 edit.replace_mesh(masked)
             })?;
         }
-        let gpui = MetalRenderer::new_headless(Default::default());
+        let gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 256,
@@ -1032,7 +1072,7 @@ fn check_modeling_isolation_composite(nested: bool, overlap_opacity: f32) -> any
             ObjectKind::Mesh,
             id(4),
         )]))?;
-        let gpui = MetalRenderer::new_headless(Default::default());
+        let gpui = MetalRenderer::new_headless(Default::default())?;
         let gpu = gpui.shared_metal_context();
         let config = MetalTargetConfig {
             width: 64,

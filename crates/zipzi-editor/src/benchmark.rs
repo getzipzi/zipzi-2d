@@ -825,7 +825,7 @@ pub fn start(view: &mut EditorView, window: &mut Window, cx: &mut Context<Editor
                             2 => {
                                 dispatch_pointer(
                                     window,
-                                    ScrollWheelEvent {
+                                    ScrollEvent {
                                         position: center,
                                         delta: ScrollDelta::Lines(point(
                                             0.,

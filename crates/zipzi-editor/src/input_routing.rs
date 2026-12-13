@@ -145,7 +145,8 @@ impl EditorView {
             &cx.global::<settings::Settings>().bindings,
             |binding| {
                 let key = KeybindingKeystroke::new_with_mapper(
-                    Keystroke::parse(&binding.key).expect("validated binding"),
+                    Keystroke::parse_with_os(&binding.key, cx.platform_info().os)
+                        .expect("validated binding"),
                     false,
                     cx.keyboard_mapper().as_ref(),
                 );

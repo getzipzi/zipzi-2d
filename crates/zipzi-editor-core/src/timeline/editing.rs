@@ -1448,6 +1448,7 @@ impl Editor {
                 .playback
                 .set_candidate(Some(edit.identity));
             session.animation.playback.frames.source = Some(Arc::new(AnimationSource {
+                physics_edit: None,
                 snapshot: edit.source.snapshot.clone(),
                 textures: edit.source.textures.clone(),
                 candidate: Some(Arc::new(snapshot)),

@@ -6,9 +6,15 @@ Native compose/present events measure first presentation of each texture.
 Headless traces have no presentation events. None measures input-to-photon latency.
 """
 import collections
+import importlib.util
 import json
 import math
 import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("frame_report", Path(__file__).with_name("frame-trace-report.py"))
+frame = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(frame)
 
 PAIRS = {
     "cpu_mailbox_ms": ("animation_enqueued", "animation_evaluate_begin"),
@@ -31,6 +37,44 @@ def summarize(values):
         for key, q in [("p50", .5), ("p95", .95), ("p99", .99), ("max", 1)]}} if values else {"n": 0}
 
 
+def timeline_navigation(events, groups):
+    """Scroll and zoom draw the UI without submitting animation textures."""
+    ticks = [e for e in events if e["stage"] == "timeline_tick"]
+    if not ticks:
+        return None
+    checks = [e["fields"] for e in events if e["stage"] == "timeline_checked"]
+    kind = ticks[0]["fields"]["kind"]
+    if len(checks) != 1 or checks[0]["kind"] != kind or not checks[0]["changed_samples"]:
+        raise ValueError("unchecked Timeline input")
+    measured = [groups[e["id"]] for e in ticks
+                if not groups[e["id"]].get("benchmark_tick", {}).get("fields", {}).get("warmup")]
+    if not measured or len(measured) != checks[0]["samples"] or any(
+        e["fields"]["kind"] != kind for e in ticks
+    ) or any("input_end" not in g for g in measured):
+        raise ValueError("incomplete Timeline input")
+    begin = measured[0]["timeline_tick"]["at_ns"]
+    ends = [e["at_ns"] for e in events if e["stage"] == "animation_workload"
+            and e["fields"]["model"] == kind and e["fields"]["phase"] == 0 and e["at_ns"] >= begin]
+    if len(ends) != 1 or ends[0] < measured[-1]["input_end"]["at_ns"]:
+        raise ValueError("incomplete Timeline phase")
+    result = dict(checks[0], warmup=len(ticks)-len(measured))
+    result["dispatch_ms"] = summarize([
+        (g["input_end"]["at_ns"] - g["timeline_tick"]["at_ns"]) / 1e6 for g in measured
+    ])
+    for metric, start, stop in (
+        ("ui_draw_ms", "ui_draw_begin", "ui_draw_end"),
+        ("compose_gpu_ms", "compose_gpu_start", "compose_gpu_end"),
+    ):
+        # GPU timestamps can arrive after the phase. Attribute the work
+        # to the frame's CPU submission, not to callback arrival time.
+        marker = "compose_begin" if metric == "compose_gpu_ms" else start
+        result[metric] = summarize([
+            (g[stop]["at_ns"] - g[start]["at_ns"]) / 1e6 for g in groups.values()
+            if start in g and stop in g and marker in g and begin <= g[marker]["at_ns"] <= ends[0]
+        ])
+    return result
+
+
 def report(records):
     events = sorted((r for r in records if r.get("type") == "event"), key=lambda r: r["at_ns"])
     end = [r for r in records if r.get("type") == "end"]
@@ -44,17 +88,12 @@ def report(records):
     metadata = next((r for r in records if r.get("type") == "metadata"), {})
     groups = collections.defaultdict(dict)
     phases = {}
-    textures, compositions = {}, collections.defaultdict(set)
     phase = (-1, 0)
     pending_cpu, pending_render = set(), set()
     max_cpu = max_render = 0
     for event in events:
         key, stage = event["id"], event["stage"]
         groups[key][stage] = event
-        if stage == "published":
-            textures[event["fields"]["texture"]] = key
-        elif stage == "compose_surface" and event["fields"]["texture"] in textures:
-            compositions[textures[event["fields"]["texture"]]].add(key)
         if stage == "animation_workload":
             phase = (event["fields"]["model"], event["fields"]["phase"])
         if stage == "animation_enqueued":
@@ -68,6 +107,11 @@ def report(records):
             max_render = max(max_render, len(pending_render))
         if stage in ("dequeued", "coalesced", "cancelled"):
             pending_render.discard(key)
+    issues = []
+    compositions, identity = frame.correlate_surfaces(events, groups, metadata, issues)
+    if issues:
+        raise ValueError(", ".join(issues))
+    navigation = timeline_navigation(events, groups)
     playback = collections.defaultdict(list)
     outcomes = collections.Counter()
     cache = 0
@@ -96,6 +140,9 @@ def report(records):
     result = {"profile": "debug" if metadata.get("debug_assertions") else "release", "lost_events": 0, "cpu_pending_high_water": max_cpu,
               "render_pending_high_water": max_render, "max_checkpoint_bytes": cache,
               "outcomes_all_phases": dict(outcomes), "playback": {}}
+    result["surface_identity"] = identity
+    if navigation:
+        result["timeline"] = navigation
     for model, groups in playback.items():
         values = {}
         for name, (start, finish) in PAIRS.items():

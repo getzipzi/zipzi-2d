@@ -74,6 +74,8 @@ impl RenderOnce for PanelToolbar {
         let mut bar = Toolbar::new((self.id.clone(), "bar"))
             .xsmall()
             .h_full()
+            // Override Kit's XSmall minimum so controls stay inside the panel header.
+            .min_h_0()
             .p_0()
             .gap(crate::ui::compact::rem(2.))
             .w_full()

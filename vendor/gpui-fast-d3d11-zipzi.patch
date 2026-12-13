@@ -1,0 +1,448 @@
+diff --git a/vendor/gpui-fast-d3d11/build.rs b/vendor/gpui-fast-d3d11/build.rs
+index a1543509..80439c0a 100644
+--- a/vendor/gpui-fast-d3d11/build.rs
++++ b/vendor/gpui-fast-d3d11/build.rs
+@@ -9,7 +9,7 @@ use std::{
+     path::{Path, PathBuf},
+ };
+ 
+-const SHADER_MODULES: [&str; 8] = [
++const SHADER_MODULES: [&str; 9] = [
+     "quad",
+     "opaque_quad",
+     "shadow",
+@@ -18,6 +18,7 @@ const SHADER_MODULES: [&str; 8] = [
+     "monochrome_sprite",
+     "subpixel_sprite",
+     "polychrome_sprite",
++    "surface",
+ ];
+ 
+ /// Pairs of (entry point suffix, compiled file suffix).
+diff --git a/vendor/gpui-fast-d3d11/src/directx_renderer/test_support.rs b/vendor/gpui-fast-d3d11/src/directx_renderer/test_support.rs
+new file mode 100644
+index 00000000..5b8e5337
+--- /dev/null
++++ b/vendor/gpui-fast-d3d11/src/directx_renderer/test_support.rs
+@@ -0,0 +1,135 @@
++//! Offscreen acceptance harness using the production Windows Fast pipelines.
++use super::*;
++use crate::fast::frame::{FrameState, Target};
++use windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET;
++
++pub struct SurfaceTestRenderer {
++    device: ID3D11Device,
++    context: ID3D11DeviceContext,
++    atlas: DirectXAtlas,
++    globals: DirectXGlobalElements,
++    pipelines: DirectXRenderPipelines,
++    frame: FrameState,
++}
++impl SurfaceTestRenderer {
++    pub fn new(device: ID3D11Device) -> Result<Self> {
++        let context = unsafe { device.GetImmediateContext()? };
++        let globals = DirectXGlobalElements::new(&device)?;
++        let pipelines = DirectXRenderPipelines::new(&device)?;
++        let atlas = DirectXAtlas::new(&device, &context);
++        Ok(Self {
++            device,
++            context,
++            atlas,
++            globals,
++            pipelines,
++            frame: FrameState::default(),
++        })
++    }
++
++    pub fn render(
++        &mut self,
++        scene: &Scene,
++        extent: [u32; 2],
++        clear: [f32; 4],
++    ) -> Result<image::RgbaImage> {
++        let [width, height] = extent;
++        let desc = D3D11_TEXTURE2D_DESC {
++            Width: width,
++            Height: height,
++            MipLevels: 1,
++            ArraySize: 1,
++            Format: RENDER_TARGET_FORMAT,
++            SampleDesc: DXGI_SAMPLE_DESC {
++                Count: 1,
++                Quality: 0,
++            },
++            Usage: D3D11_USAGE_DEFAULT,
++            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
++            ..Default::default()
++        };
++        unsafe {
++            let mut texture = None;
++            self.device
++                .CreateTexture2D(&desc, None, Some(&mut texture))?;
++            let texture = texture.context("offscreen target")?;
++            let mut rtv = None;
++            self.device
++                .CreateRenderTargetView(&texture, None, Some(&mut rtv))?;
++            let mut rasterizer = None;
++            self.device.CreateRasterizerState(
++                &D3D11_RASTERIZER_DESC {
++                    FillMode: D3D11_FILL_SOLID,
++                    CullMode: D3D11_CULL_NONE,
++                    DepthClipEnable: true.into(),
++                    ..Default::default()
++                },
++                Some(&mut rasterizer),
++            )?;
++            self.context.RSSetState(rasterizer.as_ref());
++            self.context.RSSetViewports(Some(&[D3D11_VIEWPORT {
++                Width: width as f32,
++                Height: height as f32,
++                MaxDepth: 1.,
++                ..Default::default()
++            }]));
++            self.context
++                .OMSetRenderTargets(Some(slice::from_ref(&rtv)), None);
++            self.context
++                .ClearRenderTargetView(rtv.as_ref().unwrap(), &clear);
++            update_buffer(
++                &self.context,
++                self.globals.global_params_buffer.as_ref().unwrap(),
++                &[GlobalParams {
++                    viewport_size: [width as f32, height as f32],
++                    ..Default::default()
++                }],
++            )?;
++            self.context
++                .VSSetConstantBuffers(0, Some(slice::from_ref(&self.globals.global_params_buffer)));
++            self.context
++                .PSSetConstantBuffers(0, Some(slice::from_ref(&self.globals.global_params_buffer)));
++            self.context
++                .VSSetConstantBuffers(1, Some(slice::from_ref(&self.globals.batch_params_buffer)));
++            let target = Target {
++                device: &self.device,
++                device_context: &self.context,
++                atlas: &self.atlas,
++                globals: &self.globals,
++                depth_scale: None,
++            };
++            crate::fast::frame::upload(&target, &mut self.pipelines, scene)?;
++            crate::fast::frame::draw_scene(&target, &mut self.pipelines, &mut self.frame, scene)?;
++            self.context.OMSetRenderTargets(None, None);
++            let mut staging = None;
++            self.device.CreateTexture2D(
++                &D3D11_TEXTURE2D_DESC {
++                    Usage: D3D11_USAGE_STAGING,
++                    BindFlags: 0,
++                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
++                    ..desc
++                },
++                None,
++                Some(&mut staging),
++            )?;
++            let staging = staging.context("offscreen readback")?;
++            self.context.CopyResource(&staging, &texture);
++            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
++            self.context
++                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
++            let mut pixels = vec![0u8; (width * height * 4) as usize];
++            for row in 0..height as usize {
++                std::ptr::copy_nonoverlapping(
++                    (mapped.pData as *const u8).add(row * mapped.RowPitch as usize),
++                    pixels.as_mut_ptr().add(row * width as usize * 4),
++                    width as usize * 4,
++                );
++            }
++            self.context.Unmap(&staging, 0);
++            for pixel in pixels.chunks_exact_mut(4) {
++                pixel.swap(0, 2);
++            }
++            image::RgbaImage::from_raw(width, height, pixels).context("offscreen pixels")
++        }
++    }
++}
+diff --git a/vendor/gpui-fast-d3d11/src/directx_renderer.rs b/vendor/gpui-fast-d3d11/src/directx_renderer.rs
+index 02a175a3..75083065 100644
+--- a/vendor/gpui-fast-d3d11/src/directx_renderer.rs
++++ b/vendor/gpui-fast-d3d11/src/directx_renderer.rs
+@@ -7,9 +7,10 @@ use std::{
+ 
+ use anyhow::{Context, Result};
+ use gpui::{
+-    AtlasTextureId, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath, PathCurve,
+-    PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad, Scene, Shadow,
+-    Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
++    AtlasTextureId, Bounds, DevicePixels, GpuSpecs, MonochromeSprite, PaintSurface, PaintedPath,
++    PathCurve, PathPaint, PathTile, PlatformAtlas, PolychromeSprite, PrimitiveBatch, Quad,
++    ScaledPixels, Scene, Shadow, Size, SubpixelSprite, SurfaceSource, Underline,
++    WindowBackgroundAppearance, quad_depth, quad_depth_scale,
+ };
+ use gpui_util::ResultExt;
+ #[cfg(feature = "test-support")]
+@@ -38,7 +39,7 @@ use windows::{
+                 D3D11_STENCIL_OP_KEEP, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
+                 D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState,
+                 ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
+-                ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
++                ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11DeviceContext4, ID3D11PixelShader,
+                 ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
+                 ID3D11Texture2D, ID3D11VertexShader, ID3DUserDefinedAnnotation,
+             },
+@@ -66,6 +67,9 @@ use crate::directx_atlas::DirectXAtlas;
+ use crate::directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
+ use crate::directx_renderer::shader_resources::{ShaderModule, ShaderStage, shader_bytes};
+ 
++#[cfg(feature = "test-support")]
++pub mod test_support;
++
+ pub(crate) const RENDER_TARGET_FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
+ const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
+ 
+@@ -130,6 +134,7 @@ pub(crate) struct DirectXRenderPipelines {
+     pub(crate) mono_sprites: PipelineState<MonochromeSprite>,
+     pub(crate) subpixel_sprites: PipelineState<SubpixelSprite>,
+     pub(crate) poly_sprites: PipelineState<PolychromeSprite>,
++    pub(crate) surfaces: PipelineState<SurfaceSprite>,
+ }
+ 
+ pub(crate) struct DirectXGlobalElements {
+@@ -926,10 +931,23 @@ impl D3D11Renderer {
+     }
+ 
+     fn draw_surfaces(&mut self, surfaces: &[PaintSurface]) -> Result<()> {
+-        if surfaces.is_empty() {
+-            return Ok(());
+-        }
+-        Ok(())
++        let devices = self.devices.as_ref().context("devices missing")?;
++        draw_shared_surfaces(
++            &devices.device,
++            &devices.device_context,
++            &mut self.pipelines.surfaces,
++            &self.globals.sampler,
++            self.globals
++                .batch_params_buffer
++                .as_ref()
++                .context("batch params buffer missing")?,
++            surfaces,
++        )
++    }
++
++    /// Device used for composing the window's shared preview surfaces.
++    pub fn directx_device(&self) -> Option<ID3D11Device> {
++        Some(self.devices.as_ref()?.device.clone())
+     }
+ 
+     /// Returns the specifications of the GPU used by this renderer.
+@@ -1100,6 +1118,13 @@ impl DirectXRenderPipelines {
+             mono_sprites,
+             subpixel_sprites,
+             poly_sprites,
++            surfaces: PipelineState::new(
++                device,
++                "surface_pipeline",
++                ShaderModule::Surface,
++                1,
++                create_alpha_blend_state(device, D3D11_BLEND_ONE)?,
++            )?,
+         })
+     }
+ }
+@@ -1178,6 +1203,62 @@ struct BatchParams {
+     _padding: [u32; 3],
+ }
+ 
++#[repr(C)]
++pub(crate) struct SurfaceSprite {
++    bounds: Bounds<ScaledPixels>,
++    clip: Bounds<ScaledPixels>,
++    opacity: f32,
++}
++
++pub(crate) fn draw_shared_surfaces(
++    device: &ID3D11Device,
++    context: &ID3D11DeviceContext,
++    pipeline: &mut PipelineState<SurfaceSprite>,
++    sampler: &Option<ID3D11SamplerState>,
++    batch_params: &ID3D11Buffer,
++    surfaces: &[PaintSurface],
++) -> Result<()> {
++    if surfaces.is_empty() {
++        return Ok(());
++    }
++    let context4: ID3D11DeviceContext4 = context.cast()?;
++    for surface in surfaces {
++        let SurfaceSource::DirectX(image) = &surface.source;
++        // Device recovery invalidates all resources from the previous device.
++        if image.device != *device {
++            continue;
++        }
++        pipeline.update_buffer(
++            device,
++            context,
++            &[SurfaceSprite {
++                bounds: surface.bounds,
++                clip: surface.content_mask.bounds,
++                opacity: surface.opacity,
++            }],
++        )?;
++        let value = image.next_consumed_value();
++        unsafe {
++            context4.Wait(&image.ready, image.ready_value)?;
++        }
++        pipeline.draw_range_with_texture(
++            context,
++            &[Some(image.view.clone())],
++            batch_params,
++            slice::from_ref(sampler),
++            0,
++            1,
++        )?;
++        unsafe {
++            // draw_range_with_texture has unbound the shared resource.
++            context4.Signal(&image.consumed, value)?;
++            // Ensure the fence is submitted even for offscreen/no-Present draws.
++            context.Flush();
++        }
++    }
++    Ok(())
++}
++
+ pub(crate) struct StructuredBuffer<T> {
+     pub(crate) label: &'static str,
+     pub(crate) buffer: ID3D11Buffer,
+@@ -1579,11 +1660,18 @@ fn set_rasterizer_state(device: &ID3D11Device, device_context: &ID3D11DeviceCont
+ // https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_blend_desc
+ #[inline]
+ fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
++    create_alpha_blend_state(device, D3D11_BLEND_SRC_ALPHA)
++}
++
++fn create_alpha_blend_state(
++    device: &ID3D11Device,
++    src: windows::Win32::Graphics::Direct3D11::D3D11_BLEND,
++) -> Result<ID3D11BlendState> {
+     let mut desc = D3D11_BLEND_DESC::default();
+     desc.RenderTarget[0].BlendEnable = true.into();
+     desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+     desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+-    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
++    desc.RenderTarget[0].SrcBlend = src;
+     desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+     desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+     desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+@@ -1798,6 +1886,7 @@ pub(crate) mod shader_resources {
+ 
+     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+     pub(crate) enum ShaderModule {
++        Surface,
+         Quad,
+         OpaqueQuad,
+         Shadow,
+@@ -1822,6 +1911,8 @@ pub(crate) mod shader_resources {
+ 
+     pub(crate) fn shader_bytes(module: ShaderModule, stage: ShaderStage) -> Result<&'static [u8]> {
+         let bytes: &'static [u8] = match (module, stage) {
++            (ShaderModule::Surface, ShaderStage::Vertex) => compiled_shader!("surface_vs"),
++            (ShaderModule::Surface, ShaderStage::Fragment) => compiled_shader!("surface_ps"),
+             (ShaderModule::Quad, ShaderStage::Vertex) => compiled_shader!("quad_vs"),
+             (ShaderModule::Quad, ShaderStage::Fragment) => compiled_shader!("quad_ps"),
+             (ShaderModule::OpaqueQuad, ShaderStage::Vertex) => compiled_shader!("opaque_quad_vs"),
+diff --git a/vendor/gpui-fast-d3d11/src/fast/frame.rs b/vendor/gpui-fast-d3d11/src/fast/frame.rs
+index 93e7527b..289579dd 100644
+--- a/vendor/gpui-fast-d3d11/src/fast/frame.rs
++++ b/vendor/gpui-fast-d3d11/src/fast/frame.rs
+@@ -425,8 +425,19 @@ pub(crate) fn draw_scene_masked(
+                     .try_for_each(|run| draw.instances(pipeline, run.start, run.len(), Some(&view)))
+                 }
+             }
+-            // Upstream draws nothing for surfaces on Windows either.
+-            PrimitiveBatch::Surfaces(_) => Ok(()),
++            PrimitiveBatch::Surfaces(range) => {
++                let result = crate::directx_renderer::draw_shared_surfaces(
++                    target.device,
++                    target.device_context,
++                    &mut pipelines.surfaces,
++                    &target.globals.sampler,
++                    batch_params,
++                    &scene.surfaces[range],
++                );
++                // The external draw changes bindings outside DrawState.
++                draw.state.forget();
++                result
++            }
+             // Native views are only composited on macOS.
+             PrimitiveBatch::NativeViews(_) => Ok(()),
+         }
+diff --git a/vendor/gpui-fast-d3d11/src/fast/rounded_clip_shader_build.rs b/vendor/gpui-fast-d3d11/src/fast/rounded_clip_shader_build.rs
+index 54dd815a..7b7a1872 100644
+--- a/vendor/gpui-fast-d3d11/src/fast/rounded_clip_shader_build.rs
++++ b/vendor/gpui-fast-d3d11/src/fast/rounded_clip_shader_build.rs
+@@ -45,6 +45,7 @@ pub fn source(original: &str, alpha: &str) -> String {
+         "polychrome_sprite_fragment",
+         "path_tile_fragment",
+         "subpixel_sprite_fragment",
++        "surface_fragment",
+     ] {
+         let start = source
+             .find(&format!("{name}("))
+@@ -79,7 +80,7 @@ pub fn source(original: &str, alpha: &str) -> String {
+                 result.push_str(&format!(
+                     "return fast_clip_color({}, input.position.xy, {});",
+                     &rest[start + 7..end],
+-                    name == "path_tile_fragment"
++                    matches!(name, "path_tile_fragment" | "surface_fragment")
+                 ));
+                 rest = &rest[end + 1..];
+             }
+diff --git a/vendor/gpui-fast-d3d11/src/gpui_d3d11.rs b/vendor/gpui-fast-d3d11/src/gpui_d3d11.rs
+index 9abb3877..5d94f628 100644
+--- a/vendor/gpui-fast-d3d11/src/gpui_d3d11.rs
++++ b/vendor/gpui-fast-d3d11/src/gpui_d3d11.rs
+@@ -17,6 +17,8 @@ use windows::Win32::Foundation::HWND;
+ 
+ use directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
+ pub use directx_renderer::D3D11Renderer;
++#[cfg(feature = "test-support")]
++pub use directx_renderer::test_support::SurfaceTestRenderer;
+ 
+ /// Text rendering preferences used by the D3D11 glyph shaders.
+ #[derive(Clone, Copy)]
+diff --git a/vendor/gpui-fast-d3d11/src/shaders.hlsl b/vendor/gpui-fast-d3d11/src/shaders.hlsl
+index ae9484a2..cd250a67 100644
+--- a/vendor/gpui-fast-d3d11/src/shaders.hlsl
++++ b/vendor/gpui-fast-d3d11/src/shaders.hlsl
+@@ -1418,3 +1418,34 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
+     color.a *= input.opacity * saturate(0.5 - distance);
+     return color;
+ }
++
++// Zipzi: external premultiplied textures, composed without the image atlas.
++struct SurfaceSprite {
++    Bounds bounds;
++    Bounds clip_bounds;
++    float opacity;
++};
++StructuredBuffer<SurfaceSprite> surfaces: register(t1);
++struct SurfaceVertexOutput {
++    float4 position: SV_Position;
++    float2 uv: TEXCOORD0;
++    nointerpolation float4 clip_bounds: TEXCOORD1;
++    nointerpolation float opacity: TEXCOORD2;
++};
++SurfaceVertexOutput surface_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
++    SurfaceSprite s = surfaces[instance_id];
++    float2 uv = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
++    SurfaceVertexOutput o;
++    o.position = to_device_position(uv, s.bounds);
++    o.uv = uv;
++    o.clip_bounds = float4(s.clip_bounds.origin, s.clip_bounds.origin + s.clip_bounds.size);
++    o.opacity = s.opacity;
++    return o;
++}
++float4 surface_fragment(SurfaceVertexOutput input): SV_Target {
++    if (any(input.position.xy < input.clip_bounds.xy) || any(input.position.xy >= input.clip_bounds.zw)) discard;
++    uint width, height;
++    t_sprite.GetDimensions(width, height);
++    float2 half_texel = 0.5 / float2(width, height);
++    return t_sprite.Sample(s_sprite, clamp(input.uv, half_texel, 1.0 - half_texel)) * input.opacity;
++}

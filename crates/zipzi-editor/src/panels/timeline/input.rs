@@ -178,7 +178,7 @@ impl Timeline {
                 cx.notify();
             }
         });
-        let additive = event.modifiers.shift || event.modifiers.secondary();
+        let additive = event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
         match hit {
             Some(Ok(Some(Hit::ExpressionEntry(entry)))) => {
                 self.inspect_expression_key(entry, window, cx);
@@ -668,7 +668,7 @@ impl Timeline {
     }
     pub(super) fn wheel(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -697,7 +697,7 @@ impl Timeline {
         let bounds = self.graph.get();
         let zoom_factor = || (-f64::from(delta.y) * 0.01).exp().clamp(0.5, 2.);
         let mut moved = false;
-        if event.modifiers.secondary() {
+        if crate::settings::primary_modifier(event.modifiers) {
             if self.gesture().is_some() {
                 return;
             }

@@ -4,7 +4,7 @@ use gpui_kit::component::dock::{DockPlacement, PanelId};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ScrollDelta, ScrollWheelEvent, TestAppContext, point, px,
+    ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use zipzi_editor_core::{CommandId, PanelKind, ToolId, WorkspaceKind};
 
@@ -15,7 +15,7 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
         cx.global_mut::<crate::settings::Settings>()
             .set_workspace(WorkspaceKind::Animation)
             .unwrap();
-        gpui_kit::open_window(
+        crate::host::open_test_window(
             crate::workspace::title_bar::window_options(),
             cx,
             |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
@@ -72,7 +72,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
     })
     .unwrap();
     let open = |cx: &mut gpui_kit::App| {
-        gpui_kit::open_window(
+        crate::host::open_test_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
@@ -338,7 +338,7 @@ fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeli
             );
             window.render_frame(cx);
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: from,
                     delta: ScrollDelta::Pixels(point(px(10.), px(-5.))),
                     ..Default::default()
@@ -385,7 +385,7 @@ fn old_pan_and_wheel_callbacks_cannot_continue_after_switching(cx: &mut TestAppC
     cx.update_window(harness.window, |_, window, cx| {
         let from = window.find("canvas-body").bounds().center();
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: from,
                 delta: ScrollDelta::Lines(point(0., 4.)),
                 ..Default::default()
@@ -572,7 +572,7 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
     })
     .unwrap();
     let (window, view) = cx.update(|cx| {
-        gpui_kit::open_window(
+        crate::host::open_test_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),

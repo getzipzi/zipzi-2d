@@ -140,6 +140,11 @@ if pathlib.Path(sys.argv[0]).name=='caffeinate':
                 self.assertNotIn('repositories',provenance)
                 self.assertEqual(provenance['build_environment']['CARGO_TARGET_DIR'],str(cwd/'custom target'))
                 if script in ['window-benchmark.sh','properties-benchmark.sh','physics-properties-benchmark.sh']:
+                    args = json.loads((self.root/'invocation.json').read_text())['args']
+                    features = args[args.index('--features') + 1].split(',')
+                    self.assertIn('benchmark', features)
+                    if script != 'window-benchmark.sh':
+                        self.assertIn('test-support', features)
                     launch = json.loads((self.root/'launch.json').read_text())
                     self.assertEqual(launch['model'],str(model))
                     self.assertEqual(Path(launch['binary']),cwd/'custom target/aarch64-apple-darwin/release/zipzi-editor')

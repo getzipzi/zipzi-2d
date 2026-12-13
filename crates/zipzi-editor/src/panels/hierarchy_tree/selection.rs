@@ -121,7 +121,7 @@ impl HierarchyTreePanel {
                 reference,
                 selection,
                 modifiers.shift,
-                modifiers.secondary(),
+                crate::settings::primary_modifier(modifiers),
             )
         });
         let ready = owner.update(cx, |state, cx| {
@@ -132,7 +132,7 @@ impl HierarchyTreePanel {
                 let target = bone.filter(|_| {
                     objects.len() == 1
                         && !modifiers.shift
-                        && !modifiers.secondary()
+                        && !crate::settings::primary_modifier(modifiers)
                         && state.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
                 });
                 let result = (|| {

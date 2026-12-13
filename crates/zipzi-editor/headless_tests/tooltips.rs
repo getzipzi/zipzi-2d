@@ -44,7 +44,7 @@ fn long_editor_tooltips_wrap_inside_narrow_windows(cx: &mut TestAppContext) {
                     gpui_kit::component::Theme::update(cx, |theme| {
                         theme.font_size = px(16. * scale);
                     });
-                    gpui_kit::open_window(
+                    crate::host::open_test_window(
                         WindowOptions {
                             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                                 point(px(0.), px(0.)),
@@ -130,7 +130,7 @@ fn setup(cx: &mut TestAppContext) -> AnyWindowHandle {
             .install(cx);
     });
     let (handle, _) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |_, cx| {
             cx.new(|_| TooltipHarness)
         })
         .unwrap()
@@ -240,6 +240,79 @@ fn switching_before_show_delay_keeps_the_new_request_and_click_dismisses_it(
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("tooltip").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn stationary_tooltip_does_not_redraw_for_unrelated_pointer_moves(cx: &mut TestAppContext) {
+    use gpui_kit::{Entity, StyleRefinement};
+    use std::{cell::Cell, rc::Rc};
+
+    struct Panel(Rc<Cell<usize>>);
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(self.0.get() + 1);
+            div().child(compact::button(
+                Button::new("still").label("Still").tooltip("Hint"),
+            ))
+        }
+    }
+    struct Layout(Entity<Panel>);
+    impl Render for Layout {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .child(
+                    self.0
+                        .clone()
+                        .cached(StyleRefinement::default().w(px(100.)).h(px(60.))),
+                )
+                .child(div().id("left").test_support().size(px(60.)))
+                .child(div().id("right").test_support().size(px(60.)))
+        }
+    }
+
+    let renders = Rc::new(Cell::new(0));
+    let (window, root) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        crate::host::open_test_window(WindowOptions::default(), cx, |_, cx| {
+            let panel = cx.new(|_| Panel(renders.clone()));
+            cx.new(|_| Layout(panel))
+        })
+        .unwrap()
+    });
+    cx.update_window(window, |_, window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        window.hover("left", cx);
+        window.render_frame(cx);
+        let before = renders.get();
+        for id in ["right", "left", "right"] {
+            use gpui_kit::{InputEvent as _, MouseMoveEvent};
+            let position = window.find(id).bounds().center();
+            window.dispatch_event(
+                MouseMoveEvent {
+                    position,
+                    pressed_button: None,
+                    modifiers: Default::default(),
+                }
+                .to_platform_input(),
+                cx,
+            );
+            // TestWindowExt::render_frame forces a complete refresh.
+            window.draw(cx).clear(cx);
+        }
+        assert_eq!(renders.get(), before);
+    })
+    .unwrap();
+    let before = renders.get();
+    root.read_with(cx, |root, _| root.0.clone())
+        .update(cx, |_, cx| cx.notify());
+    cx.update_window(window, |_, window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(renders.get() > before);
     })
     .unwrap();
 }

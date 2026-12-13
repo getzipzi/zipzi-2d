@@ -2,16 +2,30 @@ use super::*;
 use crate::document::MotionCurve;
 impl Model<'_> {
     pub(crate) fn validate_motion(&self, clip: &MotionClip) -> Status {
-        self.validate_motion_clip(clip, false, true)
+        self.validate_motion_clip(clip, false, true, None)
     }
 
     /// The complete document has already checked all record and nested IDs.
     pub(crate) fn validate_admitted_motion(&self, clip: &MotionClip) -> Status {
-        self.validate_motion_clip(clip, true, true)
+        self.validate_motion_clip(clip, true, true, None)
     }
 
     pub(crate) fn validate_expression_source_scene(&self, clip: &MotionClip) -> Status {
-        self.validate_motion_clip(clip, false, false)
+        self.validate_motion_clip(clip, false, false, None)
+    }
+
+    /// The scoped builder already checked IDs against the admitted base.
+    /// Reuse its segment checks only when all clip-wide inputs still agree.
+    pub(crate) fn validate_motion_replacement(
+        &self,
+        old: &MotionClip,
+        clip: &MotionClip,
+    ) -> Status {
+        let reusable = old.duration == clip.duration
+            && old.fps == clip.fps
+            && old.restricted_beziers == clip.restricted_beziers
+            && old.meta_extensions == clip.meta_extensions;
+        self.validate_motion_clip(clip, true, true, reusable.then_some(old))
     }
 
     fn validate_motion_clip(
@@ -19,6 +33,7 @@ impl Model<'_> {
         clip: &MotionClip,
         identities_validated: bool,
         require_unique_motion_name: bool,
+        admitted: Option<&MotionClip>,
     ) -> Status {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = crate::benchmark::span("core.validate_motion");
@@ -154,6 +169,17 @@ impl Model<'_> {
                     "INVALID_MOTION_POINT",
                     format!("{}.tracks[{index}].initial", clip.id),
                 );
+            }
+            // A preset also depends on the first point, which is stored
+            // outside the shared array. Target, fade and initial-point
+            // validation above still run for every candidate track.
+            if admitted
+                .and_then(|base| base.tracks.get(index))
+                .is_some_and(|old| {
+                    old.initial == track.initial && Arc::ptr_eq(&old.segments, &track.segments)
+                })
+            {
+                continue;
             }
             // Ordinary motion3 retains its half-frame rounding tolerance;
             // editable Cubism sources explicitly preserve their wider key range.

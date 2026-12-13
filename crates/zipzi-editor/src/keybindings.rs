@@ -35,7 +35,7 @@ fn install(cx: &mut App) {
                 ),
                 false,
                 None,
-                cx.keyboard_mapper().as_ref(),
+                cx,
             )
             .expect("validated binding")
         })
@@ -75,7 +75,8 @@ pub(super) fn reload(cx: &mut App) {
 }
 
 fn display_binding(key: &str) -> String {
-    let keystroke = gpui_kit::Keystroke::parse(key).expect("validated binding");
+    let keystroke = gpui_kit::Keystroke::parse_with_os(key, crate::settings::keyboard_os())
+        .expect("validated binding");
     let mut label = Kbd::format(&keystroke);
     // GPUI Kit currently paints both keys as ⌫ on macOS.
     if cfg!(target_os = "macos") && keystroke.key == "delete" && label.ends_with('⌫') {
@@ -133,8 +134,10 @@ mod tests {
             assert_eq!(display_binding("delete"), "Delete");
         }
     }
-    #[test]
-    fn effective_keymap_has_no_old_binding_and_contexts_protect_text() -> anyhow::Result<()> {
+    #[gpui_kit::test]
+    fn effective_keymap_has_no_old_binding_and_contexts_protect_text(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
         let overrides = ShortcutOverrides {
             bindings: vec![ShortcutOverride {
                 platform: None,
@@ -142,17 +145,31 @@ mod tests {
                 keys: vec!["cmd-alt-o".into()],
             }],
         };
-        let effective = overrides.resolve(&crate::settings::keyboard_policy(), |s| {
-            crate::settings::normalize_key(s, &DummyKeyboardMapper)
-        })?;
+        let effective = overrides
+            .resolve(&crate::settings::keyboard_policy(), |s| {
+                crate::settings::normalize_key(s, &DummyKeyboardMapper)
+            })
+            .unwrap();
         let mut bindings: Vec<KeyBinding> = effective
             .iter()
             .map(|b| {
-                KeyBinding::new(
-                    &b.key,
-                    RunCommand::new(b.command),
-                    Some(scope(b.command.spec().scope)),
-                )
+                cx.update(|cx| {
+                    KeyBinding::load(
+                        &b.key,
+                        Box::new(RunCommand::new(b.command)),
+                        Some(
+                            gpui_kit::KeyBindingContextPredicate::parse(scope(
+                                b.command.spec().scope,
+                            ))
+                            .unwrap()
+                            .into(),
+                        ),
+                        false,
+                        None,
+                        cx,
+                    )
+                    .unwrap()
+                })
             })
             .collect();
         bindings.insert(
@@ -170,7 +187,7 @@ mod tests {
         let find = |key: &str, context: &str| {
             keymap
                 .bindings_for_input(
-                    &[Keystroke::parse(key).unwrap()],
+                    &[Keystroke::parse_with_os(key, crate::settings::keyboard_os()).unwrap()],
                     &context
                         .split(" > ")
                         .map(|c| KeyContext::parse(c).unwrap())
@@ -203,11 +220,11 @@ mod tests {
         assert_eq!(find("escape", "ZipziEditor > Input"), 1);
         assert_eq!(find("enter", "ZipziEditor > Input"), 2);
         let contexts = [
-            KeyContext::parse("ZipziEditor")?,
-            KeyContext::parse("Input")?,
+            KeyContext::parse("ZipziEditor").unwrap(),
+            KeyContext::parse("Input").unwrap(),
         ];
         let matched = keymap
-            .bindings_for_input(&[Keystroke::parse("enter")?], &contexts)
+            .bindings_for_input(&[Keystroke::parse("enter").unwrap()], &contexts)
             .0;
         assert!(
             matched[0]
@@ -233,13 +250,12 @@ mod tests {
                 .count(),
             1
         );
-        let editor = zipzi_editor_core::Editor::new()?;
+        let editor = zipzi_editor_core::Editor::new().unwrap();
         let saved_menu_action = RunCommand::targeted(
             editor
                 .command(CommandId::Save)
                 .with_source(zipzi_editor_core::CommandSource::NativeMenu),
         );
         assert_eq!(keymap.bindings_for_action(&saved_menu_action).count(), 1);
-        Ok(())
     }
 }

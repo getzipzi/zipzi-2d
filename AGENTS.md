@@ -13,7 +13,7 @@ and local instructions when you need implementation details or focused tests.
 
 Run commands from the repository root. Required tools:
 
-- Rust 1.95 or newer, uv 0.10.7 or newer, and CPython 3.14.
+- Rust 1.100.1 or newer, uv 0.10.7 or newer, and CPython 3.14.
 - macOS Editor: Xcode Command Line Tools and a Metal-capable GPU.
 - Windows Editor: MSVC C++ Build Tools, Windows SDK and a usable GPU.
 

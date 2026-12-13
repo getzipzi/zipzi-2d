@@ -7,7 +7,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{
         InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta,
-        ScrollWheelEvent, VisualTestContext,
+        ScrollEvent, VisualTestContext,
     };
     use zipzi_editor_core::{ObjectKind, ObjectRef, ViewportInteractionKind};
 
@@ -153,7 +153,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         window.render_frame(cx);
         let table = window.find("cursor-mapping-table").bounds();
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: point(table.center().x, table.top() + px(6.)),
                 delta: ScrollDelta::Pixels(point(px(-160.), px(0.))),
                 ..Default::default()

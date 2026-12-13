@@ -236,7 +236,7 @@ Development commands and focused test selection are below.
 
 ## Development
 
-Use Rust 1.95 or newer, uv 0.10.7 or newer, and CPython 3.14.
+Use Rust 1.100.1 or newer, uv 0.10.7 or newer, and CPython 3.14.
 The macOS Editor requires Xcode Command Line Tools and a Metal-capable GPU.
 The [Windows Editor](crates/zipzi-editor/README.md) requires
 MSVC, the Windows SDK and a usable GPU.

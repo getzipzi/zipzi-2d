@@ -501,7 +501,7 @@ impl Render for Timeline {
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::start_graph))
                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
                     .when(self.pan_tool, |graph| graph.cursor(CursorStyle::ClosedHand))
-                    .on_scroll_wheel(cx.listener(Self::wheel))
+                    .on_scroll(cx.listener(Self::wheel))
                     .context_menu(move |menu, window, cx| {
                         Self::curve_context_menu(menu, window, cx, context_panel.clone())
                     })
@@ -587,7 +587,7 @@ impl Render for Timeline {
                         div()
                             .flex_1()
                             .min_h_0()
-                            .on_scroll_wheel(cx.listener(Self::wheel))
+                            .on_scroll(cx.listener(Self::wheel))
                             .child(left),
                     )
                     .child(self.item_column_divider(cx)),

@@ -4,8 +4,8 @@ use super::common::*;
 mod glue_fixture;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollWheelEvent, TestAppContext,
-    point, px,
+    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext, point,
+    px,
 };
 
 #[gpui_kit::test]
@@ -1489,7 +1489,7 @@ fn escape_tool_switch_and_focus_loss_cancel_a_live_vertex_drag(cx: &mut TestAppC
                 )
             });
             for event in [
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: to,
                     delta: ScrollDelta::Pixels(point(px(30.), px(20.))),
                     ..Default::default()

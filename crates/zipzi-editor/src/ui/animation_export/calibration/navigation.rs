@@ -121,7 +121,7 @@ impl Calibration {
         true
     }
 
-    pub(super) fn scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         if !self.touch_phase(event.touch_phase, cx) {
             return;
         }

@@ -2,7 +2,7 @@ use super::super::setup;
 use super::common::*;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext,
     TouchPhase, point, px,
 };
 
@@ -137,7 +137,7 @@ fn wheel_zoom_stops_when_other_navigation_takes_over(cx: &mut TestAppContext) {
             }
             "trackpad" => {
                 window.dispatch_event(
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position,
                         delta: ScrollDelta::Pixels(point(px(10.), px(-20.))),
                         ..Default::default()
@@ -151,7 +151,7 @@ fn wheel_zoom_stops_when_other_navigation_takes_over(cx: &mut TestAppContext) {
             }),
             "cancel" => {
                 window.dispatch_event(
-                    ScrollWheelEvent {
+                    ScrollEvent {
                         position,
                         touch_phase: TouchPhase::Cancelled,
                         ..Default::default()
@@ -267,7 +267,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             view.editor.set_zoom_at(2., None);
         });
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Lines(point(0., 1.)),
                 ..Default::default()
@@ -277,7 +277,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
         );
         assert!((harness.view.read(cx).editor.view().zoom - 2.2).abs() < 1e-5);
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Lines(point(0., 10000.)),
                 ..Default::default()
@@ -290,7 +290,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             zipzi_editor_core::MAX_ZOOM
         );
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Lines(point(0., -10000.)),
                 ..Default::default()
@@ -303,7 +303,7 @@ fn reduced_motion_wheel_zoom_is_immediate_and_clamped(cx: &mut TestAppContext) {
             zipzi_editor_core::MIN_ZOOM
         );
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position,
                 delta: ScrollDelta::Lines(point(0., f32::NAN)),
                 ..Default::default()

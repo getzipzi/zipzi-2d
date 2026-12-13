@@ -135,8 +135,16 @@ pub fn device_changed(window: &Window, device: Option<&::metal::Device>) -> bool
     })
 }
 
-pub fn element(image: Image) -> impl IntoElement {
-    gpui_kit::surface(gpui_kit::SurfaceSource::MetalTexture(image)).size_full()
+pub fn element(image: Image, kind: zipzi_editor_core::ViewportKind) -> impl IntoElement {
+    use gpui_kit::SurfaceSource;
+    use zipzi_editor_core::ViewportKind;
+    // Animation has its own evaluator and presentation cadence. Only the
+    // modeling canvas opts into the display-link scheduling experiment.
+    let source = match kind {
+        ViewportKind::Modeling => SurfaceSource::PacedMetalTexture(image),
+        ViewportKind::Animation => SurfaceSource::MetalTexture(image),
+    };
+    gpui_kit::surface(source).size_full()
 }
 
 #[cfg(test)]

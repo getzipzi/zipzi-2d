@@ -263,9 +263,18 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
             view.editor.seek_animation(doc_id, 1.).unwrap();
 
             // Undo clears attachment, then dark color back to black at t=1.0.
-            view.editor.execute_for(doc_id, EditorCommand::Undo).unwrap();
-            assert!(view.editor.motion_slot_placeholder(&slot_id).unwrap().is_some());
-            view.editor.execute_for(doc_id, EditorCommand::Undo).unwrap();
+            view.editor
+                .execute_for(doc_id, EditorCommand::Undo)
+                .unwrap();
+            assert!(
+                view.editor
+                    .motion_slot_placeholder(&slot_id)
+                    .unwrap()
+                    .is_some()
+            );
+            view.editor
+                .execute_for(doc_id, EditorCommand::Undo)
+                .unwrap();
             assert_eq!(
                 view.editor.motion_slot_dark_color(&slot_id),
                 Some([0., 0., 0.])
@@ -508,14 +517,14 @@ fn reveal_property(
     id: impl Into<gpui_kit::ElementId>,
     cx: &mut gpui_kit::App,
 ) {
-    use gpui_kit::{InputEvent as _, ScrollDelta, ScrollWheelEvent, point, px};
+    use gpui_kit::{InputEvent as _, ScrollDelta, ScrollEvent, point, px};
     let id = id.into();
     for _ in 0..30 {
         if window.try_find(id.clone()).is_some() {
             return;
         }
         window.dispatch_event(
-            ScrollWheelEvent {
+            ScrollEvent {
                 position: window.find("object-properties").bounds().center(),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-32.))),
                 ..Default::default()

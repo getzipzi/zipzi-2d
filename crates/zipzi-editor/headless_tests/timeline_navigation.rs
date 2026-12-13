@@ -3,7 +3,7 @@ use super::{Harness, document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, Focusable, InputEvent as _, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, point, px,
+    MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use std::time::Duration;
 use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand};
@@ -319,7 +319,7 @@ fn shift_wheel_and_hand_and_middle_drag_pan_without_asset_edits(cx: &mut TestApp
                 .unwrap()
                 .time_range;
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position,
                     delta: ScrollDelta::Pixels(delta),
                     modifiers: Modifiers {
@@ -541,7 +541,7 @@ fn edge_pan_keeps_key_candidate_alive_and_commits_one_undo_step(cx: &mut TestApp
             let edit = harness.view.read(cx).editor.timeline_edit().unwrap();
             let before = (edit.identity.edit, edit.candidate.tracks[0].initial.time);
             window.dispatch_event(
-                ScrollWheelEvent {
+                ScrollEvent {
                     position: pointer,
                     delta: ScrollDelta::Pixels(point(px(-24.), px(0.))),
                     modifiers: Modifiers {

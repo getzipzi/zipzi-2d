@@ -1,0 +1,1366 @@
+diff --git a/vendor/gpui-fast/Cargo.toml b/vendor/gpui-fast/Cargo.toml
+index 9b64eba4..ea165389 100644
+--- a/vendor/gpui-fast/Cargo.toml
++++ b/vendor/gpui-fast/Cargo.toml
+@@ -534,3 +534,6 @@ optional = true
+ [lints.rust.unexpected_cfgs]
+ level = "allow"
+ priority = 0
++
++[target.'cfg(target_os = "macos")'.dependencies.metal]
++version = "0.33"
+diff --git a/vendor/gpui-fast/src/app.rs b/vendor/gpui-fast/src/app.rs
+index f41f3785..231318ba 100644
+--- a/vendor/gpui-fast/src/app.rs
++++ b/vendor/gpui-fast/src/app.rs
+@@ -1790,6 +1790,16 @@ impl App {
+         })
+     }
+ 
++    /// Create a test window synchronously, retaining fixture options and borrowed builders.
++    #[cfg(feature = "test-support")]
++    pub fn open_fixture_window<V: 'static + Render>(
++        &mut self,
++        options: crate::WindowOptions,
++        build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
++    ) -> anyhow::Result<WindowHandle<V>> {
++        self.open_window_sync(options, build_root_view)
++    }
++
+     pub(crate) fn open_window_sync<V: 'static + Render>(
+         &mut self,
+         options: crate::WindowOptions,
+@@ -2314,6 +2324,19 @@ impl App {
+         self.platform.prompt_for_new_path(directory, suggested_name)
+     }
+ 
++    /// Open a native picker restricted to one file extension.
++    pub fn prompt_for_paths_with_extension(
++        &self, options: PathPromptOptions, extension: &str,
++    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
++        self.platform.prompt_for_paths_with_extension(options, extension)
++    }
++    /// Choose a filename with extension normalization before Replace.
++    pub fn prompt_for_new_path_with_extension(
++        &self, directory: &Path, suggested_name: Option<&str>, extension: &str,
++    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
++        self.platform.prompt_for_new_path_with_extension(directory, suggested_name, extension)
++    }
++
+     /// Reveals the specified path at the platform level, such as in Finder on macOS.
+     pub fn reveal_path(&self, path: &Path) {
+         self.platform.reveal_path(path)
+@@ -2383,6 +2406,12 @@ impl App {
+         self.svg_renderer.clone()
+     }
+ 
++    /// Registers cursor artwork once for reuse by hitboxes and active drags.
++    /// Unsupported platforms return the artwork's standard fallback.
++    pub fn register_custom_cursor(&self, cursor: crate::CustomCursor) -> CursorStyle {
++        self.platform.register_custom_cursor(cursor)
++    }
++
+     pub(crate) fn push_effect(&mut self, effect: Effect) {
+         match &effect {
+             Effect::Notify { emitter } => {
+@@ -3279,6 +3308,26 @@ impl App {
+         self.active_drag.is_some()
+     }
+ 
++    /// Snapshot the current drag without keeping its view or payload alive.
++    pub fn active_drag_token(&self) -> Option<ActiveDragToken> {
++        self.active_drag
++            .as_ref()
++            .map(|drag| ActiveDragToken(Rc::downgrade(&drag.identity)))
++    }
++
++    /// Stop only the drag represented by this token. Delayed owner cleanup must
++    /// not release a different drag that has since started, even in another window.
++    pub fn stop_drag(&mut self, token: &ActiveDragToken, window: &mut Window) -> bool {
++        if !self
++            .active_drag
++            .as_ref()
++            .is_some_and(|drag| std::rc::Weak::ptr_eq(&token.0, &Rc::downgrade(&drag.identity)))
++        {
++            return false;
++        }
++        self.stop_active_drag(window)
++    }
++
+     /// Gets the cursor style of the currently active drag operation.
+     pub fn active_drag_cursor_style(&self) -> Option<CursorStyle> {
+         self.active_drag.as_ref().and_then(|drag| drag.cursor_style)
+@@ -3835,9 +3884,14 @@ impl<G: Global> DerefMut for GlobalLease<G> {
+     }
+ }
+ 
++/// Identity of a toolkit drag, suitable for owner-scoped delayed cancellation.
++#[derive(Clone)]
++pub struct ActiveDragToken(std::rc::Weak<()>);
++
+ /// Contains state associated with an active drag operation, started by dragging an element
+ /// within the window or by dragging into the app from the underlying platform.
+ pub struct AnyDrag {
++    pub(crate) identity: Rc<()>,
+     /// The view used to render this drag
+     pub view: AnyView,
+ 
+diff --git a/vendor/gpui-fast/src/custom_cursor.rs b/vendor/gpui-fast/src/custom_cursor.rs
+new file mode 100644
+index 00000000..b077d98f
+--- /dev/null
++++ b/vendor/gpui-fast/src/custom_cursor.rs
+@@ -0,0 +1,204 @@
++//! Immutable cursor artwork, registered once and requested by a small identifier.
++use crate::{CursorStyle, Point, Size};
++use anyhow::{Result, ensure};
++use schemars::JsonSchema;
++use serde::{Deserialize, Serialize};
++use std::sync::{
++    Arc,
++    atomic::{AtomicU64, Ordering},
++};
++
++/// A process-local resource identifier. Serialized IDs are not portable between runs.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
++pub struct CustomCursorId(u64);
++
++/// One resolution of a cursor, in top-down, premultiplied RGBA8 pixels.
++#[derive(Clone, Debug)]
++pub struct CustomCursorImage {
++    size: Size<u32>,
++    rgba: Arc<[u8]>,
++}
++
++impl CustomCursorImage {
++    /// Creates an image. Each dimension must be in 1..=512.
++    pub fn new(size: Size<u32>, rgba: impl Into<Arc<[u8]>>) -> Result<Self> {
++        ensure!(
++            (1..=512).contains(&size.width) && (1..=512).contains(&size.height),
++            "invalid cursor image size"
++        );
++        let rgba = rgba.into();
++        ensure!(
++            rgba.len() == size.width as usize * size.height as usize * 4,
++            "invalid cursor RGBA length"
++        );
++        ensure!(
++            rgba.chunks_exact(4)
++                .all(|p| p[..3].iter().all(|c| *c <= p[3])),
++            "cursor pixels must be premultiplied"
++        );
++        Ok(Self { size, rgba })
++    }
++
++    /// The bitmap dimensions in physical pixels.
++    pub fn size(&self) -> Size<u32> {
++        self.size
++    }
++
++    /// Top-down, premultiplied RGBA8 bytes.
++    pub fn rgba(&self) -> &[u8] {
++        &self.rgba
++    }
++}
++
++/// Cursor artwork with a logical size, a stable hotspot and a standard fallback.
++///
++/// Register during application initialization. Platforms retain registered resources
++/// for their lifetime; do not register per frame. Native caches may also be held by
++/// windows until those windows are dropped.
++#[derive(Clone, Debug)]
++pub struct CustomCursor {
++    id: CustomCursorId,
++    size: Size<u32>,
++    hotspot: Point<u32>,
++    images: Vec<CustomCursorImage>,
++    fallback: CursorStyle,
++}
++
++impl CustomCursor {
++    /// Creates immutable artwork. All representations must have the logical aspect ratio.
++    pub fn new(
++        size: Size<u32>,
++        hotspot: Point<u32>,
++        mut images: Vec<CustomCursorImage>,
++        fallback: CursorStyle,
++    ) -> Result<Self> {
++        ensure!(
++            (1..=128).contains(&size.width) && (1..=128).contains(&size.height),
++            "invalid logical cursor size"
++        );
++        ensure!(
++            hotspot.x < size.width && hotspot.y < size.height,
++            "cursor hotspot outside image"
++        );
++        ensure!(
++            !matches!(fallback, CursorStyle::Custom(_)),
++            "cursor fallback must be a standard style"
++        );
++        ensure!(
++            !images.is_empty() && images.len() <= 8,
++            "cursor requires 1..=8 representations"
++        );
++        ensure!(
++            images
++                .iter()
++                .all(|image| image.size.width * size.height == image.size.height * size.width),
++            "cursor representation aspect ratio differs"
++        );
++        images.sort_by_key(|image| image.size.width);
++        images.dedup_by_key(|image| image.size.width);
++        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
++        Ok(Self {
++            id: CustomCursorId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
++            size,
++            hotspot,
++            images,
++            fallback,
++        })
++    }
++
++    /// Rasterizes a path-only SVG at 1x, 2x, 3x and 4x before registration.
++    pub fn from_svg(
++        svg: &[u8],
++        size: Size<u32>,
++        hotspot: Point<u32>,
++        fallback: CursorStyle,
++    ) -> Result<Self> {
++        ensure!(
++            (1..=128).contains(&size.width) && (1..=128).contains(&size.height),
++            "invalid logical cursor size"
++        );
++        let tree = usvg::Tree::from_data(svg, &usvg::Options::default())?;
++        let mut images = Vec::new();
++        for scale in 1..=4 {
++            let width = size.width * scale;
++            let height = size.height * scale;
++            let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
++                .ok_or_else(|| anyhow::anyhow!("allocating cursor bitmap"))?;
++            let transform = resvg::tiny_skia::Transform::from_scale(
++                width as f32 / tree.size().width(),
++                height as f32 / tree.size().height(),
++            );
++            resvg::render(&tree, transform, &mut pixmap.as_mut());
++            images.push(CustomCursorImage::new(
++                crate::size(width, height),
++                pixmap.take(),
++            )?);
++        }
++        Self::new(size, hotspot, images, fallback)
++    }
++
++    /// The resource identifier, preserved by cloning this artwork.
++    pub fn id(&self) -> CustomCursorId {
++        self.id
++    }
++    /// The logical dimensions, independent of document zoom.
++    pub fn size(&self) -> Size<u32> {
++        self.size
++    }
++    /// The click location, measured from the top-left in logical pixels.
++    pub fn hotspot(&self) -> Point<u32> {
++        self.hotspot
++    }
++    /// The standard cursor to use when registration or native creation fails.
++    pub fn fallback(&self) -> CursorStyle {
++        self.fallback
++    }
++    /// All registered bitmap resolutions.
++    pub fn images(&self) -> &[CustomCursorImage] {
++        &self.images
++    }
++
++    /// Selects or resamples artwork and scales the hotspot for a physical DPI.
++    /// Output dimensions are bounded to 512 pixels, even for unusual OS scaling.
++    pub fn image_for_scale(&self, scale: f32) -> (CustomCursorImage, Point<u32>) {
++        let scale = if scale.is_finite() {
++            scale.clamp(0.5, 4.)
++        } else {
++            1.
++        };
++        let width = (self.size.width as f32 * scale).round().max(1.) as u32;
++        let height = (self.size.height as f32 * scale).round().max(1.) as u32;
++        let source = self
++            .images
++            .iter()
++            .find(|image| image.size.width >= width)
++            .unwrap_or_else(|| self.images.last().unwrap());
++        let image = if source.size == crate::size(width, height) {
++            source.clone()
++        } else {
++            let source = image::RgbaImage::from_raw(
++                source.size.width,
++                source.size.height,
++                source.rgba.to_vec(),
++            )
++            .unwrap();
++            let resized = image::imageops::resize(
++                &source,
++                width,
++                height,
++                image::imageops::FilterType::Triangle,
++            );
++            CustomCursorImage {
++                size: crate::size(width, height),
++                rgba: resized.into_raw().into(),
++            }
++        };
++        let hotspot = crate::point(
++            ((self.hotspot.x as f32 * width as f32 / self.size.width as f32).round() as u32)
++                .min(width - 1),
++            ((self.hotspot.y as f32 * height as f32 / self.size.height as f32).round() as u32)
++                .min(height - 1),
++        );
++        (image, hotspot)
++    }
++}
+diff --git a/vendor/gpui-fast/src/elements/div.rs b/vendor/gpui-fast/src/elements/div.rs
+index 7bc8f048..3b21eabf 100644
+--- a/vendor/gpui-fast/src/elements/div.rs
++++ b/vendor/gpui-fast/src/elements/div.rs
+@@ -3164,6 +3164,7 @@ impl Interactivity {
+                                         as ExternalDragPayloadSource
+                                 });
+                             cx.active_drag = Some(AnyDrag {
++                                identity: Rc::new(()),
+                                 view: drag,
+                                 value: listener.value,
+                                 cursor_offset,
+diff --git a/vendor/gpui-fast/src/elements/list.rs b/vendor/gpui-fast/src/elements/list.rs
+index ae26c933..a96a61cc 100644
+--- a/vendor/gpui-fast/src/elements/list.rs
++++ b/vendor/gpui-fast/src/elements/list.rs
+@@ -1655,7 +1655,7 @@ impl Element for List {
+         {
+             let new_items = SumTree::from_iter(
+                 state.items.iter().map(|item| ListItem::Unmeasured {
+-                    size_hint: crate::fast::list_height_hint::size_hint(state),
++                    size_hint: item.size().or_else(|| item.size_hint()).or_else(|| crate::fast::list_height_hint::size_hint(state)),
+                     focus_handle: item.focus_handle(),
+                 }),
+                 (),
+diff --git a/vendor/gpui-fast/src/elements/surface/directx.rs b/vendor/gpui-fast/src/elements/surface/directx.rs
+new file mode 100644
+index 00000000..539da577
+--- /dev/null
++++ b/vendor/gpui-fast/src/elements/surface/directx.rs
+@@ -0,0 +1,39 @@
++//! D3D11 presentation contract. All context operations belong to the UI renderer.
++use std::sync::atomic::{AtomicU64, Ordering};
++use windows::Win32::Graphics::Direct3D11::*;
++
++/// Immutable until all scene references and both GPU timelines have retired.
++#[derive(Debug)]
++pub struct DirectXSurface {
++    /// Device identity prevents stale frames being used after device recovery.
++    pub device: ID3D11Device,
++    /// Sampled view of the shared RGBA8 texture.
++    pub view: ID3D11ShaderResourceView,
++    /// Texture dimensions in physical pixels.
++    pub extent: [u32; 2],
++    /// Producer completion timeline.
++    pub ready: ID3D11Fence,
++    /// Producer submission corresponding to this immutable frame.
++    pub ready_value: u64,
++    /// Consumer completion timeline; signaled after every draw, including redraws.
++    pub consumed: ID3D11Fence,
++    /// Last reserved consumer submission; a failed signal must prevent reuse.
++    pub consumed_value: AtomicU64,
++}
++
++impl DirectXSurface {
++    /// Reserve a value before issuing consumer commands. Only the UI thread submits them.
++    pub fn next_consumed_value(&self) -> u64 {
++        self.consumed_value.fetch_add(1, Ordering::AcqRel) + 1
++    }
++
++    /// Nonblocking completion check. Device removal is not successful completion.
++    pub fn is_idle(&self) -> bool {
++        let ready = unsafe { self.ready.GetCompletedValue() };
++        let consumed = unsafe { self.consumed.GetCompletedValue() };
++        ready != u64::MAX
++            && consumed != u64::MAX
++            && ready >= self.ready_value
++            && consumed >= self.consumed_value.load(Ordering::Acquire)
++    }
++}
+diff --git a/vendor/gpui-fast/src/elements/surface.rs b/vendor/gpui-fast/src/elements/surface.rs
+index 043315f9..cde7fe7c 100644
+--- a/vendor/gpui-fast/src/elements/surface.rs
++++ b/vendor/gpui-fast/src/elements/surface.rs
+@@ -7,13 +7,27 @@ use objc2_core_foundation::CFRetained;
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+ use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+ use refineable::Refineable;
++#[cfg(target_os = "windows")]
++mod directx;
++#[cfg(target_os = "windows")]
++pub use directx::DirectXSurface;
+ 
+ /// A source of a surface's content.
+-#[derive(Clone, Debug, PartialEq, Eq)]
++#[derive(Clone, Debug)]
+ pub enum SurfaceSource {
++    /// Immutable premultiplied D3D11 texture with explicit producer/consumer fences.
++    #[cfg(target_os = "windows")]
++    DirectX(std::sync::Arc<DirectXSurface>),
+     /// A CoreVideo image buffer
+     #[cfg(any(target_os = "macos", target_os = "ios"))]
+     Surface(CFRetained<CVPixelBuffer>),
++    /// Premultiplied texture submitted on the window shared Metal queue.
++    #[cfg(target_os = "macos")]
++    MetalTexture(metal::Texture),
++    /// Shared Metal texture whose producer permits optional display-link pacing.
++    /// Retained draws keep the same hint. Ordinary overlays use MetalTexture.
++    #[cfg(target_os = "macos")]
++    PacedMetalTexture(metal::Texture),
+ }
+ 
+ #[cfg(any(target_os = "macos", target_os = "ios"))]
+@@ -23,6 +37,25 @@ impl From<CFRetained<CVPixelBuffer>> for SurfaceSource {
+     }
+ }
+ 
++impl PartialEq for SurfaceSource {
++    fn eq(&self, other: &Self) -> bool {
++        match (self, other) {
++            #[cfg(target_os = "windows")]
++            (Self::DirectX(a), Self::DirectX(b)) => std::sync::Arc::ptr_eq(a, b),
++            #[cfg(any(target_os = "macos", target_os = "ios"))]
++            (Self::Surface(a), Self::Surface(b)) => a == b,
++            #[cfg(target_os = "macos")]
++            (Self::MetalTexture(a), Self::MetalTexture(b))
++            | (Self::PacedMetalTexture(a), Self::PacedMetalTexture(b)) => {
++                std::ptr::eq(a.as_ref(), b.as_ref())
++            }
++            #[allow(unreachable_patterns)]
++            _ => false,
++        }
++    }
++}
++impl Eq for SurfaceSource {}
++
+ /// A surface element.
+ pub struct Surface {
+     source: SurfaceSource,
+@@ -31,7 +64,7 @@ pub struct Surface {
+ }
+ 
+ /// Create a new surface element.
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+ pub fn surface(source: impl Into<SurfaceSource>) -> Surface {
+     Surface {
+         source: source.into(),
+@@ -103,6 +136,17 @@ impl Element for Surface {
+         _: &mut App,
+     ) {
+         match &self.source {
++            #[cfg(target_os = "windows")]
++            SurfaceSource::DirectX(texture) => {
++                let size = crate::size(
++                    crate::DevicePixels(texture.extent[0] as i32),
++                    crate::DevicePixels(texture.extent[1] as i32),
++                );
++                window.paint_surface(
++                    self.object_fit.get_bounds(bounds, size),
++                    self.source.clone(),
++                );
++            }
+             #[cfg(any(target_os = "macos", target_os = "ios"))]
+             SurfaceSource::Surface(surface) => {
+                 let size = crate::size(
+@@ -113,6 +157,17 @@ impl Element for Surface {
+                 // TODO: Add support for corner_radii
+                 window.paint_surface(new_bounds, surface.clone());
+             }
++            #[cfg(target_os = "macos")]
++            SurfaceSource::MetalTexture(texture) | SurfaceSource::PacedMetalTexture(texture) => {
++                let size = crate::size(
++                    crate::DevicePixels(texture.width() as i32),
++                    crate::DevicePixels(texture.height() as i32),
++                );
++                window.paint_surface(
++                    self.object_fit.get_bounds(bounds, size),
++                    self.source.clone(),
++                );
++            }
+             #[allow(unreachable_patterns)]
+             _ => {}
+         }
+diff --git a/vendor/gpui-fast/src/fast/retained.rs b/vendor/gpui-fast/src/fast/retained.rs
+index c3bfdb45..499e108e 100644
+--- a/vendor/gpui-fast/src/fast/retained.rs
++++ b/vendor/gpui-fast/src/fast/retained.rs
+@@ -95,6 +95,9 @@ pub(crate) struct RetainedSubtrees {
+ }
+ 
+ pub(crate) struct RetainedSubtree {
++    /// Explicit caching does not depend on whether this subtree can be
++    /// rebuilt on its own. Virtual-list items can have no parent layout key.
++    pub(crate) cache_boundary: bool,
+     pub(crate) id: GlobalElementId,
+     pub(crate) prepaint_range: Range<PrepaintStateIndex>,
+     pub(crate) paint_range: Range<PaintIndex>,
+@@ -137,9 +140,7 @@ pub(crate) struct RetainedSubtree {
+ impl RetainedSubtree {
+     /// Whether the subtree is a cached view ([`crate::Entity::cached`]).
+     pub(crate) fn is_cached(&self) -> bool {
+-        self.rebuild
+-            .as_ref()
+-            .is_some_and(|rebuild| rebuild.is_cached())
++        self.cache_boundary
+     }
+ }
+ 
+@@ -860,6 +861,7 @@ impl Window {
+                         .shifted(&prepaint_range.start, &start)
+             };
+             target.push(RetainedSubtree {
++                cache_boundary: record.cache_boundary,
+                 id: record.id.clone(),
+                 prepaint_range,
+                 paint_range: record.paint_range.clone(),
+@@ -975,6 +977,7 @@ impl Window {
+         let retained = &mut self.next_frame.retained;
+         let index = (!retained.by_id.contains_key(id) && !inside_layer).then(|| {
+             let index = retained.push(RetainedSubtree {
++                cache_boundary: false,
+                 id: id.clone(),
+                 prepaint_range: start.clone()..start,
+                 paint_range: PaintIndex::default()..PaintIndex::default(),
+@@ -1497,6 +1500,7 @@ fn reuse_deferred_prepaint(
+             _ => PaintStatus::Unpainted,
+         };
+         target.push(RetainedSubtree {
++            cache_boundary: record.cache_boundary,
+             id: record.id.clone(),
+             prepaint_range: record.prepaint_range.start.shifted(&source.start, start)
+                 ..record.prepaint_range.end.shifted(&source.start, start),
+@@ -1985,8 +1989,9 @@ impl<V: View> ViewElement<V> {
+                         cx,
+                     );
+                     if let Some(index) = record {
+-                        window.next_frame.retained.records[index].render_dependencies =
+-                            Some(render);
++                        let record = &mut window.next_frame.retained.records[index];
++                        record.render_dependencies = Some(render);
++                        record.cache_boundary = true;
+                     }
+                     ViewPrepaint::Built { element, record }
+                 }
+diff --git a/vendor/gpui-fast/src/fast/splice.rs b/vendor/gpui-fast/src/fast/splice.rs
+index 4c81221d..94279061 100644
+--- a/vendor/gpui-fast/src/fast/splice.rs
++++ b/vendor/gpui-fast/src/fast/splice.rs
+@@ -88,11 +88,6 @@ impl Rebuild {
+     pub(crate) fn parent_layout_key(&self) -> u64 {
+         self.parent_layout_key
+     }
+-
+-    /// Whether the view is a cached view.
+-    pub(crate) fn is_cached(&self) -> bool {
+-        self.cached_style.is_some()
+-    }
+ }
+ 
+ impl Window {
+@@ -540,10 +535,7 @@ impl Window {
+         while index <= previous + record.nested {
+             let nested = &records[index];
+             if view_entity(&nested.id).is_some_and(|entity| self.dirty_views.contains(&entity)) {
+-                if !nested
+-                    .rebuild
+-                    .as_ref()
+-                    .is_some_and(|rebuild| rebuild.is_cached())
++                if !nested.is_cached()
+                     || !matches!(nested.paint, PaintStatus::Painted { .. })
+                 {
+                     return None;
+@@ -1248,6 +1240,7 @@ fn copy_record(
+     anchor: usize,
+ ) -> RetainedSubtree {
+     RetainedSubtree {
++        cache_boundary: record.cache_boundary,
+         id: record.id.clone(),
+         prepaint_range,
+         paint_range: record.paint_range.clone(),
+diff --git a/vendor/gpui-fast/src/frame_trace.rs b/vendor/gpui-fast/src/frame_trace.rs
+new file mode 100644
+index 00000000..3cb704d0
+--- /dev/null
++++ b/vendor/gpui-fast/src/frame_trace.rs
+@@ -0,0 +1,116 @@
++//! Opt-in frame timing hooks. No logging, allocation or clock reads without a sink.
++//! On macOS timestamps share Metal's host-time clock (seconds since mach boot).
++use std::{
++    cell::Cell,
++    sync::{
++        OnceLock,
++        atomic::{AtomicU64, Ordering},
++    },
++};
++
++/// Labels carry preview identity with the Metal resource, across address reuse.
++/// Used only while a frame trace sink is installed.
++pub const PREVIEW_TEXTURE_LABEL_PREFIX: &str = "gpui-frame-trace-preview:";
++
++/// One timestamped boundary and its numeric correlation fields.
++pub struct Event {
++    /// Host timestamp in nanoseconds.
++    pub at_ns: u64,
++    /// Process-wide correlation ID; zero means tracing is disabled.
++    pub id: u64,
++    /// Stable boundary name.
++    pub stage: &'static str,
++    /// Boundary-specific values (IDs, counts or nanoseconds).
++    pub fields: Vec<(&'static str, u64)>,
++}
++
++static SINK: OnceLock<fn(Event)> = OnceLock::new();
++static NEXT: AtomicU64 = AtomicU64::new(1);
++thread_local! { static INPUT: Cell<u64> = const { Cell::new(0) }; }
++
++/// Install a nonblocking process-wide sink before opening windows.
++pub fn install(sink: fn(Event)) -> bool {
++    SINK.set(sink).is_ok()
++}
++/// Whether a sink was installed.
++pub fn enabled() -> bool {
++    SINK.get().is_some()
++}
++/// Allocate a unique correlation ID only when enabled.
++pub fn next_id() -> u64 {
++    if enabled() {
++        NEXT.fetch_add(1, Ordering::Relaxed)
++    } else {
++        0
++    }
++}
++/// The synchronous input dispatch responsible for the current operation.
++pub fn current_input() -> u64 {
++    INPUT.get()
++}
++
++/// Read the monotonic host clock used by Metal GPU and drawable timestamps.
++pub fn now_ns() -> u64 {
++    #[cfg(target_os = "macos")]
++    {
++        #[link(name = "QuartzCore", kind = "framework")]
++        unsafe extern "C" {
++            fn CACurrentMediaTime() -> f64;
++        }
++        unsafe { (CACurrentMediaTime() * 1e9) as u64 }
++    }
++    #[cfg(not(target_os = "macos"))]
++    {
++        static START: OnceLock<std::time::Instant> = OnceLock::new();
++        START
++            .get_or_init(std::time::Instant::now)
++            .elapsed()
++            .as_nanos() as u64
++    }
++}
++/// Emit a boundary with a host timestamp supplied by the caller or GPU.
++pub fn emit_at(id: u64, stage: &'static str, at_ns: u64, fields: &[(&'static str, u64)]) {
++    if id != 0 {
++        if let Some(sink) = SINK.get() {
++            sink(Event {
++                at_ns,
++                id,
++                stage,
++                fields: fields.to_vec(),
++            });
++        }
++    }
++}
++/// Emit a CPU boundary.
++pub fn emit(id: u64, stage: &'static str, fields: &[(&'static str, u64)]) {
++    if id != 0 {
++        emit_at(id, stage, now_ns(), fields);
++    }
++}
++
++/// Restores the parent input scope, including when dispatch returns early.
++pub struct InputScope {
++    id: u64,
++    parent: u64,
++}
++impl InputScope {
++    /// Begin an input scope; benchmark drivers use kind 100+ to identify synthetic input.
++    pub fn begin(kind: u64) -> Self {
++        let id = next_id();
++        let parent = if id != 0 { INPUT.replace(id) } else { 0 };
++        emit(id, "input_begin", &[("parent", parent), ("kind", kind)]);
++        Self { id, parent }
++    }
++    /// This input's ID.
++    pub fn id(&self) -> u64 {
++        self.id
++    }
++}
++impl Drop for InputScope {
++    fn drop(&mut self) {
++        if self.id != 0 {
++            emit(self.id, "input_end", &[]);
++            INPUT.set(self.parent);
++        }
++    }
++}
+diff --git a/vendor/gpui-fast/src/gpui.rs b/vendor/gpui-fast/src/gpui.rs
+index 1a869986..3e9801be 100644
+--- a/vendor/gpui-fast/src/gpui.rs
++++ b/vendor/gpui-fast/src/gpui.rs
+@@ -34,10 +34,13 @@ mod assets;
+ #[path = "fast/bounds_tree.rs"]
+ mod bounds_tree;
+ mod color;
++mod custom_cursor;
++pub use custom_cursor::*;
+ mod element;
+ mod elements;
+ mod executor;
+ mod fast;
++pub mod frame_trace;
+ mod geometry;
+ mod gestures;
+ mod global;
+diff --git a/vendor/gpui-fast/src/interactive.rs b/vendor/gpui-fast/src/interactive.rs
+index 054c0a60..4cf9b212 100644
+--- a/vendor/gpui-fast/src/interactive.rs
++++ b/vendor/gpui-fast/src/interactive.rs
+@@ -517,6 +517,25 @@ impl MouseMoveEvent {
+     }
+ }
+ 
++/// Mouse motion while the native pointer is captured for relative dragging.
++#[derive(Clone, Debug)]
++pub struct RelativeMouseMoveEvent {
++    /// The displacement in logical pixels, independent of the cursor position.
++    pub delta: Point<Pixels>,
++    /// The mouse button that is held, if any.
++    pub pressed_button: Option<MouseButton>,
++    /// The modifiers held during this movement.
++    pub modifiers: Modifiers,
++}
++
++impl Sealed for RelativeMouseMoveEvent {}
++impl InputEvent for RelativeMouseMoveEvent {
++    fn to_platform_input(self) -> PlatformInput {
++        PlatformInput::RelativeMouseMove(self)
++    }
++}
++impl MouseEvent for RelativeMouseMoveEvent {}
++
+ /// One step of scrolling from a mouse wheel, trackpad, or touch pan.
+ #[derive(Clone, Debug, Default)]
+ pub struct ScrollEvent {
+@@ -804,6 +823,8 @@ pub enum PlatformInput {
+     MousePressure(MousePressureEvent),
+     /// The mouse was moved.
+     MouseMove(MouseMoveEvent),
++    /// The mouse was moved during relative pointer capture.
++    RelativeMouseMove(RelativeMouseMoveEvent),
+     /// The mouse exited the window.
+     MouseExited(MouseExitEvent),
+     /// A mouse wheel or trackpad scrolled. Touch pans reach the window as
+@@ -832,6 +853,7 @@ impl PlatformInput {
+             PlatformInput::MouseDown(event) => Some(event),
+             PlatformInput::MouseUp(event) => Some(event),
+             PlatformInput::MouseMove(event) => Some(event),
++            PlatformInput::RelativeMouseMove(event) => Some(event),
+             PlatformInput::MousePressure(event) => Some(event),
+             PlatformInput::MouseExited(event) => Some(event),
+             PlatformInput::Scroll(event) => Some(event),
+@@ -852,6 +874,7 @@ impl PlatformInput {
+             PlatformInput::MouseDown(_) => None,
+             PlatformInput::MouseUp(_) => None,
+             PlatformInput::MouseMove(_) => None,
++            PlatformInput::RelativeMouseMove(_) => None,
+             PlatformInput::MousePressure(_) => None,
+             PlatformInput::MouseExited(_) => None,
+             PlatformInput::Scroll(_) => None,
+@@ -874,7 +897,7 @@ impl PlatformInput {
+             PlatformInput::MouseDown(_) => "mouse_down",
+             PlatformInput::MouseUp(_) => "mouse_up",
+             PlatformInput::MousePressure(_) => "mouse_pressure",
+-            PlatformInput::MouseMove(_) => "mouse_move",
++            PlatformInput::MouseMove(_) | PlatformInput::RelativeMouseMove(_) => "mouse_move",
+             PlatformInput::MouseExited(_) => "mouse_exited",
+             PlatformInput::Scroll(_) => "scroll",
+             PlatformInput::Pinch(_) => "pinch",
+diff --git a/vendor/gpui-fast/src/path_builder.rs b/vendor/gpui-fast/src/path_builder.rs
+index 72edc4fa..d5123339 100644
+--- a/vendor/gpui-fast/src/path_builder.rs
++++ b/vendor/gpui-fast/src/path_builder.rs
+@@ -423,6 +423,12 @@ pub struct Path {
+ }
+ 
+ impl Path {
++    /// Endpoints of monotone segments in logical pixels for geometry tests.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn contour_segments(&self) -> impl ExactSizeIterator<Item = [Point<f32>; 2]> + '_ {
++        self.curves.iter().map(|curve| [curve.p0, curve.p1])
++    }
++
+     pub(crate) fn from_curves(curves: Vec<PathCurve>, fill_rule: FillRule) -> Self {
+         Self {
+             curves: curves.into(),
+diff --git a/vendor/gpui-fast/src/platform/test/window.rs b/vendor/gpui-fast/src/platform/test/window.rs
+index 6f33ad8a..16634f27 100644
+--- a/vendor/gpui-fast/src/platform/test/window.rs
++++ b/vendor/gpui-fast/src/platform/test/window.rs
+@@ -406,6 +406,11 @@ impl PlatformWindow for TestWindow {
+         self.0.lock().a11y_callbacks = Some(callbacks);
+     }
+ 
++    #[cfg(target_os = "macos")]
++    fn metal_context(&self) -> Option<crate::SharedMetalContext> {
++        self.0.lock().renderer.as_ref()?.metal_context()
++    }
++
+     fn visual_viewport_bounds(&self) -> Bounds<Pixels> {
+         let state = self.0.lock();
+         state
+diff --git a/vendor/gpui-fast/src/platform/visual_test.rs b/vendor/gpui-fast/src/platform/visual_test.rs
+index 6f958ea4..8e603d66 100644
+--- a/vendor/gpui-fast/src/platform/visual_test.rs
++++ b/vendor/gpui-fast/src/platform/visual_test.rs
+@@ -214,6 +214,10 @@ impl Platform for VisualTestPlatform {
+         self.platform.set_cursor_style(style)
+     }
+ 
++    fn register_custom_cursor(&self, cursor: crate::CustomCursor) -> CursorStyle {
++        self.platform.register_custom_cursor(cursor)
++    }
++
+     fn hide_cursor_until_mouse_moves(&self) {
+         self.platform.hide_cursor_until_mouse_moves();
+     }
+diff --git a/vendor/gpui-fast/src/platform.rs b/vendor/gpui-fast/src/platform.rs
+index dc2787b2..37640472 100644
+--- a/vendor/gpui-fast/src/platform.rs
++++ b/vendor/gpui-fast/src/platform.rs
+@@ -492,6 +492,20 @@ pub trait Platform: 'static {
+         directory: &Path,
+         suggested_name: Option<&str>,
+     ) -> oneshot::Receiver<Result<Option<PathBuf>>>;
++    /// Native file-type filtering; platforms without support retain the generic picker.
++    fn prompt_for_paths_with_extension(
++        &self, options: PathPromptOptions, extension: &str,
++    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
++        let _ = extension;
++        self.prompt_for_paths(options)
++    }
++    /// Restrict and normalize the extension before the native Replace confirmation.
++    fn prompt_for_new_path_with_extension(
++        &self, directory: &Path, suggested_name: Option<&str>, extension: &str,
++    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
++        let _ = extension;
++        self.prompt_for_new_path(directory, suggested_name)
++    }
+     fn can_select_mixed_files_and_dirs(&self) -> bool;
+     fn reveal_path(&self, path: &Path);
+     fn open_with_system(&self, path: &Path);
+@@ -620,6 +634,11 @@ pub trait Platform: 'static {
+ 
+     fn set_cursor_style(&self, style: CursorStyle);
+ 
++    /// Registers immutable cursor artwork, or returns its standard fallback.
++    fn register_custom_cursor(&self, cursor: crate::CustomCursor) -> CursorStyle {
++        cursor.fallback()
++    }
++
+     /// Hides the mouse cursor until the user moves the mouse over one of
+     /// this application's windows.
+     fn hide_cursor_until_mouse_moves(&self);
+@@ -1104,6 +1123,16 @@ pub enum FrameRequestSource {
+     LocalSchedule,
+ }
+ 
++/// Native Metal handles for producers composited by the native macOS renderer.
++#[cfg(target_os = "macos")]
++#[derive(Clone)]
++pub struct SharedMetalContext {
++    /// Create shared textures on this device.
++    pub device: metal::Device,
++    /// Commit producer commands here before publishing textures to the UI.
++    pub queue: metal::CommandQueue,
++}
++
+ #[derive(Debug, Copy, Clone, Eq, PartialEq, Default)]
+ #[expect(missing_docs)]
+ pub struct RequestFrameOptions {
+@@ -1289,6 +1318,29 @@ pub enum TextInputStateChange {
+ 
+ #[expect(missing_docs)]
+ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
++    /// Sets this window's cursor. Returns false when only the legacy platform API is supported.
++    fn set_cursor_style(&self, _style: CursorStyle) -> bool {
++        false
++    }
++    /// Hides the pointer and enables relative movement until the returned handle is dropped.
++    fn capture_relative_pointer(&self) -> Option<crate::Subscription> {
++        None
++    }
++    /// Whether this window currently owns relative pointer capture.
++    fn has_relative_pointer_capture(&self) -> bool {
++        false
++    }
++    /// D3D11 device used by the window. The immediate context stays on the UI thread.
++    #[cfg(target_os = "windows")]
++    fn directx_device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
++        None
++    }
++    /// Native Metal renderer handles, if available.
++    #[cfg(target_os = "macos")]
++    fn metal_context(&self) -> Option<SharedMetalContext> {
++        None
++    }
++
+     fn bounds(&self) -> Bounds<Pixels>;
+     fn is_maximized(&self) -> bool;
+     fn window_bounds(&self) -> WindowBounds;
+@@ -1578,6 +1630,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+ /// A renderer for headless windows that can produce real rendered output.
+ #[cfg(any(test, feature = "test-support", feature = "bench-support"))]
+ pub trait PlatformHeadlessRenderer {
++    /// Native Metal resources used for composing application textures offscreen.
++    #[cfg(target_os = "macos")]
++    fn metal_context(&self) -> Option<SharedMetalContext> {
++        None
++    }
++
+     /// Render a scene and return the result as an RGBA image.
+     fn render_scene_to_image(
+         &mut self,
+@@ -3213,6 +3271,10 @@ impl From<&str> for PromptButton {
+     Copy, Clone, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema, EnumIter,
+ )]
+ pub enum CursorStyle {
++    /// Registered, process-local artwork. Unknown IDs use the arrow cursor.
++    #[strum(disabled)]
++    Custom(crate::CustomCursorId),
++
+     /// The default cursor
+     #[default]
+     Arrow,
+diff --git a/vendor/gpui-fast/src/scene.rs b/vendor/gpui-fast/src/scene.rs
+index f6398dab..44cec92e 100644
+--- a/vendor/gpui-fast/src/scene.rs
++++ b/vendor/gpui-fast/src/scene.rs
+@@ -52,6 +52,8 @@ struct Layer {
+ #[derive(Default)]
+ #[expect(missing_docs)]
+ pub struct Scene {
++    /// CPU frame correlation ID for opt-in timing; zero when tracing is disabled.
++    pub frame_trace_id: u64,
+     pub(crate) paint_operations: Vec<PaintOperation>,
+     pub(crate) primitive_bounds: BoundsTree<ScaledPixels>,
+     layer_stack: Vec<usize>,
+@@ -1200,8 +1202,9 @@ pub struct PaintSurface {
+     pub order: DrawOrder,
+     pub bounds: Bounds<ScaledPixels>,
+     pub content_mask: ContentMask<ScaledPixels>,
+-    #[cfg(any(target_os = "macos", target_os = "ios"))]
+-    pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
++    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
++    pub source: crate::SurfaceSource,
++    pub opacity: f32,
+ }
+ 
+ impl From<PaintSurface> for Primitive {
+diff --git a/vendor/gpui-fast/src/window.rs b/vendor/gpui-fast/src/window.rs
+index 1fe18c04..d7c4e5db 100644
+--- a/vendor/gpui-fast/src/window.rs
++++ b/vendor/gpui-fast/src/window.rs
+@@ -41,10 +41,6 @@ use gpui_util::{
+ };
+ use itertools::FoldWhile::{Continue, Done};
+ use itertools::Itertools;
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
+-use objc2_core_foundation::CFRetained;
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
+-use objc2_core_video::CVPixelBuffer;
+ use parking_lot::{RwLock, RwLockUpgradableReadGuard};
+ use raw_window_handle::{HandleError, HasDisplayHandle, HasWindowHandle};
+ use scheduler::Instant;
+@@ -1529,6 +1525,7 @@ pub struct Window {
+     capslock: Capslock,
+     scale_factor: f32,
+     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
++    pub(crate) before_draw_observers: SingleSubscriberSet<AnyObserver>,
+     appearance: WindowAppearance,
+     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
+     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
+@@ -1547,6 +1544,7 @@ pub struct Window {
+     #[cfg(feature = "profiler")]
+     pub(crate) window_profiler: profiler::WindowProfiler,
+     last_input_modality: InputModality,
++    suppressed_key_repeats: FxHashSet<String>,
+     touch_gestures: TouchGestureRecognizer,
+     touch_prediction_enabled: bool,
+     long_press_timer: Option<Task<()>>,
+@@ -2742,6 +2740,7 @@ impl Window {
+             capslock,
+             scale_factor,
+             bounds_observers: SingleSubscriberSet::new(),
++            before_draw_observers: SingleSubscriberSet::new(),
+             appearance,
+             appearance_observers: SingleSubscriberSet::new(),
+             button_layout_observers: SingleSubscriberSet::new(),
+@@ -2755,6 +2754,7 @@ impl Window {
+             #[cfg(feature = "profiler")]
+             window_profiler: profiler::WindowProfiler::new(handle.window_id())?,
+             last_input_modality: InputModality::Mouse,
++            suppressed_key_repeats: FxHashSet::default(),
+             touch_gestures: TouchGestureRecognizer::new(
+                 cx.platform
+                     .gestures()
+@@ -3341,6 +3341,27 @@ impl Window {
+         self.invalidator.wake_platform();
+     }
+ 
++    /// Observe frames that are already scheduled, before GPUI invalidates or renders views.
++    /// The callback may update entities and does not schedule a frame by itself.
++    pub fn observe_before_draw(
++        &self,
++        mut callback: impl FnMut(&mut Window, &mut App) + 'static,
++    ) -> Subscription {
++        let (subscription, activate) = self.before_draw_observers.insert_pending(
++            Box::new(move |window, cx| {
++                callback(window, cx);
++                true
++            }),
++        );
++        activate();
++        subscription
++    }
++
++    /// Whether this view or the entire window has been invalidated for the current draw.
++    pub fn is_view_invalidated(&self, entity: EntityId) -> bool {
++        self.refreshing || self.invalidator.inner.borrow().dirty_views.contains(&entity)
++    }
++
+     /// Schedule a frame to be drawn on the next animation frame.
+     ///
+     /// This is useful for elements that need to animate continuously, such as a video player or an animated GIF.
+@@ -3515,6 +3536,13 @@ impl Window {
+         self.platform_window.insets()
+     }
+ 
++    /// Hides the cursor and delivers relative mouse moves during a left-button drag.
++    /// Dropping the handle, releasing the button, or losing window activation ends capture.
++    /// Returns `None` if the window cannot capture the native pointer.
++    pub fn capture_relative_pointer(&self) -> Option<Subscription> {
++        self.platform_window.capture_relative_pointer()
++    }
++
+     /// Renders the current frame's scene to a texture and returns the pixel data as an RGBA image.
+     /// This does not present the frame to screen - useful for visual testing where we want
+     /// to capture what would be rendered without displaying it or requiring the window to be visible.
+@@ -3537,7 +3565,21 @@ impl Window {
+     /// whose bounds don't intersect their content mask are culled at paint time and won't appear.
+     #[cfg(any(test, feature = "test-support"))]
+     pub fn painted_quads(&self) -> Vec<Quad> {
+-        self.rendered_frame.scene.quads.clone()
++        // Fast moves primitives behind rounded clips into child scenes. They
++        // use the parent's pixel coordinates, unlike normal tiled layers.
++        fn collect(scene: &Scene, quads: &mut Vec<Quad>) {
++            quads.extend_from_slice(&scene.quads);
++            for frame in &scene.layers.frames {
++                if frame.tile_size == 0 && frame.key.0 != u32::MAX
++                    && let Some(child) = frame.content.scene()
++                {
++                    collect(child, quads);
++                }
++            }
++        }
++        let mut quads = Vec::new();
++        collect(&self.rendered_frame.scene, &mut quads);
++        quads
+     }
+ 
+     /// Returns the underlines in the most recently rendered frame's scene.
+@@ -4155,6 +4197,12 @@ impl Window {
+     /// the contents of the new [`Scene`], use [`Self::present`].
+     #[profiling::function]
+     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
++        self.before_draw_observers
++            .clone()
++            .retain(|callback| callback(self, cx));
++        let trace_id = crate::frame_trace::next_id();
++        crate::frame_trace::emit(trace_id, "ui_draw_begin", &[]);
++        self.next_frame.scene.frame_trace_id = trace_id;
+         // Drain every draw in profiler builds so a previous frame's
+         // first-invalidation timestamp can't be attributed to this one.
+         #[cfg(feature = "profiler")]
+@@ -4207,7 +4255,9 @@ impl Window {
+                 });
+                 self.last_atlas_scale_factor = scale_factor;
+             }
++            crate::frame_trace::emit(trace_id, "ui_roots_begin", &[]);
+             self.draw_roots(cx);
++            crate::frame_trace::emit(trace_id, "ui_roots_end", &[]);
+             #[cfg(feature = "profiler")]
+             {
+                 let viewport_size = self.viewport_size;
+@@ -4321,6 +4371,8 @@ impl Window {
+             self.refresh();
+         }
+         self.needs_present.set(true);
++        self.rendered_frame.scene.frame_trace_id = trace_id;
++        crate::frame_trace::emit(trace_id, "ui_draw_end", &[]);
+ 
+         #[cfg(feature = "profiler")]
+         {
+@@ -4364,7 +4416,12 @@ impl Window {
+         let _foreground_turn = profiler::journal::foreground_turn();
+         #[cfg(feature = "profiler")]
+         let present_start = Instant::now();
++        let trace_id = self.rendered_frame.scene.frame_trace_id;
++        crate::frame_trace::emit(trace_id, "platform_draw_begin", &[]);
+         crate::fast::composition::present(self);
++        // CPU call boundary, including driver submission/Present where the
++        // platform performs it synchronously. This is not a GPU/display timestamp.
++        crate::frame_trace::emit(trace_id, "platform_draw_end", &[]);
+         #[cfg(feature = "profiler")]
+         self.window_profiler.record_present(
+             present_start,
+@@ -4460,8 +4517,12 @@ impl Window {
+         let scale_factor = self.scale_factor();
+         #[cfg(feature = "profiler")]
+         let request_layout_start = Instant::now();
++        let trace_id = self.next_frame.scene.frame_trace_id;
++        crate::frame_trace::emit(trace_id, "ui_build_begin", &[]);
+         let mut root_element = self.root.as_ref().unwrap().clone().into_any_element();
+         let root_layout_id = root_element.request_layout(self, cx);
++        crate::frame_trace::emit(trace_id, "ui_build_end", &[]);
++        crate::frame_trace::emit(trace_id, "ui_prepaint_begin", &[]);
+         crate::fast::stats::FramePhaseTimes::end_build(&mut self.fast_layout.phase_times);
+         #[cfg(feature = "profiler")]
+         let prepaint_start = Instant::now();
+@@ -4506,6 +4567,8 @@ impl Window {
+         self.mouse_hit_test = crate::fast::pointer::hit_test(self, &self.next_frame);
+ 
+         // Now actually paint the elements.
++        crate::frame_trace::emit(trace_id, "ui_prepaint_end", &[]);
++        crate::frame_trace::emit(trace_id, "ui_paint_begin", &[]);
+         #[cfg(feature = "profiler")]
+         let paint_start = Instant::now();
+         self.invalidator.set_phase(DrawPhase::Paint);
+@@ -4529,6 +4592,7 @@ impl Window {
+         #[cfg(any(feature = "inspector", debug_assertions))]
+         self.paint_inspector_hitbox(cx);
+         crate::fast::stats::FramePhaseTimes::end_paint(&mut self.fast_layout.phase_times);
++        crate::frame_trace::emit(trace_id, "ui_paint_end", &[]);
+ 
+         #[cfg(feature = "profiler")]
+         self.window_profiler
+@@ -4954,6 +5018,14 @@ impl Window {
+         })
+     }
+ 
++    /// The cursor selected by the last painted frame, before native resource lookup.
++    #[cfg(any(test, feature = "test-support"))]
++    pub fn requested_cursor_style(&self) -> CursorStyle {
++        self.rendered_frame
++            .cursor_style(self)
++            .unwrap_or(CursorStyle::Arrow)
++    }
++
+     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called
+     /// during the paint phase of element drawing.
+     pub fn set_tooltip(&mut self, tooltip: AnyTooltip) -> TooltipId {
+@@ -5952,9 +6024,13 @@ impl Window {
+             .saturating_mul(frame_size.height.0.max(0) as usize)
+             .saturating_mul(4);
+ 
++        let trace_id = crate::frame_trace::next_id();
++        let atlas_start = (trace_id != 0).then(crate::frame_trace::now_ns);
++        let mut cache_miss = false;
+         let tile = self
+             .sprite_atlas
+             .get_or_insert_with(AtlasKey::from(params), &mut || {
++                cache_miss = true;
+                 Ok(Some((
+                     frame_size,
+                     Cow::Borrowed(
+@@ -5964,6 +6040,23 @@ impl Window {
+                 )))
+             })?
+             .expect("Callback above only returns Some");
++        if let Some(start) = atlas_start {
++            crate::frame_trace::emit_at(
++                trace_id,
++                "image_atlas",
++                start,
++                &[
++                    ("end_ns", crate::frame_trace::now_ns()),
++                    ("cpu_frame", self.next_frame.scene.frame_trace_id),
++                    ("image", data.id.0 as u64),
++                    ("miss", u64::from(cache_miss)),
++                    (
++                        "bytes",
++                        data.as_bytes(frame_index).map_or(0, |bytes| bytes.len()) as u64,
++                    ),
++                ],
++            );
++        }
+ 
+         let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
+             self.sprite_atlas
+@@ -6041,11 +6134,11 @@ impl Window {
+     /// Paint a surface into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.
+-    #[cfg(any(target_os = "macos", target_os = "ios"))]
++    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))]
+     pub fn paint_surface(
+         &mut self,
+         bounds: Bounds<Pixels>,
+-        image_buffer: CFRetained<CVPixelBuffer>,
++        source: impl Into<crate::SurfaceSource>,
+     ) {
+         use crate::PaintSurface;
+ 
+@@ -6057,10 +6150,33 @@ impl Window {
+             order: 0,
+             bounds,
+             content_mask,
+-            image_buffer,
++            source: source.into(),
++            opacity: self.element_opacity(),
+         });
+     }
+ 
++    /// Suppress repeated key-down events for a key temporarily owned by a gesture.
++    /// The initial key-down and key-up events are still dispatched normally.
++    pub fn suppress_key_repeats(&mut self, key: &str, suppress: bool) {
++        if suppress {
++            self.suppressed_key_repeats.insert(key.to_owned());
++        } else {
++            self.suppressed_key_repeats.remove(key);
++        }
++    }
++
++    /// Native Metal device and queue used by this window.
++    #[cfg(target_os = "macos")]
++    pub fn metal_context(&self) -> Option<crate::SharedMetalContext> {
++        self.platform_window.metal_context()
++    }
++
++    /// D3D11 device identity for GPU-only preview presentation.
++    #[cfg(target_os = "windows")]
++    pub fn directx_device(&self) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
++        self.platform_window.directx_device()
++    }
++
+     /// Removes an image from the sprite atlas.
+     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+         self.image_atlas_cache.request_drop(
+@@ -6553,13 +6669,11 @@ impl Window {
+     }
+ 
+     fn reset_cursor_style(&self, cx: &mut App) {
+-        // Set the cursor only if we're the active window.
+-        if self.is_window_hovered() {
+-            // A drag can start before the next paint records its cursor in the frame.
+-            let style = cx
+-                .active_drag_cursor_style()
+-                .or_else(|| self.rendered_frame.cursor_style(self))
+-                .unwrap_or(CursorStyle::Arrow);
++        let style = cx.active_drag_cursor_style().or_else(|| self.rendered_frame.cursor_style(self)).unwrap_or(CursorStyle::Arrow);
++        // Window-local backends check pointer/capture ownership themselves. They
++        // must receive updates even while a captured pointer is outside the window.
++        // Legacy platform-wide setters remain restricted to the hovered window.
++        if !self.platform_window.set_cursor_style(style) && self.is_window_hovered() {
+             cx.platform.set_cursor_style(style);
+         }
+     }
+@@ -6613,6 +6727,28 @@ impl Window {
+         {
+             return result;
+         }
++        match &event {
++            PlatformInput::KeyDown(key)
++                if key.is_held && self.suppressed_key_repeats.contains(&key.keystroke.key) =>
++            {
++                return DispatchEventResult {
++                    propagate: false,
++                    default_prevented: true,
++                };
++            }
++            PlatformInput::KeyUp(key) => {
++                self.suppressed_key_repeats.remove(&key.keystroke.key);
++            }
++            _ => {}
++        }
++        let _trace_input = crate::frame_trace::InputScope::begin(match &event {
++            PlatformInput::MouseMove(_) | PlatformInput::RelativeMouseMove(_) => 1,
++            PlatformInput::MouseDown(_) => 2,
++            PlatformInput::MouseUp(_) => 3,
++            PlatformInput::Scroll(_) => 4,
++            _ => 5,
++        });
++
+         #[cfg(feature = "profiler")]
+         self.window_profiler.begin_input(event.kind_name());
+         let update_count_before = self.invalidator.update_count();
+@@ -6622,7 +6758,14 @@ impl Window {
+         let old_modality = self.last_input_modality;
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
++            PlatformInput::MouseMove(_)
++            | PlatformInput::RelativeMouseMove(_)
++            | PlatformInput::MouseDown(_)
++            | PlatformInput::FileDrop(
++                FileDropEvent::Entered { .. }
++                | FileDropEvent::Pending { .. }
++                | FileDropEvent::Submit { .. },
++            ) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
+             _ => self.last_input_modality,
+         };
+@@ -6645,6 +6788,10 @@ impl Window {
+                 self.modifiers = mouse_move.modifiers;
+                 PlatformInput::MouseMove(mouse_move)
+             }
++            PlatformInput::RelativeMouseMove(relative_move) => {
++                self.modifiers = relative_move.modifiers;
++                PlatformInput::RelativeMouseMove(relative_move)
++            }
+             PlatformInput::MouseDown(mouse_down) => {
+                 self.mouse_position = mouse_down.position;
+                 self.modifiers = mouse_down.modifiers;
+@@ -6685,6 +6832,7 @@ impl Window {
+                     let source_window = self.handle.window_id();
+                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+                         cx.active_drag = Some(AnyDrag {
++                            identity: Rc::new(()),
+                             value: Arc::new(paths.clone()),
+                             view: cx.new(|_| paths).into(),
+                             cursor_offset: position,
+@@ -7100,6 +7248,7 @@ impl Window {
+                     cx.cursor_hide_mode,
+                     CursorHideMode::OnTyping | CursorHideMode::OnTypingAndAction
+                 )
++                && !self.platform_window.has_relative_pointer_capture()
+             {
+                 cx.platform.hide_cursor_until_mouse_moves();
+             }
+@@ -7534,9 +7683,12 @@ impl Window {
+         action: &dyn Action,
+         cx: &mut App,
+     ) {
++        // A keyboard action may end relative capture and restore the cursor.
++        let was_captured = self.platform_window.has_relative_pointer_capture();
+         self.dispatch_action_on_node_inner(node_id, action, cx);
+ 
+         if !cx.propagate_event
++            && !was_captured
+             && cx.cursor_hide_mode == CursorHideMode::OnTypingAndAction
+             && self.last_input_was_keyboard()
+         {

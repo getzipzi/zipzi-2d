@@ -237,8 +237,18 @@ impl EditorView {
 
     pub(crate) fn receive_viewport_frame_in(
         &mut self,
+        frame: preview::Frame,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_viewport_frame(frame, window, false, cx);
+    }
+
+    fn apply_viewport_frame(
+        &mut self,
         mut frame: preview::Frame,
         window: Option<&mut Window>,
+        rendering: bool,
         cx: &mut Context<Self>,
     ) {
         frame_trace::emit(frame.trace_id, "ui_received", &[]);
@@ -284,16 +294,32 @@ impl EditorView {
                     let changed = previous.animation.as_ref().is_none_or(|frame| {
                         !std::sync::Arc::ptr_eq(&frame.state.snapshot, &state.snapshot)
                     });
+                    // A fresh physics sample can share an unchanged drawable pose.
+                    // Keep the inspector live without rebuilding unrelated pose panels.
+                    let physics_only = changed
+                        && previous.animation.as_ref().is_some_and(|frame| {
+                            std::sync::Arc::ptr_eq(
+                                &frame.state.drawable_frame,
+                                &state.drawable_frame,
+                            ) && frame.state.snapshot == state.snapshot
+                        });
                     previous.animation = Some(animation::Presented { image, state });
                     previous.stats = frame.stats;
                     previous.error = None;
                     frame_trace::emit(frame.trace_id, "accepted", &[]);
                     self.sync_animation_clock(cx);
                     workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
-                    if changed {
+                    if changed && !physics_only {
                         self.notify_animation(cx);
                     } else {
-                        self.notify_viewport(binding.viewport, cx);
+                        // The rendering surface already owns this update. Reading
+                        // it back through notify_viewport would borrow it twice.
+                        if !rendering {
+                            self.notify_viewport(binding.viewport, cx);
+                        }
+                        if physics_only && let Some(dock) = &self.dock {
+                            dock.notify_displayed(&[zipzi_editor_core::PanelKind::Properties], cx);
+                        }
                     }
                 }
                 Err(error) => {
@@ -304,7 +330,9 @@ impl EditorView {
                             .or_default()
                             .error = Some(error);
                         workspace::status_bar::StatusBar::sync(&self.feedback.bar, self, cx);
-                        self.notify_viewport(binding.viewport, cx);
+                        if !rendering {
+                            self.notify_viewport(binding.viewport, cx);
+                        }
                     }
                 }
             }
@@ -553,11 +581,13 @@ impl EditorView {
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn take_ready_preview(&self, viewport: ViewportId) -> Option<preview::Frame> {
-        if !self
-            .editor
-            .viewport_binding(viewport)
-            .is_some_and(|b| b.kind == ViewportKind::Modeling)
-        {
+        if !self.editor.viewport_binding(viewport).is_some_and(|b| {
+            b.kind == ViewportKind::Modeling
+                || self
+                    .editor
+                    .animation()
+                    .is_some_and(|a| a.previewing_physics_property())
+        }) {
             return None;
         }
         self.presentation
@@ -575,6 +605,13 @@ impl EditorView {
     ) {
         let binding = frame.binding;
         frame_trace::emit(frame.trace_id, "preview_latched", &[]);
+        // A physics sample can finish after the window started drawing.
+        // Apply the normal identity and geometry checks before deriving the
+        // viewport image and overlay together. Never wait for a result.
+        if frame.animation.is_some() {
+            self.apply_viewport_frame(frame, window, true, cx);
+            return;
+        }
         frame_trace::emit(frame.trace_id, "ui_received", &[]);
         if self.install_modeling_frame(frame) {
             // This viewport is already rendering the adopted pose. Async

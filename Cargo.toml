@@ -30,12 +30,12 @@ members = [
 ]
 
 default-members = ["crates/zipzi-core", "crates/zipzi-project", "crates/zipzi-sdk"]
-exclude = ["vendor/gpui-fast", "vendor/gpui-fast-macos", "vendor/gpui-fast-apple", "vendor/gpui-fast-windows", "vendor/gpui-kit"]
+exclude = ["vendor/gpui-fast", "vendor/gpui-fast-macos", "vendor/gpui-fast-apple", "vendor/gpui-fast-windows", "vendor/gpui-fast-d3d11", "vendor/gpui-kit"]
 
 [workspace.package]
 version = "0.8.0-alpha.2"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.100.1"
 license = "MIT"
 authors = ["Zipzi 2D Contributors"]
 
@@ -53,8 +53,8 @@ metal = "0.33"
 objc2 = "0.6"
 zipzi-render-metal = { version = "=0.8.0-alpha.2", path = "crates/zipzi-render-metal" }
 zipzi-render-d3d11 = { version = "=0.8.0-alpha.2", path = "crates/zipzi-render-d3d11" }
-gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "507e82b8115ac73af92b7d3856501f9d7b73b2c9", features = ["gpui-fast"] }
-gpui-fps = { git = "https://github.com/longbridge/gpui-kit", rev = "507e82b8115ac73af92b7d3856501f9d7b73b2c9", features = ["gpui-fast"] }
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", default-features = false, features = ["gpui-fast", "component", "assets", "x11"] }
+gpui-fps = { git = "https://github.com/longbridge/gpui-kit", rev = "e4017e99e9bf629be9122f70dd29906b9c702b71", default-features = false, features = ["gpui-fast"] }
 async-channel = "2"
 zipzi-contract = { version = "=0.8.0-alpha.2", path = "crates/zipzi-contract" }
 zipzi-spine = { version = "=0.8.0-alpha.2", path = "crates/zipzi-spine" }
@@ -127,6 +127,7 @@ opt-level = 0
 gpui-fast = { path = "vendor/gpui-fast" }
 gpui-fast-macos = { path = "vendor/gpui-fast-macos" }
 gpui-fast-apple = { path = "vendor/gpui-fast-apple" }
+gpui-fast-d3d11 = { path = "vendor/gpui-fast-d3d11" }
 gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 
 [patch."https://github.com/longbridge/gpui-kit"]

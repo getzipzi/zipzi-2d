@@ -1,0 +1,571 @@
+diff --git a/vendor/gpui-fast-apple/Cargo.toml b/vendor/gpui-fast-apple/Cargo.toml
+index dc276cd4..3b7f4d55 100644
+--- a/vendor/gpui-fast-apple/Cargo.toml
++++ b/vendor/gpui-fast-apple/Cargo.toml
+@@ -293,3 +293,6 @@ default-features = false
+ [lints.rust.unexpected_cfgs]
+ level = "allow"
+ priority = 0
++
++[target.'cfg(target_os = "macos")'.dependencies.metal]
++version = "0.33"
+diff --git a/vendor/gpui-fast-apple/src/fast/rounded_clip_shader.rs b/vendor/gpui-fast-apple/src/fast/rounded_clip_shader.rs
+index 2acc27d5..763e122b 100644
+--- a/vendor/gpui-fast-apple/src/fast/rounded_clip_shader.rs
++++ b/vendor/gpui-fast-apple/src/fast/rounded_clip_shader.rs
+@@ -12,6 +12,7 @@ pub fn source(source: &str) -> String {
+         "polychrome_sprite_fragment",
+         "path_tile_fragment",
+         "surface_fragment",
++        "rgba_surface_fragment",
+         "native_view_fragment",
+     ] {
+         let start = source
+@@ -33,7 +34,7 @@ pub fn source(source: &str) -> String {
+             }
+         }
+         let body = &source[body_start + 1..body_end];
+-        let body = mask_returns(body);
++        let body = mask_returns(body, name == "rgba_surface_fragment");
+         source.replace_range(body_start + 1..body_end, &body);
+         source.insert_str(signature_end, ", constant FastRoundedClip *fast_clip_shapes [[buffer(28)]], constant uint &fast_clip_enabled [[buffer(29)]]");
+     }
+@@ -83,7 +84,7 @@ pub fn stage(input: impl AsRef<std::path::Path>, output: impl AsRef<std::path::P
+     std::fs::write(output, source(&std::fs::read_to_string(input).unwrap())).unwrap();
+ }
+ 
+-fn mask_returns(body: &str) -> String {
++fn mask_returns(body: &str, premultiplied: bool) -> String {
+     let mut result = String::new();
+     let mut remaining = body;
+     while let Some(start) = remaining.find("return ") {
+@@ -92,7 +93,7 @@ fn mask_returns(body: &str) -> String {
+                 .find(';')
+                 .expect("fragment return semicolon");
+         result.push_str(&remaining[..start]);
+-        result.push_str(&format!("return fast_rounded_clip_color({}, input.position.xy, fast_clip_shapes, fast_clip_enabled, false);", &remaining[start + 7..end]));
++        result.push_str(&format!("return fast_rounded_clip_color({}, input.position.xy, fast_clip_shapes, fast_clip_enabled, {premultiplied});", &remaining[start + 7..end]));
+         remaining = &remaining[end + 1..];
+     }
+     result.push_str(remaining);
+diff --git a/vendor/gpui-fast-apple/src/metal_renderer.rs b/vendor/gpui-fast-apple/src/metal_renderer.rs
+index 8ba17105..ec52d9aa 100644
+--- a/vendor/gpui-fast-apple/src/metal_renderer.rs
++++ b/vendor/gpui-fast-apple/src/metal_renderer.rs
+@@ -124,12 +124,26 @@ impl InstanceBufferPool {
+     }
+ }
+ 
++fn diagnostic_offscreen_enabled() -> bool {
++    cfg!(target_os = "macos")
++        && gpui::frame_trace::enabled()
++        && std::env::var("GPUI_TRACE_OFFSCREEN").is_ok_and(|value| value == "1")
++}
++
+ pub struct MetalRenderer {
+     pub(crate) device: Retained<ProtocolObject<dyn MTLDevice>>,
+     pub(crate) layer: Option<Retained<CAMetalLayer>>,
+     is_apple_gpu: bool,
+     pub(crate) is_unified_memory: bool,
+     presents_with_transaction: bool,
++    active_trace: u64,
++    #[cfg(target_os = "macos")]
++    paced_surface: Option<usize>,
++    #[cfg(target_os = "macos")]
++    canvas_deadline: Option<u64>,
++    #[cfg(target_os = "macos")]
++    canvas_feedback: Arc<std::sync::atomic::AtomicU8>,
++    diagnostic_offscreen: bool,
+     /// For headless rendering, tracks whether output should be opaque
+     opaque: bool,
+     /// Whether the last scene drawn to the layer let native views show through it.
+@@ -145,6 +159,8 @@ pub struct MetalRenderer {
+     // Shared with fast::layers when drawing sprites backed by tile textures.
+     pub(crate) polychrome_sprites_pipeline_state:
+         Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    #[cfg(target_os = "macos")]
++    rgba_surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     native_views_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     depth_write_state: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
+@@ -207,6 +223,27 @@ impl MetalRenderer {
+         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos
+         layer.setOpaque(!transparent);
+         layer.setMaximumDrawableCount(3);
++        #[cfg(target_os = "macos")]
++        if gpui::frame_trace::enabled() {
++            if std::env::var("GPUI_TRACE_DRAWABLES").is_ok_and(|v| v == "2") {
++                layer.setMaximumDrawableCount(2);
++            }
++            if std::env::var("GPUI_TRACE_DISPLAY_SYNC").is_ok_and(|v| v == "0") {
++                layer.setDisplaySyncEnabled(false);
++            }
++            if diagnostic_offscreen_enabled() {
++                layer.setFramebufferOnly(false);
++            }
++            gpui::frame_trace::emit(
++                gpui::frame_trace::next_id(),
++                "layer_config",
++                &[
++                    ("drawables", layer.maximumDrawableCount() as u64),
++                    ("display_sync", u64::from(layer.displaySyncEnabled())),
++                    ("offscreen", u64::from(diagnostic_offscreen_enabled())),
++                ],
++            );
++        }
+         // Allow texture reading for visual tests and UI automation screenshots
+         // (captures without ScreenCaptureKit). Only debug builds pay the
+         // presentation cost, even when `test-support` is compiled in.
+@@ -353,6 +390,16 @@ impl MetalRenderer {
+             MTLPixelFormat::BGRA8Unorm,
+             true,
+         )?;
++        #[cfg(target_os = "macos")]
++        let rgba_surfaces_pipeline_state = build_pipeline_state(
++            &device,
++            &library,
++            "rgba_surfaces",
++            "surface_vertex",
++            "rgba_surface_fragment",
++            MTLPixelFormat::BGRA8Unorm,
++            true,
++        )?;
+         let surfaces_pipeline_state = build_pipeline_state(
+             &device,
+             &library,
+@@ -400,6 +447,14 @@ impl MetalRenderer {
+             device,
+             layer,
+             presents_with_transaction: false,
++            active_trace: 0,
++            #[cfg(target_os = "macos")]
++            paced_surface: None,
++            #[cfg(target_os = "macos")]
++            canvas_deadline: None,
++            #[cfg(target_os = "macos")]
++            canvas_feedback: Arc::default(),
++            diagnostic_offscreen: diagnostic_offscreen_enabled(),
+             is_apple_gpu,
+             is_unified_memory,
+             opaque,
+@@ -413,6 +468,8 @@ impl MetalRenderer {
+             underlines_pipeline_state,
+             monochrome_sprites_pipeline_state,
+             polychrome_sprites_pipeline_state,
++            #[cfg(target_os = "macos")]
++            rgba_surfaces_pipeline_state,
+             surfaces_pipeline_state,
+             native_views_pipeline_state,
+             depth_write_state,
+@@ -426,6 +483,50 @@ impl MetalRenderer {
+         })
+     }
+ 
++    /// Track presentation in the same host clock as Metal. The display link
++    /// arms this only while drawing, never for screenshots or unrelated views.
++    #[cfg(target_os = "macos")]
++    pub fn set_canvas_deadline(&mut self, deadline_ns: Option<u64>) {
++        self.canvas_deadline = deadline_ns;
++    }
++
++    /// At most one observation per display callback, even if Metal catches up.
++    #[cfg(target_os = "macos")]
++    pub fn take_canvas_late(&self) -> Option<bool> {
++        match self
++            .canvas_feedback
++            .swap(0, std::sync::atomic::Ordering::Relaxed)
++        {
++            1 => Some(false),
++            2 => Some(true),
++            _ => None,
++        }
++    }
++
++    /// Last eligible texture in this draw, including nested rounded scenes.
++    /// The address is an opaque pacing hint only. Never dereference it or
++    /// use it to attribute a preview to a particular input.
++    #[cfg(target_os = "macos")]
++    pub fn take_paced_surface(&mut self) -> Option<usize> {
++        self.paced_surface.take()
++    }
++
++    /// Expose the existing device and queue. Producers commit before publication.
++    #[cfg(target_os = "macos")]
++    pub fn shared_metal_context(&self) -> gpui::SharedMetalContext {
++        use metal::foreign_types::ForeignType;
++        // SAFETY: The metal-rs wrappers own the same Objective-C MTLDevice and
++        // MTLCommandQueue types. Transfer exactly one new +1 reference to each.
++        unsafe {
++            gpui::SharedMetalContext {
++                device: metal::Device::from_ptr(Retained::into_raw(self.device.clone()).cast()),
++                queue: metal::CommandQueue::from_ptr(
++                    Retained::into_raw(self.command_queue.clone()).cast(),
++                ),
++            }
++        }
++    }
++
+     pub fn layer(&self) -> Option<&CAMetalLayer> {
+         self.layer.as_deref()
+     }
+@@ -471,6 +572,29 @@ impl MetalRenderer {
+     }
+ 
+     pub fn draw(&mut self, scene: &Scene) {
++        let trace_id = gpui::frame_trace::next_id();
++        gpui::frame_trace::emit(
++            trace_id,
++            "compose_begin",
++            &[
++                ("cpu_frame", scene.frame_trace_id),
++                ("quads", scene.quads.len() as u64),
++                ("shadows", scene.shadows.len() as u64),
++                ("paths", scene.paths.len() as u64),
++                (
++                    "path_batches",
++                    if trace_id != 0 {
++                        scene
++                            .batches()
++                            .filter(|batch| matches!(batch, PrimitiveBatch::Paths(_)))
++                            .count() as u64
++                    } else {
++                        0
++                    },
++                ),
++                ("surfaces", scene.surfaces.len() as u64),
++            ],
++        );
+         let layer = match &self.layer {
+             Some(l) => l.clone(),
+             None => {
+@@ -487,6 +611,7 @@ impl MetalRenderer {
+             self.shows_native_views = shows_native_views;
+             layer.setOpaque(self.opaque && !shows_native_views);
+         }
++        gpui::frame_trace::emit(trace_id, "drawable_wait_begin", &[]);
+         let Some(drawable) = layer.nextDrawable() else {
+             log::error!(
+                 "failed to retrieve next drawable, drawable size: {:?}",
+@@ -496,13 +621,23 @@ impl MetalRenderer {
+         };
+         // The drawable was sized when the layer handed it out, which can be
+         // before a resize the layer has since taken.
++        gpui::frame_trace::emit(trace_id, "drawable_acquired", &[]);
+         let texture = drawable.texture();
+         let viewport_size: Size<DevicePixels> = size(
+             (texture.width() as i32).into(),
+             (texture.height() as i32).into(),
+         );
+ 
+-        let command_buffer = match self.render_frame(scene, &drawable.texture(), viewport_size) {
++        // Rounded clips are nested scenes. Trace surfaces at their actual
++        // Metal draw, including the ones absent from the top-level scene.
++        self.active_trace = trace_id;
++        let encoded = if self.diagnostic_offscreen {
++            self.encode_offscreen_probe(scene, &texture, viewport_size, trace_id)
++        } else {
++            self.render_frame(scene, &texture, viewport_size)
++        };
++        self.active_trace = 0;
++        let command_buffer = match encoded {
+             Ok(command_buffer) => command_buffer,
+             Err(error) => {
+                 log::error!("failed to render: {error:#}");
+@@ -510,6 +645,58 @@ impl MetalRenderer {
+             }
+         };
+ 
++        if trace_id != 0 {
++            let scheduled = RcBlock::new(
++                move |_: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
++                    gpui::frame_trace::emit(trace_id, "compose_scheduled", &[]);
++                },
++            );
++            Self::trace_completion(
++                &command_buffer,
++                trace_id,
++                "compose_complete",
++                "compose_gpu_start",
++                "compose_gpu_end",
++            );
++            // SAFETY: Metal copies the typed block and invokes it once.
++            unsafe {
++                command_buffer.addScheduledHandler(RcBlock::as_ptr(&scheduled));
++            }
++        }
++        #[cfg(target_os = "macos")]
++        let feedback = self
++            .canvas_deadline
++            .filter(|_| self.paced_surface.is_some())
++            .map(|deadline| (deadline, self.canvas_feedback.clone()));
++        #[cfg(target_os = "macos")]
++        let observing = feedback.is_some();
++        #[cfg(not(target_os = "macos"))]
++        let observing = false;
++        if trace_id != 0 || observing {
++            let shown = RcBlock::new(move |raw: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
++                // SAFETY: Metal keeps the drawable alive for this callback.
++                let time = unsafe { raw.as_ref() }.presentedTime();
++                let presented = (time * 1e9) as u64;
++                #[cfg(target_os = "macos")]
++                if let Some((deadline, sample)) = &feedback {
++                    let late = presented == 0 || presented > *deadline;
++                    sample.store(
++                        if late { 2 } else { 1 },
++                        std::sync::atomic::Ordering::Relaxed,
++                    );
++                }
++                if time > 0. {
++                    gpui::frame_trace::emit_at(trace_id, "presented", presented, &[]);
++                } else {
++                    gpui::frame_trace::emit(trace_id, "present_dropped", &[]);
++                }
++            });
++            // SAFETY: Metal copies the typed block and invokes it once.
++            unsafe {
++                drawable.addPresentedHandler(RcBlock::as_ptr(&shown));
++            }
++        }
++        gpui::frame_trace::emit(trace_id, "compose_commit_begin", &[]);
+         if self.presents_with_transaction {
+             command_buffer.commit();
+             command_buffer.waitUntilScheduled();
+@@ -518,6 +705,86 @@ impl MetalRenderer {
+             command_buffer.presentDrawable(ProtocolObject::from_ref(&*drawable));
+             command_buffer.commit();
+         }
++        gpui::frame_trace::emit(trace_id, "compose_submitted", &[]);
++    }
++
++    fn trace_completion(
++        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
++        trace_id: u64,
++        complete: &'static str,
++        gpu_start: &'static str,
++        gpu_end: &'static str,
++    ) {
++        let completed = RcBlock::new(
++            move |raw: ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
++                // SAFETY: Metal provides a live command buffer for this callback.
++                let command = unsafe { raw.as_ref() };
++                gpui::frame_trace::emit(
++                    trace_id,
++                    complete,
++                    &[("status", command.status().0 as u64)],
++                );
++                let start = command.GPUStartTime();
++                let end = command.GPUEndTime();
++                if start > 0. && end >= start {
++                    gpui::frame_trace::emit_at(trace_id, gpu_start, (start * 1e9) as u64, &[]);
++                    gpui::frame_trace::emit_at(trace_id, gpu_end, (end * 1e9) as u64, &[]);
++                }
++            },
++        );
++
++        // SAFETY: Metal copies the typed block until the completion callback.
++        unsafe {
++            command_buffer.addCompletedHandler(RcBlock::as_ptr(&completed));
++        }
++    }
++
++    // Opt-in measurement separates GPU rendering from the drawable blit.
++    // A fresh private target avoids serializing on the previous frame's read.
++    fn encode_offscreen_probe(
++        &mut self,
++        scene: &Scene,
++        drawable: &ProtocolObject<dyn MTLTexture>,
++        viewport_size: Size<DevicePixels>,
++        trace_id: u64,
++    ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
++        use objc2_metal::MTLBlitCommandEncoder as _;
++        let desc = MTLTextureDescriptor::new();
++        // SAFETY: Match the valid extents and format of the live drawable.
++        unsafe {
++            desc.setWidth(drawable.width());
++            desc.setHeight(drawable.height());
++        }
++        desc.setPixelFormat(drawable.pixelFormat());
++        desc.setStorageMode(MTLStorageMode::Private);
++        desc.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
++        let target = self
++            .device
++            .newTextureWithDescriptor(&desc)
++            .context("creating trace target")?;
++        let rendered = self.render_frame(scene, &target, viewport_size)?;
++        Self::trace_completion(
++            &rendered,
++            trace_id,
++            "offscreen_complete",
++            "offscreen_gpu_start",
++            "offscreen_gpu_end",
++        );
++        gpui::frame_trace::emit(trace_id, "offscreen_commit_begin", &[]);
++        rendered.commit();
++        let copy = self
++            .command_queue
++            .commandBuffer()
++            .context("creating trace blit buffer")?;
++        let blit = copy
++            .blitCommandEncoder()
++            .context("creating trace blit encoder")?;
++        // SAFETY: Same format, size and queue. The layer permits blits in this mode.
++        unsafe {
++            blit.copyFromTexture_toTexture(&target, drawable);
++        }
++        blit.endEncoding();
++        Ok(copy)
+     }
+ 
+     pub(crate) fn render_frame(
+@@ -1222,7 +1489,6 @@ impl MetalRenderer {
+             return Ok(());
+         }
+ 
+-        command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
+         // SAFETY: The SurfaceBounds instances match the shader layout and slot.
+         // Metal retains the buffers, and writer.finish publishes CPU writes before submission.
+         unsafe {
+@@ -1234,7 +1500,91 @@ impl MetalRenderer {
+         }
+ 
+         for (index, surface) in surfaces.iter().enumerate() {
+-            let image_buffer = &surface.image_buffer;
++            let image_buffer = match &surface.source {
++                gpui::SurfaceSource::Surface(buffer) => buffer,
++                #[cfg(target_os = "macos")]
++                gpui::SurfaceSource::MetalTexture(texture)
++                | gpui::SurfaceSource::PacedMetalTexture(texture) => {
++                    use metal::foreign_types::{ForeignType, ForeignTypeRef};
++                    anyhow::ensure!(
++                        texture.device().as_ptr().cast::<()>()
++                            == Retained::as_ptr(&self.device).cast_mut().cast::<()>(),
++                        "Metal surface device mismatch"
++                    );
++                    anyhow::ensure!(
++                        texture.usage().contains(metal::MTLTextureUsage::ShaderRead),
++                        "Metal surface requires ShaderRead"
++                    );
++                    let texture_size = size(
++                        DevicePixels(texture.width() as i32),
++                        DevicePixels(texture.height() as i32),
++                    );
++                    let paced = matches!(
++                        &surface.source,
++                        gpui::SurfaceSource::PacedMetalTexture(_)
++                    );
++                    if paced {
++                        self.paced_surface = Some(texture.as_ptr() as usize);
++                    }
++                    let trace_id = self.active_trace;
++                    if trace_id != 0 {
++                        use objc2::runtime::AnyObject;
++                        // A recycled address can now belong to an overlay or another
++                        // preview. Read the identity from this live resource instead.
++                        let object = unsafe { &*(texture.as_ptr() as *const AnyObject) };
++                        let label: Option<objc2::rc::Retained<objc2_foundation::NSString>> =
++                            unsafe { objc2::msg_send![object, label] };
++                        let preview = label
++                            .and_then(|label| {
++                                label
++                                    .to_string()
++                                    .strip_prefix(gpui::frame_trace::PREVIEW_TEXTURE_LABEL_PREFIX)
++                                    .and_then(|id| id.parse::<u64>().ok())
++                            })
++                            .unwrap_or(0);
++                        gpui::frame_trace::emit(
++                            trace_id,
++                            "compose_surface",
++                            &[
++                                ("texture", texture.as_ptr() as u64),
++                                ("preview", preview),
++                                ("pacing_eligible", u64::from(paced)),
++                            ],
++                        );
++                    }
++                    command_encoder.setRenderPipelineState(&self.rgba_surfaces_pipeline_state);
++                    // SAFETY: Borrow the same MTLTexture only while the scene owns it.
++                    // The command buffer retains encoded resources until completion.
++                    // The vertex/fragment byte arguments are copied at encode time.
++                    unsafe {
++                        let native = &*texture.as_ptr().cast::<ProtocolObject<dyn MTLTexture>>();
++                        command_encoder.setVertexBytes_length_atIndex(
++                            ptr::NonNull::from(&texture_size).cast(),
++                            mem::size_of_val(&texture_size),
++                            SurfaceInputIndex::TextureSize as usize,
++                        );
++                        command_encoder.setFragmentTexture_atIndex(
++                            Some(native),
++                            SurfaceInputIndex::YTexture as usize,
++                        );
++                        command_encoder.setFragmentBytes_length_atIndex(
++                            ptr::NonNull::from(&surface.opacity).cast(),
++                            mem::size_of_val(&surface.opacity),
++                            0,
++                        );
++                        command_encoder
++                            .drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
++                                MTLPrimitiveType::TriangleStrip,
++                                0,
++                                4,
++                                1,
++                                first_surface + index,
++                            );
++                    }
++                    continue;
++                }
++            };
++            command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
+             let texture_size = size(
+                 DevicePixels::from(CVPixelBufferGetWidth(image_buffer) as i32),
+                 DevicePixels::from(CVPixelBufferGetHeight(image_buffer) as i32),
+@@ -1412,7 +1762,11 @@ fn build_pipeline_state(
+     color_attachment.setBlendingEnabled(blending);
+     color_attachment.setRgbBlendOperation(MTLBlendOperation::Add);
+     color_attachment.setAlphaBlendOperation(MTLBlendOperation::Add);
+-    color_attachment.setSourceRGBBlendFactor(MTLBlendFactor::SourceAlpha);
++    color_attachment.setSourceRGBBlendFactor(if fragment_fn_name == "rgba_surface_fragment" {
++        MTLBlendFactor::One
++    } else {
++        MTLBlendFactor::SourceAlpha
++    });
+     color_attachment.setSourceAlphaBlendFactor(MTLBlendFactor::One);
+     color_attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+     color_attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+@@ -1739,6 +2093,11 @@ impl MetalHeadlessRenderer {
+ 
+ #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
+ impl gpui::PlatformHeadlessRenderer for MetalHeadlessRenderer {
++    #[cfg(target_os = "macos")]
++    fn metal_context(&self) -> Option<gpui::SharedMetalContext> {
++        Some(self.renderer.shared_metal_context())
++    }
++
+     fn render_scene_to_image(
+         &mut self,
+         scene: &Scene,
+@@ -1875,7 +2234,8 @@ mod tests {
+             order: 0,
+             bounds,
+             content_mask: ContentMask { bounds },
+-            image_buffer: image_buffer.clone(),
++            source: image_buffer.clone().into(),
++            opacity: 1.0,
+         });
+         drop(image_buffer);
+         scene.finish();
+diff --git a/vendor/gpui-fast-apple/src/shaders.metal b/vendor/gpui-fast-apple/src/shaders.metal
+index 31838a14..2327fa94 100644
+--- a/vendor/gpui-fast-apple/src/shaders.metal
++++ b/vendor/gpui-fast-apple/src/shaders.metal
+@@ -1354,3 +1354,11 @@ bool has_border(Edges_ScaledPixels border_widths) {
+ bool is_shaped(Quad quad) {
+   return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths);
+ }
++
++// Zipzi supplies premultiplied color; do not multiply its alpha a second time.
++fragment float4 rgba_surface_fragment(SurfaceFragmentInput input [[stage_in]],
++    texture2d<float> source [[texture(SurfaceInputIndex_YTexture)]],
++    constant float &opacity [[buffer(0)]]) {
++  constexpr sampler s(mag_filter::linear, min_filter::linear);
++  return source.sample(s, input.texture_position) * opacity;
++}

@@ -174,7 +174,7 @@ Python 脚本也可通过本地 Runtime 独立运行，在编辑器之外完成�
 
 ## 开发
 
-需要 Rust 1.95 或更新版本、uv 0.10.7 或更新版本，以及 CPython 3.14。macOS 编辑器需要 Xcode Command Line Tools 和支持 Metal 的 GPU。[Windows 编辑器](crates/zipzi-editor/README.md)需要 MSVC、Windows SDK 和可用 GPU。在仓库根目录运行：
+需要 Rust 1.100.1 或更新版本、uv 0.10.7 或更新版本，以及 CPython 3.14。macOS 编辑器需要 Xcode Command Line Tools 和支持 Metal 的 GPU。[Windows 编辑器](crates/zipzi-editor/README.md)需要 MSVC、Windows SDK 和可用 GPU。在仓库根目录运行：
 
 ```sh
 uv sync --locked

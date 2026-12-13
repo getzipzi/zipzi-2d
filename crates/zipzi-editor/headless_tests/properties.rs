@@ -1042,7 +1042,7 @@ fn compact_properties_align_and_wrap_without_overflow_in_narrow_panels(cx: &mut 
 
     cx.update(gpui_kit::init);
     let (window, harness) = cx.update(|cx| {
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+        crate::host::open_test_window(WindowOptions::default(), cx, |_, cx| {
             cx.new(|_| PropertyHarness(px(360.)))
         })
         .unwrap()

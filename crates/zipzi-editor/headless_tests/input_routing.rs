@@ -298,7 +298,7 @@ fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut Test
         );
         window.dispatch_event(
             KeyDownEvent {
-                keystroke: Keystroke::parse("secondary-=").unwrap(),
+                keystroke: Keystroke::parse_with_os("secondary-=", cx.platform_info().os).unwrap(),
                 is_held: true,
                 prefer_character_input: false,
             }

@@ -543,3 +543,254 @@ fn text_laid_out_from_the_cache_paints_the_lines_of_its_box() {
         );
     }
 }
+
+const DETACHED_TEXT: &str = "laid out where no layout reaches it";
+
+/// Lays text out without making its node a child of its own, so that no
+/// layout computed this frame reaches the text's node and Taffy never
+/// measures it, then prepaints and paints the text in its own bounds all the
+/// same: text reaching prepaint unmeasured, as a gap in retention left it.
+struct Detached {
+    text: Option<crate::StyledText>,
+    layout: std::rc::Rc<std::cell::RefCell<Option<crate::TextLayout>>>,
+}
+
+impl crate::Element for Detached {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<crate::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) -> (crate::LayoutId, ()) {
+        let mut text = crate::StyledText::new(DETACHED_TEXT);
+        *self.layout.borrow_mut() = Some(text.layout().clone());
+        crate::Element::request_layout(&mut text, None, None, window, cx);
+        self.text = Some(text);
+        let mut style = crate::Style::default();
+        style.size.width = px(120.).into();
+        style.size.height = px(40.).into();
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        bounds: crate::Bounds<crate::Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) {
+        let text = self.text.as_mut().unwrap();
+        crate::Element::prepaint(text, None, None, bounds, &mut (), window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        bounds: crate::Bounds<crate::Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) {
+        let text = self.text.as_mut().unwrap();
+        crate::Element::paint(text, None, None, bounds, &mut (), &mut (), window, cx);
+    }
+}
+
+struct DetachedView {
+    layout: std::rc::Rc<std::cell::RefCell<Option<crate::TextLayout>>>,
+}
+
+impl Render for DetachedView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(Detached {
+            text: None,
+            layout: self.layout.clone(),
+        })
+    }
+}
+
+/// Text that reaches prepaint unmeasured panics upstream. It is measured
+/// there instead, as plain text at the width it is prepainted at, and
+/// painted.
+#[test]
+fn text_reaching_prepaint_unmeasured_is_measured_there_and_painted() {
+    let mut cx = TestAppContext::single();
+    let layout = std::rc::Rc::default();
+    let window = cx.add_window(|_, _| DetachedView {
+        layout: std::rc::Rc::clone(&layout),
+    });
+    for _ in 0..3 {
+        window.update(&mut cx, |_, _, cx| cx.notify()).unwrap();
+        draw(&mut cx, window.into());
+
+        let layout = layout.borrow().clone().unwrap();
+        assert_eq!(layout.text(), DETACHED_TEXT);
+        assert_eq!(
+            layout.0.borrow().as_ref().unwrap().wrap_width,
+            Some(px(120.))
+        );
+        // Paint goes ahead only for text that was measured and prepainted.
+        assert_eq!(layout.bounds().size.width, px(120.));
+    }
+}
+
+const MOVED_TEXT: &str = "a paragraph long enough to wrap onto more lines in the narrow column \
+     than in the wide one, so that the two widths lay it out differently";
+
+/// A text element kept from frame to frame, with the layout it measures into,
+/// as a component that keeps its elements does: laid out in whichever place
+/// it is put this frame.
+struct Kept {
+    text: std::rc::Rc<std::cell::RefCell<Option<crate::StyledText>>>,
+}
+
+impl crate::Element for Kept {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<crate::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) -> (crate::LayoutId, ()) {
+        let mut text = self.text.borrow_mut();
+        let text = text.as_mut().unwrap();
+        (
+            crate::Element::request_layout(text, None, None, window, cx).0,
+            (),
+        )
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        bounds: crate::Bounds<crate::Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) {
+        let mut text = self.text.borrow_mut();
+        let text = text.as_mut().unwrap();
+        crate::Element::prepaint(text, None, None, bounds, &mut (), window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&crate::GlobalElementId>,
+        _: Option<&crate::InspectorElementId>,
+        bounds: crate::Bounds<crate::Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut crate::App,
+    ) {
+        let mut text = self.text.borrow_mut();
+        let text = text.as_mut().unwrap();
+        crate::Element::paint(text, None, None, bounds, &mut (), &mut (), window, cx);
+    }
+}
+
+/// Kept text shown in a list row, in a narrow column or a wide one, as a
+/// panel shown docked or maximized: each column is a place of its own, with
+/// a node of its own, and a list row's nodes outlive the frames that do not
+/// show them.
+struct MovedText {
+    wide: bool,
+    list: crate::ListState,
+    text: std::rc::Rc<std::cell::RefCell<Option<crate::StyledText>>>,
+}
+
+impl Render for MovedText {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use crate::{InteractiveElement as _, IntoElement as _};
+        let (id, width) = if self.wide {
+            ("wide", px(600.))
+        } else {
+            ("narrow", px(300.))
+        };
+        let text = self.text.clone();
+        crate::list(self.list.clone(), move |_, _, _| {
+            div()
+                .id(id)
+                .w(width)
+                .child(Kept { text: text.clone() })
+                .into_any_element()
+        })
+        .w(px(800.))
+        .h(px(400.))
+    }
+}
+
+/// Text that takes over a node's measurement is laid out from what Taffy
+/// cached for the node, which may never measure it. Kept text moved back to a
+/// place it was laid out in before takes that place's node over, and Taffy
+/// lays the node out from its cache at the width it had there, while the lines
+/// the text carries were wrapped at the width of the place it comes from. It
+/// has to be wrapped at the width it ends up at: painted at the other one, it
+/// is cut off where the column is narrower, and leaves blank lines where it is
+/// wider.
+#[test]
+fn kept_text_moved_back_to_an_earlier_place_is_wrapped_at_its_width_there() {
+    let mut cx = TestAppContext::single();
+    let text = std::rc::Rc::new(std::cell::RefCell::new(Some(crate::StyledText::new(
+        MOVED_TEXT,
+    ))));
+    let layout = text.borrow().as_ref().unwrap().layout().clone();
+    let window = cx.add_window(|_, _| MovedText {
+        wide: false,
+        list: crate::ListState::new(1, crate::ListAlignment::Top, px(0.)),
+        text: text.clone(),
+    });
+    draw(&mut cx, window.into());
+    for wide in [true, false, true, false] {
+        window
+            .update(&mut cx, |view, _, cx| {
+                view.wide = wide;
+                cx.notify();
+            })
+            .unwrap();
+        draw(&mut cx, window.into());
+        let width = if wide { px(600.) } else { px(300.) };
+        let wrap_width = layout.0.borrow().as_ref().unwrap().wrap_width;
+        let lines = layout.wrapped_text().lines().count();
+        let bounds = layout.bounds();
+        assert_eq!(bounds.size.width, width);
+        assert_eq!(
+            wrap_width,
+            Some(width),
+            "text in a {width:?} column should be wrapped at its width"
+        );
+        assert_eq!(
+            bounds.size.height,
+            layout.line_height() * lines as f32,
+            "{width:?} column: {lines} lines painted in {bounds:?}"
+        );
+    }
+}

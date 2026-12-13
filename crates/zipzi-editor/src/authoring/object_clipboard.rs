@@ -337,7 +337,7 @@ pub(crate) fn extend_selection(
             .and_then(find)
             .or_else(|| objects.first().and_then(find));
         let to = find(row);
-        if !modifiers.secondary() {
+        if !crate::settings::primary_modifier(modifiers) {
             objects.clear();
         }
         if let Some((from, to)) = from.zip(to) {
