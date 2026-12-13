@@ -34,7 +34,7 @@ exclude = ["vendor/gpui-fast", "vendor/gpui-fast-macos", "vendor/gpui-fast-apple
 [workspace.package]
 version = "0.8.0-alpha.2"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.100.1"
 license = "MIT"
 authors = ["Zipzi 2D Contributors"]
 

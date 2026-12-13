@@ -8,7 +8,7 @@ rendering.
 
 ## Develop and test
 
-Run commands from the repository root. The workspace requires Rust 1.95 or
+Run commands from the repository root. The workspace requires Rust 1.100.1 or
 newer, uv 0.10.7 or newer, and CPython 3.14. See the
 [root README](../../README.md#development) for workspace setup.
 

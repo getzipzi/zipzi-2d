@@ -174,7 +174,7 @@ Alpha 版を試し、[困った点を教えてください](https://github.com/g
 
 ## 開発
 
-Rust 1.95 以降、uv 0.10.7 以降、CPython 3.14 が必要です。macOS エディターには Xcode Command Line Tools と Metal 対応 GPU が必要です。[Windows エディター](crates/zipzi-editor/README.md)には MSVC、Windows SDK、利用可能な GPU が必要です。リポジトリのルートで実行してください。
+Rust 1.100.1 以降、uv 0.10.7 以降、CPython 3.14 が必要です。macOS エディターには Xcode Command Line Tools と Metal 対応 GPU が必要です。[Windows エディター](crates/zipzi-editor/README.md)には MSVC、Windows SDK、利用可能な GPU が必要です。リポジトリのルートで実行してください。
 
 ```sh
 uv sync --locked
