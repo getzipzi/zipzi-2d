@@ -99,7 +99,7 @@ pub fn verify_function_archive(state: &DocumentState, resources: &ResourceView) 
         let opened = reader.load(&path, || true).unwrap();
         assert_eq!(
             opened.document_version,
-            zipzi_project::codec::FUNCTION_DOCUMENT_VERSION
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
         );
         let doc = &opened.document;
         assert_eq!(doc.function_data().unwrap(), expected);

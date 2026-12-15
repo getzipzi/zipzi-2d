@@ -114,14 +114,11 @@ fn add_calls(base: &DocumentState) -> DocumentState {
 }
 
 #[test]
-fn opt_in_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
+fn upgrade_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
     let base = load_native_with_resources(v53::CAT).unwrap();
-    let mut draft = base.document.builder();
-    assert_eq!(
-        draft.edit_functions(|_, _| Ok(())).unwrap_err().code,
-        "PROJECT_VERSION_REQUIRED"
-    );
-    let fresh = base.document.callable_copy();
+    assert_eq!(base.document_version, 53);
+    assert!(base.document.callable_functions_enabled());
+    let fresh = base.document;
     let mut doc = add_calls(&fresh);
     let mut resources = base.resources;
     let eye = doc.parameter_order()[0].clone();
@@ -177,10 +174,10 @@ fn opt_in_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
 }
 
 #[test]
-fn callable_copy_preserves_v53_fixtures_and_default_writer() {
+fn default_writer_upgrades_v53_without_changing_the_graph() {
     for bytes in [v53::SINGLE, v53::SHARED, v53::CAT, v53::FACE] {
         let base = load_native_with_resources(bytes).unwrap();
-        let mut doc = base.document.callable_copy();
+        let mut doc = base.document.clone();
         let mut resources = base.resources.clone();
         for _ in 0..2 {
             let encoded = native_bytes_with_resources(&doc, &resources);
@@ -199,7 +196,7 @@ fn callable_copy_preserves_v53_fixtures_and_default_writer() {
                 &base.document,
                 &base.resources
             ))["format_version"],
-            53
+            54
         );
     }
 }

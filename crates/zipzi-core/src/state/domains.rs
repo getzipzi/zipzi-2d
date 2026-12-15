@@ -54,7 +54,7 @@ impl DocumentState {
         functions: Option<FunctionData>,
         callable: bool,
     ) -> Result<Self, Status> {
-        let mut builder = Self::new(std::mem::take(&mut input.id), input.setup)?.builder();
+        let mut builder = Self::empty(std::mem::take(&mut input.id), input.setup)?.builder();
         let spare = if let Some(data) = functions {
             Arc::make_mut(&mut builder.content.function_wiring).enabled = callable;
             builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;
@@ -129,7 +129,7 @@ impl DocumentState {
             builder.roots_touched.insert(RootDomain::Functions);
         }
         let state = builder.freeze()?.state;
-        Ok(state)
+        Ok(state.callable_copy())
     }
     pub fn part(&self, id: &str) -> Option<&Part> {
         self.content.parts.get(id)

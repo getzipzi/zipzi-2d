@@ -9,7 +9,7 @@ mod v54;
 use serde_json::json;
 use support::*;
 use zipzi_core::state::DocumentState;
-use zipzi_project::{codec::FUNCTION_DOCUMENT_VERSION, ProjectIo, ResourceStore, ResourceView};
+use zipzi_project::{codec::CURRENT_DOCUMENT_VERSION, ProjectIo, ResourceStore, ResourceView};
 
 const BLINK: &[u8] = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
 const NEARBY: &[u8] = include_bytes!("../../../fixtures/function_v1/nearby-v48.zipzi");
@@ -46,7 +46,7 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
         let mut bytes = upgrade(&base.document, &base.resources);
         for _ in 0..2 {
             let wire = project_json(&bytes);
-            assert_eq!(wire["format_version"], FUNCTION_DOCUMENT_VERSION);
+            assert_eq!(wire["format_version"], CURRENT_DOCUMENT_VERSION);
             let doc = &wire["document"];
             assert!(doc["function_graph"]["functions"].is_object());
             for name in [
@@ -61,7 +61,7 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
                 assert!(doc.get(name).is_none(), "{name}");
             }
             let opened = load_native_with_resources(&bytes).unwrap();
-            assert_eq!(opened.document_version, FUNCTION_DOCUMENT_VERSION);
+            assert_eq!(opened.document_version, CURRENT_DOCUMENT_VERSION);
             assert_eq!(opened.diagnostics, base.diagnostics);
             assert_eq!(opened.document.function_data().unwrap(), graph);
             assert_eq!(opened.document.motion_order(), base.document.motion_order());
@@ -167,8 +167,8 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             .unwrap();
         let first = io
             .load(&copy, || true)
-            .unwrap_or_else(|e| panic!("v{version} -> v53 {e:?}"));
-        assert_eq!(first.document_version, FUNCTION_DOCUMENT_VERSION);
+            .unwrap_or_else(|e| panic!("v{version} -> v54 {e:?}"));
+        assert_eq!(first.document_version, CURRENT_DOCUMENT_VERSION);
         io.save(
             &first.document,
             &first.resources,
@@ -179,7 +179,7 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
         .unwrap();
         let second = io.load(&copy, || true).unwrap();
         for loaded in [&first, &second] {
-            assert_eq!(loaded.document_version, FUNCTION_DOCUMENT_VERSION);
+            assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
             assert_eq!(loaded.document.function_data().unwrap(), data, "v{version}");
             assert_eq!(loaded.diagnostics, old.diagnostics);
             assert_eq!(loaded.stats.unique_assets, old.stats.unique_assets);

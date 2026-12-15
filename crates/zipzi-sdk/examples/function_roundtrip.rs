@@ -1,8 +1,8 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [trial|edit-blink]
+//! function_roundtrip input.zipzi new-output.zipzi [edit-blink]
 use std::{path::PathBuf, sync::Arc};
-use zipzi_sdk::{AuthoringSession, ProjectIo, Snapshot};
+use zipzi_sdk::{AuthoringSession, ProjectIo};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
@@ -27,13 +27,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .as_deref()
     {
         None => {}
-        Some("trial") => {
-            let source = session.snapshot();
-            session = AuthoringSession::new(Snapshot::new(
-                source.document().callable_copy(),
-                source.resources().clone(),
-            )?);
-        }
         Some("edit-blink") => {
             let doc = session.snapshot().document();
             let mut blink = doc

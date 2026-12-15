@@ -72,7 +72,7 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let data = state.function_data()?;
-    let version = super::save_version(state);
+    let version = super::CURRENT_DOCUMENT_VERSION;
     let parts: Vec<_> = state
         .part_order()
         .iter()
@@ -88,14 +88,6 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         .iter()
         .map(|id| state.mesh(id).unwrap().clone())
         .collect();
-    if version == FUNCTION_DOCUMENT_VERSION
-        && (data.function_graph.needs_typed_arguments() || !data.catalog.is_empty())
-    {
-        return Err(Status::error(
-            "PROJECT_VERSION_REQUIRED",
-            "Typed calls require document v54",
-        ));
-    }
     data.validate_scene(&meshes, &parts, &transforms, state.rig())?;
     let scene = Scene {
         meshes,
@@ -113,7 +105,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         assets,
         scene,
         function_graph: data.function_graph,
-        function_catalog: (version == super::CALLABLE_DOCUMENT_VERSION).then_some(data.catalog),
+        function_catalog: Some(data.catalog),
         character_instance: data.character_instance,
         motion_instances: data.motion_instances,
         motion_properties: data.motion_properties,

@@ -393,7 +393,7 @@ pub(super) fn document_decode_workspace(
         Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => {
             !grouped_assets && !function_graph
         }
-        Some(crate::codec::FUNCTION_DOCUMENT_VERSION) => {
+        Some(crate::codec::FUNCTION_DOCUMENT_VERSION | crate::codec::CALLABLE_DOCUMENT_VERSION) => {
             !grouped_assets && !flat_motions && function_graph
         }
         _ => false,
@@ -404,6 +404,7 @@ pub(super) fn document_decode_workspace(
             Some(
                 43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION
                     | crate::codec::FUNCTION_DOCUMENT_VERSION
+                    | crate::codec::CALLABLE_DOCUMENT_VERSION
             )
         ) {
             skeletal_savings

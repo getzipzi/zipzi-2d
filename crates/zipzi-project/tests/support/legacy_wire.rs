@@ -30,7 +30,7 @@ pub fn v48(bytes: &[u8]) -> Value {
     );
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut wire: Value = serde_json::from_reader(zip.by_name("project.json").unwrap()).unwrap();
-    if opened.document_version == zipzi_project::codec::FUNCTION_DOCUMENT_VERSION {
+    if opened.document_version == zipzi_project::codec::CURRENT_DOCUMENT_VERSION {
         assert_eq!(
             wire["document"]["function_graph"],
             serde_json::from_slice::<Value>(

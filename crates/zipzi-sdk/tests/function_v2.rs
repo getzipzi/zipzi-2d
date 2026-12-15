@@ -16,7 +16,7 @@ fn source(io: &ProjectIo, name: &str) -> AuthoringSession {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../fixtures/function_v2/{name}-v53.zipzi"));
     let a = io.load(&path, || true).unwrap();
-    AuthoringSession::new(Snapshot::new(a.document.callable_copy(), a.resources).unwrap())
+    AuthoringSession::new(Snapshot::new(a.document, a.resources).unwrap())
 }
 
 fn bone(c: &mut Commands) -> Result<(), zipzi_sdk::Status> {

@@ -159,6 +159,11 @@ pub struct DocumentState {
 
 impl DocumentState {
     pub fn new(id: impl Into<String>, setup: ModelSetup) -> Result<Self, Status> {
+        Ok(Self::empty(id, setup)?.callable_copy())
+    }
+
+    // Archive admission validates the input version before enabling edits.
+    fn empty(id: impl Into<String>, setup: ModelSetup) -> Result<Self, Status> {
         let id = id.into();
         if !valid_uuid(&id) {
             return Err(Status::error(

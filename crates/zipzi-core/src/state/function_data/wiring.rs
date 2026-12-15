@@ -225,12 +225,13 @@ impl FunctionWiring {
 }
 
 impl DocumentState {
-    /// Explicit opt-in on a copy during the reader-first period. Does not
-    /// mutate a running host, runtime identity or the source file.
-    pub fn callable_copy(&self) -> Self {
-        let mut copy = self.clone();
-        Arc::make_mut(&mut Arc::make_mut(&mut copy.content).function_wiring).enabled = true;
-        copy
+    /// Both new documents and validated historical inputs are editable in
+    /// memory. The Session keeps the on-disk version until a successful save.
+    pub(in crate::state) fn callable_copy(mut self) -> Self {
+        if !self.content.function_wiring.enabled {
+            Arc::make_mut(&mut Arc::make_mut(&mut self.content).function_wiring).enabled = true;
+        }
+        self
     }
 
     pub fn callable_functions_enabled(&self) -> bool {

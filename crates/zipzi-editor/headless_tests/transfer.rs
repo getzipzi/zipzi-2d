@@ -490,12 +490,28 @@ fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    check_function_upgrade(
+        cx,
+        48,
+        include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi"),
+    );
+}
+
+#[gpui_kit::test]
+fn function_upgrade_from_v53_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    check_function_upgrade(
+        cx,
+        53,
+        include_bytes!("../../../fixtures/function_v2/shared-v53.zipzi"),
+    );
+}
+
+fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
     use std::fs;
     use zipzi_editor_core::Document;
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("blink.zipzi");
     let copy = dir.path().join("copy.zipzi");
-    let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
     fs::write(&original, bytes).unwrap();
     let h = super::setup_with_document(cx, Document::open(&original).unwrap(), dir);
     let host = h.view.read_with(cx, |view, _| view.editor.runtime_host());
@@ -511,7 +527,7 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
         assert_eq!(
             view.editor
                 .pending_project_upgrade(view.editor.active_id().unwrap()),
-            Some((48, 53))
+            Some((version, 54))
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     });
@@ -525,7 +541,7 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
     cx.simulate_new_path_selection(|_| Some(copy.clone()));
     settle(cx);
     assert_eq!(fs::read(&original).unwrap(), bytes);
-    assert_eq!(io.load(&copy, || true).unwrap().document_version, 53);
+    assert_eq!(io.load(&copy, || true).unwrap().document_version, 54);
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -540,5 +556,5 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
         assert!(!view.modal);
     });
     save(cx);
-    assert_eq!(io.load(&copy, || true).unwrap().document_version, 53);
+    assert_eq!(io.load(&copy, || true).unwrap().document_version, 54);
 }

@@ -36,6 +36,12 @@ definition stays in the library. `FunctionData::function_references` includes
 calls from dormant composites, and `remove_unreferenced_function` rejects
 removal while any calls or instances remain.
 
+[FunctionProgram](src/function/program.rs) validates nested calls and resolves
+one occurrence at a time. It exposes the requested output paths and their
+local arguments. The caller owns blending, constraints, physics and events.
+[Function edits](src/state/function_data/edit.rs) preserve ordinary source
+ownership and publish dependent changes in a single Draft.
+
 [BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
 weight constraints and typed delta rows. Each delta call connects to one table
 and an ordered list of constraints through local call IDs. Frame preparation

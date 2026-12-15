@@ -69,15 +69,19 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, and 53.
+`zipzi-project` and document versions 22 through 39, 41 through 48, 53 and 54.
+The v25–37 exception for legacy skeletal attachments still applies.
 Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v53. Keep a copy of the original for use with older builds.
+atomically write v54. Keep a copy of the original for use with older builds.
 
-The [v53 codec](src/codec/functions.rs) stores definitions and instances in
+The [v53 and v54 codec](src/codec/functions.rs) stores definitions and instances in
 `function_graph`. The character exposes controls as inputs. Motion instances
 connect clocks to curves and timelines. The scene holds static geometry,
 materials, rig and constraints. The library preserves unused definitions
-and references shared by multiple calls. The legacy reader has a fixed upper
+and references shared by multiple calls. In v54 a call argument can be a
+parent input, a typed constant, or the output of another local call.
+The required `function_catalog` holds names and output targets for reusable
+composites. v53 keeps its input-only wire contract. The legacy reader has a fixed upper
 bound of v48. The [v48 writer](tests/support/v48/encode.rs) only builds test
 inputs for migration tests.
 
@@ -89,7 +93,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
 The v39–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v53 writer stores these samples in the corresponding functions.
+`keyforms`. The v54 writer stores these samples in the corresponding functions.
 
 Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.

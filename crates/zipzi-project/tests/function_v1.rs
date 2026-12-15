@@ -31,7 +31,7 @@ fn editing_character_input_upgrades_the_v48_wire_and_keeps_old_references() {
     let edited = support::prepare(old, |b| b.replace_parameter(parameter.clone()));
     let bytes = support::native_bytes_with_resources(&edited, &loaded.resources);
     let wire = support::project_json(&bytes);
-    assert_eq!(wire["format_version"], 53);
+    assert_eq!(wire["format_version"], 54);
     assert!(wire["document"].get("parameters").is_none());
     assert!(wire["document"].get("character_inputs").is_none());
     let graph = &wire["document"]["function_graph"];
