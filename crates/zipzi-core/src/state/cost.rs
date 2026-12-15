@@ -721,6 +721,27 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
             RootDomain::DrawOrderGroups => {}
         }
     }
+    if !Arc::ptr_eq(&base.function_library, &after.function_library) {
+        // The map is copied on a library change. Count its storage at both
+        // endpoints, visiting payloads only for definitions that changed.
+        for (side, other, cost) in [(base, after, &mut before), (after, base, &mut next)] {
+            let library = &side.function_library;
+            cost.add(size_of_val(library.as_ref()) + 2 * size_of::<usize>());
+            cost.add(library.len().saturating_mul(
+                size_of::<(String, Arc<crate::function::FunctionDef>)>() + 2 * size_of::<usize>(),
+            ));
+            for (id, def) in library.iter() {
+                id.retained(cost);
+                if !other
+                    .function_library
+                    .get(id)
+                    .is_some_and(|old| Arc::ptr_eq(old, def))
+                {
+                    def.retained(cost);
+                }
+            }
+        }
+    }
     if !Arc::ptr_eq(&base.parameter_runtime_ids, &after.parameter_runtime_ids) {
         base.parameter_runtime_ids.retained(&mut before);
         after.parameter_runtime_ids.retained(&mut next);
@@ -1058,6 +1079,8 @@ where
 }
 
 fields! {
+    crate::function::Composite => [inputs, calls, outputs];
+    crate::function::Export => [id, call_id, output_id];
     crate::function::Call => [id, function_id, arguments, weights];
     crate::function::WeightLinks => [table, constraints];
     crate::function::SampleWeights => [input_id, output_id, samples, base_sample_id];
@@ -1069,6 +1092,26 @@ fields! {
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
+}
+
+impl Retained for crate::function::FunctionDef {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Composite(v) => v.retained(cost),
+            Self::Curve(v) => v.retained(cost),
+            Self::Timeline(v) => v.retained(cost),
+            Self::MeshGrid(v) => v.retained(cost),
+            Self::PartGrid(v) => v.retained(cost),
+            Self::GlueGrid(v) => v.retained(cost),
+            Self::WarpGrid(v) => v.retained(cost),
+            Self::RotationGrid(v) => v.retained(cost),
+            Self::BoneGrid(v) => v.retained(cost),
+            Self::MappedAppearance(v) => v.retained(cost),
+            Self::SampleWeights(v) => v.retained(cost),
+            Self::WeightConstraint(v) => v.retained(cost),
+            Self::Delta(v) => v.retained(cost),
+        }
+    }
 }
 
 impl Retained for crate::function::Timeline {

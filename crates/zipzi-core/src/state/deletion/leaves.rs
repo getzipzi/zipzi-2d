@@ -142,6 +142,7 @@ impl Model<'_> {
         }
         // Stable owner lookup is indexed once, rather than searching all tracks
         // for every selected key. Scoped source scenes use the same algorithm.
+        let mut linked_edits = BTreeMap::new();
         for (owner, children) in &index.owned {
             if removed.contains(owner) {
                 continue;
@@ -169,7 +170,13 @@ impl Model<'_> {
                 }
             } else if owner.kind == DeletionKind::MotionTrack {
                 let clip_id = self.get_motion_track(&owner.id).unwrap().0.id.clone();
-                let clip = candidate.motions_mut(&clip_id).unwrap();
+                let clip = if candidate.content.has_linked_curves {
+                    linked_edits
+                        .entry(clip_id.clone())
+                        .or_insert_with(|| candidate.motion(&clip_id).unwrap().clone())
+                } else {
+                    candidate.motions_mut(&clip_id).unwrap()
+                };
                 let restricted = clip.restricted_beziers;
                 let track = clip.tracks.iter_mut().find(|t| t.id == owner.id).unwrap();
                 if !track.retain_keys(|id| !keys.contains(id), restricted) {
@@ -184,6 +191,9 @@ impl Model<'_> {
             report
                 .effects
                 .push(DeletionEffect::ContentChanged(owner.clone()));
+        }
+        if !linked_edits.is_empty() {
+            candidate.replace_linked_motions(linked_edits.into_values())?;
         }
         let glue_ids = candidate
             .content

@@ -79,7 +79,7 @@ impl DocumentState {
     }
 }
 
-fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
+pub(super) fn normalize_motion(clip: &mut MotionClip) -> Result<(), Status> {
     for index in 0..clip.tracks.len() {
         if clip.tracks[index]
             .segments
@@ -94,16 +94,14 @@ fn normalize_frame_steps(clip: &mut MotionClip) -> Result<(), Status> {
             }
         }
     }
-    Ok(())
-}
 
-fn assign_missing_skeletal_ids(clip: &mut MotionClip) {
     if let Some(skeletal) = &mut clip.skeletal {
         if skeletal.channels.timeline_ids().any(str::is_empty) {
             Arc::make_mut(&mut skeletal.channels)
                 .assign_timeline_ids(false, || uuid::Uuid::new_v4().to_string());
         }
     }
+    Ok(())
 }
 
 impl DocumentBuilder {
@@ -383,18 +381,16 @@ impl DocumentBuilder {
 
     pub fn create_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
         self.write(|this| {
-            normalize_frame_steps(&mut clip)?;
-            assign_missing_skeletal_ids(&mut clip);
+            normalize_motion(&mut clip)?;
             this.create_motion_record(clip)
         })
     }
     pub fn replace_motion(&mut self, mut clip: MotionClip) -> Result<(), Status> {
         self.write(|this| {
-            normalize_frame_steps(&mut clip)?;
-            assign_missing_skeletal_ids(&mut clip);
             if this.content.has_linked_curves {
-                this.replace_linked_motion(clip)
+                this.replace_linked_motions([clip])
             } else {
+                normalize_motion(&mut clip)?;
                 this.replace_motion_record(clip)
             }
         })
@@ -488,6 +484,7 @@ impl DocumentBuilder {
             // A domain operation knows its affected records; publication never
             // reconstructs a global document diff to discover these writes.
             let mut removed = Vec::new();
+            let mut replacements = Vec::new();
             let retained_clips: std::collections::HashSet<_> =
                 changes.clips.values().flat_map(|c| clip_ids(c)).collect();
             for id in &changes.affected {
@@ -504,9 +501,18 @@ impl DocumentBuilder {
                     }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
                     (Some(old), Some(clip)) if old != clip.as_ref() => {
-                        this.replace_motion(clip.as_ref().clone())?
+                        replacements.push(clip.as_ref().clone());
                     }
                     _ => {}
+                }
+            }
+            if !replacements.is_empty() {
+                if this.content.has_linked_curves {
+                    this.replace_linked_motions(replacements)?;
+                } else {
+                    for clip in replacements {
+                        this.replace_motion(clip)?;
+                    }
                 }
             }
             if let Some((id, uses)) = moved {

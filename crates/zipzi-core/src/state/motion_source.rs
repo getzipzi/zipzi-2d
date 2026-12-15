@@ -58,52 +58,67 @@ impl MotionSource {
     }
 }
 
-impl FunctionPayload for MotionClip {
-    type Source = MotionSource;
-    type Layout = Option<Arc<MotionSource>>;
-
-    fn into_source(self, previous: Self::Layout) -> Self::Source {
+impl MotionSource {
+    pub(super) fn from_clip(
+        clip: MotionClip,
+        previous: Option<Arc<Self>>,
+        private_owner: Option<&str>,
+    ) -> Self {
         MotionSource {
             function_id: previous
                 .as_ref()
                 .map(|p| p.function_id.clone())
-                .unwrap_or_else(|| format!("motion/{}", self.id)),
+                .unwrap_or_else(|| format!("motion/{}", clip.id)),
             event_stream: TimelineUse::events(
-                &self.id,
-                self.events,
+                &clip.id,
+                clip.events,
                 previous.as_ref().and_then(|s| s.event_stream.as_ref()),
             ),
-            id: self.id,
+            id: clip.id,
             time: Input {
                 id: "time".into(),
                 name: previous
                     .as_ref()
                     .map_or_else(|| "Time".into(), |old| old.time.name.clone()),
                 domain: Domain::Seconds {
-                    duration: self.duration,
-                    fps: self.fps,
-                    restricted_beziers: self.restricted_beziers,
+                    duration: clip.duration,
+                    fps: clip.fps,
+                    restricted_beziers: clip.restricted_beziers,
                 },
             },
             driver: Driver::Clock {
-                looping: self.looping,
+                looping: clip.looping,
             },
-            fade_in: self.fade_in,
-            fade_out: self.fade_out,
-            name: self.name,
-            track_order: self.track_order,
+            fade_in: clip.fade_in,
+            fade_out: clip.fade_out,
+            name: clip.name,
+            track_order: clip.track_order,
             curves: MotionCurves::from_tracks(
-                self.tracks,
+                clip.tracks,
+                private_owner,
                 previous.as_ref().map(|p| p.curves.clone()),
             ),
-            skeletal: self.skeletal.map(|s| {
-                SkeletalSource::from_motion(s, previous.as_ref().and_then(|p| p.skeletal.as_ref()))
+            skeletal: clip.skeletal.map(|s| {
+                SkeletalSource::from_motion(
+                    s,
+                    private_owner,
+                    previous.as_ref().and_then(|p| p.skeletal.as_ref()),
+                )
             }),
-            extensions: self.extensions,
-            meta_extensions: self.meta_extensions,
-            opaque_source_ids: self.opaque_source_ids,
-            opaque_source_content_hash: self.opaque_source_content_hash,
+            extensions: clip.extensions,
+            meta_extensions: clip.meta_extensions,
+            opaque_source_ids: clip.opaque_source_ids,
+            opaque_source_content_hash: clip.opaque_source_content_hash,
         }
+    }
+}
+
+impl FunctionPayload for MotionClip {
+    type Source = MotionSource;
+    type Layout = Option<Arc<MotionSource>>;
+
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
+        MotionSource::from_clip(self, previous, None)
     }
 
     fn project(source: &Self::Source) -> Self {

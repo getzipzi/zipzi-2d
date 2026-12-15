@@ -518,6 +518,34 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
         .function_graph
         .functions
         .contains_key(&original));
+    let source_key = doc.motion(&idle).unwrap().tracks[0].segments[0]
+        .end
+        .id
+        .clone();
+    let alias = doc.motion(happy).unwrap().tracks[0].segments[0]
+        .end
+        .id
+        .clone();
+    let (_, moved) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::TransferKeys {
+            ids: vec![source_key.clone()],
+            destination_track: other.clone(),
+            time_offset: -0.5,
+            copy: false,
+        })
+    })
+    .unwrap();
+    session.publish(moved).unwrap();
+    for time in [0.5, 1.] {
+        if time == 1. {
+            session.undo(session.version()).unwrap();
+        }
+        for (clip, key) in [(&idle[..], &source_key), (happy, &alias)] {
+            let track = &session.snapshot().document().motion(clip).unwrap().tracks[0];
+            assert_eq!(track.segments[0].end.time, time);
+            assert_eq!(&track.segments[0].end.id, key);
+        }
+    }
     let insert = Edit::InsertKey {
         track: track.clone(),
         id: "81000000-0000-4000-8000-000000000003".into(),

@@ -123,6 +123,22 @@ fn routes<'a>(
     graph: &'a FunctionGraph,
     ranges: &HashMap<&str, MotionSourceRange>,
 ) -> Result<Routes<'a>, Status> {
+    // Playback limits come from instances. An uninstantiated composite keeps
+    // its signature and calls, but has no playback interval or import metadata.
+    // Follow nested calls as well, without recursing through unvalidated input.
+    let mut active = HashSet::new();
+    let mut stack: Vec<_> = graph
+        .instances
+        .values()
+        .map(|i| i.function_id.as_str())
+        .collect();
+    while let Some(id) = stack.pop() {
+        if active.insert(id) {
+            if let Some(FunctionDef::Composite(c)) = graph.functions.get(id) {
+                stack.extend(c.calls.iter().map(|call| call.function_id.as_str()));
+            }
+        }
+    }
     let mut pending = HashMap::new();
     let mut callers: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut curves = BTreeMap::new();
@@ -282,6 +298,7 @@ fn routes<'a>(
                 &mut routes,
                 &mut curves,
                 ranges.get(id).copied(),
+                active.contains(id),
             )?;
         }
         for &caller in callers.get(id).into_iter().flatten() {
@@ -310,6 +327,7 @@ fn link<'a>(
     routes: &mut Routes<'a>,
     curves: &mut BTreeMap<&str, (&Curve, CurveLimits)>,
     range: Option<MotionSourceRange>,
+    active: bool,
 ) -> Result<(), Status> {
     let inputs: HashMap<_, _> = c.inputs.iter().map(|p| (p.id.as_str(), p)).collect();
     let calls: HashMap<_, _> = c
@@ -375,14 +393,16 @@ fn link<'a>(
                 else {
                     return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
                 };
-                let start = range.map_or(0., |r| r.start);
-                let end = range.map_or(duration, |r| duration.max(r.end));
-                if curve.initial.time < start || curve.initial.time > end {
-                    return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
+                if active {
+                    let start = range.map_or(0., |r| r.start);
+                    let end = range.map_or(duration, |r| duration.max(r.end));
+                    if curve.initial.time < start || curve.initial.time > end {
+                        return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
+                    }
+                    let (_, limits) = curves.get_mut(call.function_id.as_str()).unwrap();
+                    limits.end = limits.end.min(maximum_motion_curve_end_time(end, fps));
+                    limits.restricted |= restricted_beziers;
                 }
-                let (_, limits) = curves.get_mut(call.function_id.as_str()).unwrap();
-                limits.end = limits.end.min(maximum_motion_curve_end_time(end, fps));
-                limits.restricted |= restricted_beziers;
                 1
             }
             FunctionDef::MeshGrid(MeshGrid { axes, .. })

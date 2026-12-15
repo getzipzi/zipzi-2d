@@ -24,6 +24,7 @@ impl Model<'_> {
     fn analyze_deletion(
         &self,
         request: &DeletionRequest,
+        has_linked_curves: bool,
         limit: usize,
         control: &ConversionControl,
     ) -> Result<(DeletionReport, index::DeletionIndex, usize), Status> {
@@ -34,6 +35,9 @@ impl Model<'_> {
         let mut builder = index::IndexBuilder::new(limit);
         builder.visit(self, control)?;
         let (mut removed, mut report) = self.deletion_scope(request, &builder.index, control)?;
+        if has_linked_curves {
+            self.expand_linked_keys(&mut removed, control)?;
+        }
         // Only a requested or scoped Part/parameter can acquire curve
         // dependencies. Index those curves and explicitly requested curves.
         builder.curves(self, removed.keys(), control)?;
@@ -186,8 +190,12 @@ impl DocumentState {
         control: &ConversionControl,
     ) -> Result<DeletionReport, Status> {
         let model = self.content.model();
-        let (report, _, _) =
-            model.analyze_deletion(request, limits.max_workspace_bytes / 2, control)?;
+        let (report, _, _) = model.analyze_deletion(
+            request,
+            self.content.has_linked_curves,
+            limits.max_workspace_bytes / 2,
+            control,
+        )?;
         Ok(report)
     }
 }
@@ -234,8 +242,12 @@ impl DocumentBuilder {
             // it contains no saved baseline, session, history or publication machinery.
             let source = candidate.content.clone();
             let model = source.model();
-            let (mut report, index, index_bytes) =
-                model.analyze_deletion(request, limits.max_workspace_bytes / 2, control)?;
+            let (mut report, index, index_bytes) = model.analyze_deletion(
+                request,
+                source.has_linked_curves,
+                limits.max_workspace_bytes / 2,
+                control,
+            )?;
             if ready(&report).is_err() {
                 outcome = Some(DeletionOutcome {
                     report,

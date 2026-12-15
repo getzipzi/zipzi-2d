@@ -48,6 +48,7 @@ impl Default for Part {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary absolute warp lattice shape at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct WarpKeyform {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// Optional Bezier controller for this warp shape; None means this shape has no controller.
@@ -74,6 +75,7 @@ pub struct WarpKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary rotation pose at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct RotationKeyform {
     /// Import-only numeric coordinates; canonical documents derive these from samples.
     #[serde(skip)]
@@ -97,6 +99,7 @@ pub struct RotationKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary Part drawing order at a binding sample combination.
+#[serde(deny_unknown_fields)]
 pub struct PartKeyform {
     /// Import-only numeric coordinates; canonical documents derive these from samples.
     #[serde(skip)]
@@ -119,6 +122,7 @@ pub struct PartKeyform {
     zipzi_api_derive::BinaryWire,
 )]
 /// Bone-local pose at one combination of ordinary parameter samples.
+#[serde(deny_unknown_fields)]
 pub struct BoneKeyform {
     /// Numeric coordinates derived from samples when admitting the binding.
     #[serde(skip)]

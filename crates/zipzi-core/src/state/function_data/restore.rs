@@ -94,6 +94,18 @@ impl FunctionData {
         {
             return Err(invalid("expected a static scene"));
         }
+        self.validate_scene(&scene.meshes, &scene.parts, &scene.transforms, rig)
+    }
+
+    /// Check the final graph against the scene at both native file boundaries.
+    /// Includes retained definitions that have no live authoring record.
+    pub fn validate_scene(
+        &self,
+        meshes: &[crate::Mesh],
+        parts: &[crate::Part],
+        transforms: &[crate::Transform],
+        rig: Option<&crate::skeleton::Skeleton>,
+    ) -> Result<(), Status> {
         let graph = &self.function_graph;
         let root = graph
             .instances
@@ -146,9 +158,9 @@ impl FunctionData {
             &self.character_instance,
             &self.motion_instances,
             SceneTargets {
-                meshes: &scene.meshes,
-                parts: &scene.parts,
-                transforms: &scene.transforms,
+                meshes,
+                parts,
+                transforms,
                 glues: &glues,
                 offscreens: &offscreens,
                 rig,
@@ -168,7 +180,7 @@ impl FunctionData {
         let mut definitions = BTreeMap::new();
         for id in std::mem::take(&mut self.motion_instances) {
             let previous = definitions.len();
-            let source = self.take_motion(&id, &mut definitions)?;
+            let source = self.take_motion(&id, &mut definitions, false)?;
             builder.content.has_linked_curves |= definitions.len() - previous
                 < source.curves.iter().len()
                 || source.curves.iter().any(|u| !u.key_aliases.is_empty());
@@ -176,13 +188,14 @@ impl FunctionData {
         }
         for asset in std::mem::take(&mut self.expressions) {
             let id = asset.fields.id.clone();
-            let scene = match asset.source_instance {
-                None => None,
-                Some(instance) if instance == id => Some(Arc::new(published(
-                    self.take_motion(&instance, &mut BTreeMap::new())?,
-                ))),
-                _ => return Err(invalid(&id)),
-            };
+            let scene =
+                match asset.source_instance {
+                    None => None,
+                    Some(instance) if instance == id => Some(Arc::new(published(
+                        self.take_motion(&instance, &mut definitions, true)?,
+                    ))),
+                    _ => return Err(invalid(&id)),
+                };
             install!(
                 builder,
                 expressions,
@@ -350,6 +363,7 @@ impl FunctionData {
         &mut self,
         id: &str,
         definitions: &mut BTreeMap<String, Arc<Curve>>,
+        private: bool,
     ) -> Result<MotionSource, Status> {
         let graph = &mut self.function_graph;
         let mut root = Root::take(graph, id)?;
@@ -368,13 +382,25 @@ impl FunctionData {
         let mut curves = MotionCurves::default();
         let mut timelines = MotionTimelines::default();
         let mut event_stream = None;
-        for call in std::mem::take(&mut root.calls) {
+        for mut call in std::mem::take(&mut root.calls) {
             let application = root.application(&call)?;
             if let Some(track) = props.curve_properties.remove(&application.id) {
                 if !timelines.uses.is_empty() || event_stream.is_some() {
                     return Err(invalid(&application.id));
                 }
                 let definition = if let Some(curve) = definitions.get(&call.function_id) {
+                    if private {
+                        // Early v53 upgrades coalesced equal private tracks by local
+                        // ID. Split just that legacy layout, retaining the first ID.
+                        let scoped = format!("curve/{id}/{}", call.id);
+                        if call.function_id != format!("curve/{}", call.id)
+                            || graph.functions.contains_key(&scoped)
+                            || definitions.contains_key(&scoped)
+                        {
+                            return Err(invalid(&call.function_id));
+                        }
+                        call.function_id = scoped;
+                    }
                     curve.clone()
                 } else {
                     let Some(FunctionDef::Curve(curve)) = graph.functions.remove(&call.function_id)

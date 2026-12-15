@@ -62,7 +62,7 @@ impl TimelineUse {
         })
     }
 
-    fn from_track(track: MotionTrackView<'_>) -> Self {
+    fn from_track(track: MotionTrackView<'_>, private_owner: Option<&str>) -> Self {
         use MotionTrackView as V;
         use Timeline as T;
         use TimelineTarget as A;
@@ -108,7 +108,11 @@ impl TimelineUse {
             ),
             V::Curve(_) => unreachable!("skeletal tracks only"),
         };
-        Self::new(track.id(), format!("timeline/{}", track.id()), target, body)
+        let function_id = match private_owner {
+            Some(id) => format!("timeline/{id}/{}", track.id()),
+            None => format!("timeline/{}", track.id()),
+        };
+        Self::new(track.id(), function_id, target, body)
     }
 }
 
@@ -250,7 +254,11 @@ pub struct SkeletalSource {
 }
 
 impl SkeletalSource {
-    pub(super) fn from_motion(value: SkeletalMotion, previous: Option<&Self>) -> Self {
+    pub(super) fn from_motion(
+        value: SkeletalMotion,
+        private_owner: Option<&str>,
+        previous: Option<&Self>,
+    ) -> Self {
         let SkeletalMotion {
             binding_name,
             channels,
@@ -274,7 +282,7 @@ impl SkeletalSource {
                 let uses = channels
                     .tracks()
                     .map(|track| {
-                        let mut usage = TimelineUse::from_track(track);
+                        let mut usage = TimelineUse::from_track(track, private_owner);
                         if let Some(id) = old.get(usage.call.id.as_str()) {
                             usage.call.function_id.clone_from(id);
                         }

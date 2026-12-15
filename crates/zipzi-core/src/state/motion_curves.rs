@@ -32,7 +32,15 @@ impl MotionCurveUse {
             .chain(self.definition.segments.iter().map(|s| s.end.id.as_str()))
     }
 
-    fn from_track(mut track: MotionTrack, previous: Option<&Self>) -> Self {
+    pub(super) fn local_key<'a>(&'a self, key: &'a str) -> &'a str {
+        self.key_aliases.get(key).map_or(key, String::as_str)
+    }
+
+    fn from_track(
+        mut track: MotionTrack,
+        private_owner: Option<&str>,
+        previous: Option<&Self>,
+    ) -> Self {
         let mut key_aliases = BTreeMap::new();
         if let Some(old) = previous.filter(|u| !u.key_aliases.is_empty()) {
             let by_alias: HashMap<_, _> = old
@@ -55,7 +63,10 @@ impl MotionCurveUse {
         };
         let call = previous.map(|p| p.call.clone()).unwrap_or_else(|| Call {
             id: track.id.clone(),
-            function_id: format!("curve/{}", track.id),
+            function_id: match private_owner {
+                Some(id) => format!("curve/{id}/{}", track.id),
+                None => format!("curve/{}", track.id),
+            },
             arguments: BTreeMap::from([("t".into(), "time".into())]),
             weights: None,
         });
@@ -153,6 +164,7 @@ impl MotionCurves {
 
     pub(super) fn from_tracks(
         tracks: SharedVec<MotionTrack>,
+        private_owner: Option<&str>,
         previous: Option<Arc<Self>>,
     ) -> Arc<Self> {
         // Fade and registration edits keep the entire shared block. A point
@@ -175,7 +187,7 @@ impl MotionCurves {
             .into_iter()
             .map(|track| {
                 let old = by_id.get(track.id.as_str()).copied();
-                MotionCurveUse::from_track(track, old)
+                MotionCurveUse::from_track(track, private_owner, old)
             })
             .collect();
         Arc::new(Self {
@@ -273,32 +285,39 @@ impl DocumentBuilder {
         Ok(())
     }
 
-    /// Resolve shared edits before preview and validation. All other uses are
-    /// ordinary tracked writes, so their locks, duration checks and Undo apply.
-    pub(super) fn replace_linked_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
-        let old = self.motion_source_for_edit(&clip.id)?;
-        let mut next = clip.into_source(Some(old.clone()));
+    /// All candidates for a command came from the same snapshot. Resolve
+    /// changes once per definition before installing any of the candidates.
+    pub(super) fn replace_linked_motions(
+        &mut self,
+        clips: impl IntoIterator<Item = MotionClip>,
+    ) -> Result<(), Status> {
         let mut changed = BTreeMap::new();
-        for usage in next.curves.iter() {
-            let Some(before) = old.curves.get(&usage.call.id) else {
-                continue;
-            };
-            if !Arc::ptr_eq(&usage.definition, &before.definition) {
-                let id = &usage.call.function_id;
-                if changed
-                    .insert(id.clone(), usage.definition.clone())
-                    .is_some_and(|other| other != usage.definition)
-                {
-                    return Err(Status::error("CONFLICTING_FUNCTION", id));
+        let mut replacements = BTreeMap::new();
+        for mut clip in clips {
+            motions::normalize_motion(&mut clip)?;
+            let old = self.motion_source_for_edit(&clip.id)?;
+            let next = clip.into_source(Some(old.clone()));
+            for usage in next.curves.iter() {
+                let Some(before) = old.curves.get(&usage.call.id) else {
+                    continue;
+                };
+                if !Arc::ptr_eq(&usage.definition, &before.definition) {
+                    let id = &usage.call.function_id;
+                    if changed
+                        .insert(id.clone(), usage.definition.clone())
+                        .is_some_and(|other| other != usage.definition)
+                    {
+                        return Err(Status::error("CONFLICTING_FUNCTION", id));
+                    }
                 }
             }
+            replacements.insert(next.id.clone(), next);
         }
         if !changed.is_empty() {
-            next.update_curves(&changed);
             let affected: Vec<_> = self
                 .motion_order()
                 .iter()
-                .filter(|id| **id != next.id)
+                .filter(|id| !replacements.contains_key(*id))
                 .filter(|id| {
                     self.content
                         .motions
@@ -314,12 +333,15 @@ impl DocumentBuilder {
                 .cloned()
                 .collect();
             for id in affected {
-                let mut source = (*self.motion_source_for_edit(&id)?).clone();
-                source.update_curves(&changed);
-                self.install_motion_source(source)?;
+                let source = (*self.motion_source_for_edit(&id)?).clone();
+                replacements.insert(id, source);
             }
         }
-        self.install_motion_source(next)
+        for mut next in replacements.into_values() {
+            next.update_curves(&changed);
+            self.install_motion_source(next)?;
+        }
+        Ok(())
     }
 }
 

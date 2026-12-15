@@ -21,7 +21,13 @@ impl FunctionPayload for ExpressionAsset {
                 }
             }
             let old = previous.as_ref().and_then(|p| p.source_handle()).cloned();
-            Arc::new(FunctionRecord::publish(value, old))
+            // A private scene's track IDs are local to its expression. Only
+            // fresh definitions derive a scoped ID. Native IDs survive edits.
+            let source = MotionSource::from_clip(Arc::unwrap_or_clone(value), old, Some(&self.id));
+            Arc::new(FunctionRecord::Published {
+                source: Arc::new(source),
+                view: Default::default(),
+            })
         });
         ExpressionSource {
             payload: Payload {

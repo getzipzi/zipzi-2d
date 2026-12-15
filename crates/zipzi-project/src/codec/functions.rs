@@ -70,22 +70,26 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let data = state.function_data()?;
+    let parts: Vec<_> = state
+        .part_order()
+        .iter()
+        .map(|id| state.part(id).unwrap().clone())
+        .collect();
+    let transforms: Vec<_> = state
+        .transform_order()
+        .iter()
+        .map(|id| state.transform(id).unwrap().clone())
+        .collect();
+    let meshes: Vec<_> = state
+        .mesh_order()
+        .iter()
+        .map(|id| state.mesh(id).unwrap().clone())
+        .collect();
+    data.validate_scene(&meshes, &parts, &transforms, state.rig())?;
     let scene = Scene {
-        parts: state
-            .part_order()
-            .iter()
-            .map(|id| state.part(id).unwrap().clone())
-            .collect(),
-        transforms: state
-            .transform_order()
-            .iter()
-            .map(|id| state.transform(id).unwrap().clone())
-            .collect(),
-        meshes: state
-            .mesh_order()
-            .iter()
-            .map(|id| state.mesh(id).unwrap().clone())
-            .collect(),
+        meshes,
+        parts,
+        transforms,
         skeletal: state.skeletal_records(),
         draw_order_groups: state.draw_order_groups().clone(),
         glues: data.glues,

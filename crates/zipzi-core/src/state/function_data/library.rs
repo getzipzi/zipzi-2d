@@ -140,7 +140,8 @@ impl Content {
             }
         }
         if !removed.is_empty() {
-            Arc::make_mut(&mut self.function_library).extend(removed);
+            Arc::make_mut(&mut self.function_library)
+                .extend(removed.into_iter().map(|(id, def)| (id, Arc::new(def))));
         }
     }
 }

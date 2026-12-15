@@ -1368,3 +1368,32 @@ fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
     assert_eq!(next.function_data().unwrap(), data);
     assert!(DocumentState::from_function_data(owned(), data).is_err());
 }
+
+#[test]
+fn retaining_a_deleted_motion_shares_unrelated_library_meshes() {
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let grid = state.mesh_grid(&state.binding_order()[0]).unwrap();
+    data.function_graph.functions.insert(
+        "detached-grid".into(),
+        crate::function::FunctionDef::MeshGrid(grid.definition.clone()),
+    );
+    let before = DocumentState::from_function_data(static_scene(), data).unwrap();
+    let mut draft = before.builder();
+    draft
+        .edit_motion(MotionEdit::DeleteClip { id: id(30) })
+        .unwrap();
+    let frozen = draft.freeze().unwrap();
+    let after = &frozen.state.content.function_library;
+    assert!(Arc::ptr_eq(
+        &before.content.function_library["detached-grid"],
+        &after["detached-grid"]
+    ));
+    let root = &before.motion_source(&id(30)).unwrap().function_id;
+    assert!(after.contains_key(root));
+    assert!(
+        frozen.writes.estimated_bytes()
+            >= 2 * std::mem::size_of::<Content>()
+                + 2 * std::mem::size_of::<crate::function::FunctionDef>()
+    );
+}

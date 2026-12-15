@@ -101,7 +101,7 @@ struct Content {
     assets: Records<AssetRecord>,
     // Conservative fast path. Plain projects never scan other motions on a key edit.
     has_linked_curves: bool,
-    function_library: Arc<BTreeMap<String, crate::function::FunctionDef>>,
+    function_library: Arc<BTreeMap<String, Arc<crate::function::FunctionDef>>>,
     character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
     transforms: Records<Transform>,

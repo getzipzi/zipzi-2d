@@ -137,7 +137,12 @@ impl DocumentState {
         let mut data = FunctionData {
             character_instance: CHARACTER_INSTANCE.into(),
             function_graph: FunctionGraph {
-                functions: (*self.content.function_library).clone(),
+                functions: self
+                    .content
+                    .function_library
+                    .iter()
+                    .map(|(id, def)| (id.clone(), (**def).clone()))
+                    .collect(),
                 instances: BTreeMap::new(),
             },
             motion_instances: self.motion_order().to_vec(),
@@ -219,6 +224,19 @@ impl DocumentState {
         for id in self.expression_order() {
             let source = self.expression_motion_source(id);
             if let Some(instance) = source {
+                // Private definitions must remain independently restorable.
+                for usage in instance.curves.iter() {
+                    if data
+                        .function_graph
+                        .functions
+                        .contains_key(&usage.call.function_id)
+                    {
+                        return Err(Status::error(
+                            "CONFLICTING_FUNCTION",
+                            &usage.call.function_id,
+                        ));
+                    }
+                }
                 data.add_motion(instance)?;
             }
             data.expressions.push(Expression {

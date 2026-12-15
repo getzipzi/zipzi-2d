@@ -105,6 +105,7 @@ pub struct GlueBinding {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary Glue intensity at one combination of binding samples.
+#[serde(deny_unknown_fields)]
 pub struct GlueKeyform {
     #[serde(default)]
     /// Stable sample IDs in active binding-axis order; not numeric coordinates.

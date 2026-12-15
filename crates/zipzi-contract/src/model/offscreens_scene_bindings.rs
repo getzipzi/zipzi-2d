@@ -88,6 +88,7 @@ impl Default for Offscreen {
     zipzi_api_derive::BinaryWire,
 )]
 /// Ordinary mesh shape at a combination of binding sample identities; positions are absolute.
+#[serde(deny_unknown_fields)]
 pub struct MeshKeyform {
     /// Import-only numeric coordinates; canonical documents derive these from samples.
     #[serde(skip)]

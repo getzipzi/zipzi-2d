@@ -1,4 +1,6 @@
 //! Exercise the production graph reader and writer via the archive boundary.
+#[path = "function_native/edits.rs"]
+mod edits;
 mod support;
 use serde_json::json;
 use support::*;

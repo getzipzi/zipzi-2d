@@ -108,7 +108,12 @@ impl DocumentState {
         builder.set_package_attachments(input.package_attachments)?;
         let mut state = builder.freeze()?.state;
         if let Some(definitions) = spare {
-            Arc::make_mut(&mut state.content).function_library = Arc::new(definitions);
+            Arc::make_mut(&mut state.content).function_library = Arc::new(
+                definitions
+                    .into_iter()
+                    .map(|(id, def)| (id, Arc::new(def)))
+                    .collect(),
+            );
         }
         Ok(state)
     }
