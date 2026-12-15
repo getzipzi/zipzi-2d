@@ -41,16 +41,23 @@ impl DocumentState {
         index.get(target).map_or(&[], Vec::as_slice)
     }
     pub fn binding_for_mesh(&self, id: &str) -> Option<&MeshBinding> {
+        self.binding(self.mesh_binding_id(id)?)
+    }
+    pub(super) fn mesh_binding_id(&self, id: &str) -> Option<&str> {
         let index = self.read_cache.mesh_bindings.get_or_init(|| {
             self.binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let b = self.binding(id)?;
-                    Some((b.mesh_id.clone(), id.clone()))
+                    let crate::function::Target::Mesh { mesh_id } =
+                        &self.mesh_grid(id)?.application.target
+                    else {
+                        return None;
+                    };
+                    Some((mesh_id.clone(), id.clone()))
                 })
                 .collect()
         });
-        self.binding(index.get(id)?)
+        index.get(id).map(String::as_str)
     }
     pub fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
         self.scene_binding(self.scene_binding_id(id)?)

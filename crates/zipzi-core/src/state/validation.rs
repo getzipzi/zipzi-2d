@@ -23,7 +23,7 @@ impl Content {
             transforms: RecordView::Shared(self.transforms.shared_map()),
             meshes: RecordView::Shared(self.meshes.shared_map()),
             mesh_order: self.meshes.order_vec(),
-            bindings: RecordView::Shared(self.bindings.shared_map()),
+            bindings: RecordView::Projected(self.bindings.shared_map(), FunctionRecord::view),
             binding_order: self.bindings.order_vec(),
             scene_bindings: RecordView::Projected(
                 self.scene_bindings.shared_map(),
@@ -531,7 +531,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.bindings.get(id) {
+                    if let Some(old) = self.binding(id) {
                         let mut value = old.clone();
                         checked(model.canonicalize_binding(&mut value))?;
                         if &value != old {
@@ -541,7 +541,7 @@ impl DocumentBuilder {
                 }
             }
             for value in normalized {
-                self.content.bindings.insert(value.id.clone(), value);
+                self.content.bindings.insert(value.id.clone(), value.into());
             }
         }
         if let Some(ids) = self.touched.get(&RecordDomain::SceneBinding) {

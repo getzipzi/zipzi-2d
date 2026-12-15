@@ -260,7 +260,7 @@ impl PreparedEvaluation {
         let mesh_selections = doc
             .mesh_order()
             .iter()
-            .map(|id| intern(GridAxes::Binding(&doc.binding_for_mesh(id)?.axes)))
+            .map(|id| intern(doc.mesh_rows(id)?.axes))
             .collect();
         let mut scene_selections = HashMap::new();
         let mut bone_selections = Vec::new();

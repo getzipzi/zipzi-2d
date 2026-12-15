@@ -1514,3 +1514,40 @@ fn admitted_bone_keyform_drags_share_layout_and_match_full_validation() {
         "INVALID_BONE_KEYFORM"
     );
 }
+
+#[test]
+fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows() {
+    let base = fixture(true);
+    let grid = base.mesh_grid_for_target(&id(6)).unwrap();
+    assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
+    assert_eq!(grid.call.arguments[&grid.definition.axes[0].id], id(3));
+    assert!(grid.definition.keyforms.iter().all(|f| f.keys.is_empty()));
+    let FunctionRecord::Published { view, .. } = base.content.bindings.get(&id(7)).unwrap() else {
+        panic!("missing mesh function");
+    };
+    base.prepared_evaluation().unwrap();
+    let mut frame = crate::DrawableFrame::default();
+    assert!(crate::evaluate_frame(&base, &Default::default(), &mut frame).is_ok());
+    assert!(view.get().is_none());
+
+    let mut changed = base.mesh(&id(6)).unwrap().clone();
+    changed.vertex_ids = vec![10, 11, 12];
+    changed.triangles = vec![[10, 11, 12]];
+    let mut builder = base.builder();
+    builder.replace_mesh(changed).unwrap();
+    let result = builder.freeze().unwrap();
+    let new = result.state.mesh_grid(&id(7)).unwrap();
+    assert_eq!(new.call, grid.call);
+    assert_eq!(new.definition.keyforms, grid.definition.keyforms);
+    assert_eq!(new.definition.vertex_ids, [10, 11, 12]);
+    assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
+    assert!(result
+        .writes
+        .records()
+        .iter()
+        .any(|w| w.domain == RecordDomain::Binding && w.id == id(7)));
+    assert!(std::ptr::eq(
+        base.scene_function(&id(9)).unwrap(),
+        result.state.scene_function(&id(9)).unwrap()
+    ));
+}

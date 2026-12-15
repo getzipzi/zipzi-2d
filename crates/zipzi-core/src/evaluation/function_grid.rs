@@ -29,11 +29,12 @@ impl GridPoint {
         let Some(FunctionDef::MeshGrid(grid)) = graph.functions.get_mut(&self.function_id) else {
             return Err(Status::error("MISSING_FUNCTION", &self.function_id));
         };
-        if grid.output_id != self.output_id || self.samples.len() != grid.axes.len() {
+        let active = grid.axes.iter().filter(|a| !a.unassigned).count();
+        if grid.output_id != self.output_id || active == 0 || self.samples.len() != active {
             return Err(Status::error("INVALID_GRID_ADDRESS", &self.output_id));
         }
         let mut slot = 0usize;
-        for axis in grid.axes.iter().rev() {
+        for axis in grid.axes.iter().rev().filter(|a| !a.unassigned) {
             let sample = self
                 .samples
                 .get(&axis.id)
@@ -51,10 +52,11 @@ impl GridPoint {
         grid.keyforms
             .get_mut(slot)
             .filter(|form| {
-                form.samples.len() == grid.axes.len()
+                form.samples.len() == active
                     && grid
                         .axes
                         .iter()
+                        .filter(|a| !a.unassigned)
                         .zip(&form.samples)
                         .all(|(axis, sample)| self.samples.get(&axis.id) == Some(sample))
             })
@@ -72,7 +74,7 @@ pub struct MeshSample {
 }
 
 pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
-    if grid.output_id.is_empty() || grid.axes.is_empty() || grid.axes.iter().any(|a| a.unassigned) {
+    if grid.output_id.is_empty() {
         return Err(Status::error("INVALID_BINDING", id));
     }
     if grid.vertex_ids.is_empty()
@@ -151,6 +153,7 @@ pub struct PreparedMeshGrid<'a> {
     grid: &'a MeshGrid,
     inputs: Vec<Parameter>,
     axes: Vec<SelectionAxis>,
+    mesh: &'a crate::Mesh,
     base_order: f32,
 }
 
@@ -159,11 +162,18 @@ impl<'a> PreparedMeshGrid<'a> {
         id: &'a str,
         grid: &'a MeshGrid,
         inputs: Vec<Parameter>,
+        mesh: &'a crate::Mesh,
         base_order: f32,
     ) -> Result<Self, Status> {
         let mut axes = Vec::with_capacity(inputs.len());
         let mut controls = HashSet::new();
-        for (i, (axis, input)) in grid.axes.iter().zip(&inputs).enumerate() {
+        for (i, (axis, input)) in grid
+            .axes
+            .iter()
+            .filter(|a| !a.unassigned)
+            .zip(&inputs)
+            .enumerate()
+        {
             if input.kind != ParameterKind::Normal || !controls.insert(&input.id) {
                 return Err(Status::error("INVALID_GRID_INPUT", &input.id));
             }
@@ -180,6 +190,7 @@ impl<'a> PreparedMeshGrid<'a> {
             grid,
             inputs,
             axes,
+            mesh,
             base_order,
         })
     }
@@ -199,6 +210,14 @@ impl<'a> PreparedMeshGrid<'a> {
 
     pub fn sample(&self, preview: &PreviewValues) -> Result<MeshSample, Status> {
         let values = self.values(preview)?;
+        if self.axes.is_empty() {
+            return Ok(MeshSample {
+                positions: self.mesh.base_positions.clone(),
+                appearance: self.mesh.appearance,
+                draw_order: self.base_order,
+                enabled: true,
+            });
+        }
         let mut selected = selection::Selection::default();
         selection::select_prepared_with(&self.axes, &mut selected, |i| values[i]);
         let forms = &self.grid.keyforms;
@@ -220,8 +239,17 @@ impl<'a> PreparedMeshGrid<'a> {
     /// Interpolated and ambiguous locations have no implicit write target.
     pub fn locate(&self, preview: &PreviewValues) -> Result<Option<GridPoint>, Status> {
         let values = self.values(preview)?;
+        if self.axes.is_empty() {
+            return Ok(None);
+        }
         let mut samples = BTreeMap::new();
-        for (axis, prepared) in self.grid.axes.iter().zip(&self.axes) {
+        for (axis, prepared) in self
+            .grid
+            .axes
+            .iter()
+            .filter(|a| !a.unassigned)
+            .zip(&self.axes)
+        {
             let Some(index) = selection::stored_axis_index(
                 &prepared.keys,
                 values[prepared.parameter],
@@ -273,15 +301,19 @@ impl<'a> PreparedMeshGrid<'a> {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<MeshGrid, Status> {
+        let mut inputs = self.inputs.iter();
         let old = self
             .grid
             .axes
             .iter()
-            .enumerate()
-            .map(|(i, axis)| BindingAxis {
+            .map(|axis| BindingAxis {
                 id: axis.id.clone(),
-                parameter_id: self.inputs[i].id.clone(),
-                keys: self.axes[i].keys.clone(),
+                parameter_id: if axis.unassigned {
+                    String::new()
+                } else {
+                    inputs.next().unwrap().id.clone()
+                },
+                keys: axis.samples.iter().map(|s| s.value).collect(),
                 samples: axis.samples.clone(),
             })
             .collect::<Vec<_>>();
@@ -300,7 +332,11 @@ impl<'a> PreparedMeshGrid<'a> {
             limits,
             control,
         )?;
-        let keyforms = lattice.mesh_forms(|i| &self.grid.keyforms[i], self.base_order, control)?;
+        let keyforms = if self.axes.is_empty() {
+            Vec::new()
+        } else {
+            lattice.mesh_forms(|i| &self.grid.keyforms[i], self.base_order, control)?
+        };
         let grid = MeshGrid {
             output_id: self.grid.output_id.clone(),
             vertex_ids: self.grid.vertex_ids.clone(),
@@ -308,7 +344,7 @@ impl<'a> PreparedMeshGrid<'a> {
                 .axes
                 .into_iter()
                 .map(|a| GridAxis {
-                    unassigned: false,
+                    unassigned: a.parameter_id.is_empty(),
                     id: a.id,
                     samples: a.samples,
                 })

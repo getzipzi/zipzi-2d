@@ -77,7 +77,7 @@ pub(crate) struct ModelContent<'a> {
     pub transforms: RecordView<'a, Transform>,
     pub meshes: RecordView<'a, Mesh>,
     pub mesh_order: &'a Vec<String>,
-    pub bindings: RecordView<'a, MeshBinding>,
+    pub bindings: RecordView<'a, MeshBinding, crate::state::FunctionRecord<MeshBinding>>,
     pub binding_order: &'a Vec<String>,
     pub scene_bindings: RecordView<'a, SceneBinding, crate::state::FunctionRecord<SceneBinding>>,
     pub scene_binding_order: &'a Vec<String>,

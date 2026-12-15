@@ -1,7 +1,6 @@
 //! Drawing groups are independent of the Part organization hierarchy.
 use crate::Status;
 use std::collections::{HashMap, HashSet};
-use zipzi_core::SceneTrackEvaluation;
 
 pub use zipzi_contract::document::DrawOrderGroup;
 
@@ -192,15 +191,15 @@ pub fn resolved_groups(doc: &impl crate::evaluation::EvaluationModel) -> Vec<Dra
                     add(min as f32);
                     add(max as f32);
                 }
-                if let Some(binding) = doc.binding_for_mesh(id) {
-                    for form in &binding.keyforms {
+                if let Some(rows) = doc.mesh_rows(id) {
+                    for form in rows.keyforms {
                         add(form.draw_order.unwrap_or(base));
                     }
                 }
             } else {
                 add(doc.get_part(id).unwrap().draw_order);
-                if let Some(binding) = doc.binding_for_scene(id) {
-                    for form in binding.track.samples() {
+                if let Some(crate::SceneSamples::Part(forms)) = doc.scene_samples(id) {
+                    for form in forms {
                         add(form.draw_order);
                     }
                 }

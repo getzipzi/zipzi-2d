@@ -14,14 +14,14 @@ pub struct ShapeFunction<F> {
 }
 
 impl<F> ShapeFunction<F> {
-    fn export_port(&self, output_id: &str) -> Export {
+    pub(super) fn export_port(&self, output_id: &str) -> Export {
         Export {
             id: self.application.output_id.clone(),
             call_id: self.call.id.clone(),
             output_id: output_id.into(),
         }
     }
-    fn new(
+    pub(super) fn new(
         kind: &str,
         id: String,
         definition: F,
@@ -157,7 +157,8 @@ impl SceneFunction {
 impl FunctionPayload for SceneBinding {
     type Source = SceneFunction;
 
-    fn into_source(self) -> Self::Source {
+    type Layout = ();
+    fn into_source(self, _: ()) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
         macro_rules! publish {
             ($kind:ident, $output:literal, $forms:ident, $target:expr) => {{
@@ -249,7 +250,7 @@ impl FunctionPayload for SceneBinding {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct OffscreenSource {
     pub(super) function: ShapeFunction<MappedAppearance>,
     pub(super) runtime_id: String,
@@ -263,7 +264,8 @@ pub(crate) struct OffscreenSource {
 impl FunctionPayload for Offscreen {
     type Source = OffscreenSource;
 
-    fn into_source(self) -> Self::Source {
+    type Layout = ();
+    fn into_source(self, _: ()) -> Self::Source {
         let appearance = MappedAppearance {
             output_id: "appearance".into(),
             part_keyform_indices: self.part_keyform_indices,

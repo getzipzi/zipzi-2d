@@ -48,6 +48,7 @@ mod domains;
 mod expressions;
 mod frame_payload;
 mod functions;
+mod mesh_functions;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};
@@ -89,7 +90,7 @@ struct Content {
     parts: Records<Part>,
     transforms: Records<Transform>,
     meshes: Records<Mesh>,
-    bindings: Records<MeshBinding>,
+    bindings: Records<FunctionRecord<MeshBinding>>,
     scene_bindings: Records<FunctionRecord<SceneBinding>>,
     blend_key_tables: Records<BlendShapeKeyTable>,
     blend_constraints: Records<BlendShapeConstraint>,
@@ -547,6 +548,7 @@ impl DocumentBuilder {
             RecordDomain::Parameter,
             &mut writes.records,
         );
+        self.publish_mesh_functions();
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes);
         if !Arc::ptr_eq(

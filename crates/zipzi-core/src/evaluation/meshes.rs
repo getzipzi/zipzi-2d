@@ -58,9 +58,7 @@ pub(super) fn evaluate(
                 .transform()
                 .is_none_or(|slot| state.transforms[slot].enabled);
 
-        let b = doc
-            .binding_for_mesh(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
+        let b = doc.mesh_rows(id);
         let selection = layout.mesh_selections[mesh_index].map(|slot| &state.selections[slot]);
         if let Some(sel) = selection {
             d.visible &= sel.enabled;
@@ -98,19 +96,15 @@ pub(super) fn evaluate(
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("ordinary_keyforms", &d.positions);
                 if let Some(b) = b {
-                    for axis in &b.axes {
-                        if let Some(value) = state
-                            .frame
-                            .parameters
-                            .iter()
-                            .find(|p| p.id == axis.parameter_id)
+                    b.axes.visit_parameters(|parameter_id| {
+                        if let Some(value) =
+                            state.frame.parameters.iter().find(|p| p.id == parameter_id)
                         {
                             t.parameters.insert(value.id.clone(), value.value);
                         }
-                    }
+                    });
                     for (&index, &weight) in sel_ref.indices.iter().zip(&sel_ref.weights) {
-                        if let Err(e) =
-                            t.form("ordinary", &b.id, &b.keyforms[index].samples, weight)
+                        if let Err(e) = t.form("ordinary", b.id, &b.keyforms[index].samples, weight)
                         {
                             return e;
                         }

@@ -5,8 +5,9 @@ use super::*;
 use std::sync::OnceLock;
 
 pub(crate) trait FunctionPayload: Clone + PartialEq {
-    type Source: std::fmt::Debug;
-    fn into_source(self) -> Self::Source;
+    type Source: std::fmt::Debug + PartialEq;
+    type Layout;
+    fn into_source(self, layout: Self::Layout) -> Self::Source;
     fn project(source: &Self::Source) -> Self;
 }
 
@@ -73,14 +74,17 @@ impl<T: FunctionPayload> std::ops::Deref for FunctionRecord<T> {
 
 impl<T: FunctionPayload> PartialEq for FunctionRecord<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.view() == other.view()
+        match (self.source(), other.source()) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.view() == other.view(),
+        }
     }
 }
 
 impl<T: FunctionPayload> Records<FunctionRecord<T>> {
-    /// Consume only the canonical, net-changed values. Reorders and reverted
-    /// edits keep the base snapshot's source and cached view intact.
-    fn publish(&mut self, id: &str) {
+    /// Consume only normalized inputs. Reorders and reverted edits keep the
+    /// base snapshot's source and cached view intact after net-write comparison.
+    pub(super) fn publish(&mut self, id: &str, layout: T::Layout) {
         let Some(FunctionRecord::Domain(_)) = self.get(id) else {
             return;
         };
@@ -88,7 +92,7 @@ impl<T: FunctionPayload> Records<FunctionRecord<T>> {
             let FunctionRecord::Domain(value) = record else {
                 unreachable!()
             };
-            let source = Arc::unwrap_or_clone(value).into_source();
+            let source = Arc::unwrap_or_clone(value).into_source(layout);
             FunctionRecord::Published {
                 source: Arc::new(source),
                 view: OnceLock::new(),
@@ -104,8 +108,8 @@ impl Content {
                 continue;
             }
             match write.domain {
-                RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id),
-                RecordDomain::Offscreen => self.offscreens.publish(&write.id),
+                RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id, ()),
+                RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
                 _ => {}
             }
         }

@@ -539,3 +539,54 @@ fn part_function_and_appearance_link_in_either_order() {
         "INVALID_LENGTH"
     );
 }
+
+#[test]
+fn pending_mesh_axes_keep_their_samples_without_contributing_a_coordinate() {
+    let mut doc = example();
+    let plan = doc.plan().unwrap();
+    let source = plan.applications(ACTOR).unwrap()[0].source_id.to_owned();
+    let preview = PreviewValues::default();
+    let expected = mesh_grid(&plan, &doc.meshes[0]).sample(&preview).unwrap();
+    let point = mesh_grid(&plan, &doc.meshes[0])
+        .locate(&preview)
+        .unwrap()
+        .unwrap();
+    doc.grid(&source).axes.insert(
+        0,
+        GridAxis {
+            id: id(311),
+            unassigned: true,
+            samples: vec![BindingSample {
+                id: id(312),
+                value: 0.3,
+            }],
+        },
+    );
+    let mut doc = doc.roundtrip();
+    let plan = doc.plan().unwrap();
+    let bound = mesh_grid(&plan, &doc.meshes[0]);
+    assert_eq!(bound.sample(&preview).unwrap(), expected);
+    assert_eq!(bound.locate(&preview).unwrap().as_ref(), Some(&point));
+    let order = vec![point.samples.keys().next().unwrap().clone(), id(311)];
+    let sorted = bound
+        .reorder_axes(order, Default::default(), &Default::default())
+        .unwrap();
+    assert!(sorted.axes[1].unassigned);
+    *doc.grid(&source) = sorted;
+    point.resolve_mut(&mut doc.function_graph).unwrap();
+    doc.grid(&source).axes[0].unassigned = true;
+    doc.grid(&source).keyforms.clear();
+    doc.composite(CHARACTER).calls[0].arguments.clear();
+    let mut doc = doc.roundtrip();
+    let plan = doc.plan().unwrap();
+    let bound = mesh_grid(&plan, &doc.meshes[0]);
+    assert_eq!(bound.locate(&preview).unwrap(), None);
+    assert_eq!(
+        bound.sample(&preview).unwrap().positions,
+        doc.meshes[0].base_positions
+    );
+    assert_eq!(
+        point.resolve_mut(&mut doc.function_graph).unwrap_err().code,
+        "INVALID_GRID_ADDRESS"
+    );
+}

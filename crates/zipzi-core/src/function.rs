@@ -597,6 +597,7 @@ impl<'a> FunctionPlan<'a> {
                             route.source_id,
                             grid,
                             inputs,
+                            mesh,
                             mesh.draw_order.unwrap_or(index as f32),
                         )?)
                     }

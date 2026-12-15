@@ -111,7 +111,7 @@ impl DocumentState {
         self.content.meshes.order()
     }
     pub fn binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.content.bindings.get(id)
+        self.content.bindings.get(id).map(std::ops::Deref::deref)
     }
     pub fn binding_order(&self) -> &[String] {
         self.content.bindings.order()
@@ -269,7 +269,7 @@ impl DocumentBuilder {
     }
 
     pub fn binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.content.bindings.get(id)
+        self.content.bindings.get(id).map(std::ops::Deref::deref)
     }
     pub fn binding_order(&self) -> &[String] {
         self.content.bindings.order()

@@ -1047,6 +1047,7 @@ where
 fields! {
     crate::function::Call => [id, function_id, arguments];
     crate::function::Application => [id, output_id, target];
+    crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];

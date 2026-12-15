@@ -120,50 +120,14 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
     let mut meshes = Vec::new();
     for id in baseline.mesh_order() {
         let mesh = baseline.mesh(id).unwrap();
-        let binding = baseline.binding_for_mesh(id).unwrap();
-        let mut keyforms = binding.keyforms.clone();
-        for form in &mut keyforms {
-            form.keys.clear();
-        }
-        let grid = MeshGrid {
-            output_id: "shape".into(),
-            axes: binding
-                .axes
-                .iter()
-                .map(|a| GridAxis {
-                    unassigned: false,
-                    id: a.id.clone(),
-                    samples: a.samples.clone(),
-                })
-                .collect(),
-            vertex_ids: mesh.vertex_ids.clone(),
-            keyforms,
-        };
-        let source = format!("grid-{}", binding.id);
-        graph
-            .functions
-            .insert(source.clone(), FunctionDef::MeshGrid(grid));
-        character.calls.push(Call {
-            id: binding.id.clone(),
-            function_id: source,
-            arguments: binding
-                .axes
-                .iter()
-                .map(|a| (a.id.clone(), a.parameter_id.clone()))
-                .collect(),
-        });
-        character.outputs.push(Export {
-            id: id.clone(),
-            call_id: binding.id.clone(),
-            output_id: "shape".into(),
-        });
-        actor.applications.push(Application {
-            id: binding.id.clone(),
-            output_id: id.clone(),
-            target: Target::Mesh {
-                mesh_id: id.clone(),
-            },
-        });
+        let grid = baseline.mesh_grid_for_target(id).unwrap();
+        graph.functions.insert(
+            grid.call.function_id.clone(),
+            FunctionDef::MeshGrid(grid.definition.clone()),
+        );
+        character.calls.push(grid.call.clone());
+        character.outputs.push(grid.export());
+        actor.applications.push(grid.application.clone());
         meshes.push(mesh.clone());
     }
     graph

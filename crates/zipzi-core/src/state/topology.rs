@@ -34,7 +34,11 @@ impl Content {
         }
         Ok(MeshTransferSource {
             mesh,
-            binding: self.bindings.ordered().find(|b| b.mesh_id == id),
+            binding: self
+                .bindings
+                .ordered()
+                .find(|b| b.mesh_id == id)
+                .map(std::ops::Deref::deref),
             blends: self
                 .blend_bindings
                 .ordered()

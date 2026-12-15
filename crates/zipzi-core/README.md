@@ -16,6 +16,10 @@ uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
 borrow a lazily cached `Parameter` projection. The v48 encoder projects one
 record at a time from the source pair.
 
+[Mesh functions](src/state/mesh_functions.rs) keep the target vertex order
+alongside the control grid. A change of vertex identities updates the grid and
+its write set even if the vertex count and numeric poses stay the same.
+
 [Shape functions](src/state/shape_functions.rs) own ordinary Part, Warp,
 Rotation and Bone samples and mapped Offscreen appearance. Each published
 binding keeps its axes and sample IDs in a local definition, its parameter

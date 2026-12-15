@@ -17,6 +17,30 @@ pub enum GridAxes<'a> {
     Function(&'a [crate::function::GridAxis], &'a crate::function::Call),
 }
 
+#[derive(Clone, Copy)]
+pub struct MeshRows<'a> {
+    pub id: &'a str,
+    pub axes: GridAxes<'a>,
+    pub keyforms: &'a [MeshKeyform],
+}
+
+impl GridAxes<'_> {
+    pub(crate) fn visit_parameters(&self, mut visit: impl FnMut(&str)) {
+        match self {
+            Self::Binding(axes) => {
+                for axis in axes.iter().filter(|a| !a.parameter_id.is_empty()) {
+                    visit(&axis.parameter_id);
+                }
+            }
+            Self::Function(axes, call) => {
+                for axis in axes.iter().filter(|a| !a.unassigned) {
+                    visit(&call.arguments[&axis.id]);
+                }
+            }
+        }
+    }
+}
+
 pub struct SceneLayout<'a> {
     pub target: &'a str,
     pub bone: bool,
@@ -70,6 +94,14 @@ pub trait EvaluationModel {
     fn get_offscreen(&self, id: &str) -> Option<&Offscreen>;
     fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
         self.get_offscreen(id).map(OffscreenView::from)
+    }
+    fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+        let binding = self.binding_for_mesh(mesh)?;
+        (!binding.keyforms.is_empty()).then_some(MeshRows {
+            id: &binding.id,
+            axes: GridAxes::Binding(&binding.axes),
+            keyforms: &binding.keyforms,
+        })
     }
     fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
         let binding = self.get_scene_binding(id)?;
@@ -322,6 +354,14 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+        let source = self.mesh_grid_for_target(mesh)?;
+        (!source.definition.keyforms.is_empty()).then_some(MeshRows {
+            id: &source.application.id,
+            axes: GridAxes::Function(&source.definition.axes, &source.call),
+            keyforms: &source.definition.keyforms,
+        })
+    }
     fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
         self.scene_function(id)
             .map(crate::state::SceneFunction::layout)
@@ -491,6 +531,9 @@ macro_rules! forward_evaluation_model {
         }
         fn get_glue(&self, id: &str) -> Option<&Glue> {
             self.as_ref().get_glue(id)
+        }
+        fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
+            self.as_ref().mesh_rows(mesh)
         }
         fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
             self.as_ref().scene_layout(id)

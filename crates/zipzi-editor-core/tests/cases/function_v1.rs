@@ -76,6 +76,7 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     let before = doc.skeletal_document();
     let id = |n| uuid::Uuid::from_u128(n).to_string();
     let target = ObjectRef::new(ObjectKind::Mesh, id(902));
+    let old_grid = before.mesh_grid_for_target(&target.id).unwrap();
     let other = before
         .blend_binding_order()
         .iter()
@@ -89,7 +90,28 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     };
     assert!(editor.execute(grid(&editor, 3)).is_err());
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .mesh_grid_for_target(&target.id),
+        Some(old_grid)
+    );
     editor.execute(grid(&editor, 4))?;
+    let transferred = editor.document().unwrap().skeletal_document();
+    let new_grid = transferred.mesh_grid_for_target(&target.id).unwrap();
+    assert_eq!(new_grid.call, old_grid.call);
+    assert_eq!(new_grid.definition.axes, old_grid.definition.axes);
+    assert_eq!(
+        new_grid.definition.vertex_ids,
+        transferred.mesh(&target.id).unwrap().vertex_ids
+    );
+    assert_eq!(new_grid.definition.vertex_ids.len(), 25);
+    assert_eq!(
+        new_grid.definition.keyforms[1].positions[12],
+        zipzi_core::Vec2::new(138., 133.)
+    );
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
@@ -100,8 +122,25 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
             .mesh(&target.id),
         before.mesh(&target.id)
     );
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .mesh_grid_for_target(&target.id),
+        Some(old_grid)
+    );
     editor.execute(EditorCommand::Redo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .mesh_grid_for_target(&target.id),
+        Some(new_grid)
+    );
     let after = save_reopen(&mut editor, &dir)?.skeletal_document();
+    assert_eq!(after.mesh_grid_for_target(&target.id), Some(new_grid));
     let binding = after.blend_binding(&id(908)).unwrap();
     assert_eq!(binding.key_table_id, id(907));
     assert_eq!(after.blend_binding(other), before.blend_binding(other));

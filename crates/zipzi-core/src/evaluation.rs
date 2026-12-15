@@ -11,7 +11,7 @@ pub use bones::sample_bone_base;
 mod model;
 mod projection;
 pub use drawing::DrawingMember;
-pub use model::{EvaluationModel, GridAxes, SceneLayout};
+pub use model::{EvaluationModel, GridAxes, MeshRows, SceneLayout};
 pub(crate) use projection::build_scene_projection;
 pub(crate) mod function_grid;
 mod glue;
