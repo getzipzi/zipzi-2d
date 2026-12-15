@@ -8,9 +8,6 @@ pub(crate) trait FunctionPayload: Clone + PartialEq {
     type Source: std::fmt::Debug;
     fn into_source(self) -> Self::Source;
     fn project(source: &Self::Source) -> Self;
-    fn migrated(&self) -> bool {
-        true
-    }
 }
 
 /// Draft writes replace one record. They never mutate a frozen projection.
@@ -84,12 +81,9 @@ impl<T: FunctionPayload> Records<FunctionRecord<T>> {
     /// Consume only the canonical, net-changed values. Reorders and reverted
     /// edits keep the base snapshot's source and cached view intact.
     fn publish(&mut self, id: &str) {
-        let Some(FunctionRecord::Domain(value)) = self.get(id) else {
+        let Some(FunctionRecord::Domain(_)) = self.get(id) else {
             return;
         };
-        if !value.migrated() {
-            return;
-        }
         self.transform(id, |record| {
             let FunctionRecord::Domain(value) = record else {
                 unreachable!()

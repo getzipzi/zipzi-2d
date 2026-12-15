@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use crate::{
     skeleton::{ik_bend_positive, BoneChannel, BoneLocal, BoneWorld},
-    SceneTrack, Status,
+    SceneSamples, Status,
 };
 
 use super::{prepared::EvaluationLayout, selection::Selection, EvaluationModel};
@@ -126,7 +126,7 @@ pub fn sample_bone_base(
         })
         .collect::<Result<Vec<_>, Status>>()?;
     let mut selections = std::collections::HashMap::new();
-    for (bone, binding, slot) in &prepared.layout.bone_selections {
+    for (bone, target, slot) in &prepared.layout.bone_selections {
         let selection = selections.entry(*slot).or_insert_with(|| {
             let mut selected = Selection::default();
             super::selection::select_prepared_with(
@@ -136,7 +136,7 @@ pub fn sample_bone_base(
             );
             selected
         });
-        apply(doc, binding, selection, &mut locals[*bone]);
+        apply(doc, target, selection, &mut locals[*bone]);
     }
     Ok(locals)
 }
@@ -148,8 +148,8 @@ pub(super) fn apply_prepared(
     locals: &mut Vec<BoneLocal>,
 ) {
     setup(doc, locals);
-    for (bone, binding, slot) in &prepared.bone_selections {
-        apply(doc, binding, &selections[*slot], &mut locals[*bone]);
+    for (bone, target, slot) in &prepared.bone_selections {
+        apply(doc, target, &selections[*slot], &mut locals[*bone]);
     }
 }
 
@@ -161,7 +161,7 @@ fn setup(doc: &impl EvaluationModel, locals: &mut Vec<BoneLocal>) {
 }
 
 fn apply(doc: &impl EvaluationModel, id: &str, selection: &Selection, local: &mut BoneLocal) {
-    let SceneTrack::Bone { keyforms, .. } = &doc.get_scene_binding(id).unwrap().track else {
+    let Some(SceneSamples::Bone(keyforms)) = doc.scene_samples(id) else {
         unreachable!("prepared bone binding")
     };
     *local = blend_locals(

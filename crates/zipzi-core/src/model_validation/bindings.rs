@@ -47,6 +47,12 @@ pub(crate) fn validate_warp_keyform_payload(
                 "Keyform controller density differs from the Warp editing configuration",
             );
         }
+    }
+    validate_warp_row(id, form)
+}
+
+pub(crate) fn validate_warp_row(id: &str, form: &crate::WarpKeyform) -> Status {
+    if let Some(controller) = &form.bezier {
         let status = controller.validate();
         if !status.is_ok() {
             return status;

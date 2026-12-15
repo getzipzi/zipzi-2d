@@ -157,10 +157,39 @@ pub trait SceneTrackEvaluation {
     fn replace(&mut self, form: SceneKeyform) -> Status;
     fn samples(&self) -> impl ExactSizeIterator<Item = SceneSample<'_>>;
 }
-impl SceneTrackEvaluation for SceneTrack {
-    fn sample(&self, index: usize) -> SceneSample<'_> {
+/// Borrow the same rows from a frozen Function or a transient authoring track.
+#[derive(Clone, Copy)]
+pub enum SceneSamples<'a> {
+    Warp(&'a [WarpKeyform]),
+    Rotation(&'a [RotationKeyform]),
+    Part(&'a [PartKeyform]),
+    Bone(&'a [BoneKeyform]),
+}
+
+impl<'a> From<&'a SceneTrack> for SceneSamples<'a> {
+    fn from(track: &'a SceneTrack) -> Self {
+        match track {
+            SceneTrack::Warp { keyforms, .. } => Self::Warp(keyforms),
+            SceneTrack::Rotation { keyforms, .. } => Self::Rotation(keyforms),
+            SceneTrack::Part { keyforms, .. } => Self::Part(keyforms),
+            SceneTrack::Bone { keyforms, .. } => Self::Bone(keyforms),
+        }
+    }
+}
+
+impl<'a> SceneSamples<'a> {
+    pub fn is_empty(self) -> bool {
         match self {
-            Self::Warp { keyforms, .. } => {
+            Self::Warp(f) => f.is_empty(),
+            Self::Rotation(f) => f.is_empty(),
+            Self::Part(f) => f.is_empty(),
+            Self::Bone(f) => f.is_empty(),
+        }
+    }
+
+    pub fn sample(self, index: usize) -> SceneSample<'a> {
+        match self {
+            Self::Warp(keyforms) => {
                 let f = &keyforms[index];
                 SceneSample {
                     keys: &f.keys,
@@ -170,7 +199,7 @@ impl SceneTrackEvaluation for SceneTrack {
                     draw_order: 0.0,
                 }
             }
-            Self::Rotation { keyforms, .. } => {
+            Self::Rotation(keyforms) => {
                 let f = &keyforms[index];
                 SceneSample {
                     keys: &f.keys,
@@ -180,7 +209,7 @@ impl SceneTrackEvaluation for SceneTrack {
                     draw_order: 0.0,
                 }
             }
-            Self::Part { keyforms, .. } => {
+            Self::Part(keyforms) => {
                 let f = &keyforms[index];
                 SceneSample {
                     keys: &f.keys,
@@ -190,7 +219,7 @@ impl SceneTrackEvaluation for SceneTrack {
                     draw_order: f.draw_order,
                 }
             }
-            Self::Bone { keyforms, .. } => SceneSample {
+            Self::Bone(keyforms) => SceneSample {
                 keys: &keyforms[index].keys,
                 positions: &[],
                 rotation: RotationPose::default(),
@@ -198,6 +227,12 @@ impl SceneTrackEvaluation for SceneTrack {
                 draw_order: 0.,
             },
         }
+    }
+}
+
+impl SceneTrackEvaluation for SceneTrack {
+    fn sample(&self, index: usize) -> SceneSample<'_> {
+        SceneSamples::from(self).sample(index)
     }
     fn reorder(&mut self, order: &[usize]) {
         fn apply<T>(values: &mut Vec<T>, order: &[usize]) {

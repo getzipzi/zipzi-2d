@@ -6,7 +6,6 @@ use crate::evaluation::EvaluationModel;
 
 use crate::geometry::validate_positions;
 use crate::types::{Appearance, DeltaKeyforms, Status, Transform, TransformKind, Vec2};
-use zipzi_core::SceneTrackEvaluation;
 
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
@@ -128,9 +127,7 @@ pub(super) fn evaluate(
         if let Some(w) = t.warp() {
             state.points.extend_from_slice(&w.points);
         }
-        let b = doc
-            .binding_for_scene(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
+        let b = doc.scene_samples(id);
         let selection = prepared
             .scene_selections
             .get(id)
@@ -146,16 +143,15 @@ pub(super) fn evaluate(
         if transform_state.enabled || state.include_hidden_geometry {
             if let Some(b_ref) = b {
                 let sel = selection.as_ref().unwrap();
-                transform_state.appearance =
-                    blend_appearance(sel, |i| b_ref.track.sample(i).appearance);
+                transform_state.appearance = blend_appearance(sel, |i| b_ref.sample(i).appearance);
                 if t.kind() == TransformKind::Rotation {
                     transform_state.pose = RuntimeRotationPose::default();
                     transform_state.pose.scale = 0.0;
-                    let first = b_ref.track.sample(sel.indices[0]).rotation;
+                    let first = b_ref.sample(sel.indices[0]).rotation;
                     transform_state.pose.reflect_x = first.reflect_x;
                     transform_state.pose.reflect_y = first.reflect_y;
                     for k in 0..sel.indices.len() {
-                        let p = b_ref.track.sample(sel.indices[k]).rotation;
+                        let p = b_ref.sample(sel.indices[k]).rotation;
                         let origin = match parent_origin(doc, t.parent(), p.origin) {
                             Ok(orig) => orig,
                             Err(s) => return s,
@@ -174,7 +170,7 @@ pub(super) fn evaluate(
                     sel_ref,
                     |i| {
                         if let Some(b_ref) = b {
-                            b_ref.track.sample(i).positions
+                            b_ref.sample(i).positions
                         } else {
                             &t.warp().unwrap().points
                         }

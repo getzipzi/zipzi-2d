@@ -50,7 +50,7 @@ mod frame_payload;
 mod functions;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
-pub use shape_functions::ShapeFunction;
+pub use shape_functions::{SceneFunction, ShapeFunction};
 mod motions;
 mod physics;
 mod pose;

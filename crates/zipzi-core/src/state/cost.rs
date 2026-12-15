@@ -1064,6 +1064,10 @@ impl Retained for crate::function::Target {
                 input_id.retained(cost);
             }
             Target::Mesh { mesh_id } => mesh_id.retained(cost),
+            Target::Warp { transform_id } | Target::Rotation { transform_id } => {
+                transform_id.retained(cost)
+            }
+            Target::Bone { bone_id } => bone_id.retained(cost),
             Target::Part { part_id } => part_id.retained(cost),
             Target::Offscreen {
                 offscreen_id,
@@ -1081,6 +1085,17 @@ impl<K: Retained> Retained for crate::function::OrdinaryGrid<K> {
         self.output_id.retained(cost);
         self.axes.retained(cost);
         self.keyforms.retained(cost);
+    }
+}
+
+impl Retained for SceneFunction {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Part(f) => f.retained(cost),
+            Self::Rotation(f) => f.retained(cost),
+            Self::Warp(f) => f.retained(cost),
+            Self::Bone(f) => f.retained(cost),
+        }
     }
 }
 

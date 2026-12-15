@@ -3,8 +3,8 @@
 use crate::document::{maximum_motion_curve_end_time, validate_parameter_range};
 use crate::evaluation::function_grid::{validate_cells, validate_grid};
 pub use crate::evaluation::function_grid::{GridPoint, MeshSample, PreparedMeshGrid};
-use crate::model_validation::{motions, Model};
-use crate::{Mesh, Status};
+use crate::model_validation::{bindings, motions, Model};
+use crate::{Mesh, SceneSamples, Status};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
 
@@ -16,8 +16,8 @@ pub enum BoundOutput<'a> {
         restricted_beziers: bool,
     },
     Mesh(PreparedMeshGrid<'a>),
-    Part {
-        grid: &'a OrdinaryGrid<crate::PartKeyform>,
+    Scene {
+        samples: SceneSamples<'a>,
         inputs: Vec<&'a Input>,
     },
     Offscreen(&'a MappedAppearance),
@@ -88,6 +88,21 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
     ))
 }
 
+fn validate_ordinary_grid<K>(
+    id: &str,
+    grid: &OrdinaryGrid<K>,
+    coordinates: impl Fn(&K) -> (&[f32], &[String]),
+    validate: impl Fn(&K) -> Status,
+) -> Result<(), Status> {
+    if grid.output_id.is_empty() {
+        return Err(Status::error("INVALID_FUNCTION_PORT", id));
+    }
+    validate_cells(id, &grid.axes, &grid.keyforms, coordinates)?;
+    grid.keyforms
+        .iter()
+        .try_for_each(|form| check(validate(form)))
+}
+
 /// Process every definition, even without an instance. The dependency order
 /// detects cycles without recursively expanding shared subgraphs.
 fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
@@ -150,17 +165,41 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
                 );
             }
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
-            FunctionDef::PartGrid(grid) => {
-                if grid.output_id.is_empty() {
-                    return Err(Status::error("INVALID_FUNCTION_PORT", id));
-                }
-                validate_cells(id, &grid.axes, &grid.keyforms, |form| {
-                    (&form.keys, &form.samples)
-                })?;
-                for form in &grid.keyforms {
-                    check(crate::document::validate_draw_order(form.draw_order, id))?;
-                }
-            }
+            FunctionDef::PartGrid(grid) => validate_ordinary_grid(
+                id,
+                grid,
+                |f| (&f.keys, &f.samples),
+                |f| crate::document::validate_draw_order(f.draw_order, id),
+            )?,
+            FunctionDef::RotationGrid(grid) => validate_ordinary_grid(
+                id,
+                grid,
+                |f| (&f.keys, &f.samples),
+                |f| bindings::validate_rotation_keyform_payload(id, f),
+            )?,
+            FunctionDef::WarpGrid(grid) => validate_ordinary_grid(
+                id,
+                grid,
+                |f| (&f.keys, &f.samples),
+                |f| {
+                    if f.positions.len() != grid.keyforms[0].positions.len() {
+                        return Status::error("INVALID_LENGTH", id);
+                    }
+                    bindings::validate_warp_row(id, f)
+                },
+            )?,
+            FunctionDef::BoneGrid(grid) => validate_ordinary_grid(
+                id,
+                grid,
+                |f| (&f.keys, &f.samples),
+                |f| {
+                    if f.local.is_finite() {
+                        Status::ok()
+                    } else {
+                        Status::error("INVALID_BONE_KEYFORM", id)
+                    }
+                },
+            )?,
             FunctionDef::MappedAppearance(mapping) => {
                 if mapping.output_id.is_empty() {
                     return Err(Status::error("INVALID_FUNCTION_PORT", id));
@@ -240,6 +279,9 @@ fn link<'a>(
                 1
             }
             FunctionDef::MeshGrid(MeshGrid { axes, .. })
+            | FunctionDef::WarpGrid(OrdinaryGrid { axes, .. })
+            | FunctionDef::RotationGrid(OrdinaryGrid { axes, .. })
+            | FunctionDef::BoneGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::PartGrid(OrdinaryGrid { axes, .. }) => {
                 for axis in axes.iter().filter(|a| !a.unassigned) {
                     let input = argument(call, &axis.id)?;
@@ -290,6 +332,15 @@ fn link<'a>(
             FunctionDef::MeshGrid(MeshGrid {
                 axes, output_id, ..
             })
+            | FunctionDef::WarpGrid(OrdinaryGrid {
+                axes, output_id, ..
+            })
+            | FunctionDef::RotationGrid(OrdinaryGrid {
+                axes, output_id, ..
+            })
+            | FunctionDef::BoneGrid(OrdinaryGrid {
+                axes, output_id, ..
+            })
             | FunctionDef::PartGrid(OrdinaryGrid {
                 axes, output_id, ..
             }) if output == output_id => Route {
@@ -318,6 +369,16 @@ fn link<'a>(
     Ok(())
 }
 
+/// Scene objects used to check application ownership and output layouts.
+#[derive(Clone, Copy, Default)]
+pub struct SceneTargets<'a> {
+    pub meshes: &'a [Mesh],
+    pub parts: &'a [crate::Part],
+    pub offscreens: &'a [crate::Offscreen],
+    pub transforms: &'a [crate::Transform],
+    pub rig: Option<&'a crate::skeleton::Skeleton>,
+}
+
 impl<'a> FunctionPlan<'a> {
     pub fn compile(
         graph: &'a FunctionGraph,
@@ -325,18 +386,34 @@ impl<'a> FunctionPlan<'a> {
         motions: &[String],
         meshes: &'a [Mesh],
     ) -> Result<Self, Status> {
-        Self::compile_scene(graph, character, motions, meshes, &[], &[])
+        Self::compile_scene(
+            graph,
+            character,
+            motions,
+            SceneTargets {
+                meshes,
+                ..Default::default()
+            },
+        )
     }
 
     pub fn compile_scene(
         graph: &'a FunctionGraph,
         character: &str,
         motions: &[String],
-        meshes: &'a [Mesh],
-        parts: &[crate::Part],
-        offscreens: &[crate::Offscreen],
+        targets: SceneTargets<'a>,
     ) -> Result<Self, Status> {
+        let SceneTargets {
+            meshes,
+            parts,
+            offscreens,
+            transforms,
+            rig,
+        } = targets;
         let routes = routes(graph)?;
+        unique(transforms.iter().map(|t| t.id.as_str()))?;
+        let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
+        let mut scene_uses = HashSet::new();
         unique(parts.iter().map(|p| p.id.as_str()))?;
         unique(offscreens.iter().map(|o| o.id.as_str()))?;
         let part_ids: HashSet<_> = parts.iter().map(|p| p.id.as_str()).collect();
@@ -405,6 +482,23 @@ impl<'a> FunctionPlan<'a> {
                 let route = routes
                     .get(&(instance.function_id.as_str(), app.output_id.as_str()))
                     .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+                let mut bind_scene = |target: &'a str, samples: SceneSamples<'a>| {
+                    if !scene_uses.insert(target) {
+                        return Err(Status::error("BINDING_CONFLICT", target));
+                    }
+                    let mut seen = HashSet::new();
+                    for input in &route.inputs {
+                        if controls[input.id.as_str()].kind != crate::ParameterKind::Normal
+                            || !seen.insert(&input.id)
+                        {
+                            return Err(Status::error("INVALID_GRID_INPUT", &input.id));
+                        }
+                    }
+                    Ok(BoundOutput::Scene {
+                        samples,
+                        inputs: route.inputs.clone(),
+                    })
+                };
                 let output = match (&graph.functions[route.source_id], &app.target) {
                     (
                         FunctionDef::Curve(curve),
@@ -436,24 +530,41 @@ impl<'a> FunctionPlan<'a> {
                         if !part_ids.contains(part_id.as_str()) {
                             return Err(Status::error("MISSING_PART", part_id));
                         }
-                        if part_counts
-                            .insert(part_id.as_str(), grid.keyforms.len().max(1))
-                            .is_some()
+                        part_counts.insert(part_id.as_str(), grid.keyforms.len().max(1));
+                        bind_scene(part_id, SceneSamples::Part(&grid.keyforms))?
+                    }
+                    (FunctionDef::WarpGrid(grid), Target::Warp { transform_id })
+                        if id == character =>
+                    {
+                        let target = transforms
+                            .get(transform_id.as_str())
+                            .filter(|t| t.warp().is_some())
+                            .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", transform_id))?;
+                        for form in &grid.keyforms {
+                            check(bindings::validate_warp_keyform_payload(
+                                route.source_id,
+                                target,
+                                form,
+                            ))?;
+                        }
+                        bind_scene(transform_id, SceneSamples::Warp(&grid.keyforms))?
+                    }
+                    (FunctionDef::RotationGrid(grid), Target::Rotation { transform_id })
+                        if id == character =>
+                    {
+                        if !transforms
+                            .get(transform_id.as_str())
+                            .is_some_and(|t| t.rotation().is_some())
                         {
-                            return Err(Status::error("BINDING_CONFLICT", part_id));
+                            return Err(Status::error("INVALID_BINDING_TARGET", transform_id));
                         }
-                        let mut seen = HashSet::new();
-                        for input in &route.inputs {
-                            if controls[input.id.as_str()].kind != crate::ParameterKind::Normal
-                                || !seen.insert(&input.id)
-                            {
-                                return Err(Status::error("INVALID_GRID_INPUT", &input.id));
-                            }
+                        bind_scene(transform_id, SceneSamples::Rotation(&grid.keyforms))?
+                    }
+                    (FunctionDef::BoneGrid(grid), Target::Bone { bone_id }) if id == character => {
+                        if rig.and_then(|r| r.bone(bone_id)).is_none() {
+                            return Err(Status::error("INVALID_BINDING_TARGET", bone_id));
                         }
-                        BoundOutput::Part {
-                            grid,
-                            inputs: route.inputs.clone(),
-                        }
+                        bind_scene(bone_id, SceneSamples::Bone(&grid.keyforms))?
                     }
                     (
                         FunctionDef::MappedAppearance(mapping),

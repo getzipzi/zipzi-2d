@@ -489,14 +489,23 @@ fn part_function_and_appearance_link_in_either_order() {
     let parts = std::slice::from_ref(state.part(&id(102)).unwrap());
     let offscreens = std::slice::from_ref(state.offscreen(&id(991)).unwrap());
     for index in [0, 1] {
-        let plan =
-            FunctionPlan::compile_scene(&reopened, "actor", &[], &[], parts, offscreens).unwrap();
+        let plan = FunctionPlan::compile_scene(
+            &reopened,
+            "actor",
+            &[],
+            SceneTargets {
+                parts,
+                offscreens,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let apps = plan.applications("actor").unwrap();
         assert!(
             matches!(apps[index].output, BoundOutput::Offscreen(mapping) if mapping == &appearance.definition)
         );
         assert!(
-            matches!(&apps[1-index].output, BoundOutput::Part {grid: g, inputs} if *g == &grid.definition && inputs == &[input])
+            matches!(&apps[1-index].output, BoundOutput::Scene {samples:zipzi_core::SceneSamples::Part(g), inputs} if *g == grid.definition.keyforms && inputs == &[input])
         );
         reopened
             .instances
@@ -514,10 +523,19 @@ fn part_function_and_appearance_link_in_either_order() {
     };
     mapping.part_keyform_indices.pop();
     assert_eq!(
-        FunctionPlan::compile_scene(&reopened, "actor", &[], &[], parts, offscreens)
-            .err()
-            .unwrap()
-            .code,
+        FunctionPlan::compile_scene(
+            &reopened,
+            "actor",
+            &[],
+            SceneTargets {
+                parts,
+                offscreens,
+                ..Default::default()
+            }
+        )
+        .err()
+        .unwrap()
+        .code,
         "INVALID_LENGTH"
     );
 }

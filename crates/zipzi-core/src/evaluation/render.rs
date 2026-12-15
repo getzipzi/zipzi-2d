@@ -66,7 +66,7 @@ pub(super) fn evaluate(
             let mut scr_color = [0.0f32, 0.0, 0.0, 1.0];
 
             if owner_enabled {
-                if let Some(forms) = doc.part_samples(part_id) {
+                if let Some(crate::SceneSamples::Part(forms)) = doc.scene_samples(part_id) {
                     let s = &state.selections[prepared.scene_selections[part_id]];
                     let mut interp_opa = 0.0f32;
                     let mut interp_mul = [0.0f32; 3];

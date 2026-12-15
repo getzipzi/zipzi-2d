@@ -194,11 +194,36 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     editor.set_viewport_zoom(modeling, 2.1, None)?;
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
+    let original = editor.document().unwrap().skeletal_document();
+    let Some(zipzi_core::state::SceneFunction::Bone(initial)) = original.scene_function(&id(101))
+    else {
+        panic!("missing forearm function");
+    };
+    assert_eq!(initial.definition.keyforms[1].local.rotation, 30.);
     let origin = editor.overlay_for_viewport(modeling).bones[1].origin;
     let token = press(&mut editor, modeling, grip(origin, 30.))?
         .capture
         .unwrap();
     release(&mut editor, token, grip(origin, 45.))?;
+    let posed = editor.document().unwrap().skeletal_document();
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .scene_function(&id(101)),
+        original.scene_function(&id(101))
+    );
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .scene_function(&id(101)),
+        posed.scene_function(&id(101))
+    );
 
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
@@ -244,6 +269,25 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     };
     editor.execute_timeline(document, write_vertex(26.))?;
     let baseline = editor.document().unwrap().skeletal_document();
+    let Some(zipzi_core::state::SceneFunction::Bone(source)) = baseline.scene_function(&id(101))
+    else {
+        panic!("expected a local bone pose function");
+    };
+    assert_eq!(
+        source.call.arguments[&source.definition.axes[0].id],
+        id(100)
+    );
+    assert_eq!(
+        baseline.scene_function(&id(101)),
+        posed.scene_function(&id(101))
+    );
+    assert_eq!(source.call, initial.call);
+    assert_eq!(
+        source.definition.keyforms[0],
+        initial.definition.keyforms[0]
+    );
+    assert!((source.definition.keyforms[1].local.rotation - 45.).abs() < 1e-4);
+    assert!(source.definition.keyforms[1].keys.is_empty());
     let before = baseline.motion(&clip).unwrap();
     let channels = &before.skeletal.as_ref().unwrap().channels;
     assert_eq!(channels.scalars[0].keys().count(), 2);
@@ -278,6 +322,10 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     assert_eq!(
         reconnect.scene_binding(&id(101)),
         baseline.scene_binding(&id(101))
+    );
+    assert_eq!(
+        reconnect.scene_function(&id(101)),
+        baseline.scene_function(&id(101))
     );
     assert_eq!(reconnect.motion(&clip), Some(before));
     let samples = |model: &zipzi_core::state::DocumentState| -> anyhow::Result<Vec<_>> {

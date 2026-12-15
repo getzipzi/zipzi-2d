@@ -103,56 +103,148 @@ pub(super) fn coordinates(axes: &[BindingAxis], mut slot: usize) -> Vec<f32> {
         .collect()
 }
 
-impl FunctionPayload for SceneBinding {
-    type Source = ShapeFunction<OrdinaryGrid<PartKeyform>>;
-    fn migrated(&self) -> bool {
-        matches!(self.track, SceneTrack::Part { .. })
+/// Each scene function has a typed output. The same binding ID identifies its
+/// use through edits, including operations that change the axes or the parent.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SceneFunction {
+    Part(ShapeFunction<OrdinaryGrid<PartKeyform>>),
+    Warp(ShapeFunction<OrdinaryGrid<WarpKeyform>>),
+    Rotation(ShapeFunction<OrdinaryGrid<RotationKeyform>>),
+    Bone(ShapeFunction<OrdinaryGrid<BoneKeyform>>),
+}
+
+impl SceneFunction {
+    pub fn application(&self) -> &Application {
+        match self {
+            Self::Part(f) => &f.application,
+            Self::Warp(f) => &f.application,
+            Self::Rotation(f) => &f.application,
+            Self::Bone(f) => &f.application,
+        }
     }
 
-    fn into_source(self) -> Self::Source {
-        let SceneTrack::Part {
-            target_id,
-            mut keyforms,
-        } = self.track
-        else {
-            unreachable!()
+    pub(crate) fn layout(&self) -> crate::evaluation::SceneLayout<'_> {
+        use crate::evaluation::{GridAxes, SceneLayout};
+        let target = match &self.application().target {
+            Target::Part { part_id } => part_id,
+            Target::Warp { transform_id } | Target::Rotation { transform_id } => transform_id,
+            Target::Bone { bone_id } => bone_id,
+            _ => unreachable!("validated scene function target"),
         };
-        let (axes, inputs) = split_axes(self.axes);
-        for form in &mut keyforms {
-            form.keys = Vec::new();
-        }
-        let grid = OrdinaryGrid {
-            output_id: "draw_order".into(),
+        let axes = match self {
+            Self::Part(f) => GridAxes::Function(&f.definition.axes, &f.call),
+            Self::Warp(f) => GridAxes::Function(&f.definition.axes, &f.call),
+            Self::Rotation(f) => GridAxes::Function(&f.definition.axes, &f.call),
+            Self::Bone(f) => GridAxes::Function(&f.definition.axes, &f.call),
+        };
+        SceneLayout {
+            target,
+            bone: matches!(self, Self::Bone(_)),
             axes,
-            keyforms,
-        };
-        ShapeFunction::new(
-            "scene",
-            self.id,
-            grid,
-            inputs,
-            Target::Part {
-                part_id: target_id.as_str().to_owned(),
-            },
-        )
+        }
+    }
+
+    pub(super) fn samples(&self) -> SceneSamples<'_> {
+        match self {
+            Self::Part(f) => SceneSamples::Part(&f.definition.keyforms),
+            Self::Warp(f) => SceneSamples::Warp(&f.definition.keyforms),
+            Self::Rotation(f) => SceneSamples::Rotation(&f.definition.keyforms),
+            Self::Bone(f) => SceneSamples::Bone(&f.definition.keyforms),
+        }
+    }
+}
+
+impl FunctionPayload for SceneBinding {
+    type Source = SceneFunction;
+
+    fn into_source(self) -> Self::Source {
+        let (axes, inputs) = split_axes(self.axes);
+        macro_rules! publish {
+            ($kind:ident, $output:literal, $forms:ident, $target:expr) => {{
+                for form in &mut $forms {
+                    form.keys = Vec::new();
+                }
+                let grid = OrdinaryGrid {
+                    output_id: $output.into(),
+                    axes,
+                    keyforms: $forms,
+                };
+                SceneFunction::$kind(ShapeFunction::new("scene", self.id, grid, inputs, $target))
+            }};
+        }
+        match self.track {
+            SceneTrack::Part {
+                target_id,
+                mut keyforms,
+            } => publish!(
+                Part,
+                "draw_order",
+                keyforms,
+                Target::Part {
+                    part_id: target_id.as_str().to_owned()
+                }
+            ),
+            SceneTrack::Warp {
+                target_id,
+                mut keyforms,
+            } => publish!(
+                Warp,
+                "warp",
+                keyforms,
+                Target::Warp {
+                    transform_id: target_id.as_str().to_owned()
+                }
+            ),
+            SceneTrack::Rotation {
+                target_id,
+                mut keyforms,
+            } => publish!(
+                Rotation,
+                "rotation",
+                keyforms,
+                Target::Rotation {
+                    transform_id: target_id.as_str().to_owned()
+                }
+            ),
+            SceneTrack::Bone {
+                target_id,
+                mut keyforms,
+            } => publish!(Bone, "local", keyforms, Target::Bone { bone_id: target_id }),
+        }
     }
 
     fn project(source: &Self::Source) -> Self {
-        let Target::Part { part_id } = &source.application.target else {
-            unreachable!()
-        };
-        let axes = project_axes(&source.definition.axes, &source.call);
-        let mut keyforms = source.definition.keyforms.clone();
-        for (slot, form) in keyforms.iter_mut().enumerate() {
-            form.keys = coordinates(&axes, slot);
+        macro_rules! project {
+            ($f:ident, $kind:ident, $target:expr) => {{
+                let axes = project_axes(&$f.definition.axes, &$f.call);
+                let mut keyforms = $f.definition.keyforms.clone();
+                for (slot, form) in keyforms.iter_mut().enumerate() {
+                    form.keys = coordinates(&axes, slot);
+                }
+                Self {
+                    id: $f.application.id.clone(),
+                    axes,
+                    track: SceneTrack::$kind {
+                        target_id: $target,
+                        keyforms,
+                    },
+                }
+            }};
         }
-        Self {
-            id: source.application.id.clone(),
-            axes,
-            track: SceneTrack::Part {
-                target_id: part_id.clone().into(),
-                keyforms,
-            },
+        match (source, &source.application().target) {
+            (SceneFunction::Part(f), Target::Part { part_id }) => {
+                project!(f, Part, part_id.clone().into())
+            }
+            (SceneFunction::Warp(f), Target::Warp { transform_id }) => {
+                project!(f, Warp, transform_id.clone().into())
+            }
+            (SceneFunction::Rotation(f), Target::Rotation { transform_id }) => {
+                project!(f, Rotation, transform_id.clone().into())
+            }
+            (SceneFunction::Bone(f), Target::Bone { bone_id }) => {
+                project!(f, Bone, bone_id.clone())
+            }
+            _ => unreachable!("validated scene function target"),
         }
     }
 }
@@ -216,9 +308,9 @@ impl FunctionPayload for Offscreen {
 }
 
 impl DocumentState {
-    pub(crate) fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
-        let grid = self.part_grid(self.scene_binding_id(part)?)?;
-        (!grid.definition.keyforms.is_empty()).then_some(grid.definition.keyforms.as_slice())
+    pub(crate) fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+        let source = self.scene_function(self.scene_binding_id(target)?)?;
+        Some(source.samples()).filter(|s| !s.is_empty())
     }
 
     pub(crate) fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
@@ -244,6 +336,12 @@ impl DocumentState {
     }
 
     pub fn part_grid(&self, id: &str) -> Option<&ShapeFunction<OrdinaryGrid<PartKeyform>>> {
+        match self.scene_function(id)? {
+            SceneFunction::Part(f) => Some(f),
+            _ => None,
+        }
+    }
+    pub fn scene_function(&self, id: &str) -> Option<&SceneFunction> {
         self.content.scene_bindings.get(id)?.source()
     }
     pub fn offscreen_function(&self, id: &str) -> Option<&ShapeFunction<MappedAppearance>> {

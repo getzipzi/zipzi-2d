@@ -17,7 +17,7 @@ pub(super) fn evaluate(
         let mut enabled = p.enabled
             && prepared.part_parents[slot].is_none_or(|parent| state.enabled_parts[parent]);
         let mut order = p.draw_order;
-        if let Some(forms) = doc.part_samples(id) {
+        if let Some(crate::SceneSamples::Part(forms)) = doc.scene_samples(id) {
             let s = &state.selections[prepared.scene_selections[id]];
             enabled &= s.enabled;
             if s.enabled {

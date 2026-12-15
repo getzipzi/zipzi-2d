@@ -60,11 +60,7 @@ impl DocumentState {
             self.scene_binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let binding = self.content.scene_bindings.get(id)?;
-                    let target = match binding.source().map(|s| &s.application.target) {
-                        Some(crate::function::Target::Part { part_id }) => part_id,
-                        _ => binding.target_id(),
-                    };
+                    let target = self.scene_function(id)?.layout().target;
                     Some((target.to_owned(), id.clone()))
                 })
                 .collect()

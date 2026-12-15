@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::drawing::DrawGroup;
-use crate::evaluation::EvaluationModel;
+use crate::evaluation::{EvaluationModel, GridAxes};
 
-use crate::types::{BindingAxis, BlendShapeConstraint, Status, Vec2};
+use crate::types::{BlendShapeConstraint, Status, Vec2};
 
 #[derive(Debug, Clone)]
 pub(super) struct BlendSelectionInput {
@@ -213,27 +213,41 @@ impl PreparedEvaluation {
         // them once per document, including their axis order and float bits.
         let mut selections = Vec::new();
         let mut selection_slots = HashMap::new();
-        let mut intern = |axes: &[BindingAxis]| {
-            let key: Vec<_> = axes
-                .iter()
-                .filter(|a| !a.parameter_id.is_empty())
-                .map(|axis| {
-                    (
-                        parameter_slots[axis.parameter_id.as_str()],
-                        axis.keys.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
-                    )
-                })
-                .collect();
-            *selection_slots.entry(key).or_insert_with(|| {
+        let mut intern = |axes: GridAxes<'_>| {
+            let key: Vec<(usize, Vec<u32>)> = match axes {
+                GridAxes::Binding(axes) => axes
+                    .iter()
+                    .filter(|a| !a.parameter_id.is_empty())
+                    .map(|axis| {
+                        (
+                            parameter_slots[axis.parameter_id.as_str()],
+                            axis.keys.iter().map(|v| v.to_bits()).collect(),
+                        )
+                    })
+                    .collect(),
+                GridAxes::Function(axes, call) => axes
+                    .iter()
+                    .filter(|a| !a.unassigned)
+                    .map(|axis| {
+                        (
+                            parameter_slots[call.arguments[&axis.id].as_str()],
+                            axis.samples.iter().map(|s| s.value.to_bits()).collect(),
+                        )
+                    })
+                    .collect(),
+            };
+            if key.is_empty() {
+                return None;
+            }
+            Some(*selection_slots.entry(key).or_insert_with_key(|key| {
                 let slot = selections.len();
                 selections.push(
-                    axes.iter()
-                        .filter(|a| !a.parameter_id.is_empty())
-                        .map(|axis| SelectionAxis {
-                            parameter: parameter_slots[axis.parameter_id.as_str()],
-                            keys: axis.keys.clone(),
+                    key.iter()
+                        .map(|(parameter, bits)| SelectionAxis {
+                            parameter: *parameter,
+                            keys: bits.iter().map(|&v| f32::from_bits(v)).collect(),
                             epsilon: 0.1f32.powi(
-                                doc.control_domain(&axis.parameter_id)
+                                doc.control_domain(&doc.parameter_order()[*parameter])
                                     .unwrap()
                                     .decimal_places,
                             ),
@@ -241,38 +255,37 @@ impl PreparedEvaluation {
                         .collect(),
                 );
                 slot
-            })
+            }))
         };
         let mesh_selections = doc
             .mesh_order()
             .iter()
-            .map(|id| {
-                doc.binding_for_mesh(id)
-                    .filter(|binding| binding.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                    .map(|binding| intern(&binding.axes))
-            })
+            .map(|id| intern(GridAxes::Binding(&doc.binding_for_mesh(id)?.axes)))
             .collect();
         let mut scene_selections = HashMap::new();
         let mut bone_selections = Vec::new();
         for id in doc.scene_binding_order() {
-            let binding = doc.get_scene_binding(id).unwrap();
-            if binding.axes.iter().any(|a| !a.parameter_id.is_empty()) {
-                let slot = intern(&binding.axes);
-                scene_selections.insert(binding.target_id().to_owned(), slot);
-                if let crate::SceneTrack::Bone { target_id, .. } = &binding.track {
-                    bone_selections.push((bone_slots[target_id.as_str()], id.clone(), slot));
+            let layout = doc.scene_layout(id).unwrap();
+            if let Some(slot) = intern(layout.axes) {
+                scene_selections.insert(layout.target.to_owned(), slot);
+                if layout.bone {
+                    bone_selections.push((
+                        bone_slots[layout.target],
+                        layout.target.to_owned(),
+                        slot,
+                    ));
                 }
             }
         }
         for id in doc.glue_order() {
-            if let Some(binding) = doc
+            if let Some(slot) = doc
                 .get_glue(id)
                 .unwrap()
                 .binding
                 .as_ref()
-                .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
+                .and_then(|b| intern(GridAxes::Binding(&b.axes)))
             {
-                scene_selections.insert(id.clone(), intern(&binding.axes));
+                scene_selections.insert(id.clone(), slot);
             }
         }
         // Bindings sharing a key table and constraints have identical weights.

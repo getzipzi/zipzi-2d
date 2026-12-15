@@ -9,6 +9,20 @@ use std::sync::Arc;
 thread_local! {
     static INDEXED_BLEND_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+/// Only the axes are needed when interning interpolation layouts. In particular,
+/// preparing a frozen grid should never clone vertex or controller data.
+#[derive(Clone, Copy)]
+pub enum GridAxes<'a> {
+    Binding(&'a [BindingAxis]),
+    Function(&'a [crate::function::GridAxis], &'a crate::function::Call),
+}
+
+pub struct SceneLayout<'a> {
+    pub target: &'a str,
+    pub bone: bool,
+    pub axes: GridAxes<'a>,
+}
+
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
@@ -57,11 +71,17 @@ pub trait EvaluationModel {
     fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
         self.get_offscreen(id).map(OffscreenView::from)
     }
-    fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
-        match &self.binding_for_scene(part)?.track {
-            SceneTrack::Part { keyforms, .. } if !keyforms.is_empty() => Some(keyforms),
-            _ => None,
-        }
+    fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+        let binding = self.get_scene_binding(id)?;
+        Some(SceneLayout {
+            target: binding.target_id(),
+            bone: matches!(binding.track, SceneTrack::Bone { .. }),
+            axes: GridAxes::Binding(&binding.axes),
+        })
+    }
+    fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+        let samples = SceneSamples::from(&self.binding_for_scene(target)?.track);
+        (!samples.is_empty()).then_some(samples)
     }
     fn asset_order(&self) -> &[String];
     fn parameter_order(&self) -> &[String];
@@ -302,8 +322,12 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
-    fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
-        self.part_samples(part)
+    fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+        self.scene_function(id)
+            .map(crate::state::SceneFunction::layout)
+    }
+    fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+        self.scene_samples(target)
     }
     fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
         self.offscreen_view(id)
@@ -468,8 +492,11 @@ macro_rules! forward_evaluation_model {
         fn get_glue(&self, id: &str) -> Option<&Glue> {
             self.as_ref().get_glue(id)
         }
-        fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
-            self.as_ref().part_samples(part)
+        fn scene_layout(&self, id: &str) -> Option<SceneLayout<'_>> {
+            self.as_ref().scene_layout(id)
+        }
+        fn scene_samples(&self, target: &str) -> Option<SceneSamples<'_>> {
+            self.as_ref().scene_samples(target)
         }
         fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
             self.as_ref().offscreen_view(id)

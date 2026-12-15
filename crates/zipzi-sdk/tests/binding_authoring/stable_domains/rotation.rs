@@ -35,6 +35,15 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
         }),
     );
     op(&mut s, &binding, O::AddAxis { axis: pending });
+    let waiting = roundtrip(&s);
+    let Some(zipzi_core::state::SceneFunction::Rotation(pending)) =
+        waiting.scene_function(&binding)
+    else {
+        panic!("missing rotation function")
+    };
+    assert!(pending.definition.axes[0].unassigned);
+    assert!(pending.call.arguments.is_empty());
+    assert!(pending.definition.keyforms.is_empty());
     assert!(s
         .snapshot()
         .document()
@@ -66,6 +75,15 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
     let b = s.snapshot().document().scene_binding(&binding).unwrap();
     assert_eq!(b.axes[0].id, axis);
     assert!(b.track.samples().all(|s| s.rotation.angle == 42.));
+    let active = s.snapshot().document().scene_function(&binding);
+    let Some(zipzi_core::state::SceneFunction::Rotation(source)) = active else {
+        panic!("missing rotation function")
+    };
+    assert_eq!(source.call.function_id, pending.call.function_id);
+    assert!(!source.definition.axes[0].unassigned);
+    assert_eq!(source.call.arguments[&axis], PARAMETER_ID);
+    assert_eq!(source.definition.keyforms[1].rotation.angle, 42.);
+    assert_eq!(roundtrip(&s).scene_function(&binding), active);
     let mut f = match &b.track {
         SceneTrack::Rotation { keyforms, .. } => keyforms[1].clone(),
         _ => panic!(),

@@ -97,6 +97,8 @@ Document
 
 阶段 3 的第一批已迁入 [Part 普通网格和 Offscreen 映射](../../crates/zipzi-core/src/state/shape_functions.rs)。网格保存稳定的轴和样本，角色调用传入参数，应用项指向目标。逐帧求值直接借用源行。旧接口需要的数值坐标从样本派生。[SDK 插点、换轴与撤销](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)和 [Editor 近邻编辑](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)会在保存重开后核对源记录。
 
+第二批已迁入 Warp、Rotation 和 Bone。预处理从轴和调用参数生成插值布局，无需复制形态。[旋转轴激活](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/rotation.rs)保留未分配轴的身份。[骨骼画布用例](../../crates/zipzi-editor-core/tests/cases/canvas_rig_roundtrip.rs)验证同一姿势从建模拖动到撤销、重做、动画编辑和重开都保留正确的源。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。

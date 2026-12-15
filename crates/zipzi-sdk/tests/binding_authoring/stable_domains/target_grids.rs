@@ -95,6 +95,29 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
             value: 0.3,
         },
     );
+    let inserted = s.snapshot().document().clone();
+    let Some(zipzi_core::state::SceneFunction::Warp(warp)) = inserted.scene_function(&b) else {
+        panic!("expected a Warp source");
+    };
+    assert_eq!(warp.call.arguments[&axis], PARAMETER_ID);
+    let row = &warp.definition.keyforms[1];
+    assert!(row.keys.is_empty());
+    assert_eq!(row.samples, [id(1622)]);
+    assert!(row.bezier.is_some());
+    assert_eq!(
+        roundtrip(&s).scene_function(&b),
+        inserted.scene_function(&b)
+    );
+    s.undo(s.version()).unwrap();
+    assert_ne!(
+        s.snapshot().document().scene_function(&b),
+        inserted.scene_function(&b)
+    );
+    s.redo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().scene_function(&b),
+        inserted.scene_function(&b)
+    );
     let actual = frame(&s, 0.3, 0.)
         .deformers
         .into_iter()
