@@ -407,7 +407,7 @@ fn evaluate_into(
     super::parts::evaluate(doc, layout, &mut state);
     record_stage!(parts);
     let pose = if pose.locals.is_none()
-        && (!layout.bone_selections.is_empty() || doc.character_calls().is_some())
+        && (!layout.bone_selections.is_empty() || doc.has_character_bone_calls())
     {
         super::bones::apply_prepared(doc, layout, state.selections, bone_locals);
         if let Err(status) = super::bones::apply_calls(

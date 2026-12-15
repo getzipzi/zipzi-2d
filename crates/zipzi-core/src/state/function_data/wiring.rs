@@ -25,6 +25,8 @@ pub(in crate::state) struct FunctionWiring {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::state) struct RootWiring {
+    /// Binding ID to owning grid. Only direct authoring access is projected.
+    pub projected: BTreeMap<String, String>,
     pub calls: BTreeMap<usize, Call>,
     pub outputs: BTreeMap<usize, Export>,
     pub applications: BTreeMap<usize, Application>,
@@ -93,6 +95,53 @@ impl FunctionWiring {
                 })
                 .map(|call| call.id.clone())
                 .collect();
+            let mut native = BTreeMap::new();
+            let mut projected = BTreeMap::new();
+            if id == &data.character_instance {
+                let mut index = 0;
+                for app in &instance.applications {
+                    if !matches!(&app.target, Target::Mesh { .. }) {
+                        continue;
+                    }
+                    let Some(e) = c.outputs.iter().find(|e| e.id == app.output_id) else {
+                        continue;
+                    };
+                    if !ids.contains(&e.call_id) {
+                        index += 1;
+                        continue;
+                    }
+                    let Some(edge) = c.calls.iter().find(|a| a.id == e.call_id) else {
+                        continue;
+                    };
+                    let Some(FunctionDef::Composite(child)) =
+                        graph.functions.get(&edge.function_id)
+                    else {
+                        continue;
+                    };
+                    let Some(export) = child.outputs.iter().find(|p| p.id == e.output_id) else {
+                        continue;
+                    };
+                    let Some(grid) = child.calls.iter().find(|a| a.id == export.call_id) else {
+                        continue;
+                    };
+                    if grid.id != app.id || app.id != app.output_id || export.id != app.id {
+                        continue;
+                    }
+                    if !matches!(
+                        graph.functions.get(&grid.function_id),
+                        Some(FunctionDef::MeshGrid(_))
+                    ) || grid
+                        .arguments
+                        .values()
+                        .any(|a| a.input().is_none_or(|i| !instance.drivers.contains_key(i)))
+                    {
+                        return Err(Status::error("INVALID_GRID_INPUT", &grid.id));
+                    }
+                    projected.insert(grid.id.clone(), grid.function_id.clone());
+                    native.insert(index, (grid.clone(), export.clone(), app.clone()));
+                    index += 1;
+                }
+            }
             let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(owner) else {
                 unreachable!()
             };
@@ -104,10 +153,24 @@ impl FunctionWiring {
             let applications = extract(&mut instance.applications, |a| {
                 exported.contains(&a.output_id)
             });
+            for (index, (grid, export, app)) in native {
+                if index
+                    > c.calls
+                        .len()
+                        .min(c.outputs.len())
+                        .min(instance.applications.len())
+                {
+                    return Err(Status::error("INVALID_FUNCTION_LAYOUT", &grid.id));
+                }
+                c.calls.insert(index, grid);
+                c.outputs.insert(index, export);
+                instance.applications.insert(index, app);
+            }
             if !calls.is_empty() || !outputs.is_empty() || !applications.is_empty() {
                 result.roots.insert(
                     id.clone(),
                     RootWiring {
+                        projected,
                         calls,
                         outputs,
                         applications,
@@ -136,6 +199,23 @@ impl FunctionWiring {
             else {
                 return Err(Status::error("MISSING_COMPOSITE", &instance.function_id));
             };
+            if !wiring.projected.is_empty() {
+                for (binding, source) in &wiring.projected {
+                    if !root
+                        .calls
+                        .iter()
+                        .any(|a| a.id == *binding && a.function_id == *source)
+                    {
+                        return Err(Status::error("FUNCTION_IN_USE", binding));
+                    }
+                }
+                root.calls.retain(|a| !wiring.projected.contains_key(&a.id));
+                root.outputs
+                    .retain(|e| !wiring.projected.contains_key(&e.id));
+                instance
+                    .applications
+                    .retain(|a| !wiring.projected.contains_key(&a.id));
+            }
             combine(&mut root.calls, &wiring.calls);
             combine(&mut root.outputs, &wiring.outputs);
             combine(&mut instance.applications, &wiring.applications);
@@ -245,6 +325,18 @@ impl DocumentState {
             &ranges.iter().map(|(k, v)| (k.as_str(), *v)).collect(),
             self.function_program(),
         )?;
+        for app in self.function_applications(CHARACTER_INSTANCE) {
+            if let Target::Mesh { mesh_id } = &app.target {
+                let path = program.output_path(CHARACTER_INSTANCE, &app.output_id)?;
+                let leaf = program.definition_at(CHARACTER_INSTANCE, &path)?;
+                if self
+                    .mesh_grid_for_target(mesh_id)
+                    .is_none_or(|grid| grid.call.function_id != leaf)
+                {
+                    return Err(Status::error("INCOMPATIBLE_MESH_LAYOUT", mesh_id));
+                }
+            }
+        }
         Arc::make_mut(&mut self.content).program = Some(Arc::new(program));
         Ok(())
     }

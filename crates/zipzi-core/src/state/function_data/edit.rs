@@ -312,6 +312,23 @@ pub(super) fn apply(
             coordinate,
             value,
         } => key(graph, &definition, Some(&k), coordinate, value)?,
+        ExtractMeshes {
+            definition: id,
+            name,
+            call,
+            bindings,
+        } => extract_meshes(graph, catalog, id, name, call, bindings)?,
+        IndependentKey {
+            instance,
+            path,
+            definition: expected,
+            key: k,
+            coordinate,
+            value,
+        } => {
+            let source = fork(graph, catalog, &instance, &path, &expected)?;
+            key(graph, &source, Some(&k), coordinate, value)?;
+        }
         RemoveCall { owner, call } => {
             let c = definition_mut(graph, &owner)?;
             let index = c
@@ -361,13 +378,38 @@ fn key(
     time: f32,
     value: f32,
 ) -> Result<(), Status> {
+    if !time.is_finite() || !value.is_finite() {
+        return Err(Status::error("INVALID_FUNCTION_COORDINATE", source));
+    }
+    if let Some(FunctionDef::Timeline(Timeline::Scalar {
+        initial_key_id,
+        curve,
+    })) = graph.functions.get_mut(source)
+    {
+        let key = existing.ok_or_else(|| Status::error("FUNCTION_SOURCE_REQUIRED", source))?;
+        let point = if initial_key_id == key {
+            &mut curve.initial
+        } else {
+            &mut Arc::make_mut(&mut curve.segments)
+                .iter_mut()
+                .find(|s| s.key_id == key)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_KEY", key))?
+                .end
+        };
+        point.value = value;
+        point.time = time;
+        return Ok(());
+    }
     let Some(FunctionDef::Curve(curve)) = graph.functions.get_mut(source) else {
         return Err(Status::error("FUNCTION_SOURCE_REQUIRED", source));
     };
-    let Some(sig) = curve.signature else {
+    if curve.signature.is_none() && existing.is_none() {
         return Err(Status::error("FUNCTION_SOURCE_REQUIRED", source));
-    };
-    if !sig.domain.contains(time) || !value.is_finite() {
+    }
+    if curve
+        .signature
+        .is_some_and(|sig| !sig.domain.contains(time))
+    {
         return Err(Status::error("INVALID_FUNCTION_COORDINATE", source));
     }
     let segments = Arc::make_mut(&mut curve.segments);
@@ -397,4 +439,148 @@ impl DocumentBuilder {
     pub fn edit_function(&mut self, edit: FunctionEdit) -> Result<(), Status> {
         self.edit_functions(|graph, catalog| apply(graph, catalog, edit))
     }
+}
+
+/// Copy just the spine of the path. Each copy retains the call and key IDs
+/// local to that definition. An unchanged sibling still refers to its original.
+fn fork(
+    graph: &mut FunctionGraph,
+    catalog: &mut FunctionCatalog,
+    instance: &str,
+    path: &[String],
+    expected: &str,
+) -> Result<String, Status> {
+    if path.is_empty() || path.len() > MAX_CALL_DEPTH {
+        return Err(Status::error("INVALID_FUNCTION_PATH", instance));
+    }
+    let mut owner = graph
+        .instances
+        .get(instance)
+        .ok_or_else(|| Status::error("MISSING_INSTANCE", instance))?
+        .function_id
+        .clone();
+    for step in path {
+        let c = definition(graph, &owner)?;
+        let source = c
+            .calls
+            .iter()
+            .find(|c| c.id == *step)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", step))?
+            .function_id
+            .clone();
+        let new_id = id();
+        let body = graph
+            .functions
+            .get(&source)
+            .cloned()
+            .ok_or_else(|| Status::error("MISSING_FUNCTION", &source))?;
+        if matches!(body, FunctionDef::Composite(_)) {
+            let name = catalog
+                .get(&source)
+                .map(|t| t.name.clone())
+                .or_else(|| {
+                    definition(graph, &source)
+                        .ok()?
+                        .inputs
+                        .first()
+                        .map(|i| i.name.clone())
+                })
+                .unwrap_or_else(|| source.clone());
+            let applications = targets_mut(graph, catalog, &source)?.clone();
+            catalog.insert(
+                new_id.clone(),
+                FunctionTemplate {
+                    name: format!("{name} · {}", &new_id[..6]),
+                    applications,
+                },
+            );
+        } else if source != expected {
+            return Err(Status::error("STALE_FUNCTION_SOURCE", step));
+        }
+        insert(graph, new_id.clone(), body)?;
+        let c = definition_mut(graph, &owner)?;
+        c.calls
+            .iter_mut()
+            .find(|c| c.id == *step)
+            .unwrap()
+            .function_id = new_id.clone();
+        owner = new_id;
+    }
+    Ok(owner)
+}
+
+fn extract_meshes(
+    graph: &mut FunctionGraph,
+    catalog: &mut FunctionCatalog,
+    source: String,
+    name: String,
+    call: String,
+    bindings: Vec<String>,
+) -> Result<(), Status> {
+    let selected: HashSet<_> = bindings.iter().collect();
+    let root = definition(graph, CHARACTER_INSTANCE)?;
+    let calls: Vec<_> = root
+        .calls
+        .iter()
+        .filter(|c| {
+            selected.contains(&c.id)
+                && matches!(
+                    graph.functions.get(&c.function_id),
+                    Some(FunctionDef::MeshGrid(_))
+                )
+        })
+        .cloned()
+        .collect();
+    if calls.is_empty() || calls.len() != bindings.len() {
+        return Err(Status::error("INVALID_FUNCTION_SELECTION", source));
+    }
+    let dependencies: HashSet<_> = calls
+        .iter()
+        .flat_map(|c| c.arguments.values().filter_map(Argument::input))
+        .collect();
+    let inputs: Vec<_> = root
+        .inputs
+        .iter()
+        .filter(|i| dependencies.contains(i.id.as_str()))
+        .cloned()
+        .collect();
+    let arguments = inputs
+        .iter()
+        .map(|p| (p.id.clone(), p.id.clone().into()))
+        .collect();
+    let outputs = root
+        .outputs
+        .iter()
+        .filter(|e| selected.contains(&e.id))
+        .cloned()
+        .collect();
+    let applications = graph.instances[CHARACTER_INSTANCE]
+        .applications
+        .iter()
+        .filter(|a| selected.contains(&a.id))
+        .cloned()
+        .collect();
+    insert(
+        graph,
+        source.clone(),
+        FunctionDef::Composite(Composite {
+            inputs,
+            calls,
+            outputs,
+        }),
+    )?;
+    catalog.insert(source.clone(), FunctionTemplate { name, applications });
+    let root = definition_mut(graph, CHARACTER_INSTANCE)?;
+    root.calls.retain(|a| !selected.contains(&a.id));
+    root.calls.push(Call {
+        id: call.clone(),
+        function_id: source,
+        arguments,
+        weights: None,
+    });
+    for e in root.outputs.iter_mut().filter(|e| selected.contains(&e.id)) {
+        e.call_id = call.clone();
+        e.output_id = e.id.clone();
+    }
+    Ok(())
 }

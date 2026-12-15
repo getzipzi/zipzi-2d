@@ -73,6 +73,22 @@ pub trait EvaluationModel {
     fn character_calls(&self) -> Option<&crate::state::DocumentState> {
         None
     }
+    fn has_character_bone_calls(&self) -> bool {
+        use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
+        self.character_calls().is_some_and(|model| {
+            model.function_applications(CHARACTER_INSTANCE).any(|a| {
+                matches!(
+                    a.target,
+                    Target::Timeline {
+                        channel: TimelineTarget::Scalar {
+                            channel: crate::skeleton::Channel::Bone(_),
+                            ..
+                        }
+                    }
+                )
+            })
+        })
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         None
     }

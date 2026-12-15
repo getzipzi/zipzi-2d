@@ -69,6 +69,24 @@ pub enum FunctionEdit {
         coordinate: f32,
         value: f32,
     },
+    /// Move the selected direct mesh uses into a named composite. Character
+    /// ports, mesh IDs, axis IDs and sample identities are preserved.
+    ExtractMeshes {
+        definition: String,
+        name: String,
+        call: String,
+        bindings: Vec<String>,
+    },
+    /// Detach a single occurrence and edit a source key as one publication.
+    /// Path starts at the root instance and ends at the numeric leaf.
+    IndependentKey {
+        instance: String,
+        path: Vec<String>,
+        definition: String,
+        key: String,
+        coordinate: f32,
+        value: f32,
+    },
     RemoveCall {
         owner: String,
         call: String,

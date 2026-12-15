@@ -397,3 +397,194 @@ fn negative_angle_axis_has_independent_curves_and_no_clock() {
     let locals = sample_bone_base(&doc, |_| Some(-10.)).unwrap();
     assert!((locals[1].rotation - 8.).abs() < 0.0001);
 }
+
+#[test]
+fn isolated_path_forks_nested_composites_with_one_undo_and_shared_siblings() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = setup(&io);
+    let (_, change) = prepared(&session, |c| {
+        c.edit_functions(|g, templates| {
+            let source = format!("motion/{BLINK}");
+            let time = match &g.functions[&source] {
+                FunctionDef::Composite(c) => c.inputs[0].clone(),
+                _ => unreachable!(),
+            };
+            let applications = g.instances[BLINK]
+                .applications
+                .iter()
+                .filter(|a| {
+                    !matches!(
+                        a.target,
+                        Target::Timeline {
+                            channel: TimelineTarget::Events
+                        }
+                    )
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            g.functions.insert(
+                "middle".into(),
+                FunctionDef::Composite(Composite {
+                    inputs: vec![time],
+                    calls: vec![Call {
+                        id: "inner".into(),
+                        function_id: source,
+                        arguments: std::collections::BTreeMap::from([(
+                            "time".into(),
+                            "time".into(),
+                        )]),
+                        weights: None,
+                    }],
+                    outputs: applications
+                        .iter()
+                        .map(|a| Export {
+                            id: a.output_id.clone(),
+                            output_id: a.output_id.clone(),
+                            call_id: "inner".into(),
+                        })
+                        .collect(),
+                }),
+            );
+            templates.insert(
+                "middle".into(),
+                zipzi_core::state::function_data::FunctionTemplate {
+                    name: "Middle".into(),
+                    applications,
+                },
+            );
+            for parent in [IDLE, HAPPY] {
+                let FunctionDef::Composite(c) =
+                    g.functions.get_mut(&format!("motion/{parent}")).unwrap()
+                else {
+                    unreachable!()
+                };
+                c.calls
+                    .iter_mut()
+                    .find(|c| c.id == "blink")
+                    .unwrap()
+                    .function_id = "middle".into();
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let mut session = locked(&session, IDLE);
+    let before = session.snapshot().document().clone();
+    let samples = before.sample_motion_calls(HAPPY, 1.).unwrap();
+    let scalar = &samples[1].1;
+    assert_eq!(scalar.path.len(), 3);
+    let write = FunctionEdit::IndependentKey {
+        instance: HAPPY.into(),
+        path: scalar.path.clone(),
+        definition: scalar.definition.clone(),
+        key: id(10),
+        coordinate: 10. / 30.,
+        value: 32.,
+    };
+    let (_, p) = prepared(&session, |c| c.edit_function(write)).unwrap();
+    session.publish(p).unwrap();
+    let next = session.snapshot().document();
+    assert_frame(next, IDLE, 20, 0., 18.);
+    assert_frame(next, HAPPY, 30, 0., 32.);
+    let changed = next.sample_motion_calls(HAPPY, 1.).unwrap();
+    assert_eq!(changed[0].1.definition, samples[0].1.definition);
+    assert_ne!(changed[1].1.definition, scalar.definition);
+    let path = dir.path().join("fork.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap().document;
+    assert_frame(&reopened, HAPPY, 48, 0., 32.);
+    session.undo(session.version()).unwrap();
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        before.function_data().unwrap()
+    );
+}
+
+#[test]
+fn extracting_eye_shapes_keeps_binding_and_sample_ids_and_accepts_a_constant() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut s = source(&io, "cat");
+    let base = s.snapshot().document().clone();
+    let eye = base.parameter_order()[0].clone();
+    let keys = base
+        .binding_order()
+        .iter()
+        .filter(|id| {
+            base.binding(id)
+                .is_some_and(|b| b.axes.iter().any(|a| a.parameter_id == eye))
+        })
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(keys.len(), 2);
+    let draw = |model: &DocumentState, x: f32| {
+        let mut frame = zipzi_core::DrawableFrame::default();
+        let status = zipzi_core::FrameEvaluator::default().evaluate(
+            model,
+            &zipzi_core::PreviewValues::from([(eye.clone(), x)]),
+            &mut frame,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        keys.iter()
+            .map(|k| {
+                let id = &base.binding(k).unwrap().mesh_id;
+                let m = frame.drawables.iter().find(|d| &d.id == id).unwrap();
+                (m.positions.clone(), m.opacity)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (_, p) = prepared(&s, |c| {
+        c.edit_function(FunctionEdit::ExtractMeshes {
+            definition: "eyes".into(),
+            name: "Eyes".into(),
+            call: "both".into(),
+            bindings: keys.clone(),
+        })
+    })
+    .unwrap();
+    s.publish(p).unwrap();
+    let projected = s.snapshot().document();
+    for id in &keys {
+        assert_eq!(projected.mesh_grid(id), base.mesh_grid(id));
+    }
+    assert_eq!(projected.binding_order(), base.binding_order());
+    for x in [0., 0.5, 1.] {
+        assert_eq!(draw(projected, x), draw(&base, x))
+    }
+    s.undo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().function_data().unwrap(),
+        base.function_data().unwrap()
+    );
+    s.redo(s.version()).unwrap();
+    let (_, p) = prepared(&s, |c| {
+        c.edit_function(FunctionEdit::SetArgument {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "both".into(),
+            argument: FunctionArgument {
+                port: eye.clone(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Control,
+                    value: 0.5,
+                },
+            },
+        })
+    })
+    .unwrap();
+    s.publish(p).unwrap();
+    let path = dir.path().join("eyes.zipzi");
+    s.save_as(&io, &path, None, || true).unwrap();
+    let next = io.load(&path, || true).unwrap().document;
+    assert_ne!(draw(&base, 0.), draw(&base, 1.));
+    for x in [0., 0.5, 1.] {
+        assert_eq!(draw(&next, x), draw(&base, 0.5))
+    }
+    assert_eq!(
+        next.function_data().unwrap(),
+        s.snapshot().document().function_data().unwrap()
+    );
+    assert_eq!(next.binding_order(), base.binding_order());
+}

@@ -16,6 +16,32 @@ pub(super) fn evaluate(
 ) -> Status {
     let layout = &prepared.layout;
     let asset_slots = &layout.assets;
+    // Identical grids normally share a selector. A call can change coordinates
+    // for just one mesh, so keep overrides outside the interned selection.
+    let mut coordinates = std::collections::HashMap::new();
+    if let Some(model) = doc.character_calls() {
+        use crate::function::{SampleValue, Target, CHARACTER_INSTANCE};
+        if model
+            .function_applications(CHARACTER_INSTANCE)
+            .any(|a| matches!(a.target, Target::Mesh { .. }))
+        {
+            let args = state
+                .frame
+                .parameters
+                .iter()
+                .map(|v| (v.id.clone(), v.value))
+                .collect();
+            let samples = match model.sample_calls(CHARACTER_INSTANCE, &args) {
+                Ok(s) => s,
+                Err(e) => return e,
+            };
+            for (a, sample) in samples {
+                if let (Target::Mesh { mesh_id }, SampleValue::Shape) = (&a.target, sample.value) {
+                    coordinates.insert(mesh_id, sample.arguments);
+                }
+            }
+        }
+    }
     for (mesh_index, id) in doc.mesh_order().iter().enumerate() {
         let mesh = doc.get_mesh(id).unwrap();
         state.frame.drawables[mesh_index].renderable = layout.scene.drawing_slots.contains_key(id);
@@ -59,7 +85,36 @@ pub(super) fn evaluate(
                 .is_none_or(|slot| state.transforms[slot].enabled);
 
         let b = doc.mesh_rows(id);
-        let selection = layout.mesh_selections[mesh_index].map(|slot| &state.selections[slot]);
+        let mut local = super::selection::Selection::default();
+        let selection = layout.mesh_selections[mesh_index].map(|slot| {
+            if let Some(args) = coordinates.get(id) {
+                let source = doc
+                    .character_calls()
+                    .unwrap()
+                    .mesh_grid_for_target(id)
+                    .unwrap();
+                super::selection::select_prepared_with(
+                    &layout.selections[slot],
+                    &mut local,
+                    |parameter| {
+                        let p = &doc.parameter_order()[parameter];
+                        source
+                            .call
+                            .arguments
+                            .iter()
+                            .find_map(|(axis, driver)| {
+                                (driver.input() == Some(p.as_str()))
+                                    .then(|| args.get(axis).copied())
+                                    .flatten()
+                            })
+                            .unwrap_or(state.frame.parameters[parameter].value)
+                    },
+                );
+                &local
+            } else {
+                &state.selections[slot]
+            }
+        });
         if let Some(sel) = selection {
             d.visible &= sel.enabled;
         }

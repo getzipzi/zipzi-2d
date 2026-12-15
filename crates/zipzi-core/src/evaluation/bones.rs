@@ -58,7 +58,7 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
+    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
@@ -75,7 +75,7 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
+    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(vec![]);
     }
     let inputs = prepared
@@ -94,7 +94,7 @@ pub(crate) fn world_parameters(
         }
     }
     // A remap may read any of the character inputs through intermediate calls.
-    if doc.character_calls().is_some() {
+    if doc.has_character_bone_calls() {
         parameters.extend_from_slice(doc.parameter_order());
     }
     parameters.sort();
@@ -111,12 +111,12 @@ pub fn sample_bone_base(
     let mut locals = Vec::new();
     setup(doc, &mut locals);
     if locals.is_empty()
-        || (doc.scene_binding_order().is_empty() && doc.character_calls().is_none())
+        || (doc.scene_binding_order().is_empty() && !doc.has_character_bone_calls())
     {
         return Ok(locals);
     }
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
+    if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(locals);
     }
     let parameters = doc
