@@ -144,12 +144,18 @@ pub(crate) fn modeling_and_parameters_screenshots(
         "Locking must remove the editable vertex marker"
     );
     let (w, h) = locked_canvas.dimensions();
-    anyhow::ensure!(
-        image::imageops::crop_imm(&locked_canvas, w / 2 - 10, h / 2 - 10, 20, 20).to_image()
-            == image::imageops::crop_imm(&selected_canvas, w / 2 - 10, h / 2 - 10, 20, 20)
-                .to_image(),
-        "Locking must preserve the rendered artwork"
-    );
+    // The selected diamond has a vertical mesh edge through its center.
+    // Sample the artwork inside each triangle, clear of that editing overlay.
+    for x in [w / 2 - 50, w / 2 + 30] {
+        let patch = |canvas: &image::RgbaImage| {
+            image::imageops::crop_imm(canvas, x, h / 2 - 10, 20, 20).to_image()
+        };
+        anyhow::ensure!(
+            patch(&locked_canvas) == patch(&selected_canvas)
+                && patch(&locked_canvas) == patch(&baseline_canvas),
+            "Locking must preserve the rendered artwork"
+        );
+    }
     save(&locked, directory, "editor-locked.png")?;
 
     harness.cx.update_window(harness.window, |_, window, cx| {
@@ -259,6 +265,19 @@ pub(crate) fn modeling_and_parameters_screenshots(
     harness
         .cx
         .update_window(harness.window, |_, window, cx| window.press("escape", cx))?;
+    // The cancelled drag used Shift. GPUI keeps it active for subsequent
+    // clicks in the same window until the modifier is explicitly released.
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        use gpui_kit::InputEvent as _;
+        window.dispatch_event(
+            gpui_kit::ModifiersChangedEvent {
+                modifiers: Default::default(),
+                capslock: window.capslock(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    })?;
     let face = uuid::Uuid::from_u128(101).to_string();
     harness.cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-group-toggle-{face}"), cx);

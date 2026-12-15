@@ -245,6 +245,15 @@ pub(crate) fn animation_playback_screenshots(
         });
         window.render_frame(cx);
         window.click("workspace-animation", cx);
+    })?;
+    harness.capture()?;
+    harness.cx.update_window(harness.window, |_, window, cx| {
+        harness.view.update(cx, |view, _| {
+            let id = view.editor.active_id().unwrap();
+            view.editor
+                .set_animation_preview_mode(id, zipzi_editor_core::AnimationPreviewMode::Result)
+                .unwrap();
+        });
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {
