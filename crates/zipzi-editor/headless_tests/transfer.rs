@@ -240,14 +240,19 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
     })
     .unwrap();
     settle(cx);
-    for (merge, alpha, alpha_index, rgba) in [
+    for (merge, alpha, label, rgba) in [
         (
             false,
             UnmarkedAtlasAlpha::SpineDefault,
-            0_usize,
+            "settings.spine_alpha_default",
             [255, 64, 0, 128],
         ),
-        (true, UnmarkedAtlasAlpha::Straight, 1_usize, raw),
+        (
+            true,
+            UnmarkedAtlasAlpha::Straight,
+            "settings.spine_alpha_straight",
+            raw,
+        ),
     ] {
         open_settings_menu(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
@@ -256,17 +261,17 @@ fn settings_menu_import_preference_controls_spine_picker_and_survives_reload(
             assert!(window.try_find("settings-project-tab").is_none());
             assert!(window.try_find("settings-export").is_none());
             assert_eq!(window.find("settings-merge-spine").checked(), Some(false));
+            let option = gpui_kit::SharedString::from(crate::t!(label).into_owned());
             if merge {
                 window.click("settings-merge-spine", cx);
-                window.within("settings-spine-alpha").click(alpha_index, cx);
+                window
+                    .within("settings-spine-alpha")
+                    .click(option.clone(), cx);
                 window.render_frame(cx);
             }
             assert_eq!(window.find("settings-merge-spine").checked(), Some(merge));
             assert_eq!(
-                window
-                    .within("settings-spine-alpha")
-                    .find(alpha_index)
-                    .checked(),
+                window.within("settings-spine-alpha").find(option).checked(),
                 Some(true),
             );
             let restored = Settings::from_store(
