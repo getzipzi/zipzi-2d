@@ -210,7 +210,22 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     e.seek_timeline(doc, 1.)?;
     e.update_timeline_view(doc, |v| v.time_range = (0.1, 1.8))?;
     let before = e.document().unwrap().skeletal_document();
+    let eye = TimelineChannelId::Parameter(before.parameter_order()[0].clone());
+    let lid = TimelineChannelId::Bone {
+        bone_id: LID.into(),
+        channel: BoneChannel::Rotation,
+    };
+    assert_eq!(e.motion_field_value(&eye), Some(0.));
+    assert_eq!(e.motion_field_value(&lid), Some(18.));
+    assert!(
+        e.toggle_motion_key(&eye, None)
+            .unwrap_err()
+            .to_string()
+            .contains("blink")
+    );
+    assert!(e.motion_field_command(&lid, Some(7.)).is_err());
     e.enter_function(doc, "blink")?;
+    assert!(e.toggle_motion_key(&eye, None).is_ok());
     assert_eq!(e.function_breadcrumbs(), ["Happy", "Blink"]);
     assert_eq!(e.timeline_projection().unwrap().context.path, ["blink"]);
     assert_eq!(e.animation().unwrap().edit_time, 10. / 30.);
@@ -235,6 +250,7 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
         },
     )?;
     e.leave_function(doc)?;
+    assert_eq!(e.motion_field_value(&lid), Some(24.));
     assert_eq!(e.timeline_view().unwrap().time_range, (0.1, 1.8));
     assert_eq!(e.animation().unwrap().edit_time, 1.);
     assert_eq!(e.function_breadcrumbs(), ["Happy"]);

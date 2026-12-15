@@ -187,6 +187,12 @@ impl Editor {
             }
         }
         let projection = self.timeline_projection()?;
+        if projection.call_field_source(id).is_some()
+            && let Some(value) =
+                projection.call_field_value(&self.document()?.model(), id, a.edit_time)
+        {
+            return Some(value);
+        }
         let track = self.field_track(projection.channel(id)?).ok()?;
         projection
             .raw_value(id, track.as_deref(), f64::from(a.edit_time))
@@ -417,6 +423,9 @@ impl Editor {
         let channel = projection
             .channel(id)
             .ok_or_else(|| anyhow!("Missing channel"))?;
+        if let Some(path) = projection.call_field_source(id) {
+            anyhow::bail!("Driven by {path}. Edit the source or change the call in the Timeline.");
+        }
         ensure!(
             channel.editable
                 && !self

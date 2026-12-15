@@ -1,3 +1,4 @@
+mod call_fields;
 mod curves;
 mod skeletal;
 
@@ -320,6 +321,7 @@ pub struct TimelineProjection {
     pub tracks: TimelineTrackMap,
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
+    call_fields: Option<Arc<call_fields::CallFields>>,
     bone_preview: Option<Arc<TimelineBonePreview>>,
     object_summaries: Arc<HashMap<usize, [Arc<[TimelineSummary]>; 2]>>,
 }
@@ -429,6 +431,7 @@ impl TimelineProjection {
             tracks: TimelineTrackMap::default(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
+            call_fields: None,
             bone_preview: TimelineBonePreview::new(model, clip).map(Arc::new),
             object_summaries: Arc::default(),
         };
@@ -557,6 +560,7 @@ impl TimelineProjection {
             );
         }
         result.append_mesh_deforms(model, clip, &mesh_deforms);
+        result.bind_call_fields(model);
         result.build_authored_rows(&view.object_index());
         if !result.events.is_empty() {
             Arc::make_mut(&mut result.rows).push(TimelineRow::group(
