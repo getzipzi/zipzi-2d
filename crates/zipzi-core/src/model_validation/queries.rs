@@ -26,7 +26,10 @@ impl Model<'_> {
         self.content.id
     }
     pub fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content.parameters.get(id)
+        self.content
+            .character_inputs
+            .get(id)
+            .map(crate::state::CharacterInput::parameter)
     }
 
     pub fn get_part(&self, id: &str) -> Option<&Part> {
@@ -271,7 +274,7 @@ impl Model<'_> {
         ids.extend(c.parts.keys().cloned());
         ids.extend(c.transforms.keys().cloned());
         ids.extend(c.meshes.keys().cloned());
-        ids.extend(c.parameters.keys().cloned());
+        ids.extend(c.character_inputs.keys().cloned());
         ids.extend(c.bindings.keys().cloned());
         ids.extend(c.scene_bindings.keys().cloned());
         ids.extend(c.blend_key_tables.keys().cloned());

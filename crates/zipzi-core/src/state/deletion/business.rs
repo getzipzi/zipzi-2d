@@ -393,7 +393,7 @@ impl Model<'_> {
         for id in glue_ids {
             candidate.glues_mut(&id).unwrap().binding = None;
         }
-        candidate.retain_parameters(|id, _| !deleted(DeletionKind::Parameter, id));
+        candidate.retain_parameters(|id| !deleted(DeletionKind::Parameter, id));
         candidate.retain_assets(|id, _| !deleted(DeletionKind::Texture, id));
         let texture_users: Vec<_> = candidate
             .content

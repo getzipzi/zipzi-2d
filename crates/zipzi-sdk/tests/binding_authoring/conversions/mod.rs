@@ -51,6 +51,16 @@ fn grid_roundtrip(s: &AuthoringSession) {
     let saved = crate::support::roundtrip(s.snapshot());
     let restored = saved.document();
     assert_eq!(
+        restored.parameter_order(),
+        s.snapshot().document().parameter_order()
+    );
+    for id in restored.parameter_order() {
+        assert_eq!(
+            restored.character_input(id),
+            s.snapshot().document().character_input(id)
+        );
+    }
+    assert_eq!(
         restored.hierarchy_order(),
         s.snapshot().document().hierarchy_order()
     );

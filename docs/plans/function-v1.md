@@ -93,6 +93,8 @@ Document
 
 [迁移对照工程](../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../crates/zipzi-contract/src/function.rs) 和 [Core](../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../crates/zipzi-project/tests/function_v1.rs) 中使用，生产格式仍为 v48。下文的目标模型还包含待迁移的形态、动作通道和宿主数据。
 
+阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/src/codec/view.rs)从输入和驱动生成旧格式参数。当前生产文档仅迁移了角色输入，形态和动作仍在原记录中。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。
@@ -162,6 +164,10 @@ Document
 日常按改动选择最小一组，新增测试放回原测试入口。下面是实施时的起点，结果随对应改动记录。
 
 ```sh
+cargo test --locked -p zipzi-core --lib state::character_input::
+cargo test --locked -p zipzi-project --test function_v1
+./tools/test-sdk.sh fast binding_authoring::conversions::parameter_range::
+./tools/test-editor.sh fast parameter_creation::
 ./tools/test-editor.sh fast ordinary_binding::
 ./tools/test-editor.sh fast mesh_generation::
 ./tools/test-editor.sh fast timeline::

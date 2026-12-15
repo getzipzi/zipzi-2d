@@ -139,7 +139,7 @@ pub fn normalize_authoring_parameter(parameter: &crate::Parameter, value: f32) -
     } else {
         parameter.default_value
     };
-    parameters::normalize(parameter, value).0
+    parameters::normalize(&parameter.into(), value).0
 }
 /// Complete a parameter pose with document defaults, using frame evaluation's
 /// clamping and repeat semantics. Unknown parameters fail before evaluation.
@@ -155,7 +155,7 @@ pub fn authoring_parameter_values(
         .parameter_order()
         .iter()
         .map(|id| {
-            let p = doc.get_parameter(id).unwrap();
+            let p = doc.control_domain(id).unwrap();
             (
                 id.clone(),
                 parameters::normalize(p, requested.get(id).copied().unwrap_or(p.default_value)).0,
@@ -172,7 +172,7 @@ fn normalized_authoring_values(
         .map(|(id, &v)| {
             (
                 id.clone(),
-                parameters::normalize(doc.get_parameter(id).unwrap(), v).0,
+                parameters::normalize(doc.control_domain(id).unwrap(), v).0,
             )
         })
         .collect()

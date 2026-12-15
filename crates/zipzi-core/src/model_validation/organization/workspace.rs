@@ -1,7 +1,7 @@
 use super::*;
 pub(crate) struct SceneWorkspace<'a> {
     source: ModelContent<'a>,
-    pub parameters: HashMap<String, Arc<Parameter>>,
+    character_inputs: HashMap<String, Arc<crate::state::CharacterInput>>,
     parameter_order: Vec<String>,
     pub parts: HashMap<String, Arc<Part>>,
     part_order: Vec<String>,
@@ -30,7 +30,7 @@ impl<'a> SceneWorkspace<'a> {
         crate::benchmark::count("core.scene_workspace.build", 1);
         Self {
             source: model.content.clone(),
-            parameters: model.content.parameters.shared_clones(),
+            character_inputs: model.content.character_inputs.shared_clones(),
             parameter_order: model.content.parameter_order.clone(),
             parts: model.content.parts.shared_clones(),
             part_order: model.content.part_order.clone(),
@@ -56,7 +56,7 @@ impl<'a> SceneWorkspace<'a> {
     }
     pub fn model(&self) -> Model<'_> {
         let mut c = self.source.clone();
-        c.parameters = RecordView::Shared(&self.parameters);
+        c.character_inputs = RecordView::Shared(&self.character_inputs);
         c.parameter_order = &self.parameter_order;
         c.parts = RecordView::Shared(&self.parts);
         c.part_order = &self.part_order;
@@ -81,14 +81,16 @@ impl<'a> SceneWorkspace<'a> {
         Model::new(c)
     }
     pub fn apply(&mut self, delta: &Delta) {
-        self.parameters.retain(|id, _| !delta.removed.contains(id));
+        self.character_inputs
+            .retain(|id, _| !delta.removed.contains(id));
         self.parameter_order
             .retain(|id| !delta.removed.contains(id));
         for v in &delta.parameters {
-            if !self.parameters.contains_key(&v.id) {
+            if !self.character_inputs.contains_key(&v.id) {
                 self.parameter_order.push(v.id.clone());
             }
-            self.parameters.insert(v.id.clone(), Arc::new(v.clone()));
+            self.character_inputs
+                .insert(v.id.clone(), Arc::new(v.clone().into()));
         }
         self.parts.retain(|id, _| !delta.removed.contains(id));
         self.part_order.retain(|id| !delta.removed.contains(id));

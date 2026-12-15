@@ -16,7 +16,7 @@ impl Model<'_> {
                     || self.content.parts.contains_key(id)
                     || self.content.offscreens.contains_key(id)
                     || self.content.glues.contains_key(id)
-                    || self.content.parameters.contains_key(id)
+                    || self.content.character_inputs.contains_key(id)
                     || self.get_parameter_group(id).is_some()
                     || self.content.bindings.contains_key(id)
                     || self.content.scene_bindings.contains_key(id)
@@ -70,7 +70,7 @@ impl Model<'_> {
                     }),
             )
             .chain(state.cursor_preview_bindings.iter().flatten().filter_map(|(id, binding)| {
-                (!self.content.parameters.contains_key(id)
+                (!self.content.character_inputs.contains_key(id)
                     || !(0. ..=100.).contains(&binding.influence_percent))
                     .then(|| StructureIssue {
                         object_id: id.clone(),
@@ -81,7 +81,7 @@ impl Model<'_> {
                     })
             }))
             .chain(state.breath_preview_parameters.iter().flatten().filter_map(|id| {
-                (!self.content.parameters.contains_key(id) || !breath_targets.insert(id))
+                (!self.content.character_inputs.contains_key(id) || !breath_targets.insert(id))
                     .then(|| StructureIssue {
                         object_id: id.clone(),
                         status: Status::error(

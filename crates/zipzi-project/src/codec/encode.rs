@@ -95,7 +95,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
 
     let mut params_wire = Vec::with_capacity(document.parameter_order().len());
     for id in document.parameter_order() {
-        params_wire.push(document.get_parameter(id).unwrap().clone());
+        params_wire.push(document.parameter_for_v48(id)?);
     }
 
     let mut bindings_wire = Vec::with_capacity(document.binding_order().len());

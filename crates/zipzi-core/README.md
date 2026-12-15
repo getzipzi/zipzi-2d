@@ -8,6 +8,14 @@ validates the complete graph and freezes a new state. Core owns no Session,
 transaction, saved baseline, checkpoint or publication state. The old mutable
 `Document` and its plan executors have been removed.
 
+Character controls are persisted in memory as ordered, individually shared
+[input and driver pairs](src/state/character_input.rs). The input ID remains
+the parameter ID used by bindings, motions, groups and undo history.
+`DocumentState::character_input` borrows the source pair. Frame evaluation
+uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
+borrow a lazily cached `Parameter` projection. The v48 encoder projects one
+record at a time from the source pair. Mesh and motion ownership is unchanged.
+
 Directories, records, orders and metadata roots share independently. Geometry and
 binding payloads share at record granularity; animation curves and attachment
 buffers retain their existing sharing. Failed writes prevent freezing; net-zero

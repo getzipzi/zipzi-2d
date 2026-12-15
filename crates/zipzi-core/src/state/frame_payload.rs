@@ -130,8 +130,8 @@ impl DocumentBuilder {
         if !self.content.assets.shares_order(&self.base.content.assets)
             || !self
                 .content
-                .parameters
-                .shares_order(&self.base.content.parameters)
+                .character_inputs
+                .shares_order(&self.base.content.character_inputs)
         {
             return Ok(false);
         }

@@ -233,7 +233,7 @@ impl PreparedEvaluation {
                             parameter: parameter_slots[axis.parameter_id.as_str()],
                             keys: axis.keys.clone(),
                             epsilon: 0.1f32.powi(
-                                doc.get_parameter(&axis.parameter_id)
+                                doc.control_domain(&axis.parameter_id)
                                     .unwrap()
                                     .decimal_places,
                             ),

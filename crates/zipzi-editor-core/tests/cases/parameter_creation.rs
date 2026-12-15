@@ -40,18 +40,44 @@ fn new_parameter_is_one_history_entry_with_stable_identity_and_exact_persistence
         ParameterKind::BlendShape
     );
     assert!(document.parameter_visuals()[&id].repeat);
+    let created = document.skeletal_document();
+    let (input, driver) = created.character_input(&id).unwrap();
+    assert_eq!(input.id, id);
+    assert_eq!(input.name, "新参数");
+    assert!(matches!(
+        input.domain,
+        zipzi_core::function::Domain::Control(zipzi_core::function::ControlDomain {
+            default_value: 0.375,
+            decimal_places: 4,
+            repeat: true,
+            ..
+        })
+    ));
+    assert!(matches!(
+        driver,
+        zipzi_core::function::Driver::Control {
+            runtime_id,
+            classification: ParameterKind::BlendShape
+        } if runtime_id == "ParamExact"
+    ));
     document.undo()?;
     assert!(document.parameters().is_empty());
+    assert!(document.skeletal_document().character_input(&id).is_none());
     assert!(document.context().parameter_focus.is_none());
     assert!(document.context().inspected.is_none());
     document.redo()?;
     assert_eq!(document.parameters()[0], parameter);
+    assert_eq!(
+        document.skeletal_document().character_input(&id),
+        Some((input, driver))
+    );
     let destination = tempfile::tempdir()?;
     let saved = document.save(&destination.path().join("parameter.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
     assert_eq!(reopened.parameters()[0], parameter);
     let mut session = crate::support::open_fixture(&saved.path)?;
     let model = session.snapshot().document();
+    assert_eq!(model.character_input(&id), Some((input, driver)));
     assert_eq!(model.parameter(&id).unwrap().runtime_id, "ParamExact");
     assert!(
         matches!(&model.display_info().parameters.as_ref().unwrap()[0], CdiParameterEntry::Resolved { parameter_id, group_id: None, .. } if parameter_id == &id)

@@ -59,7 +59,7 @@ pub(crate) struct ModelContent<'a> {
     pub offscreen_order: &'a Vec<String>,
     pub blend_binding_order: &'a Vec<String>,
     pub hierarchy_order: &'a HierarchyOrder,
-    pub parameters: RecordView<'a, Parameter>,
+    pub character_inputs: RecordView<'a, crate::state::CharacterInput>,
     pub parts: RecordView<'a, Part>,
     pub transforms: RecordView<'a, Transform>,
     pub meshes: RecordView<'a, Mesh>,

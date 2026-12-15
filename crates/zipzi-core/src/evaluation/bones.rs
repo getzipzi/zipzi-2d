@@ -117,7 +117,7 @@ pub fn sample_bone_base(
         .parameter_order()
         .iter()
         .map(|id| {
-            let parameter = doc.get_parameter(id).unwrap();
+            let parameter = doc.control_domain(id).unwrap();
             let value = values(id).unwrap_or(parameter.default_value);
             if !value.is_finite() {
                 return Err(Status::error("NON_FINITE", id));

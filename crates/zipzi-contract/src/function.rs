@@ -42,18 +42,35 @@ pub struct Input {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Domain {
-    Control {
-        minimum: f32,
-        maximum: f32,
-        default_value: f32,
-        decimal_places: i32,
-        repeat: bool,
-    },
+    Control(ControlDomain),
     Seconds {
         duration: f32,
         fps: f32,
         restricted_beziers: bool,
     },
+}
+
+/// Numerical inputs to selection and evaluation, independent of host metadata.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlDomain {
+    pub minimum: f32,
+    pub maximum: f32,
+    pub default_value: f32,
+    pub decimal_places: i32,
+    pub repeat: bool,
+}
+
+impl From<&Parameter> for ControlDomain {
+    fn from(parameter: &Parameter) -> Self {
+        Self {
+            minimum: parameter.minimum,
+            maximum: parameter.maximum,
+            default_value: parameter.default_value,
+            decimal_places: parameter.decimal_places,
+            repeat: parameter.repeat,
+        }
+    }
 }
 
 /// How the host provides an instance input. Current values are transient.
@@ -71,21 +88,15 @@ pub enum Driver {
 
 impl Input {
     /// Split the old public parameter record at the definition/instance boundary.
-    pub fn from_parameter(parameter: &Parameter) -> (Self, Driver) {
+    pub fn from_parameter(parameter: Parameter) -> (Self, Driver) {
         (
             Self {
-                id: parameter.id.clone(),
-                name: parameter.name.clone(),
-                domain: Domain::Control {
-                    minimum: parameter.minimum,
-                    maximum: parameter.maximum,
-                    default_value: parameter.default_value,
-                    decimal_places: parameter.decimal_places,
-                    repeat: parameter.repeat,
-                },
+                domain: Domain::Control(ControlDomain::from(&parameter)),
+                id: parameter.id,
+                name: parameter.name,
             },
             Driver::Control {
-                runtime_id: parameter.runtime_id.clone(),
+                runtime_id: parameter.runtime_id,
                 classification: parameter.kind,
             },
         )
@@ -93,13 +104,13 @@ impl Input {
 
     /// Project one control for callers that still consume parameter records.
     pub fn parameter(&self, driver: &Driver) -> Option<Parameter> {
-        let Domain::Control {
+        let Domain::Control(ControlDomain {
             minimum,
             maximum,
             default_value,
             decimal_places,
             repeat,
-        } = self.domain
+        }) = self.domain
         else {
             return None;
         };

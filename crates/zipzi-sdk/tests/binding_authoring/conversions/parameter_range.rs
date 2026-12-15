@@ -4,6 +4,8 @@ use zipzi_core::BindingAxisEditing;
 #[test]
 fn range_conversion_handles_dependency_validation_without_setter_ordering() {
     let mut s = bound();
+    let before_state = s.snapshot().document().clone();
+    let original = before_state.character_input(PARAMETER_ID).unwrap();
     let mut new_p = s
         .snapshot()
         .document()
@@ -59,6 +61,15 @@ fn range_conversion_handles_dependency_validation_without_setter_ordering() {
         }),
     );
     assert_eq!(receipt.version.revision, before.revision + 1);
+    let after_state = s.snapshot().document().clone();
+    let converted = after_state.character_input(PARAMETER_ID).unwrap();
+    assert_eq!(converted.0.id, original.0.id);
+    assert_eq!(converted.1, original.1);
+    assert_eq!(converted.0.parameter(converted.1).as_ref(), Some(&new_p));
+    assert_eq!(
+        after_state.binding(BINDING_ID).unwrap().axes[0].parameter_id,
+        converted.0.id
+    );
     assert_eq!(
         s.snapshot().document().parameter(PARAMETER_ID).cloned(),
         Some(new_p)
@@ -70,8 +81,16 @@ fn range_conversion_handles_dependency_validation_without_setter_ordering() {
     assert_eq!(sample(&s, 15.0).1, 45.0);
     grid_roundtrip(&s);
     s.undo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().character_input(PARAMETER_ID),
+        Some(original)
+    );
     assert_eq!(sample(&s, 0.5).1, 45.0);
     s.redo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().character_input(PARAMETER_ID),
+        Some(converted)
+    );
     assert_eq!(sample(&s, 15.0).1, 45.0);
 }
 
@@ -325,11 +344,20 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
         }
         .unwrap();
         let version = s.version();
+        let locked = s.snapshot().document().clone();
         assert_eq!(
             crate::support::binding(&s, edit).unwrap_err().code.as_str(),
             "OBJECT_LOCKED"
         );
         assert_eq!(s.version(), version);
+        assert_eq!(
+            s.snapshot().document().character_input(PARAMETER_ID),
+            locked.character_input(PARAMETER_ID)
+        );
+        assert_eq!(
+            s.snapshot().document().binding(BINDING_ID),
+            locked.binding(BINDING_ID)
+        );
         s.undo(s.version()).unwrap();
     }
     let receipt = apply(&mut s, intent(PARAMETER_ID));

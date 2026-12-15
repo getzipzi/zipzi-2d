@@ -67,7 +67,8 @@ impl PreviewState {
 
     pub fn retain_parameters(&mut self, doc: &DocumentState) {
         let before = self.values.len();
-        self.values.retain(|id, _| doc.parameter(id).is_some());
+        self.values
+            .retain(|id, _| doc.character_input(id).is_some());
         if before != self.values.len() {
             self.revision += 1;
             self.invalidate();

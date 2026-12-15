@@ -105,15 +105,16 @@ pub fn example() -> Document {
 
 pub fn from_blink(baseline: &DocumentState) -> Document {
     let mut graph = FunctionGraph::default();
-    let eye = baseline.parameter(&baseline.parameter_order()[0]).unwrap();
-    let (port, driver) = Input::from_parameter(eye);
+    let (eye, driver) = baseline
+        .character_input(&baseline.parameter_order()[0])
+        .unwrap();
     let mut character = Composite {
-        inputs: vec![port],
+        inputs: vec![eye.clone()],
         ..Default::default()
     };
     let mut actor = Instance {
         function_id: CHARACTER.into(),
-        drivers: BTreeMap::from([(eye.id.clone(), driver)]),
+        drivers: BTreeMap::from([(eye.id.clone(), driver.clone())]),
         applications: Vec::new(),
     };
     let mut meshes = Vec::new();

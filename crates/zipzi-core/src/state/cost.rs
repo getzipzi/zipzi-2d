@@ -47,6 +47,16 @@ impl<T: Retained> Retained for crate::SharedVec<T> {
         cost.shared(&**self as *const Vec<T> as usize, &**self);
     }
 }
+impl Retained for CharacterInput {
+    fn retained(&self, cost: &mut Footprint) {
+        // Budget the borrowed Parameter projection even if it is first read
+        // after the history entry is recorded. Estimation must not populate it.
+        for value in self.strings() {
+            cost.add(value.capacity());
+            cost.add(value.len());
+        }
+    }
+}
 impl Retained for String {
     fn retained(&self, cost: &mut Footprint) {
         cost.add(self.capacity());
@@ -740,9 +750,10 @@ pub(crate) fn scene_payload(
     use std::mem::size_of_val;
     add!(model
         .content
-        .parameters
+        .character_inputs
         .values()
-        .filter(|v| ids.contains(&v.id)));
+        .filter(|v| ids.contains(v.id()))
+        .map(CharacterInput::parameter));
     add!(model.content.parts.values().filter(|v| ids.contains(&v.id)));
     add!(model
         .content

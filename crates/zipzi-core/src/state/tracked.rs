@@ -14,21 +14,21 @@ impl DocumentBuilder {
             self.content.assets.remove(&id);
         }
     }
-    pub(super) fn retain_parameters(&mut self, mut keep: impl FnMut(&str, &Parameter) -> bool) {
+    pub(super) fn retain_parameters(&mut self, mut keep: impl FnMut(&str) -> bool) {
         let ids = self
             .content
-            .parameters
+            .character_inputs
             .shared_map()
-            .iter()
-            .filter(|(id, v)| !keep(id, v))
-            .map(|(id, _)| id.clone())
+            .keys()
+            .filter(|id| !keep(id))
+            .cloned()
             .collect::<Vec<_>>();
         for id in ids {
             self.touched_parameters.insert(id.clone());
-            if let Some(p) = self.content.parameters.get(&id) {
-                Arc::make_mut(&mut self.content.parameter_runtime_ids).remove(&p.runtime_id);
+            if let Some(p) = self.content.character_inputs.get(&id) {
+                Arc::make_mut(&mut self.content.parameter_runtime_ids).remove(p.runtime_id());
             }
-            self.content.parameters.remove(&id);
+            self.content.character_inputs.remove(&id);
         }
     }
     pub(super) fn parts_mut(&mut self, id: &str) -> Option<&mut Part> {

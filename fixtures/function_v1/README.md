@@ -12,9 +12,16 @@
 
 [Project 实验](../../crates/zipzi-project/tests/function_v1.rs)用眨眼工程构造角色、两个网格、共享曲线的 Idle 和 Happy，以及空动作。图单独写入 ZIP 后重开，从 0 到 2 秒按每秒 30 帧对照 v48 的参数值、顶点、颜色、不透明度、绘制顺序和可见性。另测分离共享曲线、嵌套调用、未绑定输入、插点、换轴和原样本失效。这里的 v53 是实验编号，尚无完整场景迁移或正式 v53 读写支持。生产读取器应明确拒绝该实验文件。
 
+阶段 2 用正式读写器打开眨眼工程，修改名称、外部 ID、精度和默认值。保存后检查 v48 参数表、绑定和动作引用，重开后核对角色输入和驱动。[参数创建](../../crates/zipzi-editor-core/tests/cases/parameter_creation.rs)和[范围转换](../../crates/zipzi-sdk/tests/binding_authoring/conversions/parameter_range.rs)还会在撤销、重做和锁定拒绝后直接检查源记录。
+
+已知基线失败见 [PSD 嵌套分组往返](../../crates/zipzi-project/tests/authoring_formats.rs)。在 `996ed4ab` 和角色输入迁移后均能复现，重导入报告 4 个分组，预期 3 个。该例没有参数。保留原断言，独立追踪 PSD 根分组的导入和导出。
+
 ```sh
 ./tools/test-editor.sh fast function_v1::
 ./tools/test-editor.sh fast ordinary_binding::part_nearby_samples
+./tools/test-editor.sh fast parameter_creation::
+./tools/test-sdk.sh fast binding_authoring::conversions::parameter_range::
+cargo test --locked -p zipzi-core --lib state::character_input::
 cargo test --locked -p zipzi-project --test function_v1
 cargo test --locked -p zipzi-project --test native_compatibility
 cargo test --locked -p zipzi-project --lib archive::decode_workspace::

@@ -1,6 +1,7 @@
 //! Read-only inputs to the shared evaluation algorithms.
 use crate::document::SceneProjection;
 use crate::draw_order::DrawOrderGroup;
+use crate::function::ControlDomain;
 use crate::*;
 use std::sync::Arc;
 
@@ -42,7 +43,7 @@ pub trait EvaluationModel {
                     .contains_key(member.target_id())
         })
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter>;
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain>;
     fn get_part(&self, id: &str) -> Option<&Part>;
     fn get_transform(&self, id: &str) -> Option<&Transform>;
     fn get_mesh(&self, id: &str) -> Option<&Mesh>;
@@ -197,8 +198,11 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
             .values()
             .filter_map(|motion| motion.skeletal.as_ref())
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.get_parameter(id)
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(crate::state::CharacterInput::domain)
     }
     fn get_part(&self, id: &str) -> Option<&Part> {
         self.get_part(id)
@@ -308,8 +312,12 @@ impl EvaluationModel for crate::state::DocumentState {
             .map(|key| self.blend_binding(key).unwrap())
             .filter(|binding| self.blend_binding_active(binding))
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.parameter(id)
+    fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+        self.character_input(id)
+            .and_then(|(input, _)| match &input.domain {
+                crate::function::Domain::Control(domain) => Some(domain),
+                _ => None,
+            })
     }
     fn get_part(&self, id: &str) -> Option<&Part> {
         self.part(id)
@@ -415,8 +423,8 @@ macro_rules! forward_evaluation_model {
         ) -> impl Iterator<Item = &'a BlendShapeBinding> {
             self.as_ref().iter_active_blend_bindings_for_target(id)
         }
-        fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-            self.as_ref().get_parameter(id)
+        fn control_domain(&self, id: &str) -> Option<&ControlDomain> {
+            self.as_ref().control_domain(id)
         }
         fn get_part(&self, id: &str) -> Option<&Part> {
             self.as_ref().get_part(id)

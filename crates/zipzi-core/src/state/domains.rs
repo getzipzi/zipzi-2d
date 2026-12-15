@@ -217,7 +217,7 @@ impl Content {
     pub(super) fn contains_top_id(&self, id: &str) -> bool {
         self.id == id
             || self.assets.get(id).is_some()
-            || self.parameters.get(id).is_some()
+            || self.character_inputs.get(id).is_some()
             || self.parts.get(id).is_some()
             || self.transforms.get(id).is_some()
             || self.bones.get(id).is_some()

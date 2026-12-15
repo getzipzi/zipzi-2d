@@ -64,7 +64,7 @@ pub fn stored_keyform_slot(
 ) -> Option<usize> {
     let mut slot: Option<usize> = None;
     for axis in axes.iter().rev().filter(|a| !a.parameter_id.is_empty()) {
-        let parameter = doc.get_parameter(&axis.parameter_id)?;
+        let parameter = doc.control_domain(&axis.parameter_id)?;
         let value = *values.get(&axis.parameter_id)?;
         let index = stored_axis_index(&axis.keys, value, 0.1f32.powi(parameter.decimal_places))?;
         slot = Some(
@@ -102,9 +102,14 @@ pub(super) fn select<'a>(
     out.enabled = true;
     let mut stride = 1;
     for axis in binding.iter().filter(|a| !a.parameter_id.is_empty()) {
-        let p = doc.get_parameter(&axis.parameter_id).unwrap();
+        let p = doc.control_domain(&axis.parameter_id).unwrap();
         let epsilon = 0.1f32.powi(p.decimal_places);
-        let segment = find_key_segment(values[&p.id], &axis.keys, epsilon, epsilon * 1.5);
+        let segment = find_key_segment(
+            values[&axis.parameter_id],
+            &axis.keys,
+            epsilon,
+            epsilon * 1.5,
+        );
         out.enabled &= !segment.is_outside;
         let count = out.indices.len();
         for i in 0..count {

@@ -1,6 +1,8 @@
 //! Immutable persistent model, isolated typed construction and net-write summaries.
 mod authoring;
 mod capabilities;
+mod character_input;
+pub(crate) use character_input::CharacterInput;
 mod collections;
 mod inspection;
 pub(crate) mod masks;
@@ -79,7 +81,7 @@ struct Content {
     id: String,
     setup: ModelSetup,
     assets: Records<AssetRecord>,
-    parameters: Records<Parameter>,
+    character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
     transforms: Records<Transform>,
     meshes: Records<Mesh>,
@@ -156,7 +158,7 @@ impl DocumentState {
                 id,
                 setup,
                 assets: Records::default(),
-                parameters: Records::default(),
+                character_inputs: Records::default(),
                 parameter_runtime_ids: Arc::default(),
                 parts: Records::default(),
                 transforms: Records::default(),
@@ -222,11 +224,25 @@ impl DocumentState {
     pub fn asset_order(&self) -> &[String] {
         self.content.assets.order()
     }
+    /// Borrow the SDK parameter projection for this input.
     pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content.parameters.get(id)
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parameter)
     }
     pub fn parameter_order(&self) -> &[String] {
-        self.content.parameters.order()
+        self.content.character_inputs.order()
+    }
+    /// The source declaration on the character function and its instance driver.
+    pub fn character_input(
+        &self,
+        id: &str,
+    ) -> Option<(&crate::function::Input, &crate::function::Driver)> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parts)
     }
     pub fn parameter_by_runtime_id(&self, id: &str) -> Option<&Parameter> {
         self.parameter(self.content.parameter_runtime_ids.get(id)?)
@@ -327,14 +343,18 @@ impl DocumentBuilder {
     pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
         self.content.assets.get(id)
     }
+    /// Borrow the SDK parameter projection for this input.
     pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content.parameters.get(id)
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parameter)
     }
     pub fn asset_order(&self) -> &[String] {
         self.content.assets.order()
     }
     pub fn parameter_order(&self) -> &[String] {
-        self.content.parameters.order()
+        self.content.character_inputs.order()
     }
     pub fn setup(&self) -> ModelSetup {
         self.content.setup
@@ -446,18 +466,18 @@ impl DocumentBuilder {
     }
 
     fn put_parameter(&mut self, parameter: Parameter) {
-        let old = self.content.parameters.get(&parameter.id);
-        if old.is_none_or(|old| old.runtime_id != parameter.runtime_id) {
+        let old = self.content.character_inputs.get(&parameter.id);
+        if old.is_none_or(|old| old.runtime_id() != parameter.runtime_id) {
             let index = Arc::make_mut(&mut self.content.parameter_runtime_ids);
             if let Some(old) = old {
-                index.remove(&old.runtime_id);
+                index.remove(old.runtime_id());
             }
             index.insert(parameter.runtime_id.clone(), parameter.id.clone());
         }
         self.touched_parameters.insert(parameter.id.clone());
         self.content
-            .parameters
-            .insert(parameter.id.clone(), parameter);
+            .character_inputs
+            .insert(parameter.id.clone(), parameter.into());
     }
 
     pub fn create_parameter(&mut self, mut parameter: Parameter) -> Result<(), Status> {
@@ -474,7 +494,7 @@ impl DocumentBuilder {
 
     pub fn replace_parameter(&mut self, parameter: Parameter) -> Result<(), Status> {
         self.write(|this| {
-            if this.parameter(&parameter.id).is_none() {
+            if this.content.character_inputs.get(&parameter.id).is_none() {
                 return Err(Status::error("MISSING_PARAMETER", &parameter.id));
             }
             this.validate_parameter(&parameter)?;
@@ -486,12 +506,13 @@ impl DocumentBuilder {
     pub fn remove_parameter(&mut self, id: &str) -> Result<(), Status> {
         self.write(|this| {
             let old = this
-                .parameter(id)
+                .content
+                .character_inputs
+                .get(id)
                 .ok_or_else(|| Status::error("MISSING_PARAMETER", id))?;
-            let runtime_id = old.runtime_id.clone();
+            Arc::make_mut(&mut this.content.parameter_runtime_ids).remove(old.runtime_id());
             this.touched_parameters.insert(id.into());
-            this.content.parameters.remove(id);
-            Arc::make_mut(&mut this.content.parameter_runtime_ids).remove(&runtime_id);
+            this.content.character_inputs.remove(id);
             Ok(())
         })
     }
@@ -516,8 +537,8 @@ impl DocumentBuilder {
             RecordDomain::Asset,
             &mut writes.records,
         );
-        writes.parameters_order = self.content.parameters.finish(
-            &self.base.content.parameters,
+        writes.parameters_order = self.content.character_inputs.finish(
+            &self.base.content.character_inputs,
             std::mem::take(&mut self.touched_parameters),
             RecordDomain::Parameter,
             &mut writes.records,

@@ -106,13 +106,13 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
                                 &input.id, duration, fps, None, None,
                             ))?;
                         }
-                        Domain::Control {
+                        Domain::Control(ControlDomain {
                             minimum,
                             maximum,
                             default_value,
                             decimal_places,
                             ..
-                        } => {
+                        }) => {
                             if validate_parameter_range(minimum, maximum, default_value).is_err()
                                 || !(0..=9).contains(&decimal_places)
                             {
@@ -215,9 +215,9 @@ fn link<'a>(
             FunctionDef::MeshGrid(grid) => {
                 for axis in &grid.axes {
                     let input = argument(call, &axis.id)?;
-                    let Domain::Control {
+                    let Domain::Control(ControlDomain {
                         minimum, maximum, ..
-                    } = input.domain
+                    }) = input.domain
                     else {
                         return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
                     };

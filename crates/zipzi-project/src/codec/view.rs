@@ -10,7 +10,7 @@ pub(super) trait EncodeModel {
     fn part_order(&self) -> &[String];
     fn get_transform(&self, id: &str) -> Option<&Transform>;
     fn transform_order(&self) -> &[String];
-    fn get_parameter(&self, id: &str) -> Option<&Parameter>;
+    fn parameter_for_v48(&self, id: &str) -> Result<Parameter, Status>;
     fn parameter_order(&self) -> &[String];
     fn get_binding(&self, id: &str) -> Option<&MeshBinding>;
     fn binding_order(&self) -> &[String];
@@ -101,8 +101,11 @@ impl EncodeModel for StateProjection<'_> {
     fn transform_order(&self) -> &[String] {
         self.state.transform_order()
     }
-    fn get_parameter(&self, id: &str) -> Option<&Parameter> {
-        self.state.parameter(id)
+    fn parameter_for_v48(&self, id: &str) -> Result<Parameter, Status> {
+        self.state
+            .character_input(id)
+            .and_then(|(input, driver)| input.parameter(driver))
+            .ok_or_else(|| Status::error("INVALID_CHARACTER_INPUT", id))
     }
     fn parameter_order(&self) -> &[String] {
         self.state.parameter_order()

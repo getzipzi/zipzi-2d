@@ -1,4 +1,4 @@
-//! Exercise Function composition in isolation from the production v48 model.
+//! Character input persistence in v48 and isolated tests of Function composition.
 #[path = "function_v1/fixture.rs"]
 mod fixture;
 mod support;
@@ -16,6 +16,43 @@ fn id(n: u128) -> String {
 
 fn error(doc: &Document) -> String {
     doc.plan().err().expect("expected validation failure").code
+}
+
+#[test]
+fn editing_character_input_keeps_the_v48_wire_and_old_references() {
+    let loaded = support::load_native_with_resources(BLINK).unwrap();
+    let old = &loaded.document;
+    let id = &old.parameter_order()[0];
+    let mut parameter = old.parameter(id).unwrap().clone();
+    parameter.name = "Open".into();
+    parameter.runtime_id = "EyeOpenRenamed".into();
+    parameter.decimal_places = 7;
+    parameter.default_value = 0.125;
+    let edited = support::prepare(old, |b| b.replace_parameter(parameter.clone()));
+    let bytes = support::native_bytes_with_resources(&edited, &loaded.resources);
+    let wire = support::project_json(&bytes);
+    assert_eq!(wire["format_version"], 48);
+    assert!(wire["document"].get("function_graph").is_none());
+    assert!(wire["document"].get("character_inputs").is_none());
+    assert_eq!(
+        wire["document"]["parameters"],
+        serde_json::json!([parameter])
+    );
+
+    let reopened = support::load_native(&bytes).unwrap();
+    assert_eq!(reopened.character_input(id), edited.character_input(id));
+    assert_eq!(
+        reopened.parameter_by_runtime_id("EyeOpenRenamed"),
+        Some(&parameter)
+    );
+    assert!(reopened.parameter_by_runtime_id("EyeOpen").is_none());
+    assert_eq!(old.parameter_by_runtime_id("EyeOpen").unwrap().id, *id);
+    for binding in old.binding_order() {
+        assert_eq!(reopened.binding(binding), old.binding(binding));
+    }
+    for motion in old.motion_order() {
+        assert_eq!(reopened.motion(motion), old.motion(motion));
+    }
 }
 
 #[test]
@@ -317,11 +354,11 @@ fn bad_domains_and_dangling_connections_are_rejected_before_sampling() {
     *duration = 0.25;
     assert_eq!(error(&doc), "INVALID_MOTION_POINT");
     let mut doc = original.clone();
-    let Domain::Control {
+    let Domain::Control(ControlDomain {
         maximum,
         default_value,
         ..
-    } = &mut doc.composite(CHARACTER).inputs[0].domain
+    }) = &mut doc.composite(CHARACTER).inputs[0].domain
     else {
         unreachable!()
     };

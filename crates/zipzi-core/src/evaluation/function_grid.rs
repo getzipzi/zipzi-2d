@@ -172,7 +172,7 @@ impl<'a> PreparedMeshGrid<'a> {
                 if !v.is_finite() {
                     return Err(Status::error("NON_FINITE", &p.id));
                 }
-                Ok(parameters::normalize(p, v).0)
+                Ok(parameters::normalize(&p.into(), v).0)
             })
             .collect()
     }

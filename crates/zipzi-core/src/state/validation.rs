@@ -12,13 +12,13 @@ impl Content {
             id: &self.id,
             image_availability: ImageAvailability::Shared(self.assets.shared_map()),
             assets: AssetIds(self.assets.order()),
-            parameter_order: self.parameters.order_vec(),
+            parameter_order: self.character_inputs.order_vec(),
             part_order: self.parts.order_vec(),
             transform_order: self.transforms.order_vec(),
             offscreen_order: self.offscreens.order_vec(),
             blend_binding_order: self.blend_bindings.order_vec(),
             hierarchy_order: &self.hierarchy_order,
-            parameters: RecordView::Shared(self.parameters.shared_map()),
+            character_inputs: RecordView::Shared(self.character_inputs.shared_map()),
             parts: RecordView::Shared(self.parts.shared_map()),
             transforms: RecordView::Shared(self.transforms.shared_map()),
             meshes: RecordView::Shared(self.meshes.shared_map()),
@@ -76,9 +76,9 @@ impl Content {
             admit(id.as_str())?;
             validate_asset(self.assets.get(id).unwrap())?;
         }
-        for (id, record) in self.parameters.shared_map() {
+        for (id, record) in self.character_inputs.shared_map() {
             admit(id.as_str())?;
-            if id != &record.id {
+            if id != record.id() {
                 return Err(Status::error("INVALID_ID", id));
             }
         }
@@ -270,15 +270,19 @@ impl Content {
                 CdiParameterEntry::Resolved { .. } => None,
             })
             .collect();
-        let mut parameter_ids = HashSet::with_capacity(self.parameters.order().len());
-        for value in self.parameters.shared_map().values().map(Arc::as_ref) {
-            checked(Model::validate_parameter_record(value))?;
+        let mut parameter_ids = HashSet::with_capacity(self.character_inputs.order().len());
+        for input in self.character_inputs.shared_map().values() {
+            checked(Model::validate_control(
+                input.id(),
+                input.runtime_id(),
+                input.domain(),
+            ))?;
             #[cfg(feature = "bench-instrumentation")]
             crate::benchmark::count("core.validate_runtime_id.parameter_visits", 1);
-            if !parameter_ids.insert(value.runtime_id.as_str()) {
-                return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
+            if !parameter_ids.insert(input.runtime_id()) {
+                return Err(Status::error("DUPLICATE_RUNTIME_ID", input.id()));
             }
-            if reserved_parameters.contains(value.runtime_id.as_str()) {
+            if reserved_parameters.contains(input.runtime_id()) {
                 return Err(Status::error(
                     "DUPLICATE_RUNTIME_ID",
                     "runtime_id collides with unresolved CDI parameter",
@@ -396,14 +400,10 @@ impl Content {
         axes.iter()
             .filter(|axis| !axis.parameter_id.is_empty())
             .all(|axis| {
-                self.parameters
+                self.character_inputs
                     .get(&axis.parameter_id)
-                    .zip(base.parameters.get(&axis.parameter_id))
-                    .is_some_and(|(new, old)| {
-                        new.minimum == old.minimum
-                            && new.maximum == old.maximum
-                            && new.kind == old.kind
-                    })
+                    .zip(base.character_inputs.get(&axis.parameter_id))
+                    .is_some_and(|(new, old)| new.same_binding_domain(old))
             })
     }
 

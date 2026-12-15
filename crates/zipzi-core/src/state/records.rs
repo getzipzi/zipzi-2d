@@ -183,7 +183,7 @@ macro_rules! with_record_field {
     ($domain:expr, $visit:ident) => {
         match $domain {
             RecordDomain::Asset => $visit!(assets),
-            RecordDomain::Parameter => $visit!(parameters),
+            RecordDomain::Parameter => $visit!(character_inputs),
             RecordDomain::Part => $visit!(parts),
             RecordDomain::Transform => $visit!(transforms),
             RecordDomain::Mesh => $visit!(meshes),
