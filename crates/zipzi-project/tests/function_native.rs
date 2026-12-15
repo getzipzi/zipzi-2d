@@ -2,6 +2,8 @@
 #[path = "function_native/edits.rs"]
 mod edits;
 mod support;
+#[path = "function_native/v53.rs"]
+mod v53;
 use serde_json::json;
 use support::*;
 use zipzi_core::state::DocumentState;
@@ -23,7 +25,16 @@ fn upgrade(doc: &DocumentState, resources: &ResourceView) -> Vec<u8> {
 
 #[test]
 fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
-    for source in [V22, BLINK, NEARBY, SHARED] {
+    for source in [
+        V22,
+        BLINK,
+        NEARBY,
+        SHARED,
+        v53::SINGLE,
+        v53::SHARED,
+        v53::CAT,
+        v53::FACE,
+    ] {
         let base = load_native_with_resources(source).unwrap();
         let graph = base.document.function_data().unwrap();
         assert_eq!(
