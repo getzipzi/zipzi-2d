@@ -189,3 +189,212 @@ fn parameter_name_opens_a_live_axis_and_keys_one_joint_cell(cx: &mut TestAppCont
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn motion_call_lane_selects_seeks_keys_and_enters_source(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{AnimationPreviewMode, MotionSelection};
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    const BLINK: &str = "54000000-0000-4000-8000-000000000003";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        w.click("workspace-animation", cx);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor
+                .select_motion(
+                    id,
+                    MotionSelection {
+                        clip_id: HAPPY.into(),
+                        entry: None,
+                    },
+                )
+                .unwrap();
+            v.editor
+                .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+                .unwrap();
+            v.editor.seek_timeline(id, 48. / 30.).unwrap();
+            v.show_panel(PanelKind::AnimationTimeline, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("function-key-blink", cx);
+        w.render_frame(cx);
+        w.click("function-cancel", cx);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (0, 0)
+        );
+        w.render_frame(cx);
+        w.click("function-label-blink", cx);
+        w.press("k", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("5", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (1, 0));
+        assert_eq!(
+            doc.skeletal_document()
+                .sample_motion_calls(HAPPY, 48. / 30.)
+                .unwrap()[1]
+                .1
+                .scalar(),
+            Some(9.)
+        );
+        w.double_click("function-label-blink", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.function_breadcrumbs(),
+            ["Happy", "Blink"]
+        );
+        assert_eq!(
+            h.view.read(cx).editor.animation().unwrap().edit_time,
+            5. / 30.
+        );
+        w.click("function-back", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.animation().unwrap().edit_time,
+            48. / 30.
+        );
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click(format!("function-add-{BLINK}"), cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(
+            doc.skeletal_document().function_applications(HAPPY).count(),
+            4
+        );
+        assert_eq!(doc.history_lengths(), (1, 0));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &mut TestAppContext) {
+    use super::super::canvas::common::present_motion;
+    use zipzi_editor_core::{AnimationEvaluator, AnimationPreviewMode, MotionSelection};
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scrub.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let h = setup_with_document(cx, doc, dir);
+    let mut evaluator = AnimationEvaluator::default();
+    let (bounds, projection) = cx
+        .update_window(h.window, |_, w, cx| {
+            w.activate_window();
+            w.click("workspace-animation", cx);
+            h.view.update(cx, |v, cx| {
+                let id = v.editor.active_id().unwrap();
+                v.editor
+                    .select_motion(
+                        id,
+                        MotionSelection {
+                            clip_id: HAPPY.into(),
+                            entry: None,
+                        },
+                    )
+                    .unwrap();
+                v.editor
+                    .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+                    .unwrap();
+                v.editor
+                    .update_timeline_view(id, |s| {
+                        s.time_range = (0., 2.);
+                        s.snap = true;
+                    })
+                    .unwrap();
+                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                present_motion(v, cx, &mut evaluator);
+            });
+            w.render_frame(cx);
+            (
+                w.find("function-plot-blink").bounds(),
+                h.view.read(cx).editor.timeline_projection().unwrap(),
+            )
+        })
+        .unwrap();
+    let pos = |n: f32| {
+        point(
+            bounds.left() + bounds.size.width * (n / 60.),
+            bounds.center().y,
+        )
+    };
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, pos(20.), cx);
+        slide(w, pos(25.), false, cx);
+        w.press("escape", cx);
+        release(w, pos(25.), cx);
+        assert!(!h.view.read(cx).editor.animation().unwrap().is_scrubbing());
+        press(w, pos(20.), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let notifications = Rc::new(Cell::new(0));
+    let n = notifications.clone();
+    let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
+    for (frame, open) in [(24., 0.6), (30., 0.), (38., 0.8)] {
+        cx.update_window(h.window, |_, w, cx| slide(w, pos(frame), false, cx))
+            .unwrap();
+        cx.run_until_parked();
+        h.view.update(cx, |v, cx| {
+            assert!((v.editor.animation().unwrap().edit_time - frame / 30.).abs() < 0.00001);
+            assert!(Arc::ptr_eq(
+                &v.editor.timeline_projection().unwrap(),
+                &projection
+            ));
+            present_motion(v, cx, &mut evaluator);
+            let shown = v.displayed_animation().unwrap().parameters[&eye];
+            assert!((shown - open).abs() < 0.001, "{shown} at {frame}");
+        });
+        cx.update_window(h.window, |_, w, cx| w.render_frame(cx))
+            .unwrap();
+    }
+    assert_eq!(notifications.get(), 0);
+    drop(guard);
+    cx.update_window(h.window, |_, w, cx| {
+        release(w, pos(40.), cx);
+        let e = &h.view.read(cx).editor;
+        assert!(!e.animation().unwrap().is_scrubbing());
+        assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+}

@@ -1,4 +1,5 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
+mod calls;
 mod function_view;
 pub use function_view::*;
 mod projection;
@@ -467,6 +468,7 @@ impl TimelineClipState {
 
 #[derive(Default)]
 pub(crate) struct TimelineSession {
+    pub(crate) parents: Vec<calls::Parent>,
     pub clips: HashMap<String, TimelineClipState>,
     pub active: Option<String>,
     pub edit: Option<TimelineEdit>,
@@ -535,6 +537,7 @@ impl TimelineSession {
             }
             state.refresh_visible();
         }
+        self.sync_path(committed);
     }
     pub fn current(&self) -> Option<&TimelineClipState> {
         self.clips.get(self.active.as_ref()?)

@@ -17,6 +17,7 @@ impl Timeline {
                     cx.stop_propagation();
                     return;
                 }
+                this.selected_call = None;
                 this.finish_number_outside(event.position, cx);
             }))
             .capture_any_mouse_up(cx.listener(move |this, _: &MouseUpEvent, _, cx| {
@@ -36,7 +37,13 @@ impl Timeline {
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
+                if event.keystroke.key == "k"
+                    && event.keystroke.modifiers == Modifiers::default()
+                    && this.focus.is_focused(window)
+                    && this.key_selected_call(window, cx)
+                {
+                    cx.stop_propagation();
+                } else if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
                     cx.stop_propagation();
                 } else {
                     this.escape(event, window, cx);
@@ -329,6 +336,9 @@ impl Render for Timeline {
             .document()
             .and_then(|document| document.motion_duration(&projection.clip_id))
             .map_or(projection.duration, f64::from);
+        if let Some(rows) = self.call_rows(&projection, &state, time, cx) {
+            panel = panel.child(rows);
+        }
         self.update_range(&projection, &state);
         if let Some(reveal) = &state.reveal_row
             && let Some(target) = &self.context

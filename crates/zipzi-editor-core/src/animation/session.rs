@@ -40,7 +40,7 @@ impl AnimationSession {
         }
     }
 
-    pub(crate) fn is_scrubbing(&self) -> bool {
+    pub fn is_scrubbing(&self) -> bool {
         self.scrubbing
     }
     /// Last SDK result coordinates, retained while inspecting raw clip values.

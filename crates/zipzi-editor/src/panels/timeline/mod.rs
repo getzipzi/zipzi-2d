@@ -1,5 +1,6 @@
 //! Animation editing UI. Geometry and input use the same cached, clipped scene.
 mod axis;
+mod calls;
 mod controls;
 mod curve_settings;
 mod drawing;
@@ -74,6 +75,7 @@ pub struct Timeline {
     graph: Rc<Cell<Bounds<Pixels>>>,
     item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
+    selected_call: Option<(String, String)>,
     axis_drag: Option<parameter_axis::AxisDrag>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
@@ -234,6 +236,7 @@ impl Timeline {
                 graph: Rc::new(Cell::new(Bounds::default())),
                 item_column: Default::default(),
                 ruler: Rc::new(Cell::new(Bounds::default())),
+                selected_call: None,
                 axis_drag: None,
                 loop_range: Default::default(),
                 body_height: 180.,

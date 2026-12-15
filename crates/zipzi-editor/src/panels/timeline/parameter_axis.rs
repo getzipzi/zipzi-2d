@@ -52,7 +52,7 @@ impl Timeline {
         Some((e.active_id()?, e.document()?.parameter_timeline()?))
     }
 
-    pub(super) fn axis_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn axis_header(&self, _cx: &mut Context<Self>) -> AnyElement {
         let owner = self.owner.clone();
         div()
             .id("parameter-timeline-header")

@@ -1,0 +1,763 @@
+//! Call lanes share the parent's ruler, seek gesture and display coordinates.
+//! Source values are displayed in the child's units and saved in native units.
+use super::*;
+use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
+use uuid::Uuid;
+use zipzi_core::{
+    function::{
+        Argument, Domain, FunctionArgument, FunctionDef, FunctionEdit, FunctionValue, Target,
+        TimelineTarget, Unit,
+    },
+    state::{ContentId, DocumentState},
+};
+use zipzi_editor_core::FunctionView;
+
+#[derive(Clone)]
+pub(super) struct Address {
+    pub document: DocumentId,
+    pub revision: ContentId,
+    pub view: FunctionView,
+    pub at: f32,
+}
+
+impl Address {
+    fn valid(&self, owner: &EditorView) -> bool {
+        let editor = &owner.editor;
+        if editor.active_id() != Some(self.document) {
+            return false;
+        }
+        let Some(doc) = editor.document() else {
+            return false;
+        };
+        if doc.skeletal_document().content_id() != self.revision {
+            return false;
+        }
+        if editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling {
+            doc.parameter_timeline()
+                .is_some_and(|p| p.context == self.view && p.cursor == self.at)
+        } else {
+            editor
+                .timeline_projection()
+                .is_some_and(|p| p.context == self.view)
+                && editor
+                    .animation()
+                    .is_some_and(|a| !a.playing && a.edit_time == self.at)
+        }
+    }
+}
+
+pub(super) enum Field {
+    Number(f32, f32, f32),
+    Confirm,
+}
+pub(super) fn confirm(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    description: String,
+    field: Field,
+    action: impl Fn(&str) -> anyhow::Result<FunctionEdit> + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    if w.has_active_dialog(cx) {
+        return;
+    }
+    let text = match field {
+        Field::Number(v, ..) => axis::number(f64::from(v)),
+        Field::Confirm => String::new(),
+    };
+    let input = cx.new(|cx| InputState::new(w, cx).default_value(text));
+    let dialog = cx.new(|cx: &mut Context<CallDialog>| {
+        let mut state = FormDialogState::new(cx);
+        state.set_validation(true, true);
+        let events = cx.subscribe_in(&input, w, |this, _, event, w, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.state.edited();
+                cx.notify();
+            }
+            form_dialog::input_enter(event, w, cx);
+        });
+        CallDialog {
+            owner,
+            address,
+            description,
+            field,
+            input,
+            state,
+            action: Box::new(action),
+            _events: events,
+        }
+    });
+    let d = dialog.read(cx);
+    let initial_focus = match d.field {
+        Field::Confirm => d.state.focus.clone(),
+        _ => d.input.read(cx).focus_handle(cx),
+    };
+    form_dialog::open(
+        dialog,
+        FormDialogOptions {
+            title,
+            initial_focus,
+            submit_label: t!("binding.apply").into(),
+            footer_id: "function-footer",
+            cancel_id: "function-cancel",
+            submit_id: "function-submit",
+        },
+        w,
+        cx,
+    )
+}
+type Action = Box<dyn Fn(&str) -> anyhow::Result<FunctionEdit>>;
+struct CallDialog {
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    description: String,
+    field: Field,
+    input: Entity<InputState>,
+    state: FormDialogState,
+    action: Action,
+    _events: Subscription,
+}
+impl FormDialogView for CallDialog {
+    fn dialog(&self) -> &FormDialogState {
+        &self.state
+    }
+    fn dialog_mut(&mut self) -> &mut FormDialogState {
+        &mut self.state
+    }
+    fn error_message(e: &anyhow::Error) -> String {
+        e.to_string()
+    }
+    fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let text = self.input.read(cx).value();
+        if let Field::Number(_, lo, hi) = self.field {
+            anyhow::ensure!(
+                text.trim()
+                    .parse::<f32>()
+                    .is_ok_and(|v| (lo..=hi).contains(&v)),
+                "{lo} … {hi}"
+            );
+        }
+        let edit = (self.action)(text.trim())?;
+        self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
+            anyhow::ensure!(self.address.valid(o), "{}", t!("timeline.call_stale"));
+            let plan = o.editor.document().unwrap().plan_function(edit)?;
+            o.editor.execute_function(self.address.document, &plan)?;
+            o.redraw(cx);
+            Ok(())
+        })??;
+        Ok(())
+    }
+}
+impl Render for CallDialog {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("function-dialog")
+            .test_support()
+            .track_focus(&self.state.focus)
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.description.clone())
+            .when_some(
+                match self.field {
+                    Field::Number(_, lo, hi) => Some((lo, hi)),
+                    _ => None,
+                },
+                |v, (lo, hi)| {
+                    v.child(crate::ui::slide_number_input::SlideNumberInput::text_field(
+                        &self.input,
+                        "function-value",
+                        t!("timeline.call_value"),
+                        f64::from(lo)..=f64::from(hi),
+                        1.,
+                        false,
+                        w,
+                        cx,
+                    ))
+                },
+            )
+            .when_some(self.state.error.clone(), |v, e| {
+                v.child(div().text_color(cx.theme().red).child(e))
+            })
+    }
+}
+
+#[derive(Clone)]
+struct Lane {
+    address: Address,
+    call: String,
+    name: String,
+    port: String,
+    fps: f32,
+    limit: f32,
+    value: f32,
+    curve: Option<String>,
+    external: bool,
+    keys: Vec<f32>,
+}
+impl Lane {
+    fn key(&self, owner: WeakEntity<EditorView>, constant: bool, w: &mut Window, cx: &mut App) {
+        if self.external && !constant {
+            return;
+        }
+        let create = self.curve.is_none();
+        let curve = self
+            .curve
+            .clone()
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let description = format!(
+            "{}   ·   {}   →   {}   ·   {} FPS",
+            self.address.view.axis.name,
+            if constant {
+                t!("timeline.call_fixed")
+            } else if create {
+                t!("timeline.call_create_curve")
+            } else {
+                t!("timeline.call_local")
+            },
+            self.name,
+            self.fps
+        );
+        let title = format!("{}  /  {}", self.name, t!("timeline.call_sample"));
+        let lane = self.clone();
+        confirm(
+            owner,
+            self.address.clone(),
+            title,
+            description,
+            Field::Number(self.value * self.fps, 0., self.limit * self.fps),
+            move |s| {
+                let value = s.parse::<f32>()? / lane.fps;
+                let owner = lane.address.view.definition.clone();
+                let call = lane.call.clone();
+                let port = lane.port.clone();
+                Ok(if constant {
+                    FunctionEdit::SetArgument {
+                        owner,
+                        call,
+                        argument: FunctionArgument {
+                            port,
+                            value: FunctionValue::Constant {
+                                unit: Unit::Seconds,
+                                value,
+                            },
+                        },
+                    }
+                } else {
+                    FunctionEdit::ArgumentKey {
+                        owner,
+                        call,
+                        port,
+                        axis: lane.address.view.axis.id.clone(),
+                        create,
+                        curve: curve.clone(),
+                        coordinate: lane.address.at,
+                        value,
+                    }
+                })
+            },
+            w,
+            cx,
+        )
+    }
+}
+
+fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
+    let Some(program) = model.function_program() else {
+        return vec![];
+    };
+    let graph = program.graph();
+    let root = &address.view.definition;
+    let Some(FunctionDef::Composite(c)) = graph.functions.get(root) else {
+        return vec![];
+    };
+    let mut inputs = address.view.fixed.clone();
+    inputs.insert(address.view.axis.id.clone(), address.at);
+    c.calls
+        .iter()
+        .filter_map(|edge| {
+            let FunctionDef::Composite(child) = &graph.functions[&edge.function_id] else {
+                return None;
+            };
+            let port = child
+                .inputs
+                .iter()
+                .find(|i| i.domain.unit() == Unit::Seconds)?;
+            let Domain::Seconds { fps, duration, .. } = port.domain else {
+                return None;
+            };
+            let args = program
+                .arguments_at(root, &inputs, std::slice::from_ref(&edge.id))
+                .ok()?;
+            let name = motion_name(model, &edge.function_id);
+            let mut lane = Lane {
+                address: address.clone(),
+                call: edge.id.clone(),
+                name,
+                port: port.id.clone(),
+                fps,
+                limit: duration,
+                value: args[&port.id],
+                curve: None,
+                external: false,
+                keys: vec![],
+            };
+            if let Argument::Output { call_id, output_id } = &edge.arguments[&port.id] {
+                lane.external = true;
+                let source = c.calls.iter().find(|a| &a.id == call_id)?;
+                if let FunctionDef::Curve(body) = &graph.functions[&source.function_id]
+                    && body.signature.is_some()
+                    && &body.output_id == output_id
+                    && source.arguments[&body.input_id].input() == Some(&address.view.axis.id)
+                {
+                    lane.external = false;
+                    lane.curve = Some(source.function_id.clone());
+                    lane.keys = std::iter::once(body.initial.time)
+                        .chain(body.segments.iter().map(|s| s.end.time))
+                        .collect();
+                }
+            }
+            Some(lane)
+        })
+        .collect()
+}
+
+fn motion_name(model: &DocumentState, id: &str) -> String {
+    model
+        .motion_order()
+        .iter()
+        .filter_map(|m| model.motion_source(m))
+        .find(|m| m.function_id == id)
+        .map(|m| m.name.clone())
+        .or_else(|| model.function_catalog().get(id).map(|t| t.name.clone()))
+        .unwrap_or_else(|| id.into())
+}
+fn motion_outputs(model: &DocumentState, id: &str) -> String {
+    let source = model.motion_source(id).unwrap();
+    source
+        .curves
+        .iter()
+        .map(|u| &u.application)
+        .chain(
+            source
+                .skeletal
+                .iter()
+                .flat_map(|s| s.timelines.iter().map(|u| &u.application)),
+        )
+        .chain(model.function_applications(id))
+        .filter_map(|app| match &app.target {
+            Target::Control { input_id, .. } => Some(model.parameter(input_id)?.name.clone()),
+            Target::Timeline {
+                channel: TimelineTarget::Scalar { target, channel },
+            } => Some(format!(
+                "{} {channel:?}",
+                model.bone(target).map_or(target, |b| &b.name)
+            )),
+            Target::Timeline {
+                channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. },
+            } => None,
+            t => Some(format!("{t:?}")),
+        })
+        .collect::<Vec<_>>()
+        .join("   ·   ")
+}
+
+impl Timeline {
+    pub(super) fn key_selected_call(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((definition, id)) = &self.selected_call else {
+            return false;
+        };
+        if !self.editable(w, cx) {
+            return false;
+        }
+        let Some(h) = self.owner.upgrade() else {
+            return false;
+        };
+        let e = &h.read(cx).editor;
+        let Some(p) = e
+            .timeline_projection()
+            .filter(|p| &p.context.definition == definition)
+        else {
+            return false;
+        };
+        let model = e.document().unwrap().skeletal_document();
+        let address = Address {
+            document: e.active_id().unwrap(),
+            revision: model.content_id(),
+            view: p.context.clone(),
+            at: e.animation().unwrap().edit_time,
+        };
+        let Some(lane) = lanes(&model, &address).into_iter().find(|l| &l.call == id) else {
+            return false;
+        };
+        lane.key(self.owner.clone(), false, w, cx);
+        true
+    }
+
+    pub(super) fn call_rows(
+        &self,
+        projection: &TimelineProjection,
+        state: &TimelineViewState,
+        time: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let h = self.owner.upgrade()?;
+        let e = &h.read(cx).editor;
+        let model = e.document()?.skeletal_document();
+        if !model.callable_functions_enabled() {
+            return None;
+        }
+        let document = e.active_id()?;
+        let enabled = self.can_edit(cx);
+        let address = Address {
+            document,
+            revision: model.content_id(),
+            view: projection.context.clone(),
+            at: time.min(projection.duration as f32),
+        };
+        let choices = model
+            .motion_order()
+            .iter()
+            .filter(|id| *id != &projection.clip_id)
+            .filter_map(|id| {
+                let m = model.motion_source(id)?;
+                Some((
+                    id.clone(),
+                    m.function_id.clone(),
+                    m.name.clone(),
+                    motion_outputs(&model, id),
+                ))
+            })
+            .collect::<Vec<_>>();
+        let mut bar = div()
+            .flex()
+            .items_center()
+            .px_2()
+            .gap_2()
+            .h(compact::rem(26.))
+            .flex_shrink_0();
+        if !projection.context.path.is_empty() {
+            let owner = self.owner.clone();
+            bar = bar.child(
+                compact::header_button(Button::new("function-back"))
+                    .icon(IconName::ChevronLeft)
+                    .label(t!("timeline.call_back"))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |o, cx| {
+                            let r = o.editor.leave_function(document);
+                            o.complete_edit(r, cx);
+                        });
+                    }),
+            );
+        }
+        bar = bar.child(
+            div()
+                .text_color(cx.theme().primary)
+                .child(e.function_breadcrumbs().join("  ›  ")),
+        );
+        if let Some(program) = model.function_program() {
+            let locations = program.locations(&projection.context.definition);
+            let callers = locations
+                .iter()
+                .filter(|l| !l.path.is_empty())
+                .filter_map(|l| model.motion_source(&l.instance).map(|s| s.name.clone()))
+                .collect::<Vec<_>>();
+            if !callers.is_empty() {
+                bar = bar.child(
+                    div()
+                        .overflow_hidden()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "{}   {}",
+                            t!("timeline.call_uses"),
+                            callers.join(", ")
+                        )),
+                );
+            }
+        }
+        let owner = self.owner.clone();
+        let here = address.clone();
+        bar = bar.child(div().flex_1()).child(
+            compact::header_button(Button::new("function-add"))
+                .label(t!("timeline.call_add"))
+                .disabled(!enabled || choices.is_empty())
+                .dropdown_menu(move |m, _, _| {
+                    let mut m = compact::menu(m);
+                    for (id, function, label, targets) in &choices {
+                        let (owner, here) = (owner.clone(), here.clone());
+                        let description =
+                            format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
+                        let title = format!("{}  ›  {label}", t!("timeline.call_add"));
+                        let function = function.clone();
+                        let item = SharedString::from(format!("function-add-{id}"));
+                        let name = label.clone();
+                        m = m.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div().id(item.clone()).test_support().child(name.clone())
+                            })
+                            .on_click(move |_, w, cx| {
+                                let edit = FunctionEdit::AddCall {
+                                    owner: here.view.definition.clone(),
+                                    function: function.clone(),
+                                    id: Uuid::new_v4().to_string(),
+                                    outputs: None,
+                                    arguments: vec![FunctionArgument {
+                                        port: "time".into(),
+                                        value: FunctionValue::Input {
+                                            input: here.view.axis.id.clone(),
+                                        },
+                                    }],
+                                };
+                                confirm(
+                                    owner.clone(),
+                                    here.clone(),
+                                    title.clone(),
+                                    description.clone(),
+                                    Field::Confirm,
+                                    move |_| Ok(edit.clone()),
+                                    w,
+                                    cx,
+                                )
+                            }),
+                        );
+                    }
+                    m
+                }),
+        );
+        let rows = lanes(&model, &address);
+        let mut body = div().flex().flex_col().flex_shrink_0().text_sm().child(bar);
+        if !rows.is_empty() {
+            let mut list = div()
+                .id("function-lanes")
+                .flex()
+                .flex_col()
+                .max_h(compact::rem(108.))
+                .overflow_y_scroll();
+            for lane in rows {
+                list = list.child(self.lane(&model, lane, state.time_range, enabled, cx));
+            }
+            body = body.child(list);
+        }
+        Some(body.into_any_element())
+    }
+
+    fn lane(
+        &self,
+        model: &DocumentState,
+        lane: Lane,
+        range: (f64, f64),
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = lane.call.clone();
+        let address = lane.address.clone();
+        let selected = (address.view.definition.clone(), id.clone());
+        let active = self.selected_call.as_ref() == Some(&selected);
+        let owner = self.owner.clone();
+        let row = lane.clone();
+        let edit = compact::header_button(Button::new(SharedString::from(format!(
+            "function-key-{id}"
+        ))))
+        .label(format!(
+            "{}  K",
+            axis::number(f64::from(lane.value * lane.fps))
+        ))
+        .disabled(!enabled || lane.external)
+        .on_click(move |_, w, cx| row.key(owner.clone(), false, w, cx));
+        let left = div()
+            .id(SharedString::from(format!("function-label-{id}")))
+            .test_support()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pl_2()
+            .w(self.item_column_width())
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(format!("{} / {}", lane.name, t!("timeline.call_sample"))),
+            )
+            .child(edit)
+            .child(self.wiring_menu(model, &lane, enabled, cx));
+        let fraction = |v: f32| ((f64::from(v) - range.0) / (range.1 - range.0)) as f32;
+        let plot = div()
+            .id(SharedString::from(format!("function-plot-{id}")))
+            .test_support()
+            .relative()
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .children(
+                lane.keys
+                    .iter()
+                    .copied()
+                    .map(fraction)
+                    .filter(|x| (0.0..=1.).contains(x))
+                    .map(|x| {
+                        div()
+                            .absolute()
+                            .left(relative(x))
+                            .ml(compact::rem(-4.))
+                            .text_color(cx.theme().primary)
+                            .child("◆")
+                    }),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(relative(fraction(address.at)))
+                    .h_full()
+                    .w(px(1.))
+                    .bg(cx.theme().primary),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, w, cx| {
+                    if event.click_count == 1 {
+                        this.begin_seek_at(event.position, w, cx);
+                    }
+                }),
+            );
+        div()
+            .id(SharedString::from(format!("function-lane-{id}")))
+            .test_support()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(compact::rem(25.))
+            .when(active, |d| d.bg(cx.theme().secondary))
+            .child(left)
+            .child(plot)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, w, cx| {
+                    this.selected_call = Some(selected.clone());
+                    w.focus(&this.focus, cx);
+                    if event.click_count == 2 {
+                        let _ = this.owner.update(cx, |o, cx| {
+                            let r = o.editor.enter_function(address.document, &id);
+                            o.complete_edit(r, cx);
+                        });
+                        this.selected_call = None;
+                    }
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+
+    fn wiring_menu(
+        &self,
+        model: &DocumentState,
+        lane: &Lane,
+        enabled: bool,
+        _: &App,
+    ) -> AnyElement {
+        let lane = lane.clone();
+        let owner = self.owner.clone();
+        let mut choices = vec![(
+            t!("timeline.call_follow").into_owned(),
+            FunctionEdit::SetArgument {
+                owner: lane.address.view.definition.clone(),
+                call: lane.call.clone(),
+                argument: FunctionArgument {
+                    port: lane.port.clone(),
+                    value: FunctionValue::Input {
+                        input: lane.address.view.axis.id.clone(),
+                    },
+                },
+            },
+        )];
+        let program = model.function_program().unwrap();
+        let graph = program.graph();
+        if let FunctionDef::Composite(c) = &graph.functions[&lane.address.view.definition] {
+            for a in &c.calls {
+                if a.id == lane.call {
+                    continue;
+                }
+                let FunctionDef::Curve(body) = &graph.functions[&a.function_id] else {
+                    continue;
+                };
+                if !body.signature.is_some_and(|s| s.output == Unit::Seconds) {
+                    continue;
+                }
+                let label = c
+                    .calls
+                    .iter()
+                    .find(|edge| {
+                        edge.arguments
+                            .values()
+                            .any(|arg| matches!(arg,Argument::Output{call_id,..} if call_id==&a.id))
+                    })
+                    .map(|edge| motion_name(model, &edge.function_id))
+                    .unwrap_or_else(|| a.id.clone());
+                choices.push((
+                    format!("{}  ·  {label}", t!("timeline.call_output")),
+                    FunctionEdit::SetArgument {
+                        owner: lane.address.view.definition.clone(),
+                        call: lane.call.clone(),
+                        argument: FunctionArgument {
+                            port: lane.port.clone(),
+                            value: FunctionValue::Output {
+                                call: a.id.clone(),
+                                output: body.output_id.clone(),
+                            },
+                        },
+                    },
+                ));
+            }
+        }
+        choices.push((
+            t!("timeline.call_remove").into_owned(),
+            FunctionEdit::RemoveCall {
+                owner: lane.address.view.definition.clone(),
+                call: lane.call.clone(),
+            },
+        ));
+        compact::header_button(Button::new(SharedString::from(format!(
+            "function-menu-{}",
+            lane.call
+        ))))
+        .icon(IconName::Ellipsis)
+        .disabled(!enabled)
+        .dropdown_menu(move |m, _, _| {
+            let fixed = lane.clone();
+            let host = owner.clone();
+            let mut m = compact::menu(m).item(
+                PopupMenuItem::element(|_, _| div().child(t!("timeline.call_fixed")))
+                    .on_click(move |_, w, cx| fixed.key(host.clone(), true, w, cx)),
+            );
+            for (label, action) in &choices {
+                let (address, host, action) = (lane.address.clone(), owner.clone(), action.clone());
+                let title = label.clone();
+                let name = lane.name.clone();
+                let label = title.clone();
+                m = m.item(
+                    PopupMenuItem::element(move |_, _| div().child(label.clone())).on_click(
+                        move |_, w, cx| {
+                            let action = action.clone();
+                            confirm(
+                                host.clone(),
+                                address.clone(),
+                                title.clone(),
+                                name.clone(),
+                                Field::Confirm,
+                                move |_| Ok(action.clone()),
+                                w,
+                                cx,
+                            )
+                        },
+                    ),
+                );
+            }
+            m
+        })
+        .into_any_element()
+    }
+}

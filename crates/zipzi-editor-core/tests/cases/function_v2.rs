@@ -181,3 +181,76 @@ fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<
     assert_eq!(value(&Document::open(&second.path)?), 9.);
     Ok(())
 }
+
+#[test]
+fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> anyhow::Result<()> {
+    use zipzi_core::skeleton::BoneChannel;
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
+    const LID: &str = "54000000-0000-4000-8000-000000000022";
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("trial.zipzi");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/function_v2/blink-v54.zipzi"),
+        &path,
+    )?;
+    let mut e = Editor::from_document(Document::open(&path)?);
+    e.set_workspace(WorkspaceKind::Animation)?;
+    let doc = e.active_id().unwrap();
+    e.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+    e.select_motion(
+        doc,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    e.set_timeline_visible(TimelineId::new(), true);
+    e.seek_timeline(doc, 1.)?;
+    e.update_timeline_view(doc, |v| v.time_range = (0.1, 1.8))?;
+    let before = e.document().unwrap().skeletal_document();
+    e.enter_function(doc, "blink")?;
+    assert_eq!(e.function_breadcrumbs(), ["Happy", "Blink"]);
+    assert_eq!(e.timeline_projection().unwrap().context.path, ["blink"]);
+    assert_eq!(e.animation().unwrap().edit_time, 10. / 30.);
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    e.seek_timeline(doc, 5. / 30.)?;
+    assert!(
+        e.function_context_values()?
+            .iter()
+            .any(|(_, s)| s.scalar() == Some(9.))
+    );
+    e.seek_timeline(doc, 10. / 30.)?;
+    e.execute_timeline(
+        doc,
+        TimelineCommand::WriteValue {
+            channel: TimelineChannelId::Bone {
+                bone_id: LID.into(),
+                channel: BoneChannel::Rotation,
+            },
+            track_id: Some("54000000-0000-4000-8000-000000000008".into()),
+            selected_key: None,
+            value: 24.,
+        },
+    )?;
+    e.leave_function(doc)?;
+    assert_eq!(e.timeline_view().unwrap().time_range, (0.1, 1.8));
+    assert_eq!(e.animation().unwrap().edit_time, 1.);
+    assert_eq!(e.function_breadcrumbs(), ["Happy"]);
+    assert!(!e.animation().unwrap().playing);
+    let after = e.document().unwrap().skeletal_document();
+    for (parent, time) in [(HAPPY, 1.), (HAPPY, 48. / 30.), (IDLE, 20. / 30.)] {
+        let pace = format!("pace/{parent}");
+        assert_eq!(
+            before.function_definition(&pace),
+            after.function_definition(&pace)
+        );
+        assert_eq!(
+            after.sample_motion_calls(parent, time)?[1].1.scalar(),
+            Some(24.)
+        );
+    }
+    assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
+    Ok(())
+}

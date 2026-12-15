@@ -181,6 +181,7 @@ impl Editor {
             &selection.clip_id,
         ));
         session.animation.playback.selection.inspected_field = None;
+        session.animation.timeline.parents.clear();
         session.animation.playback.motion = Some(selection);
         // A newly registered entry may not exist in the ongoing run's snapshot.
         session.animation.playback.frames.source = None;
