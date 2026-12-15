@@ -591,3 +591,33 @@ fn pending_mesh_axes_keep_their_samples_without_contributing_a_coordinate() {
         "INVALID_GRID_ADDRESS"
     );
 }
+
+#[test]
+fn v48_motion_entries_reopen_with_the_same_time_domain_and_registration_links() {
+    let base = support::load_native_with_resources(BLINK).unwrap();
+    let clip_id = &base.document.motion_order()[0];
+    let original = base.document.motion_source(clip_id).unwrap();
+    let mut clip = base.document.motion(clip_id).unwrap().clone();
+    clip.duration += 1.;
+    clip.fps = 24.;
+    clip.looping = true;
+    clip.fade_out = Some(0.2);
+    let edited = support::prepare(&base.document, |b| b.replace_motion(clip.clone()));
+    let saved = support::native_bytes_with_resources(&edited, &base.resources);
+    let reopened = support::load_native(&saved).unwrap();
+    let source = reopened.motion_source(clip_id).unwrap();
+    assert_eq!(source.function_id, original.function_id);
+    assert_eq!(source.duration(), original.duration() + 1.);
+    assert_eq!(source.fps(), 24.);
+    assert!(source.looping());
+    assert_eq!(source.fade_out, Some(0.2));
+    assert_eq!(source.tracks, original.tracks);
+    assert_eq!(Some(source), edited.motion_source(clip_id));
+    assert_eq!(reopened.motion(clip_id), Some(&clip));
+    for registration in reopened.motion_registrations() {
+        assert_eq!(
+            reopened.registered_motion_source(&registration.id),
+            edited.registered_motion_source(&registration.id)
+        );
+    }
+}

@@ -51,7 +51,7 @@ impl Content {
             draw_order_groups: self.draw_order_groups(),
             expressions: RecordView::Shared(self.expressions.shared_map()),
             motion_order: self.motions.order_vec(),
-            motions: RecordView::Shared(self.motions.shared_map()),
+            motions: RecordView::Projected(self.motions.shared_map(), FunctionRecord::view),
             motion_child_ids: Some(&self.motions.cache),
             display_info: &self.display_info,
             editor_state: &self.editor_state,

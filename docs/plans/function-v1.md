@@ -105,6 +105,8 @@ Document
 
 第五批已迁入 [BlendShape 采样函数、约束和差分](../../crates/zipzi-core/src/state/weight_sources.rs)。差分调用按局部调用 ID 引用共享表和有序约束。预处理按目标保存顺序，合并相同的权重计算，逐帧借用各自的增量。[共享表编辑](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/shared_tables.rs)核对了单独编辑、中性点变更、插点及全部使用者。联合建网再次运行，检查保留共享域、变更对应的 Mesh 输出和 Glue 端点以及撤销和重开。
 
+阶段 4 已迁入[动作入口](../../crates/zipzi-core/src/state/motion_source.rs)。时长、帧率和 Bezier 限制随时间端口保存，循环由时钟驱动持有。动作实例保留默认淡化和原 ID，分组与根注册可以指向同一个实例并覆盖淡化。预览使用源帧率编译，调度从实例读取淡化。轨道、事件和骨骼数据暂时沿用原共享块。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。

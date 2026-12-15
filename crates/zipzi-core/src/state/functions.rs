@@ -81,7 +81,7 @@ impl<T: FunctionPayload> PartialEq for FunctionRecord<T> {
     }
 }
 
-impl<T: FunctionPayload> Records<FunctionRecord<T>> {
+impl<T: FunctionPayload, Cache: Default> Records<FunctionRecord<T>, Cache> {
     /// Consume only normalized inputs. Reorders and reverted edits keep the
     /// base snapshot's source and cached view intact after net-write comparison.
     pub(super) fn publish(&mut self, id: &str, layout: T::Layout) {
@@ -112,6 +112,7 @@ impl Content {
                 RecordDomain::BlendKeyTable => self.blend_key_tables.publish(&write.id, ()),
                 RecordDomain::BlendConstraint => self.blend_constraints.publish(&write.id, ()),
                 RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
+                RecordDomain::Motion => self.motions.publish(&write.id, ()),
                 RecordDomain::Glue => self.glues.publish(&write.id, ()),
                 RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
                 _ => {}

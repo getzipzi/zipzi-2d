@@ -262,6 +262,11 @@ fields! {
     ];
     MotionTrack => [id, target, initial, segments, extensions];
     MotionEvent => [id, value, extensions, skeletal];
+    crate::function::Input => [id, name];
+    MotionSource => [
+        id, function_id, time, name, track_order, tracks, events, extensions, meta_extensions,
+        opaque_source_ids, opaque_source_content_hash, skeletal,
+    ];
     MotionClip => [
         id,
         name,

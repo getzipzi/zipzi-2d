@@ -55,7 +55,9 @@ mod mesh_functions;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};
+mod motion_source;
 mod motions;
+pub use motion_source::MotionSource;
 mod physics;
 mod pose;
 mod records;
@@ -101,7 +103,10 @@ struct Content {
     glues: Records<FunctionRecord<Glue>>,
     offscreens: Records<FunctionRecord<Offscreen>>,
     expressions: Records<ExpressionAsset>,
-    motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
+    motions: Records<
+        FunctionRecord<MotionClip>,
+        Arc<std::sync::OnceLock<std::collections::HashSet<String>>>,
+    >,
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
     slots: Records<crate::skeleton::Slot, Arc<std::sync::OnceLock<HashMap<String, String>>>>,
     skins: Records<crate::skeleton::SkinRecord>,

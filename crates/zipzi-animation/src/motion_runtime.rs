@@ -181,7 +181,7 @@ impl MotionRuntime {
             return Err(AnimationError::PastActivation);
         }
         let clip = document
-            .motion(id)
+            .motion_source(id)
             .ok_or_else(|| AnimationError::MissingMotion(id.into()))?;
         let index = self.activations.partition_point(|item| item.time <= time);
         self.activations.insert(
@@ -244,9 +244,11 @@ impl MotionRuntime {
         // still sample arbitrarily large deltas in constant time.
         let mut event_bound = 0.0f64;
         for playing in &self.playing {
-            let clip = document.motion(&playing.id).expect("scheduled motion");
-            if clip.looping && playing.preview_event_count != 0 {
-                let cycle = f64::from(clip.duration + 1.0 / clip.fps);
+            let clip = document
+                .motion_source(&playing.id)
+                .expect("scheduled motion");
+            if clip.looping() && playing.preview_event_count != 0 {
+                let cycle = f64::from(clip.duration() + 1.0 / clip.fps());
                 event_bound += ((f64::from(time - playing.start_time) / cycle).ceil() + 1.0)
                     * playing.preview_event_count as f64;
             }

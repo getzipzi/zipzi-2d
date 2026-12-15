@@ -188,7 +188,7 @@ impl DocumentBuilder {
             .entry(RecordDomain::Motion)
             .or_default()
             .insert(id.to_owned());
-        self.content.motions.get_mut(id)
+        self.content.motions.get_mut(id).map(FunctionRecord::edit)
     }
     pub(super) fn retain_motions(&mut self, mut keep: impl FnMut(&str, &MotionClip) -> bool) {
         let ids = self

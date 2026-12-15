@@ -171,10 +171,10 @@ impl DocumentState {
         self.content.expressions.order()
     }
     pub fn motion(&self, id: &str) -> Option<&MotionClip> {
-        self.content.motions.get(id)
+        self.content.motions.get(id).map(std::ops::Deref::deref)
     }
     pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClip>> {
-        self.content.motions.shared_map().get(id).cloned()
+        Some(self.content.motions.get(id)?.view().clone())
     }
 
     /// Identity of the shared document inputs used to project one motion's timeline.
@@ -346,7 +346,7 @@ impl DocumentBuilder {
     }
 
     pub fn motion(&self, id: &str) -> Option<&MotionClip> {
-        self.content.motions.get(id)
+        self.content.motions.get(id).map(std::ops::Deref::deref)
     }
     pub fn motion_order(&self) -> &[String] {
         self.content.motions.order()

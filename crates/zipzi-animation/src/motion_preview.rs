@@ -139,9 +139,12 @@ impl MotionPreview {
             .motion_order()
             .iter()
             .flat_map(|id| {
-                let clip = document.motion(id).expect("ordered motion");
+                let clip = document.motion_source(id).expect("ordered motion");
                 clip.tracks.iter().map(move |track| {
-                    (track.id.clone(), CompiledCurve::from_track(track, clip.fps))
+                    (
+                        track.id.clone(),
+                        CompiledCurve::from_track(track, clip.fps()),
+                    )
                 })
             })
             .collect();

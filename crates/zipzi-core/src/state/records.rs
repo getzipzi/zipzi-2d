@@ -71,7 +71,9 @@ impl<T, Cache: Default> Records<T, Cache> {
     where
         T: Clone,
     {
-        let values = self.values_mut();
+        // A storage conversion preserves all admitted identities, including
+        // any cached motion child ID set computed during validation.
+        let values = Arc::make_mut(&mut self.values);
         let (id, old) = values.remove_entry(id).expect("admitted record");
         values.insert(id, Arc::new(transform(Arc::unwrap_or_clone(old))));
     }

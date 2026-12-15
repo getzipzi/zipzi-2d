@@ -16,6 +16,11 @@ uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
 borrow a lazily cached `Parameter` projection. The v48 encoder projects one
 record at a time from the source pair.
 
+[Motion sources](src/state/motion_source.rs) keep a seconds input, a clock
+driver and instance fades. `motion_order()` and all registrations address the
+same stable instance IDs. The animation host owns individual activations.
+Multiple registrations can override fades independently for one instance.
+
 [BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
 weight constraints and typed delta rows. Each delta call connects to one table
 and an ordered list of constraints through local call IDs. Frame preparation

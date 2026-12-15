@@ -1156,3 +1156,53 @@ fn shared_weight_calls_link_to_two_delta_sources_independent_of_declaration_orde
         "preparation must not copy all vertex deltas"
     );
 }
+
+#[test]
+fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations() {
+    let mut input = owned();
+    let mut root = input.motion_groups[0].entries[0].clone();
+    root.id = id(70);
+    root.fade_in = Some(0.3);
+    input.motion_roots.push(root);
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.motion_source(&id(30)).unwrap();
+    assert_eq!(source.duration(), 1.);
+    assert_eq!(source.fps(), 30.);
+    assert!(!source.looping());
+    for n in [36, 70] {
+        assert!(std::ptr::eq(
+            source,
+            state.registered_motion_source(&id(n)).unwrap()
+        ));
+    }
+    let first = state.motion_handle(&source.id).unwrap();
+    assert!(Arc::ptr_eq(
+        &first,
+        &state.motion_handle(&source.id).unwrap()
+    ));
+    let mut changed = (*first).clone();
+    changed.looping = true;
+    changed.fps = 24.;
+    changed.fade_in = Some(0.8);
+    let mut draft = state.builder();
+    draft.replace_motion(changed.clone()).unwrap();
+    let after = draft.freeze().unwrap();
+    assert_eq!(after.writes.records().len(), 1);
+    let current = after.state.registered_motion_source(&id(36)).unwrap();
+    assert_eq!(current.function_id, source.function_id);
+    assert_eq!(current.id, source.id);
+    assert!(current.looping());
+    assert_eq!(current.fps(), 24.);
+    assert_eq!(current.fade_in, Some(0.8));
+    assert_eq!(
+        after.state.motion_registration(&id(70)).unwrap().1.fade_in,
+        Some(0.3)
+    );
+    assert_eq!(after.state.motion(&id(30)), Some(&changed));
+    assert_eq!(first.fps, 30.);
+    assert!(Arc::ptr_eq(
+        &source.tracks[0].segments,
+        &current.tracks[0].segments
+    ));
+    assert!(std::ptr::eq(&source.events[0], &current.events[0]));
+}
