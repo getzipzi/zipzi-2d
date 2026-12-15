@@ -163,6 +163,12 @@ fn key_inspector_links_a_curve_and_can_restore_the_previous_source() {
         target(&editor).unwrap().values(&editor).unwrap()[&timeline::CURVE_SOURCE.key],
         PropertyValue::Text(peer.clone())
     );
+    let rows = timeline::details(&target(&editor).unwrap(), &editor);
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row, DetailRow::Value {value, ..}
+        if value.contains("Once") && value.contains("Loop")))
+    );
     set_source(&mut editor, choices[0].value.clone());
     assert_eq!(state(&editor).motion_curve_peer(&key.track_id), None);
     editor.execute(EditorCommand::Undo).unwrap();

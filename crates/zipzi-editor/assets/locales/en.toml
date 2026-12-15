@@ -752,6 +752,7 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+curve_users = "Editing this curve affects"
 independent_value = "Copy and edit value"
 curve_source = "Share keys with"
 independent_curve = "Independent curve"

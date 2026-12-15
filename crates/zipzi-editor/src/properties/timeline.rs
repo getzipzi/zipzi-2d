@@ -992,6 +992,31 @@ pub(crate) fn details(target: &InspectorTarget, editor: &Editor) -> Vec<DetailRo
     if let TimelineTarget::Keys(keys) = selection
         && let Some(projection) = selection.projection(editor)
     {
+        if let [key] = keys.as_slice()
+            && let Some(document) = editor.document()
+        {
+            let state = document.skeletal_document();
+            if state.motion_curve_peer(&key.track_id).is_some()
+                && let Some(usage) = state
+                    .motion_source(&projection.clip_id)
+                    .and_then(|motion| motion.curves.get(&key.track_id))
+            {
+                let mut affected = Vec::new();
+                for id in state.motion_order() {
+                    let motion = state.motion_source(id).unwrap();
+                    for (index, other) in motion.curves.iter().enumerate() {
+                        if other.call.function_id == usage.call.function_id {
+                            affected.push(format!("{} · #{}", motion.name, index + 1));
+                        }
+                    }
+                }
+                rows.push(DetailRow::field(
+                    "property-curve-users",
+                    t!("timeline.curve_users"),
+                    affected.join(", "),
+                ));
+            }
+        }
         let settings = projection.curve_settings(keys, false);
         rows.push(DetailRow::Hint(curves::settings_hint(&settings).into()));
         if settings.restricted_conversion_locked {

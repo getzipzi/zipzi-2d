@@ -751,6 +751,7 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+curve_users = "编辑这条曲线会影响"
 independent_value = "独立复制并改值"
 curve_source = "共享关键帧"
 independent_curve = "独立曲线"

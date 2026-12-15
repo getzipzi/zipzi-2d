@@ -1704,6 +1704,10 @@ fn independent_curve_drag_previews_one_call_and_undo_restores_sharing(cx: &mut T
             })
         })
         .unwrap();
+    let notifications = std::rc::Rc::new(std::cell::Cell::new(0));
+    let observed = notifications.clone();
+    let _observer =
+        cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
     for commit in [false, true] {
         cx.run_until_parked();
         let origin = cx
@@ -1721,6 +1725,7 @@ fn independent_curve_drag_previews_one_call_and_undo_restores_sharing(cx: &mut T
                 origin
             })
             .unwrap();
+        let before_moves = notifications.get();
         let mut previous = 0.;
         let mut rows = None;
         for dx in [16., 32.] {
@@ -1775,6 +1780,7 @@ fn independent_curve_drag_previews_one_call_and_undo_restores_sharing(cx: &mut T
                 value
             });
         }
+        assert_eq!(notifications.get(), before_moves);
         cx.update_window(h.window, |_, window, cx| {
             if !commit {
                 window.press("escape", cx);

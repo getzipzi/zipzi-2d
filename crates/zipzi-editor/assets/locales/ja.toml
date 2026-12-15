@@ -737,6 +737,7 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+curve_users = "このカーブの編集対象"
 independent_value = "複製して値を編集"
 curve_source = "キーの共有先"
 independent_curve = "独立したカーブ"
