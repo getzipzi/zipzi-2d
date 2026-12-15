@@ -770,9 +770,14 @@ fn mesh_thumbnail_cache_is_bounded_and_releases_evicted_atlas_entries(cx: &mut T
         }
         assert_eq!(cache.read(cx).cache_state(), (512, false));
         assert!(cache.read(cx).cached_image(&id).is_none());
+        // GPUI pins tiles painted by the current frame. Redraw the tree with
+        // the evicted thumbnail missing, while holding the image Arc alive.
+        assert!(window.has_image_atlas_entry(&image));
+        window.refresh();
+        window.render_frame(cx);
         assert!(
             !window.has_image_atlas_entry(&image),
-            "eviction must free the GPU atlas entry too"
+            "eviction must free the GPU atlas entry on the first inactive frame"
         );
     })
     .unwrap();
