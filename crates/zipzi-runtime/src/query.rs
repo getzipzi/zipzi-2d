@@ -1,4 +1,5 @@
 //! Bounded source-preserving reads of stable object identities.
+mod functions;
 mod motion;
 use crate::types::error;
 use motion::QueryRecord;
@@ -482,6 +483,30 @@ pub(crate) fn read(
             },
             &mut remaining,
         )?,
+        Query::FunctionCatalog { offset, limit } => {
+            functions::catalog(s, offset, limit, &mut remaining)?
+        }
+        Query::FunctionDefinition { definition } => {
+            functions::definition(s, &definition, &mut remaining)?
+        }
+        Query::FunctionSamples {
+            definition,
+            inputs,
+            outputs,
+        } => {
+            let program = s.function_snapshot()?;
+            let args = inputs.into_iter().collect();
+            let samples = if outputs.is_empty() {
+                program.sample(&definition, &args)?
+            } else {
+                program.sample_outputs(
+                    &definition,
+                    &args,
+                    &outputs.iter().map(String::as_str).collect::<Vec<_>>(),
+                )?
+            };
+            bounded(&samples, &mut remaining)?
+        }
         Query::MotionSummaries {
             clip,
             offset,

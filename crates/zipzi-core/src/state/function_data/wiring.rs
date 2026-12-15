@@ -262,6 +262,33 @@ impl DocumentState {
             .flat_map(|s| s.calls.values())
     }
 
+    /// Query an ordinary document without storing a redundant program on it.
+    pub fn function_snapshot(&self) -> Result<Arc<FunctionProgram>, Status> {
+        if let Some(p) = &self.content.program {
+            return Ok(p.clone());
+        }
+        self.compile_data(self.function_data()?).map(Arc::new)
+    }
+
+    fn compile_data(&self, data: FunctionData) -> Result<FunctionProgram, Status> {
+        let ranges = data
+            .motion_properties
+            .iter()
+            .filter_map(|(id, props)| {
+                let instance = data.function_graph.instances.get(id)?;
+                Some((
+                    instance.function_id.clone(),
+                    props.meta_extensions.source_key_range()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        FunctionProgram::compile_with_ranges(
+            Arc::new(data.function_graph),
+            &ranges.iter().map(|(k, v)| (k.as_str(), *v)).collect(),
+            self.function_program(),
+        )
+    }
+
     pub(in crate::state) fn prepare_functions(&mut self) -> Result<(), Status> {
         if self.content.function_wiring.roots.is_empty()
             && self.content.function_wiring.catalog.is_empty()
@@ -309,22 +336,7 @@ impl DocumentState {
                 return Err(Status::error("INVALID_FUNCTION_TEMPLATE", id));
             }
         }
-        let ranges = data
-            .motion_properties
-            .iter()
-            .filter_map(|(id, props)| {
-                let instance = data.function_graph.instances.get(id)?;
-                Some((
-                    instance.function_id.clone(),
-                    props.meta_extensions.source_key_range()?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        let program = FunctionProgram::compile_with_ranges(
-            Arc::new(data.function_graph),
-            &ranges.iter().map(|(k, v)| (k.as_str(), *v)).collect(),
-            self.function_program(),
-        )?;
+        let program = self.compile_data(data)?;
         for app in self.function_applications(CHARACTER_INSTANCE) {
             if !matches!(
                 &app.target,

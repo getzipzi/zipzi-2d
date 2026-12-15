@@ -97,6 +97,25 @@ pub enum Query {
         offset: usize,
         limit: usize,
     },
+    /// Page callable definitions in stable ID order. Each entry includes its
+    /// name, definition ID and optional instance ID. Page size is 1 to 256.
+    FunctionCatalog {
+        offset: usize,
+        limit: usize,
+    },
+    /// Read one definition with its input ports, calls, exports, target
+    /// applications and paths from live instances. All IDs are source scoped.
+    FunctionDefinition {
+        definition: String,
+    },
+    /// Sample a composite without playback or events. Supply every declared
+    /// input in native units. An empty outputs list requests all outputs.
+    /// Each result includes the leaf ID, call path, arguments and typed value.
+    FunctionSamples {
+        definition: String,
+        inputs: crate::evaluation::PreviewValues,
+        outputs: Vec<String>,
+    },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
         clip: Option<String>,
@@ -242,6 +261,9 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("CollectionCapabilities", Named("CollectionCapabilities")),
         ("Summary", Named("Summary")),
         ("MeshSummaries", Named("Collection")),
+        ("FunctionCatalog", Record),
+        ("FunctionDefinition", Record),
+        ("FunctionSamples", Record),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),

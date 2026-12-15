@@ -4685,6 +4685,27 @@
           "rust_name": "Motion"
         },
         {
+          "doc": "Apply dependent function and call edits atomically, in declared units.",
+          "fields": [
+            {
+              "doc": "Ordered changes to the same candidate, validated as one graph.",
+              "name": "edits",
+              "rust_name": "edits",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionEdit"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function",
+          "rust_name": "Function"
+        },
+        {
           "fields": [
             {
               "doc": "",
@@ -5430,6 +5451,60 @@
       ],
       "kind": "serde_record",
       "name": "zipzi_contract::model::ConstraintSample",
+      "transparent": false,
+      "tuple": false
+    },
+    "ControlDomain": {
+      "doc": "Numerical inputs to selection and evaluation, independent of host metadata.",
+      "fields": [
+        {
+          "doc": "",
+          "name": "minimum",
+          "rust_name": "minimum",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "maximum",
+          "rust_name": "maximum",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "default_value",
+          "rust_name": "default_value",
+          "shape": {
+            "kind": "f32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "decimal_places",
+          "rust_name": "decimal_places",
+          "shape": {
+            "kind": "i32"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "repeat",
+          "rust_name": "repeat",
+          "shape": {
+            "kind": "bool"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::ControlDomain",
       "transparent": false,
       "tuple": false
     },
@@ -9173,6 +9248,592 @@
           "form": "record",
           "name": "unresolved",
           "rust_name": "Unresolved"
+        }
+      ]
+    },
+    "FunctionArgument": {
+      "fields": [
+        {
+          "doc": "",
+          "name": "port",
+          "rust_name": "port",
+          "shape": {
+            "kind": "string"
+          },
+          "skip": false
+        },
+        {
+          "doc": "",
+          "name": "value",
+          "rust_name": "value",
+          "shape": {
+            "kind": "ref",
+            "name": "FunctionValue"
+          },
+          "skip": false
+        }
+      ],
+      "kind": "serde_record",
+      "name": "zipzi_contract::function::edit::FunctionArgument",
+      "transparent": false,
+      "tuple": false
+    },
+    "FunctionEdit": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::edit::FunctionEdit",
+      "tag": "kind",
+      "variants": [
+        {
+          "doc": "Create a named, single-axis control function. The input ID is x.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "domain",
+              "rust_name": "domain",
+              "shape": {
+                "kind": "ref",
+                "name": "ControlDomain"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "create",
+          "rust_name": "Create"
+        },
+        {
+          "doc": "Insert a child call. Omit outputs to apply all stateless outputs.\nAn explicit empty list keeps the call internal for further wiring.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "function",
+              "rust_name": "function",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "arguments",
+              "rust_name": "arguments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "FunctionArgument"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "outputs",
+              "rust_name": "outputs",
+              "shape": {
+                "item": {
+                  "item": {
+                    "kind": "string"
+                  },
+                  "kind": "sequence"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "add_call",
+          "rust_name": "AddCall"
+        },
+        {
+          "doc": "Forward newly added source outputs to this caller's targets.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "expose_outputs",
+          "rust_name": "ExposeOutputs"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "argument",
+              "rust_name": "argument",
+              "shape": {
+                "kind": "ref",
+                "name": "FunctionArgument"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "set_argument",
+          "rust_name": "SetArgument"
+        },
+        {
+          "doc": "Make a new local curve only when explicitly requested. An existing\nconnection may be edited only by naming its actual source curve.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "port",
+              "rust_name": "port",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axis",
+              "rust_name": "axis",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "curve",
+              "rust_name": "curve",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "create",
+              "rust_name": "create",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "argument_key",
+          "rust_name": "ArgumentKey"
+        },
+        {
+          "doc": "Create or update one independently sampled rotation channel.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "rotation_key",
+          "rust_name": "RotationKey"
+        },
+        {
+          "doc": "Update a numeric key by stable identity, including a change of coordinate.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_key",
+          "rust_name": "MoveKey"
+        },
+        {
+          "doc": "Move the selected direct mesh uses into a named composite. Character\nports, mesh IDs, axis IDs and sample identities are preserved.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "name",
+              "rust_name": "name",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "bindings",
+              "rust_name": "bindings",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "extract_meshes",
+          "rust_name": "ExtractMeshes"
+        },
+        {
+          "doc": "Detach a single occurrence and edit a source key as one publication.\nPath starts at the root instance and ends at the numeric leaf.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "instance",
+              "rust_name": "instance",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "path",
+              "rust_name": "path",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "key",
+              "rust_name": "key",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "independent_key",
+          "rust_name": "IndependentKey"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_call",
+          "rust_name": "RemoveCall"
+        }
+      ]
+    },
+    "FunctionValue": {
+      "content": null,
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::edit::FunctionValue",
+      "tag": "kind",
+      "variants": [
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "input",
+              "rust_name": "input",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "input",
+          "rust_name": "Input"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "constant",
+          "rust_name": "Constant"
+        },
+        {
+          "fields": [
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "output",
+          "rust_name": "Output"
         }
       ]
     },
@@ -22040,6 +22701,90 @@
           "rust_name": "MeshSummaries"
         },
         {
+          "doc": "Page callable definitions in stable ID order. Each entry includes its\nname, definition ID and optional instance ID. Page size is 1 to 256.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "offset",
+              "rust_name": "offset",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "limit",
+              "rust_name": "limit",
+              "shape": {
+                "kind": "usize"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_catalog",
+          "rust_name": "FunctionCatalog"
+        },
+        {
+          "doc": "Read one definition with its input ports, calls, exports, target\napplications and paths from live instances. All IDs are source scoped.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_definition",
+          "rust_name": "FunctionDefinition"
+        },
+        {
+          "doc": "Sample a composite without playback or events. Supply every declared\ninput in native units. An empty outputs list requests all outputs.\nEach result includes the leaf ID, call path, arguments and typed value.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "definition",
+              "rust_name": "definition",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "outputs",
+              "rust_name": "outputs",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_samples",
+          "rust_name": "FunctionSamples"
+        },
+        {
           "doc": "Page lightweight MotionSummary records in document order, optionally for one clip ID.",
           "fields": [
             {
@@ -30690,6 +31435,51 @@
         }
       ]
     },
+    "Unit": {
+      "content": null,
+      "doc": "The unit travels with a value, including constants. A sampled weight is\na single normalized scalar, distinct from a sparse vector of sample weights.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::function::Unit",
+      "tag": null,
+      "variants": [
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "seconds",
+          "rust_name": "Seconds"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "control",
+          "rust_name": "Control"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "degrees",
+          "rust_name": "Degrees"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "weight",
+          "rust_name": "Weight"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "distance",
+          "rust_name": "Distance"
+        },
+        {
+          "fields": [],
+          "form": "unit",
+          "name": "ratio",
+          "rust_name": "Ratio"
+        }
+      ]
+    },
     "Vec2": {
       "doc": "Two coordinates whose units and space are defined by their containing value.",
       "fields": [
@@ -31500,6 +32290,24 @@
         {
           "name": "Collection",
           "shape": "named"
+        }
+      ],
+      [
+        "FunctionCatalog",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionDefinition",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionSamples",
+        {
+          "shape": "record"
         }
       ],
       [

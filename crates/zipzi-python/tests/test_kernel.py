@@ -1437,6 +1437,50 @@ class Lifecycle(ObservationCases):
             session.undo()
             self.assertEqual(channels(), keyed)
 
+    def test_nested_functions_read_draft_edit_undo_and_reopen(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v2/blink-v54.zipzi') as job:
+                job.wait(timeout=15)
+            catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            names = {r['name']: r['definition'] for r in catalog}
+            happy = names['Happy']
+            detail = session.query(v.QueryFunctionDefinition(definition=happy)).value
+            calls = {c['id']: c for c in detail['body']['calls']}
+            self.assertEqual(calls['blink']['function_id'], names['Blink'])
+            pace = calls[calls['blink']['arguments']['time']['call_id']]['function_id']
+            query = v.QueryFunctionSamples(definition=happy, inputs={'time': 48 / 30}, outputs=())
+
+            def lid(reader, q=query):
+                rotation, = [a for a in reader.query(q).value.values()
+                             if a['value'].get('unit') == 'degrees']
+                self.assertEqual(rotation['path'][0], 'blink')
+                return rotation['value']['value']
+
+            self.assertAlmostEqual(lid(session), 18)
+            key = v.FunctionEditArgumentKey(owner=happy, call='blink', port='time',
+                axis='time', curve=pace, create=False, coordinate=48 / 30, value=5 / 30)
+            with session.draft('Change one pace key') as draft:
+                draft.apply(v.CommandFunction(edits=(key,)))
+                self.assertAlmostEqual(lid(draft), 9)
+            self.assertAlmostEqual(lid(session), 9)
+            self.assertAlmostEqual(lid(session, replace(query, definition=names['Idle'],
+                                                       inputs={'time': 20 / 30})), 18)
+            session.undo()
+            self.assertAlmostEqual(lid(session), 18)
+            session.redo()
+            before = session.version
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.draft() as draft:
+                    draft.apply(v.CommandFunction(edits=(key, replace(key, value=0))))
+            self.assertEqual(session.version, before)
+            path = Path(folder) / 'nested.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertAlmostEqual(lid(session), 9)
+
     def test_motion_pages_and_local_slot_edits(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:

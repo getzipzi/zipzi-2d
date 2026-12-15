@@ -742,6 +742,11 @@ pub enum Command {
     Motion {
         edit: MotionEdit,
     },
+    /// Apply dependent function and call edits atomically, in declared units.
+    Function {
+        /// Ordered changes to the same candidate, validated as one graph.
+        edits: Vec<crate::function::FunctionEdit>,
+    },
     MotionCurve {
         clip: String,
         edit: MotionCurveEdit,

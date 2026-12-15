@@ -399,6 +399,25 @@ class Session:
     @overload
     def query(
         self,
+        query: (
+            v.QueryFunctionCatalog
+            | v.QueryFunctionDefinition
+            | v.QueryFunctionSamples
+            | v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
         query: v.QueryMeshPlacement,
         *,
         source: v.QuerySource | None = None,
@@ -424,22 +443,6 @@ class Session:
         *,
         source: v.QuerySource | None = None,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: (
-            v.QueryMeshDeformSample
-            | v.QueryMotionRangeEvents
-            | v.QueryWarpGridMetrics
-            | v.QueryMotionIntervals
-            | v.QueryParameterInfluences
-            | v.QueryBoneReparentDependencies
-            | v.QueryAnimationDeletionImpact
-            | v.QueryObservationTextures
-        ),
-        *,
-        source: v.QuerySource | None = None,
-    ) -> Snapshot[Mapping[str, object]]: ...
     @overload
     def query(
         self,
@@ -893,6 +896,23 @@ class Draft:
     @overload
     def query(
         self,
+        query: (
+            v.QueryFunctionCatalog
+            | v.QueryFunctionDefinition
+            | v.QueryFunctionSamples
+            | v.QueryMeshDeformSample
+            | v.QueryMotionRangeEvents
+            | v.QueryWarpGridMetrics
+            | v.QueryMotionIntervals
+            | v.QueryParameterInfluences
+            | v.QueryBoneReparentDependencies
+            | v.QueryAnimationDeletionImpact
+            | v.QueryObservationTextures
+        ),
+    ) -> Snapshot[Mapping[str, object]]: ...
+    @overload
+    def query(
+        self,
         query: v.QueryMeshPlacement,
     ) -> Snapshot[r.MeshPlacement]: ...
     @overload
@@ -910,20 +930,6 @@ class Draft:
         self,
         query: v.QueryBlendEditTarget,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: (
-            v.QueryMeshDeformSample
-            | v.QueryMotionRangeEvents
-            | v.QueryWarpGridMetrics
-            | v.QueryMotionIntervals
-            | v.QueryParameterInfluences
-            | v.QueryBoneReparentDependencies
-            | v.QueryAnimationDeletionImpact
-            | v.QueryObservationTextures
-        ),
-    ) -> Snapshot[Mapping[str, object]]: ...
     @overload
     def query(
         self,

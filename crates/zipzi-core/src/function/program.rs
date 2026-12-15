@@ -8,14 +8,15 @@ use std::sync::Arc;
 pub type Arguments = BTreeMap<String, f32>;
 pub type Samples = BTreeMap<String, FunctionSample>;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct FunctionSample {
     pub path: Vec<String>,
     pub definition: String,
     pub arguments: Arguments,
     pub value: SampleValue,
 }
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SampleValue {
     /// Before the first sparse key, an inactive dependency or a stateful track.
     Inactive,
@@ -436,7 +437,7 @@ impl FunctionProgram {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct FunctionLocation {
     pub instance: String,
     pub path: Vec<String>,

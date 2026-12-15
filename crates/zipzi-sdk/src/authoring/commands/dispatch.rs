@@ -271,6 +271,10 @@ impl Commands<'_> {
                     this.replace_motion(value)?;
                     None
                 }
+                Command::Function { edits } => {
+                    this.edit_function_batch(edits)?;
+                    None
+                }
                 Command::MotionCurve { clip, edit } => {
                     this.edit_motion_curve(&clip, edit)?;
                     None

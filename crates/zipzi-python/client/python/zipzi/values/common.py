@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
+from . import bindings as bindings
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AnimationDeletionImpact(Value):
@@ -38,6 +39,17 @@ class BlendMode(StrEnum):
     NORMAL = 'normal'
     ADDITIVE = 'additive'
     MULTIPLICATIVE = 'multiplicative'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ControlDomain(Value):
+    """Numerical inputs to selection and evaluation, independent of host metadata.
+    """
+    _type = 'ControlDomain'
+    minimum: float
+    maximum: float
+    default_value: float
+    decimal_places: int
+    repeat: bool
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class DependencyEdge(Value):
@@ -111,6 +123,153 @@ class DraftSource(Value):
     draft: str
     base: Version
     sequence: int
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionArgument(Value):
+    """FunctionArgument contract value.
+    """
+    _type = 'FunctionArgument'
+    port: str
+    value: FunctionValue
+
+class FunctionEdit(Value):
+    """FunctionEdit variants; inspect subclasses for constructors.
+    """
+    _type = 'FunctionEdit'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditCreate(FunctionEdit):
+    """Create a named, single-axis control function. The input ID is x.
+    """
+    _variant = 'create'
+    id: str
+    name: str
+    domain: ControlDomain
+    unit: Unit
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditAddCall(FunctionEdit):
+    """Insert a child call. Omit outputs to apply all stateless outputs.
+    An explicit empty list keeps the call internal for further wiring.
+    """
+    _variant = 'add_call'
+    owner: str
+    id: str
+    function: str
+    arguments: tuple[FunctionArgument, ...]
+    outputs: tuple[str, ...] | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExposeOutputs(FunctionEdit):
+    """Forward newly added source outputs to this caller's targets.
+    """
+    _variant = 'expose_outputs'
+    owner: str
+    call: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSetArgument(FunctionEdit):
+    """SetArgument variant of FunctionEdit.
+    """
+    _variant = 'set_argument'
+    owner: str
+    call: str
+    argument: FunctionArgument
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditArgumentKey(FunctionEdit):
+    """Make a new local curve only when explicitly requested. An existing
+    connection may be edited only by naming its actual source curve.
+    """
+    _variant = 'argument_key'
+    owner: str
+    call: str
+    port: str
+    axis: str
+    curve: str
+    create: bool
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRotationKey(FunctionEdit):
+    """Create or update one independently sampled rotation channel.
+    """
+    _variant = 'rotation_key'
+    owner: str
+    bone: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveKey(FunctionEdit):
+    """Update a numeric key by stable identity, including a change of coordinate.
+    """
+    _variant = 'move_key'
+    definition: str
+    key: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExtractMeshes(FunctionEdit):
+    """Move the selected direct mesh uses into a named composite. Character
+    ports, mesh IDs, axis IDs and sample identities are preserved.
+    """
+    _variant = 'extract_meshes'
+    definition: str
+    name: str
+    call: str
+    bindings: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditIndependentKey(FunctionEdit):
+    """Detach a single occurrence and edit a source key as one publication.
+    Path starts at the root instance and ends at the numeric leaf.
+    """
+    _variant = 'independent_key'
+    instance: str
+    path: tuple[str, ...]
+    definition: str
+    key: str
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveCall(FunctionEdit):
+    """RemoveCall variant of FunctionEdit.
+    """
+    _variant = 'remove_call'
+    owner: str
+    call: str
+
+class FunctionValue(Value):
+    """FunctionValue variants; inspect subclasses for constructors.
+    """
+    _type = 'FunctionValue'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueInput(FunctionValue):
+    """Input variant of FunctionValue.
+    """
+    _variant = 'input'
+    input: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueConstant(FunctionValue):
+    """Constant variant of FunctionValue.
+    """
+    _variant = 'constant'
+    unit: Unit
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionValueOutput(FunctionValue):
+    """Output variant of FunctionValue.
+    """
+    _variant = 'output'
+    call: str
+    output: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class InfluencePath(Value):
@@ -271,6 +430,17 @@ class Status(Value):
     code: str
     message: str
 
+class Unit(StrEnum):
+    """The unit travels with a value, including constants. A sampled weight is
+    a single normalized scalar, distinct from a sparse vector of sample weights.
+    """
+    SECONDS = 'seconds'
+    CONTROL = 'control'
+    DEGREES = 'degrees'
+    WEIGHT = 'weight'
+    DISTANCE = 'distance'
+    RATIO = 'ratio'
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Vec2(Value):
     """Two coordinates whose units and space are defined by their containing value.
@@ -306,13 +476,18 @@ from .rig import (
 )
 
 __all__ = [
-    'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'DependencyEdge',
-    'DependencyNode', 'DependencyRelation', 'DependencyRole', 'DependencyRoleObject',
-    'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource', 'InfluencePath',
-    'InfluenceReport', 'ObjectAddress', 'ObjectKind', 'ObjectTarget',
-    'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2', 'QuerySource',
-    'QuerySourcePublished', 'QuerySourceDraft', 'SlotColorChannel', 'Status',
-    'Vec2', 'Version', 'ConstraintKind', 'ConstraintKindPhysics',
-    'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform', 'PathRotation',
-    'PathSpacing', 'ScaleYMode', 'SequenceFrame',
+    'AnimationDeletionImpact', 'Appearance', 'BlendMode', 'ControlDomain',
+    'DependencyEdge', 'DependencyNode', 'DependencyRelation', 'DependencyRole',
+    'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource',
+    'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate', 'FunctionEditAddCall',
+    'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditRotationKey',
+    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
+    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
+    'InfluencePath', 'InfluenceReport', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SlotColorChannel',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

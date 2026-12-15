@@ -1,0 +1,82 @@
+//! Read the same definitions and resolved values from a Draft or a publication.
+use super::*;
+use zipzi_core::function::{Application, FunctionDef, FunctionLocation};
+
+pub(super) fn catalog(
+    s: &DocumentState,
+    offset: usize,
+    limit: usize,
+    remaining: &mut usize,
+) -> Result<Value, Status> {
+    if !(1..=256).contains(&limit) {
+        return Err(error("RESOURCE_LIMIT", "Page size must be 1–256"));
+    }
+    #[derive(Serialize)]
+    struct Entry<'a> {
+        definition: &'a str,
+        name: &'a str,
+        instance: Option<&'a str>,
+    }
+    let program = s.function_snapshot()?;
+    let graph = program.graph();
+    let roots = graph
+        .instances
+        .iter()
+        .map(|(id, i)| (i.function_id.as_str(), id.as_str()))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut all = graph
+        .functions
+        .iter()
+        .filter(|(_, d)| matches!(d, FunctionDef::Composite(_)))
+        .skip(offset);
+    let mut entries = Vec::new();
+    for (id, _) in all.by_ref().take(limit) {
+        let instance = roots.get(id.as_str()).copied();
+        let name = instance
+            .and_then(|m| s.motion_source(m))
+            .map(|m| &m.name)
+            .or_else(|| s.function_catalog().get(id).map(|t| &t.name))
+            .unwrap_or(id);
+        entries.push(Entry {
+            definition: id,
+            name,
+            instance,
+        });
+    }
+    let next = all.next().map(|_| offset + entries.len());
+    Ok(json!({"records":bounded(&entries,remaining)?,"next_offset":next}))
+}
+
+pub(super) fn definition(
+    s: &DocumentState,
+    id: &str,
+    remaining: &mut usize,
+) -> Result<Value, Status> {
+    #[derive(Serialize)]
+    struct Detail<'a> {
+        body: &'a FunctionDef,
+        applications: &'a [Application],
+        locations: Vec<FunctionLocation>,
+    }
+    let program = s.function_snapshot()?;
+    let g = program.graph();
+    let body = g
+        .functions
+        .get(id)
+        .ok_or_else(|| Status::error("MISSING_FUNCTION", id))?;
+    let applications = g
+        .instances
+        .values()
+        .find(|i| i.function_id == id)
+        .map(|i| &i.applications)
+        .or_else(|| s.function_catalog().get(id).map(|t| &t.applications))
+        .map_or(&[][..], Vec::as_slice);
+    bounded(
+        &Detail {
+            body,
+            applications,
+            locations: program.locations(id),
+        },
+        remaining,
+    )
+}

@@ -486,6 +486,16 @@ class CommandMotion(Command):
     edit: motion.MotionEdit
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class CommandFunction(Command):
+    """Apply dependent function and call edits atomically, in declared units.
+
+    Fields:
+    edits: Ordered changes to the same candidate, validated as one graph.
+    """
+    _variant = 'function'
+    edits: tuple[common.FunctionEdit, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class CommandMotionCurve(Command):
     """MotionCurve variant of Command.
     """
@@ -657,10 +667,10 @@ __all__ = [
     'CommandPadMeshTexture', 'CommandRemeshTextureUvs', 'CommandRectangleGrid', 'CommandOrganization',
     'CommandDisplayInfo', 'CommandScene', 'CommandGroupDeformer', 'CommandSceneContent',
     'CommandPatchSceneContent', 'CommandDelete', 'CommandReference', 'CommandModelSettings',
-    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandMotionCurve',
-    'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression', 'CommandPutPose',
-    'CommandPose', 'CommandPutPhysics', 'CommandPhysics', 'CommandPatchPhysics',
-    'CommandAttachment', 'CommandEditorState', 'CommandDocument', 'CommandProperty',
-    'CommandRig', 'CommandReorderSiblings', 'CommandReparentBone', 'CommandDuplicateBoneSubtree',
-    'CommandMoveBoneSubtree', 'CommandDissolveBone',
+    'CommandCreateMotion', 'CommandPutMotion', 'CommandMotion', 'CommandFunction',
+    'CommandMotionCurve', 'CommandCreateExpression', 'CommandPutExpression', 'CommandExpression',
+    'CommandPutPose', 'CommandPose', 'CommandPutPhysics', 'CommandPhysics',
+    'CommandPatchPhysics', 'CommandAttachment', 'CommandEditorState', 'CommandDocument',
+    'CommandProperty', 'CommandRig', 'CommandReorderSiblings', 'CommandReparentBone',
+    'CommandDuplicateBoneSubtree', 'CommandMoveBoneSubtree', 'CommandDissolveBone',
 ]
