@@ -41,27 +41,43 @@ fn load_with_diagnostics(path: &Path, format: &str) -> Result<(AuthoringSession,
         }
         "R" => {
             let path = zipzi_project::resolve_model3_entry(path)?;
-            crate::support::import_model3_fixture(&path)?
+            let importer = zipzi_project::ProjectImporter {
+                resources: Default::default(),
+            };
+            let (result, project, _) = importer.import_model3(&path);
+            ensure!(result.status.is_ok(), "{}", result.status);
+            // A sidecar can reference an absent control even when all files
+            // are present. Keep that diagnostic with the import that raised it.
+            ensure!(
+                result.resources_complete(),
+                "Missing imported resources: {:?}",
+                result.diagnostics
+            );
+            let diagnostics = result
+                .diagnostics
+                .into_iter()
+                .map(|d| json!({"asset_id":d.asset_id,"code":d.code,"message":d.message}))
+                .collect();
+            (
+                project.context("Model3 import returned no project")?,
+                diagnostics,
+            )
         }
         _ => unreachable!(),
     };
-    ensure!(
-        diagnostics.is_empty(),
-        "Missing imported resources: {diagnostics:?}"
-    );
     let snapshot = Snapshot::new(project.document, project.resources)?;
-    Ok((AuthoringSession::new(snapshot), vec![]))
+    Ok((AuthoringSession::new(snapshot), diagnostics))
 }
 
 fn transfer(
     current: &mut AuthoringSession,
     format: &str,
     destination: &Path,
-) -> Result<AuthoringSession> {
+) -> Result<(AuthoringSession, Vec<Value>)> {
     match format {
         "K" => {
             let saved = crate::support::save_fixture(current, destination).context("save")?;
-            load(&saved.path, "K").context("reimport")
+            load_with_diagnostics(&saved.path, "K").context("reimport")
         }
         "C" | "R" => {
             let snapshot = crate::support::transfer_fixture(
@@ -86,9 +102,11 @@ fn transfer(
                 .context("publish")?;
             if format == "C" {
                 let name = destination.file_name().unwrap().to_str().unwrap();
-                load(&destination.join(format!("{name}.can3")), "C").context("reimport")
+                load_with_diagnostics(&destination.join(format!("{name}.can3")), "C")
+                    .context("reimport")
             } else {
-                load(&destination.join("model.model3.json"), "R").context("reimport")
+                load_with_diagnostics(&destination.join("model.model3.json"), "R")
+                    .context("reimport")
             }
         }
         _ => unreachable!(),
@@ -369,12 +387,14 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
             output.join(format!("{seed}-baseline.json")),
             serde_json::to_vec(&baseline.document)?,
         )?;
-        let alias_capture = capture(&load(&alias, initial_format)?, &cases)?;
+        let (alias_session, alias_diagnostics) = load_with_diagnostics(&alias, initial_format)?;
+        let alias_capture = capture(&alias_session, &cases)?;
+        drop(alias_session);
         let alias_delta = changes(&baseline, &alias_capture);
         report["aliases"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"seed":seed,"comparison":alias_delta}));
+            .push(json!({"seed":seed,"comparison":alias_delta,"diagnostics":alias_diagnostics}));
         fs::write(
             output.join("report.json"),
             serde_json::to_vec_pretty(&report)?,
@@ -397,7 +417,7 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
                     let destination = work.join(&step_name);
                     let before = current.snapshot().content_id();
                     match transfer(&mut current, format, &destination) {
-                        Ok(next) => {
+                        Ok((next, diagnostics)) => {
                             ensure!(
                                 before == current.snapshot().content_id(),
                                 "{step_name}: transfer mutated its source"
@@ -407,7 +427,13 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
                             let delta = changes(previous.as_ref().unwrap_or(&baseline), &snapshot);
                             let cumulative = changes(&baseline, &snapshot);
                             let before_capture = previous.as_ref().unwrap_or(&baseline);
-                            let exact = !changed(&delta)
+                            // Native saves must keep IDs, sharing and execution order
+                            // even where the foreign-format audit aligns generated IDs.
+                            let graph_preserved = *format != "K"
+                                || current.snapshot().document().function_data()?
+                                    == next.snapshot().document().function_data()?;
+                            let exact = graph_preserved
+                                && !changed(&delta)
                                 && before_capture.document == snapshot.document
                                 && before_capture.behavior == snapshot.behavior
                                 && before_capture.geometry.metadata == snapshot.geometry.metadata
@@ -415,12 +441,20 @@ fn mao_repeated_format_transfers_report_document_loss() -> Result<()> {
                             if *format == "K" && !exact {
                                 persistence_errors.push(step_name.clone());
                             }
-                            let step = json!({"step":step_name,"format":format,"round":round,"status":if changed(&delta){"changed"}else{"stable"},"native_exact":if *format=="K" {json!(exact)}else{Value::Null},"previous":delta,"baseline":cumulative});
+                            let step = json!({
+                                "step":step_name,"format":format,"round":round,
+                                "status":if changed(&delta) || (*format == "K" && !exact) {"changed"}else{"stable"},
+                                "native_exact":if *format=="K" {json!(exact)}else{Value::Null},
+                                "diagnostics":diagnostics,"previous":delta,"baseline":cumulative
+                            });
                             steps.push(step);
                             previous = Some(snapshot);
                             current = next;
                         }
                         Err(error) => {
+                            if *format == "K" {
+                                persistence_errors.push(step_name.clone());
+                            }
                             if error.to_string() != "reimport" {
                                 ensure!(
                                     !destination.exists(),

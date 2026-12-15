@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -76,8 +76,9 @@ pub(super) fn difference(before: &Value, after: &Value, tolerance: f64) -> Diffe
     result
 }
 
-/// Compare all persisted fields. Only generated identities, asset locations,
-/// PNG encoding and schema envelope are normalized, never authoring content.
+/// Compare imported documents across formats. Normalize generated identities,
+/// texture encodings and the enumeration order of imported BlendShape maps.
+/// Native roundtrips also check the unmodified Function graph separately.
 pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
     let snapshot = session.snapshot();
     let document = snapshot.document();
@@ -89,25 +90,25 @@ pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
     let mut wire: Value = serde_json::from_reader(archive.by_name("project.json")?)?;
     let wire = wire.get_mut("document").unwrap();
     let mut ids = BTreeMap::from([(document.id().to_owned(), "@document".to_owned())]);
-    for field in ["parameters", "parts", "transforms", "meshes", "offscreens"] {
-        if let Some(items) = wire[field].as_array() {
-            for item in items {
-                ids.insert(
-                    item["id"].as_str().unwrap().into(),
-                    format!("@{field}/{}", item["runtime_id"].as_str().unwrap()),
-                );
-            }
+    for field in ["parts", "transforms", "meshes", "offscreens", "glues"] {
+        for item in wire["scene"][field].as_array().into_iter().flatten() {
+            ids.insert(
+                item["id"].as_str().unwrap().into(),
+                format!("@{field}/{}", item["runtime_id"].as_str().unwrap()),
+            );
         }
     }
-    for field in ["motions", "expressions"] {
-        if let Some(items) = wire[field].as_array() {
-            for item in items {
-                ids.insert(
-                    item["id"].as_str().unwrap().into(),
-                    format!("@{field}/{}", item["name"].as_str().unwrap()),
-                );
-            }
-        }
+    for id in document.parameter_order() {
+        let parameter = document.parameter(id).unwrap();
+        ids.insert(id.clone(), format!("@parameters/{}", parameter.runtime_id));
+    }
+    for id in document.motion_order() {
+        let motion = document.motion_source(id).unwrap();
+        ids.insert(id.clone(), format!("@motions/{}", motion.name));
+    }
+    for id in document.expression_order() {
+        let expression = document.expression(id).unwrap();
+        ids.insert(id.clone(), format!("@expressions/{}", expression.name));
     }
     for asset in wire["assets"].as_array_mut().unwrap() {
         let id = asset["id"].as_str().unwrap();
@@ -116,8 +117,8 @@ pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
             .read_texture(document.asset(id).unwrap())?;
         let hash = content_sha256(&pixels.rgba);
         ids.insert(id.into(), format!("@texture/{hash}"));
-        asset["source"] = json!(format!("@pixels/{hash}"));
-        asset["sha256"] = json!(hash);
+        asset["content"]["source"] = json!(format!("@pixels/{hash}"));
+        asset["content"]["sha256"] = json!(hash);
     }
     fn register(value: &Value, path: &str, ids: &mut BTreeMap<String, String>) {
         match value {
@@ -128,6 +129,7 @@ pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
                     }
                 }
                 for (key, value) in object {
+                    let key = ids.get(key).map_or(key.as_str(), String::as_str);
                     register(value, &format!("{path}/{key}"), ids);
                 }
             }
@@ -163,61 +165,104 @@ pub(super) fn canonical_document(session: &AuthoringSession) -> Result<Value> {
             _ => {}
         }
     }
-    // Morph constraints/tables are emitted from hash maps by native import.
-    // Their order is not an authoring order; identify them by their dependency
-    // and table content, then identify bindings by their target and driver.
-    for field in [
-        "blend_key_tables",
-        "blend_constraints",
-        "bindings",
-        "scene_bindings",
-        "blend_bindings",
-    ] {
-        if let Some(items) = wire[field].as_array() {
-            for item in items {
-                let mut identity = match field {
-                    "bindings" => json!({"mesh":item["mesh_id"]}),
-                    "scene_bindings" => json!({"target":item["target_id"]}),
-                    "blend_bindings" => {
-                        json!({"target":item["target_id"],"kind":item["target_kind"],"table":item["key_table_id"]})
-                    }
-                    _ => {
-                        let mut value = item.clone();
-                        value.as_object_mut().unwrap().remove("id");
-                        value
-                    }
-                };
-                replace(&mut identity, &ids);
-                ids.insert(
-                    item["id"].as_str().unwrap().into(),
-                    format!(
-                        "@{field}/{}",
-                        content_sha256(identity.to_string().as_bytes())
-                    ),
-                );
+    // Cubism imports enumerate BlendShape tables and constraints from maps.
+    // Align each by its driver and the complete set of delta consumers before
+    // assigning local path names to calls, definitions and sample IDs.
+    let mut consumers: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for id in document.blend_binding_order() {
+        let delta = document.blend_binding(id).unwrap();
+        let control = document
+            .blend_key_table(&delta.key_table_id)
+            .map(|t| t.parameter_id.as_str())
+            .unwrap_or_default();
+        let target = ids.get(&delta.target_id).unwrap_or(&delta.target_id);
+        let driver = ids.get(control).map_or(control, String::as_str);
+        let user = format!("{target}/{driver}");
+        consumers.insert(id, vec![user.clone()]);
+        consumers
+            .entry(&delta.key_table_id)
+            .or_default()
+            .push(user.clone());
+        for constraint in &delta.constraint_ids {
+            consumers.entry(constraint).or_default().push(user.clone());
+        }
+    }
+    for users in consumers.values_mut() {
+        users.sort();
+    }
+    let dependency = |value: &Value| {
+        let id = value["id"].as_str().unwrap();
+        let control = document
+            .blend_constraint(id)
+            .and_then(|c| ids.get(&c.parameter_id));
+        (consumers.get(id), control)
+    };
+    let character = wire["character_instance"].as_str().unwrap().to_owned();
+    let graph = &mut wire["function_graph"];
+    let root = &mut graph["functions"][&character];
+    let calls = root["calls"].as_array_mut().unwrap();
+    calls.sort_by_cached_key(&dependency);
+    for call in calls {
+        if let Some(constraints) = call
+            .pointer_mut("/weights/constraints")
+            .and_then(Value::as_array_mut)
+        {
+            constraints.sort_by_cached_key(|id| {
+                document
+                    .blend_constraint(id.as_str().unwrap())
+                    .and_then(|c| ids.get(&c.parameter_id))
+            });
+        }
+    }
+    root["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_cached_key(&dependency);
+    graph["instances"][&character]["applications"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_cached_key(&dependency);
+    // v53 uses function IDs as map keys and references them from calls.
+    // Walk in instance and execution order, never in random UUID order.
+    // The first use names a shared definition. Subsequent uses keep that
+    // name, so a change in sharing remains visible in the comparison.
+    let character = character.as_str();
+    for instance in std::iter::once(character)
+        .chain(document.motion_order().iter().map(String::as_str))
+        .chain(document.expression_order().iter().map(String::as_str))
+    {
+        let Some(root) = graph["instances"][instance]["function_id"].as_str() else {
+            continue; // Most expressions have no private motion.
+        };
+        let owner = ids
+            .get(instance)
+            .map(String::as_str)
+            .unwrap_or(instance)
+            .to_owned();
+        let function = &graph["functions"][root];
+        if instance != character {
+            ids.insert(root.to_owned(), format!("@root/{owner}"));
+        }
+        for (index, call) in function["calls"].as_array().unwrap().iter().enumerate() {
+            let id = call["id"].as_str().unwrap();
+            let definition = call["function_id"].as_str().unwrap();
+            let kind = graph["functions"][definition]["kind"].as_str().unwrap();
+            let label = format!("{owner}/{index}/{kind}");
+            if uuid::Uuid::parse_str(id).is_ok() {
+                ids.entry(id.into())
+                    .or_insert_with(|| format!("@call/{label}"));
+            }
+            if definition
+                .rsplit_once('/')
+                .is_some_and(|(_, id)| uuid::Uuid::parse_str(id).is_ok())
+            {
+                ids.entry(definition.into())
+                    .or_insert_with(|| format!("@function/{label}"));
             }
         }
     }
     register(wire, "document", &mut ids);
     replace(wire, &ids);
-    for field in [
-        "blend_key_tables",
-        "blend_constraints",
-        "bindings",
-        "scene_bindings",
-        "blend_bindings",
-    ] {
-        if let Some(items) = wire[field].as_array_mut() {
-            for item in items.iter_mut() {
-                if let Some(constraints) =
-                    item.get_mut("constraint_ids").and_then(Value::as_array_mut)
-                {
-                    constraints.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-                }
-            }
-            items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-        }
-    }
     Ok(wire.clone())
 }
 
@@ -380,4 +425,33 @@ fn geometry_comparison_detects_displacement_and_appearance_loss() {
     let changed = geometry_difference(&baseline, &make(0.2, 0.5));
     assert_eq!(changed["vertices_over_0_1px"], 1);
     assert_eq!(changed["appearance_topology"]["changed"], 1);
+}
+
+#[test]
+fn transfer_audit_keeps_native_curve_edits_visible_without_local_models() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("blink.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../../fixtures/function_v1/blink-v48.zipzi"),
+    )?;
+    let mut session = super::load(&path, "K")?;
+    let before = canonical_document(&session)?;
+    let (reopened, diagnostics) = super::transfer(&mut session, "K", &dir.path().join("copy"))?;
+    assert!(diagnostics.is_empty());
+    assert_eq!(canonical_document(&reopened)?, before);
+    let snapshot = reopened.snapshot();
+    let state = snapshot.document();
+    let mut draft = state.builder();
+    let mut clip = state.motion(&state.motion_order()[0]).unwrap().clone();
+    clip.tracks[0].initial.value = 0.375;
+    draft.replace_authored_motion(clip)?;
+    let edited = AuthoringSession::new(zipzi_sdk::Snapshot::new(
+        draft.freeze()?.state,
+        snapshot.resources().clone(),
+    )?);
+    let diff = difference(&before, &canonical_document(&edited)?, 0.);
+    assert_eq!(diff.changed, 1);
+    assert_eq!(diff.fields["function_graph"], 1);
+    Ok(())
 }
