@@ -30,28 +30,13 @@ pub struct ProjectLoadStats {
 #[derive(Clone)]
 pub struct ProjectIo {
     pub(super) archive: ProjectArchiveStore,
-    write_functions: bool,
     resources: ResourceStore,
 }
 impl ProjectIo {
     pub fn new(workspace_parent: impl Into<PathBuf>, resources: ResourceStore) -> Self {
         Self {
             archive: ProjectArchiveStore::new(workspace_parent),
-            write_functions: false,
             resources,
-        }
-    }
-    /// Opt in to the new format during the reader-first release. Files opened
-    /// with an independent definition library always keep that format.
-    pub fn with_function_format(mut self) -> Self {
-        self.write_functions = true;
-        self
-    }
-    pub fn target_version(&self, state: &DocumentState) -> u64 {
-        if self.write_functions || state.has_function_library() {
-            crate::codec::FUNCTION_DOCUMENT_VERSION
-        } else {
-            crate::codec::CURRENT_DOCUMENT_VERSION
         }
     }
     pub fn with_filesystem(mut self, filesystem: Arc<dyn ArchiveFileSystem>) -> Self {
@@ -165,13 +150,8 @@ impl ProjectIo {
             fs::create_dir_all(parent)?;
         }
         check_archive_target(&target, expected, &mut keep_going)?;
-        let prepared = writer::prepare_for_version(
-            state,
-            resources,
-            self.archive.limits,
-            self.target_version(state),
-            &mut keep_going,
-        )?;
+        let prepared =
+            writer::prepare_state(state, resources, self.archive.limits, &mut keep_going)?;
         self.archive
             .publish_prepared(prepared, &target, expected, keep_going)
     }

@@ -1,9 +1,6 @@
 //! Function-native document. The ZIP container, resources and publication path
 //! remain shared. This decoder has no dependency on legacy track/binding layouts.
-use super::{
-    view::{EncodeModel, StateProjection},
-    DecodedState, FUNCTION_DOCUMENT_VERSION,
-};
+use super::{DecodedState, FUNCTION_DOCUMENT_VERSION};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_core::{
@@ -89,11 +86,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
             .iter()
             .map(|id| state.mesh(id).unwrap().clone())
             .collect(),
-        skeletal: StateProjection {
-            state,
-            images: Default::default(),
-        }
-        .skeletal(),
+        skeletal: state.skeletal_records(),
         draw_order_groups: state.draw_order_groups().clone(),
         glues: data.glues,
         offscreens: data.offscreens,

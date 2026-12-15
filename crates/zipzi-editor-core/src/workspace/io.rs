@@ -486,8 +486,8 @@ impl Editor {
         let host = self.runtime.read();
         let sdk = host.session_read(self.runtime.client_id(), session).ok()?;
         let from = sdk.project()?.document_version();
-        let to = sdk.save_document_version(host.project_io());
-        (from < to && to >= zipzi_project::codec::FUNCTION_DOCUMENT_VERSION).then_some((from, to))
+        let to = sdk.save_document_version();
+        (from < to).then_some((from, to))
     }
 
     pub fn prepare_save(

@@ -3,13 +3,13 @@
 //! broken current document cannot be mistaken for a working migration.
 #![allow(dead_code)]
 use serde_json::Value;
-#[path = "../../src/codec/encode.rs"]
+#[path = "v48/encode.rs"]
 mod encode;
 #[path = "../../src/codec/motion_tracks.rs"]
 mod motion_tracks;
 #[path = "../../src/codec/types.rs"]
 mod types;
-#[path = "../../src/codec/view.rs"]
+#[path = "v48/view.rs"]
 mod view;
 mod legacy_skeleton {
     // The v48 fixture writer never emits the removed v34 rig field.

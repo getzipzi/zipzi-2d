@@ -2299,31 +2299,31 @@ fn spine_preflight_jobs_keep_the_frozen_draft_and_release_reservations() {
 }
 
 #[test]
-fn function_upgrade_survives_cancel_retry_and_return_to_default_save_policy() {
+fn function_upgrade_survives_cancel_retry_and_second_save() {
     let (mut r, c, s) = setup();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgrade.zipzi");
     let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
     std::fs::write(&path, bytes).unwrap();
     let default = ProjectIo::new(dir.path().join("cache"), ResourceStore::default());
-    let upgrade = default.clone().with_function_format();
     let open = r
-        .request_open(c, version(&r, c, s), &upgrade, &path, TaskBudget::default())
+        .request_open(c, version(&r, c, s), &default, &path, TaskBudget::default())
         .unwrap();
     run(&mut r);
     assert!(matches!(result(&r, c, open), Ok(JobValue::Opened(_))));
     let source = version(&r, c, s);
-    assert!(r.session_read(c, s).unwrap().upgrade_pending(&upgrade));
+    assert!(r.session_read(c, s).unwrap().upgrade_pending());
     assert!(!r.session_read(c, s).unwrap().is_dirty());
     let save = r
-        .request_save(c, source, &upgrade, TaskBudget::default())
+        .request_save(c, source, &default, TaskBudget::default())
         .unwrap();
     r.cancel_job(c, save).unwrap();
     run(&mut r);
     assert_eq!(error_code(&r, c, save), "CANCELLED");
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    assert!(r.session_read(c, s).unwrap().upgrade_pending(&upgrade));
-    for io in [&upgrade, &default] {
+    assert!(r.session_read(c, s).unwrap().upgrade_pending());
+    for _ in 0..2 {
+        let io = &default;
         let save = r
             .request_save(c, source, io, TaskBudget::default())
             .unwrap();
@@ -2334,7 +2334,7 @@ fn function_upgrade_survives_cancel_retry_and_return_to_default_save_policy() {
         let current = r.session_read(c, s).unwrap();
         assert_eq!(current.version(), source);
         assert!(!current.is_dirty());
-        assert!(!current.upgrade_pending(io));
+        assert!(!current.upgrade_pending());
         assert_eq!(current.history_state().undo_steps, 0);
         assert_eq!(current.project().unwrap().document_version(), 53);
         assert_eq!(default.load(&path, || true).unwrap().document_version, 53);

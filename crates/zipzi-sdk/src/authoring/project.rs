@@ -130,7 +130,7 @@ impl PreparedSave {
         Ok(CompletedSave {
             source: self.source,
             receipt: SaveReceipt {
-                document_version: self.io.target_version(self.snapshot.document()),
+                document_version: zipzi_project::codec::CURRENT_DOCUMENT_VERSION,
                 content: self.snapshot.content_id(),
                 path: published.path,
                 fingerprint: published.fingerprint,
@@ -182,16 +182,13 @@ impl AuthoringSession {
     pub fn project(&self) -> Option<&ProjectContext> {
         self.project.as_ref()
     }
-    /// The first successful upgrade sets a floor for all future saves, even
-    /// after Undo or switching back to the reader-first default policy.
-    pub fn save_document_version(&self, io: &ProjectIo) -> u64 {
-        self.project()
-            .map_or(0, ProjectContext::document_version)
-            .max(io.target_version(self.current.document()))
+    /// The format written by both Save and Save As.
+    pub fn save_document_version(&self) -> u64 {
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     }
-    pub fn upgrade_pending(&self, io: &ProjectIo) -> bool {
+    pub fn upgrade_pending(&self) -> bool {
         self.project()
-            .is_some_and(|p| p.document_version() < self.save_document_version(io))
+            .is_some_and(|p| p.document_version() < self.save_document_version())
     }
     pub fn saved_marker(&self) -> Option<SavedMarker> {
         self.saved
@@ -267,12 +264,7 @@ impl AuthoringSession {
         Ok(PreparedSave {
             source: self.version,
             snapshot: self.current.clone(),
-            io: if self.save_document_version(io) == zipzi_project::codec::FUNCTION_DOCUMENT_VERSION
-            {
-                io.clone().with_function_format()
-            } else {
-                io.clone()
-            },
+            io: io.clone(),
             target,
             expected,
             lease: SaveLease(state),

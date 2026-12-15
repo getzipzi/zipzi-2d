@@ -55,6 +55,7 @@ pub(super) enum GeometryParentWire {
 }
 
 impl Present<GeometryParentWire> {
+    #[cfg(test)]
     pub(super) fn from_parent(parent: Option<&SpaceParentId>) -> Self {
         let (kind, id) = match parent {
             Some(SpaceParentId::Transform(id)) => ("transform", id),
@@ -140,6 +141,7 @@ pub(super) struct AppearanceWire {
     pub(super) screen: [f32; 3],
 }
 
+#[cfg(test)]
 impl From<&Appearance> for AppearanceWire {
     fn from(a: &Appearance) -> Self {
         Self {
@@ -169,6 +171,7 @@ pub(super) struct RotationPoseWire {
     pub(super) reflect_y: bool,
 }
 
+#[cfg(test)]
 impl From<&RotationPose> for RotationPoseWire {
     fn from(r: &RotationPose) -> Self {
         Self {
@@ -269,6 +272,7 @@ pub(super) struct BindingAxisWire {
     pub(super) parameter_id: String,
     pub(super) samples: Vec<zipzi_core::BindingSample>,
 }
+#[cfg(test)]
 impl From<&BindingAxis> for BindingAxisWire {
     fn from(b: &BindingAxis) -> Self {
         Self {
@@ -421,6 +425,7 @@ pub(super) struct OffscreenKeyformWire {
     pub(super) screen: Option<[f32; 3]>,
 }
 
+#[cfg(test)]
 impl From<&OffscreenKeyform> for OffscreenKeyformWire {
     fn from(k: &OffscreenKeyform) -> Self {
         Self {

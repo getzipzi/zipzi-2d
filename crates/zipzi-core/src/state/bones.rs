@@ -130,6 +130,34 @@ impl Content {
 }
 
 impl DocumentState {
+    /// Static skeletal records in document order, excluding animated channels.
+    pub fn skeletal_records(&self) -> SkeletalRecords {
+        let skin_settings = self.skin_settings();
+        SkeletalRecords {
+            bones: self
+                .bone_order()
+                .iter()
+                .map(|id| self.bone_record(id).unwrap().clone())
+                .collect(),
+            slots: self
+                .slot_order()
+                .iter()
+                .map(|id| self.slot(id).unwrap().clone())
+                .collect(),
+            skins: self
+                .skin_order()
+                .iter()
+                .map(|id| self.skin_record(id).unwrap().clone())
+                .collect(),
+            skeletal_constraints: self
+                .skeletal_constraint_order()
+                .iter()
+                .map(|id| self.skeletal_constraint(id).unwrap().clone())
+                .collect(),
+            skin_settings: (*skin_settings != Default::default()).then(|| skin_settings.clone()),
+        }
+    }
+
     pub fn bone_order(&self) -> &[String] {
         self.content.bones.order()
     }

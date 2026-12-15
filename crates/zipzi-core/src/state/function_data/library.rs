@@ -62,11 +62,7 @@ impl Content {
                     }
                 }
                 _ if write.change == RecordChange::Created => {
-                    if self
-                        .function_library
-                        .as_ref()
-                        .is_some_and(|defs| !defs.is_empty())
-                    {
+                    if !self.function_library.is_empty() {
                         let call = match write.domain {
                             Binding => &self.bindings.get(id).unwrap().source().unwrap().call,
                             SceneBinding => {
@@ -132,10 +128,8 @@ impl Content {
         // after clearing a clip). Its live definition then owns the ID again.
         for id in attached {
             removed.remove(id);
-            if let Some(library) = &mut self.function_library {
-                if library.contains_key(id) {
-                    Arc::make_mut(library).remove(id);
-                }
+            if self.function_library.contains_key(id) {
+                Arc::make_mut(&mut self.function_library).remove(id);
             }
         }
         if !removed.is_empty() && self.has_linked_curves {
@@ -146,8 +140,7 @@ impl Content {
             }
         }
         if !removed.is_empty() {
-            Arc::make_mut(self.function_library.get_or_insert_with(Default::default))
-                .extend(removed);
+            Arc::make_mut(&mut self.function_library).extend(removed);
         }
     }
 }

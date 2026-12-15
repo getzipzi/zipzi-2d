@@ -133,22 +133,11 @@ impl FunctionData {
 }
 
 impl DocumentState {
-    /// A document opened with an independent definition library must retain
-    /// that library on subsequent saves, including when it is currently empty.
-    pub fn has_function_library(&self) -> bool {
-        self.content.function_library.is_some()
-    }
-
     pub fn function_data(&self) -> Result<FunctionData, Status> {
         let mut data = FunctionData {
             character_instance: CHARACTER_INSTANCE.into(),
             function_graph: FunctionGraph {
-                functions: self
-                    .content
-                    .function_library
-                    .as_deref()
-                    .cloned()
-                    .unwrap_or_default(),
+                functions: (*self.content.function_library).clone(),
                 instances: BTreeMap::new(),
             },
             motion_instances: self.motion_order().to_vec(),

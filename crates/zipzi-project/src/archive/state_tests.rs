@@ -10,8 +10,7 @@ fn json(path: &Path) -> serde_json::Value {
 #[test]
 fn every_persistent_domain_roundtrips_without_an_old_document() {
     let root = tempfile::tempdir().unwrap();
-    let io =
-        ProjectIo::new(root.path().join("cache"), ResourceStore::default()).with_function_format();
+    let io = ProjectIo::new(root.path().join("cache"), ResourceStore::default());
     let state = DocumentState::from_owned(super::state_fixture::owned()).unwrap();
     let first = root.path().join("first.zipzi");
     let second = root.path().join("second.zipzi");

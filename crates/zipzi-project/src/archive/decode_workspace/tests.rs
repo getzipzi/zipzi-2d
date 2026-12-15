@@ -443,8 +443,7 @@ fn dense_skeletal_scalar_curves_fit_a_smaller_decode_budget() {
     let mut io = ProjectIo::new(
         root.path().join("cache"),
         ResourceStore::new(budget.clone()),
-    )
-    .with_function_format();
+    );
     io.save(&document, &ResourceView::default(), &path, None, || true)
         .unwrap();
     budget.bind_host_budget(0, 32 << 20);

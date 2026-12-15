@@ -88,16 +88,12 @@ pub fn replace_project_text(bytes: &[u8], document: &str) -> Vec<u8> {
     output.finish().unwrap().into_inner()
 }
 
-/// Exercise the reader-first format independently of the default save policy.
+/// Check authoring sources through two ordinary save and open cycles.
 pub fn verify_function_archive(state: &DocumentState, resources: &ResourceView) {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("functions.zipzi");
     let reader = ProjectIo::new(root.path(), ResourceStore::default());
-    reader
-        .clone()
-        .with_function_format()
-        .save(state, resources, &path, None, || true)
-        .unwrap();
+    reader.save(state, resources, &path, None, || true).unwrap();
     let expected = state.function_data().unwrap();
     for pass in 0..2 {
         let opened = reader.load(&path, || true).unwrap();

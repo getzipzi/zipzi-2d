@@ -51,31 +51,7 @@ pub(super) struct StateProjection<'a> {
 }
 impl EncodeModel for StateProjection<'_> {
     fn skeletal(&self) -> zipzi_core::skeleton::SkeletalRecords {
-        let state = self.state;
-        let skin_settings = state.skin_settings();
-        zipzi_core::skeleton::SkeletalRecords {
-            bones: state
-                .bone_order()
-                .iter()
-                .map(|id| state.bone_record(id).unwrap().clone())
-                .collect(),
-            slots: state
-                .slot_order()
-                .iter()
-                .map(|id| state.slot(id).unwrap().clone())
-                .collect(),
-            skins: state
-                .skin_order()
-                .iter()
-                .map(|id| state.skin_record(id).unwrap().clone())
-                .collect(),
-            skeletal_constraints: state
-                .skeletal_constraint_order()
-                .iter()
-                .map(|id| state.skeletal_constraint(id).unwrap().clone())
-                .collect(),
-            skin_settings: (*skin_settings != Default::default()).then(|| skin_settings.clone()),
-        }
+        self.state.skeletal_records()
     }
     fn get_asset(&self, id: &str) -> Option<&ImageAsset> {
         self.images.get(id)

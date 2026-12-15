@@ -197,27 +197,10 @@ pub(super) fn write<W: Write + Seek>(
     Ok(result)
 }
 
-#[cfg(test)]
 pub(super) fn prepare_state(
     state: &zipzi_core::state::DocumentState,
     view: &crate::ResourceView,
     limits: ArchiveIoLimits,
-    keep_going: impl FnMut() -> bool,
-) -> Result<PreparedArchive> {
-    prepare_for_version(
-        state,
-        view,
-        limits,
-        crate::codec::CURRENT_DOCUMENT_VERSION,
-        keep_going,
-    )
-}
-
-pub(super) fn prepare_for_version(
-    state: &zipzi_core::state::DocumentState,
-    view: &crate::ResourceView,
-    limits: ArchiveIoLimits,
-    version: u64,
     mut keep_going: impl FnMut() -> bool,
 ) -> Result<PreparedArchive> {
     use zipzi_core::{state::AssetContent, ImageAsset, ImageContent};
@@ -268,18 +251,6 @@ pub(super) fn prepare_for_version(
         }
         images.push(image);
     }
-    let json = match version {
-        crate::codec::FUNCTION_DOCUMENT_VERSION => crate::codec::encode_functions(state, images)?,
-        crate::codec::LAST_LEGACY_DOCUMENT_VERSION if !state.has_function_library() => {
-            crate::codec::encode_state(state, images)?
-        }
-        _ => {
-            return Err(zipzi_core::Status::error(
-                "UNSUPPORTED_VERSION",
-                "Cannot downgrade the function library",
-            )
-            .into())
-        }
-    };
+    let json = crate::codec::encode_functions(state, images)?;
     prepare_encoded(resources, json, asset_bytes, limits)
 }

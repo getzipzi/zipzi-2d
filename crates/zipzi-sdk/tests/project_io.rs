@@ -410,28 +410,27 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
     fs::write(&path, bytes).unwrap();
     let default = io(dir.path());
-    let upgrade = default.clone().with_function_format();
-    let (mut session, _) = AuthoringSession::open(&upgrade, &path, || true).unwrap();
+    let (mut session, _) = AuthoringSession::open(&default, &path, || true).unwrap();
     assert!(!session.is_dirty());
-    assert!(session.upgrade_pending(&upgrade));
-    assert_eq!(session.save_document_version(&upgrade), 53);
+    assert!(session.upgrade_pending());
+    assert_eq!(session.save_document_version(), 53);
     let project = session.project().unwrap().clone();
     assert_eq!(project.document_version(), 48);
     let version = session.version();
     let history = session.history_state();
     let marker = session.saved_marker();
-    assert!(session.save(&upgrade, || false).is_err());
+    assert!(session.save(&default, || false).is_err());
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert_eq!(session.project(), Some(&project));
     assert_eq!(session.saved_marker(), marker);
-    assert!(session.upgrade_pending(&upgrade));
+    assert!(session.upgrade_pending());
     fs::write(&path, b"external change").unwrap();
-    assert!(session.save(&upgrade, || true).is_err());
+    assert!(session.save(&default, || true).is_err());
     assert_eq!(session.project(), Some(&project));
     assert_eq!(session.saved_marker(), marker);
     assert_eq!(fs::read(&path).unwrap(), b"external change");
     let copy = dir.path().join("upgraded.zipzi");
-    let pending = session.prepare_save_as(&upgrade, &copy, None).unwrap();
+    let pending = session.prepare_save_as(&default, &copy, None).unwrap();
     let completed = pending.write(|| true).unwrap();
     assert_eq!(session.project(), Some(&project));
     let receipt = session.complete_save(&completed).unwrap();
@@ -439,9 +438,9 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     assert_eq!(session.project().unwrap().document_version(), 53);
     assert_eq!(
         session.project().unwrap().path(),
-        upgrade.normalize_path(&copy).unwrap()
+        default.normalize_path(&copy).unwrap()
     );
-    assert!(!session.upgrade_pending(&upgrade));
+    assert!(!session.upgrade_pending());
     assert!(!session.is_dirty());
     assert_eq!(session.version(), version);
     assert_eq!(session.history_state(), history);

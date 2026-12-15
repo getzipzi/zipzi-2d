@@ -499,8 +499,7 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
     fs::write(&original, bytes).unwrap();
     let h = super::setup_with_document(cx, Document::open(&original).unwrap(), dir);
     let host = h.view.read_with(cx, |view, _| view.editor.runtime_host());
-    let io = host.read().project_io().clone().with_function_format();
-    host.write().configure_project_io(io.clone());
+    let io = host.read().project_io().clone();
     let save = |cx: &mut TestAppContext| {
         cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |view, cx| view.save(false, window, cx));

@@ -486,9 +486,8 @@ fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() 
     let reader = io(dir.path());
     let opened = reader.load(&target, || true).unwrap();
     assert_eq!(opened.document_version, 48);
-    let upgrade = reader.clone().with_function_format();
     let expected = Some(&opened.metadata.fingerprint);
-    assert!(upgrade
+    assert!(reader
         .save(
             &opened.document,
             &Default::default(),
@@ -511,7 +510,7 @@ fn function_upgrade_preserves_the_old_archive_until_publication_and_can_retry() 
             target: target.clone(),
             cancelled: Arc::default(),
         };
-        let io = upgrade.clone().with_filesystem(Arc::new(injected));
+        let io = reader.clone().with_filesystem(Arc::new(injected));
         let result = io.save(
             &opened.document,
             &opened.resources,

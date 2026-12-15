@@ -5,9 +5,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_contract::document::ExpressionAsset as ExpressionPayload;
 use zipzi_core::{
-    document::{
-        ExpressionAsset, MotionClip, MotionEvent, MotionMetadata, MotionTrack, MotionTrackView,
-    },
+    document::{ExpressionAsset, MotionClip, MotionEvent, MotionMetadata, MotionTrack},
     skeleton::{
         AttachmentTrack, DeformKey, DrawOrderKey, PhysicsResetKey, ScalarTrack, SequenceKey,
         SkeletalChannels, SkeletalKeyTrack, SkeletalMotion,
@@ -61,6 +59,7 @@ struct TargetTrack<K> {
 }
 
 impl<K> TargetTrack<K> {
+    #[cfg(test)]
     fn new(target: &str, track: &SkeletalKeyTrack<K>) -> Self {
         Self {
             id: track.id.clone(),
@@ -84,8 +83,10 @@ impl<K> TargetTrack<K> {
     }
 }
 
+#[cfg(test)]
 impl From<&MotionClip> for MotionWire {
     fn from(clip: &MotionClip) -> Self {
+        use zipzi_core::document::MotionTrackView;
         let tracks = clip
             .all_tracks()
             .map(|track| match track {
@@ -176,6 +177,7 @@ impl TryFrom<MotionWire> for MotionClip {
     }
 }
 
+#[cfg(test)]
 pub(super) fn encode_expression(expression: &ExpressionAsset) -> Result<ExpressionPayload, Status> {
     expression.encode_payload(|clip| serde_json::to_value(MotionWire::from(clip)).map_err(invalid))
 }

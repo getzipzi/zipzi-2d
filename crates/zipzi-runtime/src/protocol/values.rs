@@ -45,8 +45,8 @@ pub(super) fn session(rt: &Runtime, client: ClientId, key: SessionKey) -> Result
         json!({"session":key,"version":s.version(),"content":s.snapshot().content_id(),
         "document_id":s.snapshot().document().id(),"path":s.project().map(|p| p.path()),
         "document_version":s.project().map(|p|p.document_version()),
-        "save_document_version":s.save_document_version(rt.project_io()),
-        "upgrade_pending":s.upgrade_pending(rt.project_io()),
+        "save_document_version":s.save_document_version(),
+        "upgrade_pending":s.upgrade_pending(),
         "fingerprint":s.project().map(|p| p.fingerprint()),"dirty":s.is_dirty(),"history":history(s.history_state())}),
     )
 }

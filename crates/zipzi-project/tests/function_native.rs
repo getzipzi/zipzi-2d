@@ -14,7 +14,6 @@ fn upgrade(doc: &DocumentState, resources: &ResourceView) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("copy.zipzi");
     ProjectIo::new(dir.path(), ResourceStore::default())
-        .with_function_format()
         .save(doc, resources, &path, None, || true)
         .unwrap();
     std::fs::read(path).unwrap()
@@ -133,7 +132,6 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
     let input = dir.path().join("historical.zipzi");
     let copy = dir.path().join("upgraded.zipzi");
     let io = ProjectIo::new(dir.path(), ResourceStore::default());
-    let upgrade = io.clone().with_function_format();
     for version in (22..=39).chain(41..=48) {
         let seed: &[u8] = if version <= 35 { oldest } else { BLINK };
         let mut wire = project_json(seed);
@@ -150,16 +148,12 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             .unwrap_or_else(|e| panic!("v{version} {e:?}"));
         assert_eq!(old.document_version, version);
         let data = old.document.function_data().unwrap();
-        upgrade
-            .save(&old.document, &old.resources, &copy, None, || true)
+        io.save(&old.document, &old.resources, &copy, None, || true)
             .unwrap();
         let first = io
             .load(&copy, || true)
             .unwrap_or_else(|e| panic!("v{version} -> v53 {e:?}"));
-        assert_eq!(
-            io.target_version(&first.document),
-            FUNCTION_DOCUMENT_VERSION
-        );
+        assert_eq!(first.document_version, FUNCTION_DOCUMENT_VERSION);
         io.save(
             &first.document,
             &first.resources,
