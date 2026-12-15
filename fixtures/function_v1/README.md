@@ -1,0 +1,21 @@
+# Function v1 迁移对照
+
+这三份原生 v48 工程以 `996ed4ab` 为基线，使用编辑器命令和合成测试数据在迁移前写出，供 [Function v1](../../docs/plans/function-v1.md) 迁移前后对照。测试复制到临时目录再打开，保存到另一个文件并重开。保留原始输入，避免用待测版本的写入器重新生成历史样本。
+
+| 工程 | 操作与预期 | v48 的数据来源 | 目标模型 |
+| --- | --- | --- | --- |
+| [nearby-v48.zipzi](nearby-v48.zipzi) | Part 的三个点为 0、0.0000005 和 1。选中第二点改绘制顺序，读回 `[0, 12, 0]`。两近邻之间不能写入 | SceneBinding 和 7 位精度的参数 | 角色输入端口、网格函数和 Part 应用项 |
+| [shared-table-v48.zipzi](shared-table-v48.zipzi) | 复制带普通绑定、差分和 Glue 的矩形网格后，两份差分共用一张表。只给原网格做 4×4 建网，中心点为 `(138, 133)`，增量为 `(2, 3)`，副本不变 | MeshBinding、BlendShapeKeyTable、两个 BlendShapeBinding 和 Glue 顶点对 | 独立网格函数、共享采样域、各自的差分和场景连接 |
+| [blink-v48.zipzi](blink-v48.zipzi) | Lid、Lash 共用 EyeOpen。0 到 1 秒线性变化。在 0.5 处只改 Lid，再交替从参数控件和时间轴打键。撤销改键后不透明度为 0.2 和 0.5 | 一个参数、两个 MeshBinding、一条 MotionTrack | 角色函数的同一个输入、两个网格函数及一个时间曲线调用 |
+
+[EditorCore 验收用例](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)从文档、属性、建网、参数和时间轴命令进入。另有[动态插点测试](../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)，可在未修复的基线上复现写到第一个样本的问题。原生窗口里的菜单和面板还需单独验证。
+
+[Project 实验](../../crates/zipzi-project/tests/function_v1.rs)读取眨眼工程中的参数和原始曲线，构造两个动作共用一份定义的最小例子。它只在测试内将单输入标量图放入原生 ZIP 容器，核对序列化、引用校验、重新采样和独立复制。这里的 v53 是实验编号，尚无完整场景迁移或正式 v53 读写支持。生产读取器应明确拒绝该实验文件。
+
+```sh
+./tools/test-editor.sh fast function_v1::
+./tools/test-editor.sh fast ordinary_binding::part_nearby_samples
+cargo test --locked -p zipzi-project --test function_v1
+cargo test --locked -p zipzi-project --test native_compatibility
+cargo test --locked -p zipzi-project --lib archive::decode_workspace::
+```

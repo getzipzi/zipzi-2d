@@ -18,6 +18,8 @@ mod commands;
 mod document;
 #[path = "cases/editor.rs"]
 mod editor;
+#[path = "cases/function_v1.rs"]
+mod function_v1;
 #[path = "cases/keyboard.rs"]
 mod keyboard;
 #[path = "cases/locks.rs"]

@@ -40,6 +40,51 @@ pub(super) struct Selection {
     pub(super) enabled: bool,
 }
 
+/// Authored keys are strictly increasing. Exact identity takes precedence even
+/// when several keys fit inside the editor's tolerance.
+pub(super) fn stored_sample(keys: &[f32], value: f32) -> Option<usize> {
+    let index = keys.partition_point(|&key| key < value);
+    if keys.get(index) == Some(&value) {
+        return Some(index);
+    }
+    // The tolerance interval is contiguous on a sorted axis.
+    let first = keys.partition_point(|&key| value - key >= 1e-6);
+    let nearby = |&key: &f32| (value - key).abs() < 1e-6;
+    (keys.get(first).is_some_and(nearby) && !keys.get(first + 1).is_some_and(nearby))
+        .then_some(first)
+}
+
+/// Locate a writable cell in a validated ordinary grid at normalized preview
+/// values. The first active axis varies fastest. The slot is local to this
+/// snapshot; keep the form's sample IDs when capturing an edit.
+pub fn stored_keyform_slot(
+    doc: &impl EvaluationModel,
+    values: &super::PreviewValues,
+    axes: &[crate::BindingAxis],
+) -> Option<usize> {
+    let mut slot: Option<usize> = None;
+    for axis in axes.iter().rev().filter(|a| !a.parameter_id.is_empty()) {
+        let parameter = doc.get_parameter(&axis.parameter_id)?;
+        let value = *values.get(&axis.parameter_id)?;
+        let index = stored_sample(&axis.keys, value)?;
+        let epsilon = 0.1f32.powi(parameter.decimal_places);
+        let segment = find_key_segment(value, &axis.keys, epsilon, epsilon * 1.5);
+        if segment.index as usize != index || segment.weight != 0.0 {
+            return None;
+        }
+        // A nearby value is editable only if the evaluator also snapped to it.
+        if value != axis.keys[index] && !segment.needs_check {
+            return None;
+        }
+        slot = Some(
+            slot.unwrap_or(0)
+                .checked_mul(axis.keys.len())?
+                .checked_add(index)?,
+        );
+    }
+    slot
+}
+
 pub(super) fn select<'a>(
     doc: &impl EvaluationModel,
     values: &HashMap<String, f32>,
@@ -354,6 +399,58 @@ mod selection_tests {
     use super::*;
     use crate::keyforms::{key_combinations, KeyAxis};
     use crate::{BindingAxis, Parameter};
+
+    #[test]
+    fn editing_prefers_exact_keys_and_never_guesses_between_neighbors() {
+        let keys = [0., 0.0000005, 1.];
+        assert_eq!(stored_sample(&keys, 0.), Some(0));
+        assert_eq!(stored_sample(&keys, 0.0000005), Some(1));
+        assert_eq!(stored_sample(&keys, 0.00000025), None);
+        assert_eq!(stored_sample(&keys, 0.0000006), None);
+        assert_eq!(stored_sample(&keys, -0.0000001), None);
+        assert_eq!(stored_sample(&[0.], 1e-6), None);
+        assert_eq!(stored_sample(&[], 0.), None);
+    }
+
+    #[test]
+    fn stored_cells_follow_evaluation_precision_and_active_axis_order() {
+        use crate::BindingAxisEditing;
+        let mut builder = crate::state::DocumentState::new(
+            uuid::Uuid::new_v4().to_string(),
+            crate::types::Canvas::new(100., 100., Vec2::default(), 1.).into(),
+        )
+        .unwrap()
+        .builder();
+        let x = uuid::Uuid::new_v4().to_string();
+        let y = uuid::Uuid::new_v4().to_string();
+        for (id, decimal_places) in [(&x, 7), (&y, 6)] {
+            builder
+                .create_parameter(Parameter {
+                    id: id.clone(),
+                    runtime_id: id.clone(),
+                    decimal_places,
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let doc = builder.preview().unwrap();
+        let mut axes = [
+            BindingAxis::new(&x, vec![0., 0.5, 1.]),
+            BindingAxis::new("", vec![-1., 1.]),
+            BindingAxis::new(&y, vec![0., 1.]),
+        ];
+        let mut pose = HashMap::from([(x.clone(), 0.5), (y.clone(), 0.0000005)]);
+        assert_eq!(stored_keyform_slot(&doc, &pose, &axes[1..2]), None);
+        assert_eq!(stored_keyform_slot(&doc, &pose, &axes), Some(1));
+        axes.swap(0, 2);
+        assert_eq!(stored_keyform_slot(&doc, &pose, &axes), Some(2));
+        pose.insert(x.clone(), 0.0000005);
+        assert_eq!(stored_keyform_slot(&doc, &pose, &axes), None);
+        axes[2] = BindingAxis::new(&x, vec![0., 0.00000005, 1.]);
+        pose.insert(x, 0.00000005);
+        // The evaluator snaps to the preceding point at this precision.
+        assert_eq!(stored_keyform_slot(&doc, &pose, &axes), None);
+    }
 
     fn reference_blend_positions<'a, F>(
         doc: &impl EvaluationModel,

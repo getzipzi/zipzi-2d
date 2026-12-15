@@ -1,4 +1,7 @@
-pub const CURRENT_DOCUMENT_VERSION: u64 = 48;
+/// Highest version that stores the original binding and motion records.
+/// Advancing the writer must not widen the legacy decoder's accepted range.
+pub(crate) const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
+pub const CURRENT_DOCUMENT_VERSION: u64 = LAST_LEGACY_DOCUMENT_VERSION;
 
 mod decode;
 mod encode;

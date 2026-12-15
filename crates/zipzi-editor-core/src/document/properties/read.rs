@@ -26,7 +26,6 @@ impl Document {
         id: &str,
         blend_id: &str,
     ) -> PropertyScope {
-        use zipzi_core::SceneTrackEvaluation;
         let values = std::cell::LazyCell::new(|| self.property_parameter_values(model));
         if model
             .blend_bindings_for_target(blend_id)
@@ -40,19 +39,7 @@ impl Document {
         else {
             return PropertyScope::Object;
         };
-        let active: Vec<_> = binding
-            .axes
-            .iter()
-            .filter(|a| !a.parameter_id.is_empty())
-            .collect();
-        let slot = binding.track.samples().position(|sample| {
-            sample.keys.len() == active.len()
-                && active.iter().zip(sample.keys).all(|(a, key)| {
-                    values
-                        .get(&a.parameter_id)
-                        .is_some_and(|value| (value - key).abs() < 1e-6)
-                })
-        });
+        let slot = zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes);
         slot.map_or(PropertyScope::Interpolated, |slot| {
             PropertyScope::DeformerKeyform {
                 binding: binding.id.clone(),
@@ -128,25 +115,13 @@ impl Document {
             return PropertyScope::Object;
         };
         let values = self.property_parameter_values(model);
-        let active_axes: Vec<_> = binding
-            .axes
-            .iter()
-            .filter(|axis| !axis.parameter_id.is_empty())
-            .collect();
-        let form = binding.keyforms.iter().find(|form| {
-            active_axes.len() == form.keys.len()
-                && active_axes.iter().zip(&form.keys).all(|(axis, key)| {
-                    values
-                        .get(&axis.parameter_id)
-                        .is_some_and(|value| (value - key).abs() < 1e-6)
-                })
-        });
-        form.map_or(PropertyScope::Interpolated, |f| {
-            PropertyScope::MeshKeyform {
+        zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes).map_or(
+            PropertyScope::Interpolated,
+            |slot| PropertyScope::MeshKeyform {
                 binding: binding.id.clone(),
-                samples: f.samples.clone(),
-            }
-        })
+                samples: binding.keyforms[slot].samples.clone(),
+            },
+        )
     }
 
     pub(crate) fn property_values_in(

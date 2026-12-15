@@ -454,6 +454,14 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
     let initial_generic = generic_estimate(&document);
     assert!(initial < initial_generic * 3 / 4);
 
+    // The typed legacy layout only applies to accepted versions. Files with a
+    // newer header cannot claim its discount by embedding legacy track arrays.
+    for version in [40, 49, 50, 51, 52, 53] {
+        let mut unknown_layout = document.clone();
+        unknown_layout["format_version"] = version.into();
+        assert_eq!(estimate(&unknown_layout), initial_generic, "v{version}");
+    }
+
     let mut misplaced = document.clone();
     legacy_layout::group_v38_fields(&mut misplaced);
     assert_eq!(estimate(&misplaced), generic_estimate(&misplaced));

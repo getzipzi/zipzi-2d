@@ -183,43 +183,17 @@ impl Document {
     }
 
     fn ordinary_part_keyform(&self, binding: &ObjectRef) -> Result<zipzi_core::PartKeyform> {
-        let model_read_guard_46 = self.model();
-        let b = model_read_guard_46
+        let model = self.model();
+        let binding = model
             .scene_binding(&binding.id)
             .ok_or_else(|| anyhow::anyhow!("Expected Part binding"))?;
-        let zipzi_core::SceneTrack::Part { keyforms, .. } = &b.track else {
+        let zipzi_core::SceneTrack::Part { keyforms, .. } = &binding.track else {
             anyhow::bail!("Expected Part binding")
         };
-        let parameters = self.parameters();
-        let active: Vec<_> = b
-            .axes
-            .iter()
-            .filter(|a| !a.parameter_id.is_empty())
-            .collect();
-        ensure!(!active.is_empty(), "Select a stored keyform first");
-        keyforms
-            .iter()
-            .find(|f| {
-                f.keys.len() == active.len()
-                    && active.iter().zip(&f.keys).all(|(a, k)| {
-                        parameters.iter().any(|p| {
-                            if p.id != a.parameter_id {
-                                return false;
-                            }
-                            let model_read_guard_47 = self.model();
-                            let parameter = model_read_guard_47.parameter(&p.id).unwrap();
-                            let value = if parameter.repeat {
-                                let range = p.maximum - p.minimum;
-                                p.minimum + (p.value - p.minimum).rem_euclid(range)
-                            } else {
-                                p.value
-                            };
-                            (value - k).abs() < 1e-6
-                        })
-                    })
-            })
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("Select a stored keyform first"))
+        let values = self.property_parameter_values(&model);
+        let slot = zipzi_core::evaluation::stored_keyform_slot(&*model, &values, &binding.axes)
+            .ok_or_else(|| anyhow::anyhow!("Select a stored keyform first"))?;
+        Ok(keyforms[slot].clone())
     }
     pub fn ordinary_part_draw_order(&self, binding: &ObjectRef) -> Result<f32> {
         Ok(self.ordinary_part_keyform(binding)?.draw_order)

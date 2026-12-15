@@ -83,28 +83,15 @@ pub(crate) fn scope(
     let Some(binding) = glue.binding.as_ref() else {
         return PropertyScope::Object;
     };
-    let axes = binding
-        .axes
-        .iter()
-        .filter(|axis| !axis.parameter_id.is_empty())
-        .collect::<Vec<_>>();
-    if axes.is_empty() {
+    if !binding.axes.iter().any(|a| !a.parameter_id.is_empty()) {
         return PropertyScope::Object;
     }
-    let samples = axes
-        .iter()
-        .map(|axis| {
-            axis.samples
-                .iter()
-                .find(|sample| (values[&axis.parameter_id] - sample.value).abs() < 1e-6)
-                .map(|sample| sample.id.clone())
-        })
-        .collect::<Option<Vec<_>>>();
-    samples
-        .filter(|samples| binding.keyforms.iter().any(|form| form.samples == *samples))
-        .map_or(PropertyScope::Interpolated, |samples| {
-            PropertyScope::GlueKeyform { samples }
-        })
+    zipzi_core::evaluation::stored_keyform_slot(model, values, &binding.axes).map_or(
+        PropertyScope::Interpolated,
+        |slot| PropertyScope::GlueKeyform {
+            samples: binding.keyforms[slot].samples.clone(),
+        },
+    )
 }
 
 pub(crate) fn values(

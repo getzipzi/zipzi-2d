@@ -31,7 +31,7 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
             serde_json::from_str::<ProjectWire<DocumentWire<MotionClip>>>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),
-        43..=super::CURRENT_DOCUMENT_VERSION => decode_wire(
+        43..=super::LAST_LEGACY_DOCUMENT_VERSION => decode_wire(
             serde_json::from_str::<ProjectWire>(text)
                 .map_err(|e| Status::error("INVALID_PROJECT", e.to_string()))?,
         ),

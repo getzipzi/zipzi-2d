@@ -9,17 +9,20 @@ use zipzi_core::{SceneTrackEvaluation, WarpBezierEvaluation};
 
 fn keyform_edit_hint(
     doc: &zipzi_core::state::DocumentState,
-    parameters: &[zipzi_core::EvaluatedParameter],
+    parameters: &zipzi_core::PreviewValues,
     axes: &[zipzi_core::BindingAxis],
 ) -> String {
     let active: Vec<_> = axes.iter().filter(|a| !a.parameter_id.is_empty()).collect();
-    let value = |id: &str| parameters.iter().find(|p| p.id == id).map(|p| p.value);
     let off_keys: Vec<_> = active
         .iter()
         .copied()
         .filter(|axis| {
-            !value(&axis.parameter_id)
-                .is_some_and(|v| axis.keys.iter().any(|k| (v - k).abs() < 1e-6))
+            zipzi_core::evaluation::stored_keyform_slot(
+                doc,
+                parameters,
+                std::slice::from_ref(*axis),
+            )
+            .is_none()
         })
         .collect();
     // If each axis is at a key but the combination is missing, identify all
@@ -42,7 +45,7 @@ fn keyform_edit_hint(
                     id
                 }
             });
-            match value(id) {
+            match parameters.get(id) {
                 Some(v) => format!("\"{name}\" ({v})"),
                 None => format!("\"{name}\""),
             }
@@ -55,7 +58,7 @@ fn keyform_edit_hint(
 #[cfg(test)]
 mod hint_tests {
     use super::keyform_edit_hint;
-    use zipzi_core::{BindingAxis, Canvas, EvaluatedParameter, Parameter};
+    use zipzi_core::{BindingAxis, Canvas, Parameter, PreviewValues};
 
     #[test]
     fn keyform_hint_names_only_parameters_away_from_keys() -> anyhow::Result<()> {
@@ -95,24 +98,16 @@ mod hint_tests {
                 ..Default::default()
             })
             .collect();
-        let mut parameters: Vec<_> = ids
-            .iter()
-            .map(|id| EvaluatedParameter {
-                id: id.clone(),
-                value: 0.,
-                ..Default::default()
-            })
-            .collect();
-        parameters[0].value = 0.5;
+        let mut parameters = PreviewValues::from([(ids[0].clone(), 0.5), (ids[1].clone(), 0.)]);
         let hint = keyform_edit_hint(session.snapshot().document(), &parameters, &axes);
         assert!(hint.contains("\"Angle X\" (0.5)"));
         assert!(!hint.contains("ParamAngleY"));
-        parameters[1].value = 0.25;
+        parameters.insert(ids[1].clone(), 0.25);
         let hint = keyform_edit_hint(session.snapshot().document(), &parameters, &axes);
         assert!(hint.contains("\"Angle X\" (0.5)"));
         assert!(hint.contains("\"ParamAngleY\" (0.25)"));
-        parameters[0].value = 0.;
-        parameters[1].value = 0.;
+        parameters.insert(ids[0].clone(), 0.);
+        parameters.insert(ids[1].clone(), 0.);
         let hint = keyform_edit_hint(session.snapshot().document(), &parameters, &axes);
         assert!(hint.contains("Angle X") && hint.contains("ParamAngleY"));
         Ok(())
@@ -286,30 +281,10 @@ fn resolve_target<'a>(
     object: &ObjectRef,
 ) -> Result<ResolvedControl<'a>> {
     let active = |axes: &[zipzi_core::BindingAxis]| axes.iter().any(|a| !a.parameter_id.is_empty());
-    let slot = |axes: &[zipzi_core::BindingAxis], samples: &mut dyn Iterator<Item = &'a [f32]>| {
-        let count = axes.iter().filter(|a| !a.parameter_id.is_empty()).count();
-        (0..)
-            .zip(samples)
-            .find_map(|(index, keys)| {
-                (keys.len() == count
-                    && axes
-                        .iter()
-                        .filter(|a| !a.parameter_id.is_empty())
-                        .zip(keys)
-                        .all(|(a, key)| {
-                            scene
-                                .parameter_values()
-                                .get(&a.parameter_id)
-                                .is_some_and(|value| (value - key).abs() < 1e-6)
-                        }))
-                .then_some(index)
-            })
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "{}",
-                    keyform_edit_hint(doc, &scene.source.viewport_frame.parameters, axes)
-                )
-            })
+    let slot = |axes: &[zipzi_core::BindingAxis]| {
+        zipzi_core::evaluation::stored_keyform_slot(doc, scene.parameter_values(), axes).ok_or_else(
+            || anyhow::anyhow!("{}", keyform_edit_hint(doc, scene.parameter_values(), axes)),
+        )
     };
     match object.kind {
         ObjectKind::Mesh => {
@@ -323,10 +298,7 @@ fn resolve_target<'a>(
             } else if let Some(binding) =
                 doc.binding_for_mesh(&object.id).filter(|b| active(&b.axes))
             {
-                let index = slot(
-                    &binding.axes,
-                    &mut binding.keyforms.iter().map(|form| form.keys.as_slice()),
-                )?;
+                let index = slot(&binding.axes)?;
                 MeshSource::Keyform(binding, index)
             } else {
                 MeshSource::Base
@@ -343,10 +315,7 @@ fn resolve_target<'a>(
             let binding = doc
                 .binding_for_scene(&object.id)
                 .filter(|b| active(&b.axes))
-                .map(|binding| {
-                    slot(&binding.axes, &mut binding.track.samples().map(|s| s.keys))
-                        .map(|slot| (binding, slot))
-                })
+                .map(|binding| slot(&binding.axes).map(|slot| (binding, slot)))
                 .transpose()?;
             Ok(ResolvedControl::Deformer(transform, binding))
         }

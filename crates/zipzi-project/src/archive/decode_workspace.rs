@@ -373,16 +373,18 @@ pub(super) fn document_decode_workspace(
     // Only discount motion data reached through the typed path for its version.
     let typed_motions = match version {
         Some(23..=38) => !flat_motions,
-        Some(39 | 41..=crate::codec::CURRENT_DOCUMENT_VERSION) => !grouped_assets,
+        Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => !grouped_assets,
         _ => false,
     };
     Ok(if typed_motions && workspace != usize::MAX {
-        let skeletal_savings =
-            if matches!(version, Some(43..=crate::codec::CURRENT_DOCUMENT_VERSION)) {
-                skeletal_savings
-            } else {
-                0
-            };
+        let skeletal_savings = if matches!(
+            version,
+            Some(43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION)
+        ) {
+            skeletal_savings
+        } else {
+            0
+        };
         workspace - motion_savings - skeletal_savings
     } else {
         workspace

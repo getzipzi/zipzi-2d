@@ -339,6 +339,69 @@ fn parameter_panel_shortcut_rolls_back_every_target_when_one_is_locked() -> anyh
 }
 
 #[test]
+fn part_nearby_samples_require_an_unambiguous_stored_form() -> anyhow::Result<()> {
+    use zipzi_editor_core::PropertyScope;
+
+    let (mut d, assets) = support::sample_document_with_scene_objects()?;
+    let parameter = d.create_parameter(zipzi_editor_core::NewParameter {
+        minimum: 0.,
+        maximum: 1.,
+        decimal_places: 7,
+        ..Default::default()
+    })?;
+    let part = support::object(K::Part, 102);
+    let binding = apply(&mut d, A::Create(part.clone()))?.binding;
+    let axis = apply(
+        &mut d,
+        A::AddAxis {
+            binding: binding.clone(),
+            parameter: parameter.clone(),
+        },
+    )?
+    .selection;
+    let value = 0.0000005;
+    let sample = apply(&mut d, A::InsertSample { axis, value })?.selection;
+    let orders = |d: &Document| {
+        let doc = d.skeletal_document();
+        let zipzi_core::SceneTrack::Part { keyforms, .. } =
+            &doc.scene_binding(&binding.id).unwrap().track
+        else {
+            panic!("expected Part binding");
+        };
+        keyforms.iter().map(|f| f.draw_order).collect::<Vec<_>>()
+    };
+    let edit = A::PartDrawOrder {
+        binding: binding.clone(),
+        value: 12.,
+    };
+    let expected = PropertyScope::DeformerKeyform {
+        binding: binding.id.clone(),
+        samples: vec![sample.id],
+    };
+    d.set_preview_parameter(&parameter, value)?;
+    let scope = d.property_scope(&part);
+    apply(&mut d, edit.clone())?;
+    assert_eq!(orders(&d), [0., 12., 0.]);
+    assert_eq!(scope, expected);
+    d.undo()?;
+    assert_eq!(orders(&d), [0., 0., 0.]);
+    d.redo()?;
+    assert_eq!(orders(&d), [0., 12., 0.]);
+
+    let saved = d.save(&assets.path().join("nearby.zipzi"))?;
+    let mut reopened = Document::open(&saved.path)?;
+    reopened.set_preview_parameter(&parameter, value)?;
+    assert_eq!(reopened.property_scope(&part), expected);
+    assert_eq!(orders(&reopened), [0., 12., 0.]);
+    let history = reopened.history_lengths();
+    reopened.set_preview_parameter(&parameter, value / 2.)?;
+    assert_eq!(reopened.property_scope(&part), PropertyScope::Interpolated);
+    assert!(reopened.plan_ordinary_binding(&edit).is_err());
+    assert_eq!(reopened.history_lengths(), history);
+    Ok(())
+}
+
+#[test]
 fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> anyhow::Result<()> {
     let (mut d, _) = fixture(support::sample_document_with_scene_objects()?)?;
     let parameter = d.parameters()[0].id.clone();

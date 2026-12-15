@@ -27,7 +27,7 @@ pub fn resolve_blend_edit_target<'a>(
         let table = doc.blend_key_table(&b.key_table_id).unwrap();
         let p = doc.parameter(&table.parameter_id).unwrap();
         let value = values.get(&p.id).copied().unwrap_or(p.default_value);
-        let exact = table.keys.iter().position(|key| (value - key).abs() < 1e-6);
+        let exact = selection::stored_sample(&table.keys, value);
         let effective = evaluate_blend_binding(doc, values, b);
         let explicit = parameter == Some(&p.id) || parameter.is_none() && binding == Some(&b.id);
         if explicit {
