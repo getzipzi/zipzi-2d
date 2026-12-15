@@ -35,6 +35,7 @@ pub struct GridRow {
     pub mesh: ObjectRef,
     pub label: String,
     pub binding: String,
+    pub extracted: bool,
     pub call: String,
     pub definition: String,
     pub output: String,
@@ -182,6 +183,27 @@ impl Document {
                         return None;
                     }
                     let binding = model.binding(id)?;
+                    // The native projection preserves the grid for its owning
+                    // tools. A remapped or fixed input isn't that grid's axis.
+                    let mut extracted = false;
+                    if let Some(program) = model.function_program() {
+                        let path = program.output_path(CHARACTER_INSTANCE, id).ok()?;
+                        if path.len() > 1 {
+                            extracted = true;
+                            let edge = model
+                                .function_calls(CHARACTER_INSTANCE)
+                                .find(|a| a.id == path[0])?;
+                            if source
+                                .call
+                                .arguments
+                                .values()
+                                .filter_map(|a| a.input())
+                                .any(|p| edge.arguments.get(p).and_then(|v| v.input()) != Some(p))
+                            {
+                                return None;
+                            }
+                        }
+                    }
                     let axes: Vec<_> = binding
                         .axes
                         .iter()
@@ -196,6 +218,7 @@ impl Document {
                         mesh: ObjectRef::new(ObjectKind::Mesh, &mesh.id),
                         label: mesh.name.clone(),
                         binding: id.clone(),
+                        extracted,
                         call: source.call.id.clone(),
                         definition: source.call.function_id.clone(),
                         output: source.definition.output_id.clone(),
@@ -229,6 +252,15 @@ impl Document {
                     .collect()
             })
             .collect();
+        // A call may depend on inputs outside the grid's visible axes.
+        if model.function_program().is_some() {
+            fixed.extend(
+                values
+                    .iter()
+                    .filter(|(id, _)| *id != &session.parameter)
+                    .map(|(id, v)| (id.clone(), *v)),
+            );
+        }
         let selected = rows
             .iter()
             .position(|r| self.context().selection.as_ref() == Some(&r.mesh));

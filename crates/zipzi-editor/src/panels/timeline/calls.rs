@@ -48,6 +48,7 @@ impl Address {
 
 pub(super) enum Field {
     Number(f32, f32, f32),
+    Name(String),
     Confirm,
 }
 pub(super) fn confirm(
@@ -60,11 +61,33 @@ pub(super) fn confirm(
     w: &mut Window,
     cx: &mut App,
 ) {
+    confirm_batch(
+        owner,
+        address,
+        title,
+        description,
+        field,
+        move |text| Ok(vec![action(text)?]),
+        w,
+        cx,
+    )
+}
+pub(super) fn confirm_batch(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    description: String,
+    field: Field,
+    action: impl Fn(&str) -> anyhow::Result<Vec<FunctionEdit>> + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
     if w.has_active_dialog(cx) {
         return;
     }
     let text = match field {
         Field::Number(v, ..) => axis::number(f64::from(v)),
+        Field::Name(ref name) => name.clone(),
         Field::Confirm => String::new(),
     };
     let input = cx.new(|cx| InputState::new(w, cx).default_value(text));
@@ -108,7 +131,7 @@ pub(super) fn confirm(
         cx,
     )
 }
-type Action = Box<dyn Fn(&str) -> anyhow::Result<FunctionEdit>>;
+type Action = Box<dyn Fn(&str) -> anyhow::Result<Vec<FunctionEdit>>>;
 struct CallDialog {
     owner: WeakEntity<EditorView>,
     address: Address,
@@ -142,7 +165,7 @@ impl FormDialogView for CallDialog {
         let edit = (self.action)(text.trim())?;
         self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
             anyhow::ensure!(self.address.valid(o), "{}", t!("timeline.call_stale"));
-            let plan = o.editor.document().unwrap().plan_function(edit)?;
+            let plan = o.editor.document().unwrap().plan_functions(edit)?;
             o.editor.execute_function(self.address.document, &plan)?;
             o.redraw(cx);
             Ok(())
@@ -160,6 +183,9 @@ impl Render for CallDialog {
             .flex_col()
             .gap_2()
             .child(self.description.clone())
+            .when(matches!(self.field, Field::Name(_)), |v| {
+                v.child(gpui_kit::component::input::Input::new(&self.input).id("function-name"))
+            })
             .when_some(
                 match self.field {
                     Field::Number(_, lo, hi) => Some((lo, hi)),
@@ -661,6 +687,7 @@ impl Timeline {
     ) -> AnyElement {
         let lane = lane.clone();
         let owner = self.owner.clone();
+        let keys = independent_keys(model, &lane);
         let mut choices = vec![(
             t!("timeline.call_follow").into_owned(),
             FunctionEdit::SetArgument {
@@ -733,6 +760,40 @@ impl Timeline {
                 PopupMenuItem::element(|_, _| div().child(t!("timeline.call_fixed")))
                     .on_click(move |_, w, cx| fixed.key(host.clone(), true, w, cx)),
             );
+            for entry in &keys {
+                let entry = entry.clone();
+                let (address, host) = (lane.address.clone(), owner.clone());
+                let title = format!("{}  ·  {}", t!("timeline.call_independent"), entry.name);
+                let label = title.clone();
+                let key = SharedString::from(format!("function-independent-{}", entry.key));
+                m = m.item(
+                    PopupMenuItem::element(move |_, _| {
+                        div().id(key.clone()).test_support().child(label.clone())
+                    })
+                    .on_click(move |_, w, cx| {
+                        let entry = entry.clone();
+                        confirm(
+                            host.clone(),
+                            address.clone(),
+                            title.clone(),
+                            entry.path.join("  ›  "),
+                            Field::Number(entry.value, -1e6, 1e6),
+                            move |text| {
+                                Ok(FunctionEdit::IndependentKey {
+                                    instance: entry.instance.clone(),
+                                    path: entry.path.clone(),
+                                    definition: entry.source.clone(),
+                                    key: entry.key.clone(),
+                                    coordinate: entry.time,
+                                    value: text.parse()?,
+                                })
+                            },
+                            w,
+                            cx,
+                        )
+                    }),
+                );
+            }
             for (label, action) in &choices {
                 let (address, host, action) = (lane.address.clone(), owner.clone(), action.clone());
                 let title = label.clone();
@@ -760,4 +821,89 @@ impl Timeline {
         })
         .into_any_element()
     }
+}
+
+// Offer detachment only at a stored numeric key. No guess at an inverse
+// mapping and no hidden key insertion on a mixed or interpolated pose.
+#[derive(Clone)]
+struct SourceKey {
+    instance: String,
+    path: Vec<String>,
+    source: String,
+    key: String,
+    name: String,
+    time: f32,
+    value: f32,
+}
+fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
+    use zipzi_core::function::Timeline;
+    let Some(instance) = &lane.address.view.instance else {
+        return vec![];
+    };
+    let Some(program) = model.function_program() else {
+        return vec![];
+    };
+    let graph = program.graph();
+    let owner = &lane.address.view.definition;
+    let Some(scope) = graph.instances.values().find(|i| &i.function_id == owner) else {
+        return vec![];
+    };
+    let Ok(values) = program.sample(
+        owner,
+        &std::collections::BTreeMap::from([(lane.address.view.axis.id.clone(), lane.address.at)]),
+    ) else {
+        return vec![];
+    };
+    scope
+        .applications
+        .iter()
+        .filter_map(|a| {
+            let sample = values.get(&a.output_id)?;
+            if sample.path.first() != Some(&lane.call) {
+                return None;
+            }
+            let source = sample.definition.clone();
+            let (key, time, value) = match &graph.functions[&source] {
+                FunctionDef::Curve(c) => {
+                    let t = sample.arguments[&c.input_id];
+                    let k = std::iter::once(&c.initial)
+                        .chain(c.segments.iter().map(|s| &s.end))
+                        .find(|k| k.time == t)?;
+                    (k.id.clone(), t, k.value)
+                }
+                FunctionDef::Timeline(Timeline::Scalar {
+                    initial_key_id,
+                    curve,
+                }) => {
+                    let t = sample.arguments[Timeline::INPUT];
+                    let (id, k) = std::iter::once((initial_key_id, curve.initial))
+                        .chain(curve.segments.iter().map(|s| (&s.key_id, s.end)))
+                        .find(|(_, k)| k.time == t)?;
+                    (id.clone(), t, k.value)
+                }
+                _ => return None,
+            };
+            let name = match &a.target {
+                Target::Control { input_id, .. } => model.parameter(input_id)?.name.clone(),
+                Target::Timeline {
+                    channel: TimelineTarget::Scalar { target, channel },
+                } => format!(
+                    "{} {channel:?}",
+                    model.bone(target).map_or(target, |b| &b.name)
+                ),
+                t => format!("{t:?}"),
+            };
+            let mut path = lane.address.view.path.clone();
+            path.extend_from_slice(&sample.path);
+            Some(SourceKey {
+                instance: instance.clone(),
+                path,
+                source,
+                key,
+                name,
+                time,
+                value,
+            })
+        })
+        .collect()
 }

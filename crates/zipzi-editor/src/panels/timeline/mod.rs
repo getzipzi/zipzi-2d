@@ -1,6 +1,7 @@
 //! Animation editing UI. Geometry and input use the same cached, clipped scene.
 mod axis;
 mod calls;
+mod control_functions;
 mod controls;
 mod curve_settings;
 mod drawing;

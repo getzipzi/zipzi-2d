@@ -49,8 +49,18 @@ pub struct Commands<'a> {
     mesh_transfer_inputs_ready: bool,
 }
 impl<'a> Commands<'a> {
-    pub fn edit_function(&mut self, edit: zipzi_core::function::FunctionEdit) -> Result<(), Status> {
+    pub fn edit_function(
+        &mut self,
+        edit: zipzi_core::function::FunctionEdit,
+    ) -> Result<(), Status> {
         self.run(|this| this.builder.edit_function(edit))
+    }
+
+    pub fn edit_function_batch(
+        &mut self,
+        edits: Vec<zipzi_core::function::FunctionEdit>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_function_batch(edits))
     }
 
     /// Edit composite wiring and standalone function bodies in this Draft.

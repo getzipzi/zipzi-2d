@@ -282,6 +282,40 @@ fn motion_call_lane_selects_seeks_keys_and_enters_source(cx: &mut TestAppContext
             v.redraw(cx);
         });
         w.render_frame(cx);
+        w.click("function-menu-blink", cx);
+        w.render_frame(cx);
+        w.click(
+            "function-independent-54000000-0000-4000-8000-000000000010",
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("21", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (1, 0));
+            let model = doc.skeletal_document();
+            assert_eq!(
+                model.sample_motion_calls(HAPPY, 48. / 30.).unwrap()[1]
+                    .1
+                    .scalar(),
+                Some(21.)
+            );
+            assert_eq!(
+                model
+                    .sample_motion_calls("440fc326-bb8d-4cb9-a885-becc3f56bca9", 20. / 30.)
+                    .unwrap()[1]
+                    .1
+                    .scalar(),
+                Some(18.)
+            );
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
         w.click("function-add", cx);
         w.render_frame(cx);
         w.click(format!("function-add-{BLINK}"), cx);
@@ -395,6 +429,113 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
         let e = &h.view.read(cx).editor;
         assert!(!e.animation().unwrap().is_scrubbing());
         assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut TestAppContext) {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionDef};
+    const LID: &str = "54000000-0000-4000-8000-000000000022";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("controls.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("function-control-create", cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (1, 0));
+        let model = doc.skeletal_document();
+        let turn = model
+            .function_calls(CHARACTER_INSTANCE)
+            .next()
+            .unwrap()
+            .function_id
+            .clone();
+        w.click(format!("control-add-{turn}"), cx);
+        w.render_frame(cx);
+        w.click(format!("control-bone-{LID}"), cx);
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("13", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (2, 0));
+        let model = doc.skeletal_document();
+        let graph = model.function_program().unwrap().graph();
+        let FunctionDef::Composite(c) = &graph.functions[&turn] else {
+            panic!()
+        };
+        let curve = c.calls[0].function_id.clone();
+        let FunctionDef::Curve(body) = &graph.functions[&curve] else {
+            panic!()
+        };
+        assert_eq!((body.initial.time, body.initial.value), (0.5, 13.));
+        w.double_click(format!("rotation-point-{}", body.initial.id), cx);
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("0.75", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let model = doc.skeletal_document();
+        let FunctionDef::Curve(body) = model.function_definition(&curve).unwrap() else {
+            panic!()
+        };
+        assert_eq!((body.initial.time, body.initial.value), (0.75, 13.));
+        let p = doc.parameter_timeline().unwrap();
+        w.click(format!("axis-row-{}", p.rows[0].binding), cx);
+        w.render_frame(cx);
+        w.click("function-extract", cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (4, 0));
+        let model = doc.skeletal_document();
+        let call = model
+            .function_calls(CHARACTER_INSTANCE)
+            .find(|a| a.function_id != turn)
+            .unwrap();
+        w.click(format!("control-fixed-{}", call.id), cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (5, 0));
+        assert!(
+            !doc.parameter_timeline()
+                .unwrap()
+                .rows
+                .iter()
+                .any(|r| r.binding == p.rows[0].binding)
+        );
+        assert!(
+            doc.skeletal_document()
+                .function_calls(CHARACTER_INSTANCE)
+                .any(|c| c.function_id != turn && c.arguments[&eye].input().is_none())
+        );
     })
     .unwrap();
 }

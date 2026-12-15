@@ -38,6 +38,11 @@ pub enum FunctionEdit {
         arguments: Vec<FunctionArgument>,
         outputs: Option<Vec<String>>,
     },
+    /// Forward newly added source outputs to this caller's targets.
+    ExposeOutputs {
+        owner: String,
+        call: String,
+    },
     SetArgument {
         owner: String,
         call: String,

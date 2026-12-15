@@ -171,6 +171,46 @@ pub(super) fn apply(
             c.outputs.extend(exports);
             targets_mut(graph, catalog, &owner)?.extend(apps);
         }
+        ExposeOutputs { owner, call } => {
+            let c = definition(graph, &owner)?;
+            let source = c
+                .calls
+                .iter()
+                .find(|a| a.id == call)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &call))?
+                .function_id
+                .clone();
+            let existing: HashSet<_> = c
+                .outputs
+                .iter()
+                .filter(|e| e.call_id == call)
+                .map(|e| e.output_id.clone())
+                .collect();
+            let targets = targets_mut(graph, catalog, &source)?.clone();
+            for app in targets {
+                if existing.contains(&app.output_id)
+                    || matches!(
+                        app.target,
+                        Target::Timeline {
+                            channel: TimelineTarget::Events | TimelineTarget::PhysicsReset { .. }
+                        }
+                    )
+                {
+                    continue;
+                }
+                let output = format!("{call}/{}", app.output_id);
+                definition_mut(graph, &owner)?.outputs.push(Export {
+                    id: output.clone(),
+                    call_id: call.clone(),
+                    output_id: app.output_id,
+                });
+                targets_mut(graph, catalog, &owner)?.push(Application {
+                    id: output.clone(),
+                    output_id: output,
+                    target: app.target,
+                });
+            }
+        }
         SetArgument {
             owner,
             call,
@@ -437,7 +477,54 @@ fn key(
 
 impl DocumentBuilder {
     pub fn edit_function(&mut self, edit: FunctionEdit) -> Result<(), Status> {
-        self.edit_functions(|graph, catalog| apply(graph, catalog, edit))
+        self.edit_function_batch(vec![edit])
+    }
+
+    /// Validate a group of dependent edits as one graph. Multiple views of
+    /// one source key must agree on its new value and coordinate.
+    pub fn edit_function_batch(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+        self.edit_functions(|graph, catalog| {
+            let mut keys = HashMap::new();
+            for edit in edits {
+                let write = match &edit {
+                    FunctionEdit::MoveKey {
+                        definition,
+                        key,
+                        coordinate,
+                        value,
+                    } => Some(((definition.clone(), key.clone()), (*coordinate, *value))),
+                    FunctionEdit::ArgumentKey {
+                        curve,
+                        coordinate,
+                        value,
+                        ..
+                    } => Some((
+                        (curve.clone(), coordinate.to_string()),
+                        (*coordinate, *value),
+                    )),
+                    FunctionEdit::RotationKey {
+                        owner,
+                        bone,
+                        coordinate,
+                        value,
+                    } => Some((
+                        (owner.clone(), format!("{bone}/{coordinate}")),
+                        (*coordinate, *value),
+                    )),
+                    _ => None,
+                };
+                if let Some((address, point)) = write {
+                    if let Some(previous) = keys.insert(address.clone(), point) {
+                        if previous != point {
+                            return Err(Status::error("CONFLICTING_FUNCTION_KEY", address.1));
+                        }
+                        continue;
+                    }
+                }
+                apply(graph, catalog, edit)?;
+            }
+            Ok(())
+        })
     }
 }
 

@@ -5,6 +5,9 @@ use zipzi_core::function::FunctionEdit;
 
 impl Document {
     pub fn plan_function(&self, edit: FunctionEdit) -> Result<EditPreview<()>> {
+        self.plan_functions(vec![edit])
+    }
+    pub fn plan_functions(&self, edits: Vec<FunctionEdit>) -> Result<EditPreview<()>> {
         self.ensure_authoring_idle()?;
         ensure!(
             !self.has_pending_edit(),
@@ -14,7 +17,7 @@ impl Document {
             &self.session,
             "Edit function",
             None,
-            |c| c.edit_function(edit),
+            |c| c.edit_function_batch(edits),
         )?)
     }
 

@@ -246,7 +246,14 @@ impl Timeline {
             }))
             .child(bar)
             .child(ruler_row);
-        if view.rows.is_empty() {
+        let selection = self
+            .owner
+            .upgrade()
+            .map(|o| o.read(cx).editor.workspace_selection().to_vec())
+            .unwrap_or_default();
+        if let Some(rows) = self.control_rows(document, &view, &selection, cx) {
+            body = body.child(rows);
+        } else if view.rows.is_empty() {
             body = body.child(div().p_2().child(t!("timeline.axis_empty")));
         }
         let panel = cx.weak_entity();
@@ -254,7 +261,7 @@ impl Timeline {
             range
                 .map(|n| {
                     let row = &view.rows[n];
-                    let selected = view.selected == Some(n);
+                    let selected = view.selected == Some(n) || selection.contains(&row.mesh);
                     let bg = if selected {
                         cx.theme().primary.opacity(0.16)
                     } else {
@@ -340,13 +347,21 @@ impl Timeline {
                                     .min_by(|a, b| a.0.cmp(&b.0))
                                     .map(|s| s.1);
                                 let _ = this.owner.update(cx, |owner, cx| {
-                                    let result = owner
-                                        .editor
-                                        .execute_for(
-                                            document,
-                                            EditorCommand::SelectObject(target.clone()),
-                                        )
-                                        .and_then(|()| {
+                                    let select = if event.modifiers.shift {
+                                        let mut list = owner.editor.workspace_selection().to_vec();
+                                        if let Some(i) =
+                                            list.iter().position(|item| item == &target)
+                                        {
+                                            list.remove(i);
+                                        } else {
+                                            list.push(target.clone());
+                                        }
+                                        EditorCommand::SelectObjects(list)
+                                    } else {
+                                        EditorCommand::SelectObject(target.clone())
+                                    };
+                                    let result =
+                                        owner.editor.execute_for(document, select).and_then(|()| {
                                             if let Some(value) = value {
                                                 owner.editor.execute_for(
                                                     document,
