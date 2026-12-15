@@ -229,7 +229,8 @@ fn parse_psd_limited(
         .document
         .create_part(Part {
             id: root.clone(),
-            runtime_id: format!("Part_{}", root.replace('-', "")),
+            // Distinguish the import container from a user folder named PSD.
+            runtime_id: format!("Part_PSDRoot_{}", root.replace('-', "")),
             name: "PSD".into(),
             ..Part::default()
         })

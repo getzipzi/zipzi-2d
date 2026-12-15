@@ -30,6 +30,15 @@ fn part_path<'a>(mut id: &'a str, parts: &HashMap<&str, &'a Part>) -> Result<Vec
         let part = parts
             .get(id)
             .ok_or_else(|| Error::Model(format!("missing Part {id}")))?;
+        // The importer supplies this container again when opening the PSD.
+        // A renamed, hidden or reparented container is an authored folder.
+        if part.parent_id.is_empty()
+            && part.enabled
+            && part.name == "PSD"
+            && part.runtime_id == format!("Part_PSDRoot_{}", part.id.replace('-', ""))
+        {
+            break;
+        }
         path.push(part.id.as_str());
         id = &part.parent_id;
     }
@@ -173,6 +182,37 @@ mod tests {
             Some("空分组")
         );
         assert_eq!(warnings.len(), 2);
+    }
+    #[test]
+    fn synthetic_container_is_transparent_but_user_psd_folders_survive() {
+        let mut root = part("root", "", "PSD");
+        root.runtime_id = "Part_PSDRoot_root".into();
+        let user = part("user", "root", "PSD");
+        let export = |root: &Part| {
+            organize(
+                vec![("user".into(), layer("ink"))],
+                &[root, &user],
+                &mut Vec::new(),
+            )
+            .unwrap()
+        };
+        let layers = export(&root);
+        assert_eq!(layers[0].additional_info.name.as_deref(), Some("PSD"));
+        assert_eq!(
+            layers[0].children.as_ref().unwrap()[0]
+                .additional_info
+                .name
+                .as_deref(),
+            Some("ink")
+        );
+        root.enabled = false;
+        assert_eq!(export(&root)[0].hidden, Some(true));
+        root.enabled = true;
+        root.name = "Artwork".into();
+        assert_eq!(
+            export(&root)[0].additional_info.name.as_deref(),
+            Some("Artwork")
+        );
     }
     #[test]
     fn display_names_preserve_unicode_duplicates_and_fall_back_only_when_blank() {

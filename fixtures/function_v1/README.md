@@ -14,7 +14,7 @@
 
 阶段 2 用正式读写器打开眨眼工程，修改名称、外部 ID、精度和默认值。保存后检查 v48 参数表、绑定和动作引用，重开后核对角色输入和驱动。[参数创建](../../crates/zipzi-editor-core/tests/cases/parameter_creation.rs)和[范围转换](../../crates/zipzi-sdk/tests/binding_authoring/conversions/parameter_range.rs)还会在撤销、重做和锁定拒绝后直接检查源记录。
 
-已知基线失败见 [PSD 嵌套分组往返](../../crates/zipzi-project/tests/authoring_formats.rs)。在 `996ed4ab` 和角色输入迁移后均能复现，重导入报告 4 个分组，预期 3 个。该例没有参数。保留原断言，独立追踪 PSD 根分组的导入和导出。
+已知基线失败见 [PSD 嵌套分组往返](../../crates/zipzi-project/tests/authoring_formats.rs)。在 `996ed4ab` 和角色输入迁移后均能复现，重导入报告 4 个分组，预期 3 个。该例没有参数。已保留原断言并修复。新的 PSD 导入用专用的 runtime_id 标识合成根分组，导出时跳过未修改的合成根。用户创建的同名分组、改名或隐藏的根仍保留。
 
 ```sh
 ./tools/test-editor.sh fast function_v1::
