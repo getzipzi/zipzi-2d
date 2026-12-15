@@ -340,3 +340,49 @@ fn bad_graphs_report_the_offending_call_even_when_unused() {
         });
     }
 }
+
+#[test]
+fn ordinary_numeric_updates_keep_the_call_schedule_and_do_not_mutate_old_samples() {
+    let first = compile(graph());
+    assert_eq!(
+        first.scalar_outputs("Blink"),
+        [("open", Unit::Control), ("lid", Unit::Degrees)]
+    );
+    assert_eq!(first.scalar_outputs("lid"), [("y", Unit::Degrees)]);
+    let mut before = first.definition("lid").unwrap().clone();
+    let FunctionDef::Curve(lid) = &mut before else {
+        unreachable!()
+    };
+    Arc::make_mut(&mut lid.segments)[0].end.value = 24.;
+    let second = first
+        .with_numeric_edits(BTreeMap::from([("lid".into(), before.clone())]))
+        .unwrap();
+    let third = second
+        .with_numeric_edits(BTreeMap::from([("open".into(), curve_at_half())]))
+        .unwrap();
+    assert_eq!(
+        first.sample("Happy", &x(1.)).unwrap()["lid"].scalar(),
+        Some(18.)
+    );
+    assert_eq!(
+        second.sample("Happy", &x(1.)).unwrap()["lid"].scalar(),
+        Some(24.)
+    );
+    assert_eq!(
+        third.sample("Happy", &x(1.)).unwrap()["open"].scalar(),
+        Some(0.5)
+    );
+    assert_eq!(
+        third.sample("Happy", &x(1.)).unwrap()["lid"].scalar(),
+        Some(24.)
+    );
+    assert_eq!(&third.graph().functions["lid"], &before);
+    assert!(first.same_output(&second, "Happy", "open"));
+    assert!(!first.same_output(&second, "Happy", "lid"));
+    assert!(second.same_output(&third, "Happy", "lid"));
+    assert_eq!(third.instances(), first.instances());
+
+    fn curve_at_half() -> FunctionDef {
+        curve(SHORT, Unit::Control, &[(0., 1.), (10. / 30., 0.5)])
+    }
+}

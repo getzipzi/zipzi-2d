@@ -688,7 +688,9 @@ impl DocumentBuilder {
             && (writes.root_changed(RootDomain::Functions) || !writes.records().is_empty())
         {
             state.check_deleted_callees(&self.base, &writes)?;
-            state.prepare_functions()?;
+            if state.update_numeric_motion(&self.base, &writes).is_none() {
+                state.prepare_functions()?;
+            }
             state.check_function_writes(&self.base)?;
         }
         if slider_changed {

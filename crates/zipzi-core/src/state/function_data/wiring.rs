@@ -290,6 +290,77 @@ impl DocumentState {
         )
     }
 
+    /// The ordinary motion validator already checked keys and their ranges.
+    /// A changed channel, timing domain, shared curve or graph edge requires
+    /// the full scene check. Unrelated motions and shape grids stay untouched.
+    pub(in crate::state) fn update_numeric_motion(
+        &mut self,
+        base: &Self,
+        writes: &WriteSet,
+    ) -> Option<()> {
+        let [w] = writes.records() else { return None };
+        if w.domain != RecordDomain::Motion
+            || w.change != RecordChange::Replaced
+            || writes.root_changed(RootDomain::Functions)
+            || self.content.has_linked_curves
+        {
+            return None;
+        }
+        let program = base.function_program()?;
+        let a = base.motion_source(&w.id)?;
+        let b = self.motion_source(&w.id)?;
+        if a.function_id != b.function_id
+            || a.time != b.time
+            || a.driver != b.driver
+            || a.meta_extensions != b.meta_extensions
+            || a.event_stream != b.event_stream
+            || a.curves.iter().len() != b.curves.iter().len()
+        {
+            return None;
+        }
+        let mut changes = BTreeMap::new();
+        for (old, new) in a.curves.iter().zip(b.curves.iter()) {
+            if old.call != new.call
+                || old.application != new.application
+                || old.key_aliases != new.key_aliases
+            {
+                return None;
+            }
+            if !Arc::ptr_eq(&old.definition, &new.definition) && old.definition != new.definition {
+                changes.insert(
+                    new.call.function_id.clone(),
+                    FunctionDef::Curve((*new.definition).clone()),
+                );
+            }
+        }
+        match (&a.skeletal, &b.skeletal) {
+            (None, None) => {}
+            (Some(before), Some(after))
+                if before.timelines.iter().len() == after.timelines.iter().len() =>
+            {
+                for (old, new) in before.timelines.iter().zip(after.timelines.iter()) {
+                    if old.call != new.call || old.application != new.application {
+                        return None;
+                    }
+                    if !Arc::ptr_eq(&old.definition, &new.definition)
+                        && old.definition != new.definition
+                    {
+                        changes.insert(
+                            new.call.function_id.clone(),
+                            FunctionDef::Timeline((*new.definition).clone()),
+                        );
+                    }
+                }
+            }
+            _ => return None,
+        }
+        if !changes.is_empty() {
+            let next = program.with_numeric_edits(changes)?;
+            Arc::make_mut(&mut self.content).program = Some(Arc::new(next));
+        }
+        Some(())
+    }
+
     pub(in crate::state) fn prepare_functions(&mut self) -> Result<(), Status> {
         if self.content.function_wiring.roots.is_empty()
             && self.content.function_wiring.catalog.is_empty()
@@ -454,7 +525,7 @@ impl DocumentState {
         let program = self
             .function_program()
             .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", instance))?;
-        let root = &program.graph().instances[instance].function_id;
+        let root = &program.instances()[instance].function_id;
         let outputs = wiring
             .applications
             .values()
@@ -498,7 +569,7 @@ impl DocumentState {
             if motion.is_some_and(|m| m != id) {
                 continue;
             }
-            let root = &program.graph().instances[id].function_id;
+            let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
                 let path = program.output_path(root, &app.output_id)?;
                 conflicts.push(format!(
@@ -560,7 +631,7 @@ impl DocumentState {
                 continue;
             };
             for (id, root) in &a.content.function_wiring.roots {
-                let owner = &program.graph().instances[id].function_id;
+                let owner = &program.instances()[id].function_id;
                 for (&pos, app) in &root.applications {
                     if b.content
                         .function_wiring

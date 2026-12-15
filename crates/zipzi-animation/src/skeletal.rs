@@ -536,12 +536,12 @@ impl SkeletalClip {
             else {
                 continue;
             };
-            let graph = self
+            let body = self
                 .document
                 .function_program()
                 .expect("bound application")
-                .graph();
-            let FunctionDef::Timeline(body) = &graph.functions[&sample.definition] else {
+                .definition(&sample.definition);
+            let Some(FunctionDef::Timeline(body)) = body else {
                 unreachable!()
             };
             use TimelineTarget as T;

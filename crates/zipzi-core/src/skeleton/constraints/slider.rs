@@ -30,8 +30,7 @@ impl Slider {
         duration: f32,
     ) -> Result<Self, Status> {
         let inst = program
-            .graph()
-            .instances
+            .instances()
             .get(&data.target)
             .ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &data.target))?;
         let mut writes = Vec::new();
@@ -244,8 +243,10 @@ impl Slider {
                     }) {
                         continue;
                     }
-                    let FunctionDef::Timeline(Timeline::Sequence(keys)) =
-                        &self.program.graph().functions[&sample.definition]
+                    let FunctionDef::Timeline(Timeline::Sequence(keys)) = self
+                        .program
+                        .definition(&sample.definition)
+                        .expect("bound sequence")
                     else {
                         return Err(Status::error("INVALID_SLIDER_SEQUENCE", id));
                     };

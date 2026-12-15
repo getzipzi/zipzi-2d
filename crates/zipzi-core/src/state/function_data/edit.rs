@@ -82,6 +82,7 @@ pub(super) fn apply(
     graph: &mut FunctionGraph,
     catalog: &mut FunctionCatalog,
     edit: FunctionEdit,
+    names: &HashMap<String, String>,
 ) -> Result<(), Status> {
     use FunctionEdit::*;
     match edit {
@@ -366,7 +367,7 @@ pub(super) fn apply(
             coordinate,
             value,
         } => {
-            let source = fork(graph, catalog, &instance, &path, &expected)?;
+            let source = fork(graph, catalog, &instance, &path, &expected, names)?;
             key(graph, &source, Some(&k), coordinate, value)?;
         }
         RemoveCall { owner, call } => {
@@ -483,6 +484,17 @@ impl DocumentBuilder {
     /// Validate a group of dependent edits as one graph. Multiple views of
     /// one source key must agree on its new value and coordinate.
     pub fn edit_function_batch(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+        let mut names = HashMap::new();
+        if edits
+            .iter()
+            .any(|e| matches!(e, FunctionEdit::IndependentKey { .. }))
+        {
+            for id in self.motion_order() {
+                if let Some(m) = self.motion(id) {
+                    names.insert(id.clone(), m.name.clone());
+                }
+            }
+        }
         self.edit_functions(|graph, catalog| {
             let mut keys = HashMap::new();
             for edit in edits {
@@ -521,7 +533,7 @@ impl DocumentBuilder {
                         continue;
                     }
                 }
-                apply(graph, catalog, edit)?;
+                apply(graph, catalog, edit, &names)?;
             }
             Ok(())
         })
@@ -536,6 +548,7 @@ fn fork(
     instance: &str,
     path: &[String],
     expected: &str,
+    names: &HashMap<String, String>,
 ) -> Result<String, Status> {
     if path.is_empty() || path.len() > MAX_CALL_DEPTH {
         return Err(Status::error("INVALID_FUNCTION_PATH", instance));
@@ -565,6 +578,13 @@ fn fork(
             let name = catalog
                 .get(&source)
                 .map(|t| t.name.clone())
+                .or_else(|| {
+                    graph
+                        .instances
+                        .iter()
+                        .find(|(_, i)| i.function_id == source)
+                        .and_then(|(id, _)| names.get(id).cloned())
+                })
                 .or_else(|| {
                     definition(graph, &source)
                         .ok()?

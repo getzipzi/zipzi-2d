@@ -491,6 +491,17 @@ fn isolated_path_forks_nested_composites_with_one_undo_and_shared_siblings() {
     let changed = next.sample_motion_calls(HAPPY, 1.).unwrap();
     assert_eq!(changed[0].1.definition, samples[0].1.definition);
     assert_ne!(changed[1].1.definition, scalar.definition);
+    let key = FunctionEdit::MoveKey {
+        definition: changed[1].1.definition.clone(),
+        key: id(10),
+        coordinate: 10. / 30.,
+        value: 23.,
+    };
+    let (_, p) = prepared(&session, |c| c.edit_function(key)).unwrap();
+    session.publish(p).unwrap();
+    assert_frame(session.snapshot().document(), HAPPY, 30, 0., 23.);
+    assert_frame(session.snapshot().document(), IDLE, 20, 0., 18.);
+    session.undo(session.version()).unwrap();
     let path = dir.path().join("fork.zipzi");
     session.save_as(&io, &path, None, || true).unwrap();
     let reopened = io.load(&path, || true).unwrap().document;

@@ -43,9 +43,14 @@ impl FunctionSample {
 #[derive(Debug)]
 pub struct FunctionProgram {
     graph: Arc<FunctionGraph>,
-    schedules: HashMap<String, Schedule>,
+    // A drag keeps the already validated call topology. Only changed numeric
+    // leaves and their compiled samplers differ from the base snapshot.
+    numeric: BTreeMap<String, Arc<FunctionDef>>,
+    resolved: std::sync::OnceLock<FunctionGraph>,
+    schedules: Arc<HashMap<String, Schedule>>,
+    callers: Arc<HashMap<String, usize>>,
     curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>>,
-    units: HashMap<String, Unit>,
+    units: Arc<HashMap<String, Unit>>,
 }
 
 fn coordinate(domain: Domain, v: f32) -> f32 {
@@ -108,11 +113,13 @@ impl FunctionProgram {
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
+        let mut callers = HashMap::new();
         for def in graph.functions.values() {
             let FunctionDef::Composite(c) = def else {
                 continue;
             };
             for call in &c.calls {
+                *callers.entry(call.function_id.clone()).or_default() += 1;
                 if let FunctionDef::Curve(curve) = &graph.functions[&call.function_id] {
                     let (fps, _) = timing(c, call, curve);
                     curves
@@ -122,8 +129,7 @@ impl FunctionProgram {
                         .or_insert_with(|| {
                             let id = &call.function_id;
                             if let Some(old) = previous {
-                                if let Some(FunctionDef::Curve(prior)) = old.graph.functions.get(id)
-                                {
+                                if let Some(FunctionDef::Curve(prior)) = old.definition(id) {
                                     if prior.initial == curve.initial
                                         && Arc::ptr_eq(&prior.segments, &curve.segments)
                                     {
@@ -146,14 +152,108 @@ impl FunctionProgram {
         }
         Ok(Self {
             graph,
-            schedules,
+            schedules: Arc::new(schedules),
+            callers: Arc::new(callers),
+            numeric: Default::default(),
+            resolved: Default::default(),
             curves,
-            units,
+            units: Arc::new(units),
         })
     }
 
+    /// Full graph inspection is lazy for an edited numeric snapshot.
     pub fn graph(&self) -> &FunctionGraph {
-        &self.graph
+        if self.numeric.is_empty() {
+            return &self.graph;
+        }
+        self.resolved.get_or_init(|| {
+            let mut graph = (*self.graph).clone();
+            for (id, body) in &self.numeric {
+                graph.functions.insert(id.clone(), (**body).clone());
+            }
+            graph
+        })
+    }
+    pub fn definition(&self, id: &str) -> Option<&FunctionDef> {
+        self.numeric
+            .get(id)
+            .map(Arc::as_ref)
+            .or_else(|| self.graph.functions.get(id))
+    }
+    pub fn instances(&self) -> &BTreeMap<String, Instance> {
+        &self.graph.instances
+    }
+
+    pub fn caller_count(&self, id: &str) -> usize {
+        self.callers.get(id).copied().unwrap_or_default()
+    }
+
+    /// Typed scalar outputs that can be wired to another call in the same scope.
+    pub fn scalar_outputs(&self, id: &str) -> Vec<(&str, Unit)> {
+        let unit = |leaf: &str| match self.definition(leaf)? {
+            FunctionDef::Curve(c) => Some(c.signature.map_or(Unit::Control, |s| s.output)),
+            FunctionDef::Timeline(Timeline::Scalar { .. }) => {
+                Some(self.units.get(leaf).copied().unwrap_or(Unit::Control))
+            }
+            _ => None,
+        };
+        match self.definition(id) {
+            Some(FunctionDef::Composite(c)) => c
+                .outputs
+                .iter()
+                .filter_map(|e| {
+                    let path = self.output_path(id, &e.id).ok()?;
+                    Some((e.id.as_str(), unit(self.definition_at(id, &path).ok()?)?))
+                })
+                .collect(),
+            Some(FunctionDef::Curve(c)) => vec![(&c.output_id, unit(id).unwrap())],
+            Some(FunctionDef::Timeline(Timeline::Scalar { .. })) => {
+                vec![(Timeline::OUTPUT, unit(id).unwrap())]
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Called only for validated, structure-preserving ordinary motion writes.
+    /// Keep a flat set of replacements, never a chain of historical snapshots.
+    pub(crate) fn with_numeric_edits(
+        &self,
+        changes: BTreeMap<String, FunctionDef>,
+    ) -> Option<Self> {
+        let mut numeric = self.numeric.clone();
+        let mut curves = self.curves.clone();
+        for (id, body) in changes {
+            match (self.definition(&id)?, &body) {
+                (FunctionDef::Curve(old), FunctionDef::Curve(c))
+                    if old.signature == c.signature
+                        && old.input_id == c.input_id
+                        && old.output_id == c.output_id =>
+                {
+                    for (&fps, cache) in curves.get_mut(&id)? {
+                        *cache = Arc::new(CompiledCurve::compile(
+                            c.initial.point(),
+                            &c.segments,
+                            f32::from_bits(fps),
+                        ));
+                    }
+                }
+                (
+                    FunctionDef::Timeline(Timeline::Scalar { .. }),
+                    FunctionDef::Timeline(Timeline::Scalar { .. }),
+                ) => {}
+                _ => return None,
+            }
+            numeric.insert(id, Arc::new(body));
+        }
+        Some(Self {
+            graph: self.graph.clone(),
+            numeric,
+            resolved: Default::default(),
+            schedules: self.schedules.clone(),
+            callers: self.callers.clone(),
+            curves,
+            units: self.units.clone(),
+        })
     }
 
     pub fn definition_at<'a>(&'a self, root: &'a str, path: &[String]) -> Result<&'a str, Status> {
@@ -349,7 +449,7 @@ impl FunctionProgram {
             }
             path.push(call.id.clone());
             let callee = &call.function_id;
-            let def = &self.graph.functions[callee];
+            let def = self.definition(callee).expect("scheduled definition");
             let ports: Vec<_> = demand[i].iter().copied().collect();
             if active && matches!(def, FunctionDef::Composite(_)) {
                 results[i] = self.eval(callee, &args, &ports, path, trace)?;
@@ -501,10 +601,10 @@ impl FunctionProgram {
             if !seen.insert((id, port)) {
                 continue;
             }
-            let Some(b) = other.graph.functions.get(id) else {
+            let Some(b) = other.definition(id) else {
                 return false;
             };
-            let a = &self.graph.functions[id];
+            let a = self.definition(id).expect("scheduled definition");
             let (FunctionDef::Composite(a), FunctionDef::Composite(b)) = (a, b) else {
                 if a != b {
                     return false;
