@@ -43,3 +43,47 @@ impl crate::Editor {
             .execute_authoring(|doc| doc.execute_function(plan))
     }
 }
+
+impl Document {
+    pub fn plan_mapped_key(
+        &self,
+        call: &str,
+        track: &str,
+        value: f32,
+    ) -> Result<crate::EditPreview<()>> {
+        use anyhow::anyhow;
+        self.ensure_authoring_idle()?;
+        ensure!(!self.has_pending_edit(), "Finish the pending edit first");
+        let view = self
+            .parameter_timeline()
+            .ok_or_else(|| anyhow!("Missing parameter view"))?;
+        let mapping = view
+            .mapped_motions(&self.skeletal_document())
+            .into_iter()
+            .find(|m| m.call == call)
+            .ok_or_else(|| anyhow!("Missing motion call"))?;
+        let row = mapping
+            .tracks
+            .iter()
+            .find(|r| r.track == track)
+            .ok_or_else(|| anyhow!("Missing source track"))?;
+        ensure!(
+            row.projection.is_some(),
+            "Edit this track in its source motion"
+        );
+        let edit = zipzi_sdk::MotionCurveEdit::WriteBoneKey {
+            bone: row.bone.clone(),
+            channel: row.channel,
+            track_id: row.track.clone(),
+            key_id: uuid::Uuid::new_v4().to_string(),
+            time: mapping.seconds,
+            value: Some(value),
+        };
+        Ok(crate::EditPreview::prepare(
+            &self.session,
+            "Edit mapped source key",
+            None,
+            |c| c.edit_motion_curve(&mapping.source.clip, edit),
+        )?)
+    }
+}

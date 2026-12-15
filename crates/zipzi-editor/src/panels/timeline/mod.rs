@@ -13,6 +13,7 @@ mod item_column;
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
+mod mapped;
 mod parameter_axis;
 mod playback_speed;
 mod values;

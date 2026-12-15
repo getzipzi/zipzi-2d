@@ -17,7 +17,7 @@ fn new_id() -> String {
 fn input(id: &str) -> FunctionValue {
     FunctionValue::Input { input: id.into() }
 }
-fn grid_row(height: f32) -> Div {
+pub(super) fn grid_row(height: f32) -> Div {
     div()
         .flex()
         .items_center()
@@ -152,6 +152,9 @@ impl Timeline {
                     )
                 }),
         );
+        if let Some(add) = self.mapping_menu(&model, view, &address) {
+            bar = bar.child(add);
+        }
         rows = rows.child(bar);
         let Some(program) = model.function_program() else {
             return Some(rows.into_any_element());
@@ -165,6 +168,9 @@ impl Timeline {
             .flex_col()
             .max_h(compact::rem(136.))
             .overflow_y_scroll();
+        for mapped in view.mapped_motions(&model) {
+            list = list.child(self.mapping_rows(view, &address, mapped, cx));
+        }
         for call in model.function_calls(CHARACTER_INSTANCE) {
             let Some(template) = model.function_catalog().get(&call.function_id) else {
                 continue;

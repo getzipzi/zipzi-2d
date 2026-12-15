@@ -539,3 +539,195 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn parameter_map_can_edit_a_bone_key_and_enter_then_return(cx: &mut TestAppContext) {
+    use zipzi_editor_core::WorkspaceKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mapping.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter(&eye, 0.25).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("map-motion", cx);
+        w.render_frame(cx);
+        w.click("map-54000000-0000-4000-8000-000000000003-true", cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let mapping = doc
+            .parameter_timeline()
+            .unwrap()
+            .mapped_motions(&doc.skeletal_document())
+            .remove(0);
+        let id = mapping.call;
+        assert!((mapping.seconds - 0.25).abs() < 1e-6);
+        w.click(format!("map-key-{id}-{}", mapping.tracks[0].track), cx);
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("12", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let mapped = doc
+            .parameter_timeline()
+            .unwrap()
+            .mapped_motions(&doc.skeletal_document())
+            .remove(0);
+        assert_eq!(mapped.tracks[0].value, 12.);
+        w.click(format!("map-open-{id}"), cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.workspace(), WorkspaceKind::Animation);
+        assert!((e.animation().unwrap().edit_time - 0.25).abs() < 1e-6);
+        w.click("function-back", cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.workspace(), WorkspaceKind::Modeling);
+        let doc = e.document().unwrap();
+        assert_eq!(doc.parameter_timeline().unwrap().cursor, 0.25);
+        assert_eq!(doc.history_lengths(), (2, 0));
+        w.find("parameter-ruler");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn add_blink_to_two_empty_motions_and_key_distinct_paces(cx: &mut TestAppContext) {
+    use zipzi_core::function::FunctionEdit;
+    use zipzi_editor_core::{AnimationPreviewMode, MotionSelection};
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
+    const BLINK: &str = "54000000-0000-4000-8000-000000000003";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    for clip in [HAPPY, IDLE] {
+        let model = doc.skeletal_document();
+        let edits = model
+            .function_calls(clip)
+            .map(|a| FunctionEdit::RemoveCall {
+                owner: model.motion_source(clip).unwrap().function_id.clone(),
+                call: a.id.clone(),
+            })
+            .collect();
+        let plan = doc.plan_functions(edits).unwrap();
+        doc.execute_function(&plan).unwrap();
+        assert!(
+            doc.skeletal_document()
+                .function_calls(clip)
+                .next()
+                .is_none()
+        );
+    }
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        w.click("workspace-animation", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (clip, points) in [
+        (
+            HAPPY,
+            &[(20, 0), (30, 10), (40, 0), (44, 0), (48, 10), (52, 0)][..],
+        ),
+        (IDLE, &[(0, 0), (20, 10), (40, 0)][..]),
+    ] {
+        cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| {
+                let id = v.editor.active_id().unwrap();
+                v.editor
+                    .select_motion(
+                        id,
+                        MotionSelection {
+                            clip_id: clip.into(),
+                            entry: None,
+                        },
+                    )
+                    .unwrap();
+                v.editor
+                    .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+                    .unwrap();
+                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click(format!("function-add-{BLINK}"), cx);
+            w.render_frame(cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+            let model = h
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .skeletal_document();
+            let id = model.function_calls(clip).next().unwrap().id.clone();
+            for &(frame, sample) in points {
+                h.view.update(cx, |v, cx| {
+                    v.editor
+                        .seek_timeline(v.editor.active_id().unwrap(), frame as f32 / 30.)
+                        .unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                w.click(format!("function-key-{id}"), cx);
+                w.render_frame(cx);
+                w.click("function-value", cx);
+                w.press("cmd-a", cx);
+                w.input(&sample.to_string(), cx);
+                w.click("function-submit", cx);
+                w.render_frame(cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(h.window, |_, _, cx| {
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let model = doc.skeletal_document();
+        assert_eq!(doc.history_lengths(), (13, 0));
+        for (clip, frame, value) in [
+            (HAPPY, 30, 18.),
+            (HAPPY, 40, 0.),
+            (HAPPY, 48, 18.),
+            (IDLE, 10, 9.),
+            (IDLE, 20, 18.),
+        ] {
+            let pose = model.sample_motion_calls(clip, frame as f32 / 30.).unwrap();
+            assert_eq!(pose[1].1.scalar(), Some(value));
+        }
+    })
+    .unwrap();
+}

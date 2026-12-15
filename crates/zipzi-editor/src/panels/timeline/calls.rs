@@ -10,7 +10,7 @@ use zipzi_core::{
     },
     state::{ContentId, DocumentState},
 };
-use zipzi_editor_core::FunctionView;
+use zipzi_editor_core::{Document, EditPreview, FunctionView, PanelKind, WorkspaceKind};
 
 #[derive(Clone)]
 pub(super) struct Address {
@@ -21,7 +21,7 @@ pub(super) struct Address {
 }
 
 impl Address {
-    fn valid(&self, owner: &EditorView) -> bool {
+    pub(super) fn valid(&self, owner: &EditorView) -> bool {
         let editor = &owner.editor;
         if editor.active_id() != Some(self.document) {
             return false;
@@ -82,6 +82,27 @@ pub(super) fn confirm_batch(
     w: &mut Window,
     cx: &mut App,
 ) {
+    confirm_operation(
+        owner,
+        address,
+        title,
+        description,
+        field,
+        move |doc, text| doc.plan_functions(action(text)?),
+        w,
+        cx,
+    )
+}
+pub(super) fn confirm_operation(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    description: String,
+    field: Field,
+    action: impl Fn(&Document, &str) -> anyhow::Result<EditPreview<()>> + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
     if w.has_active_dialog(cx) {
         return;
     }
@@ -131,7 +152,7 @@ pub(super) fn confirm_batch(
         cx,
     )
 }
-type Action = Box<dyn Fn(&str) -> anyhow::Result<Vec<FunctionEdit>>>;
+type Action = Box<dyn Fn(&Document, &str) -> anyhow::Result<EditPreview<()>>>;
 struct CallDialog {
     owner: WeakEntity<EditorView>,
     address: Address,
@@ -162,10 +183,9 @@ impl FormDialogView for CallDialog {
                 "{lo} … {hi}"
             );
         }
-        let edit = (self.action)(text.trim())?;
         self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
             anyhow::ensure!(self.address.valid(o), "{}", t!("timeline.call_stale"));
-            let plan = o.editor.document().unwrap().plan_functions(edit)?;
+            let plan = (self.action)(o.editor.document().unwrap(), text.trim())?;
             o.editor.execute_function(self.address.document, &plan)?;
             o.redraw(cx);
             Ok(())
@@ -338,7 +358,27 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                     && &body.output_id == output_id
                     && source.arguments[&body.input_id].input() == Some(&address.view.axis.id)
                 {
-                    lane.external = false;
+                    // A shared producer needs an explicit rewire. Inserting
+                    // an ordinary pace key must never edit another call.
+                    lane.external = c
+                        .calls
+                        .iter()
+                        .flat_map(|a| a.arguments.values())
+                        .filter(|v| matches!(v,Argument::Output{call_id:id,..} if id==call_id))
+                        .count()
+                        != 1
+                        || graph
+                            .functions
+                            .values()
+                            .filter_map(|f| match f {
+                                FunctionDef::Composite(c) => Some(c),
+                                _ => None,
+                            })
+                            .flat_map(|c| &c.calls)
+                            .filter(|a| a.function_id == source.function_id)
+                            .take(2)
+                            .count()
+                            > 1;
                     lane.curve = Some(source.function_id.clone());
                     lane.keys = std::iter::once(body.initial.time)
                         .chain(body.segments.iter().map(|s| s.end.time))
@@ -470,9 +510,16 @@ impl Timeline {
                 compact::header_button(Button::new("function-back"))
                     .icon(IconName::ChevronLeft)
                     .label(t!("timeline.call_back"))
-                    .on_click(move |_, _, cx| {
+                    .on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |o, cx| {
+                            if !o.prepare_property_inputs(document, w, cx) {
+                                return;
+                            }
                             let r = o.editor.leave_function(document);
+                            if r.is_ok() && o.editor.workspace() == WorkspaceKind::Modeling {
+                                o.sync_workspace_layout(w, cx);
+                                o.show_panel(PanelKind::AnimationTimeline, w, cx);
+                            }
                             o.complete_edit(r, cx);
                         });
                     }),
@@ -488,7 +535,13 @@ impl Timeline {
             let callers = locations
                 .iter()
                 .filter(|l| !l.path.is_empty())
-                .filter_map(|l| model.motion_source(&l.instance).map(|s| s.name.clone()))
+                .map(|l| {
+                    let name = model
+                        .motion_source(&l.instance)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_else(|| t!("timeline.character").into_owned());
+                    format!("{} › {}", name, l.path.join(" › "))
+                })
                 .collect::<Vec<_>>();
             if !callers.is_empty() {
                 bar = bar.child(

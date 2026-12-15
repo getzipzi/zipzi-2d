@@ -254,3 +254,93 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
     Ok(())
 }
+
+#[test]
+fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionEdit};
+    for reverse in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("map.zipzi");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/function_v2/blink-v54.zipzi"),
+            &path,
+        )?;
+        let mut doc = Document::open(&path)?;
+        let model = doc.skeletal_document();
+        let eye = model.parameter_order()[0].clone();
+        doc.set_preview_parameter(&eye, 0.25)?;
+        doc.open_parameter_timeline(&eye)?;
+        let view = doc.parameter_timeline().unwrap();
+        let source = view
+            .mapping_choices(&model)
+            .into_iter()
+            .find(|s| s.name == "Blink")
+            .unwrap();
+        let plan = doc.plan_functions(view.mapping_edits(&source, reverse))?;
+        doc.execute_function(&plan)?;
+        let mapping = doc
+            .parameter_timeline()
+            .unwrap()
+            .mapped_motions(&doc.skeletal_document())
+            .remove(0);
+        let track = &mapping.tracks[0];
+        let keys = &track.projection.as_ref().unwrap().keys;
+        assert_eq!((keys[0].time, keys[1].time), (0., 1.));
+        assert_eq!(keys[0].value, if reverse { 18. } else { 0. });
+        let position = if reverse { 0.75 } else { 0.25 };
+        assert!((mapping.seconds - source.duration * position).abs() < 1e-6);
+        assert!((track.value - 18. * position).abs() < 1e-5);
+        let plan = doc.plan_mapped_key(&mapping.call, &track.track, 14.)?;
+        doc.execute_function(&plan)?;
+        let after = doc
+            .parameter_timeline()
+            .unwrap()
+            .mapped_motions(&doc.skeletal_document())
+            .remove(0);
+        assert!((after.tracks[0].value - 14.).abs() < 0.0001);
+        assert_eq!(after.tracks[0].projection.as_ref().unwrap().keys.len(), 3);
+        let plan = doc.plan_function(FunctionEdit::ArgumentKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: mapping.call.clone(),
+            port: "time".into(),
+            curve: mapping.driver.clone(),
+            axis: eye.clone(),
+            create: false,
+            coordinate: 0.5,
+            value: 0.,
+        })?;
+        doc.execute_function(&plan)?;
+        assert!(
+            doc.plan_mapped_key(&mapping.call, &track.track, 20.)
+                .is_err()
+        );
+        assert_eq!(doc.history_lengths(), (3, 0));
+        let mut e = Editor::from_document(doc);
+        let id = e.active_id().unwrap();
+        e.set_workspace(WorkspaceKind::Animation)?;
+        e.set_timeline_visible(TimelineId::new(), true);
+        e.enter_mapped_motion(id, &mapping.call)?;
+        assert_eq!(
+            e.timeline_projection().unwrap().context.instance.as_deref(),
+            Some(CHARACTER_INSTANCE)
+        );
+        assert_eq!(
+            e.timeline_projection().unwrap().context.path,
+            [mapping.call]
+        );
+        e.seek_timeline(id, mapping.seconds)?;
+        assert!(
+            e.function_context_values()?
+                .iter()
+                .any(|(_, s)| s.scalar() == Some(14.))
+        );
+        e.leave_function(id)?;
+        assert_eq!(e.workspace(), WorkspaceKind::Modeling);
+        assert_eq!(
+            e.document().unwrap().parameter_timeline().unwrap().cursor,
+            0.25
+        );
+    }
+    Ok(())
+}
