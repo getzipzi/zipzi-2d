@@ -479,6 +479,17 @@ impl Editor {
         ))
     }
 
+    /// A format change is independent of dirty state. Only replacing an
+    /// existing pre-Function project needs the one-time compatibility prompt.
+    pub fn pending_project_upgrade(&self, id: DocumentId) -> Option<(u64, u64)> {
+        let session = self.runtime_session_id(id)?;
+        let host = self.runtime.read();
+        let sdk = host.session_read(self.runtime.client_id(), session).ok()?;
+        let from = sdk.project()?.document_version();
+        let to = sdk.save_document_version(host.project_io());
+        (from < to && to >= zipzi_project::codec::FUNCTION_DOCUMENT_VERSION).then_some((from, to))
+    }
+
     pub fn prepare_save(
         &mut self,
         id: DocumentId,

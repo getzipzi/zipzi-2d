@@ -487,3 +487,59 @@ fn spine_export_report_locates_the_blocking_parameter_binding(cx: &mut TestAppCo
         );
     });
 }
+
+#[gpui_kit::test]
+fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    use std::fs;
+    use zipzi_editor_core::Document;
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("blink.zipzi");
+    let copy = dir.path().join("copy.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    fs::write(&original, bytes).unwrap();
+    let h = super::setup_with_document(cx, Document::open(&original).unwrap(), dir);
+    let host = h.view.read_with(cx, |view, _| view.editor.runtime_host());
+    let io = host.read().project_io().clone().with_function_format();
+    host.write().configure_project_io(io.clone());
+    let save = |cx: &mut TestAppContext| {
+        cx.update_window(h.window, |_, window, cx| {
+            h.view.update(cx, |view, cx| view.save(false, window, cx));
+        })
+        .unwrap();
+        settle(cx);
+    };
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.editor
+                .pending_project_upgrade(view.editor.active_id().unwrap()),
+            Some((48, 53))
+        );
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
+    });
+    save(cx);
+    cx.simulate_prompt_answer("Cancel");
+    settle(cx);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    save(cx);
+    cx.simulate_prompt_answer("Save a Copy");
+    settle(cx);
+    cx.simulate_new_path_selection(|_| Some(copy.clone()));
+    settle(cx);
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    assert_eq!(io.load(&copy, || true).unwrap().document_version, 53);
+    h.view.read_with(cx, |view, _| {
+        assert_eq!(
+            view.editor
+                .pending_project_upgrade(view.editor.active_id().unwrap()),
+            None
+        );
+        assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
+        assert_eq!(
+            view.editor.document().unwrap().path(),
+            Some(copy.canonicalize().unwrap().as_path())
+        );
+        assert!(!view.modal);
+    });
+    save(cx);
+    assert_eq!(io.load(&copy, || true).unwrap().document_version, 53);
+}

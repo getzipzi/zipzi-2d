@@ -354,6 +354,10 @@ class SessionInfo(TypedDict)
 
 Attached document state, including content and undo history.
 
+document_version describes the file at path and is None before a first save.
+save_document_version is the format used by the next save. A pending
+upgrade can coexist with a clean document and an empty undo history.
+
 | Field | Type |
 | --- | --- |
 | `session` | `ReadOnly[str]` |
@@ -362,6 +366,9 @@ Attached document state, including content and undo history.
 | `document_id` | `ReadOnly[str]` |
 | `path` | `ReadOnly[str \| None]` |
 | `fingerprint` | `ReadOnly[Fingerprint \| None]` |
+| `document_version` | `ReadOnly[int \| None]` |
+| `save_document_version` | `ReadOnly[int]` |
+| `upgrade_pending` | `ReadOnly[bool]` |
 | `dirty` | `ReadOnly[bool]` |
 | `history` | `ReadOnly[History]` |
 
@@ -384,6 +391,7 @@ Publication means the destination was replaced, while durable reports storage sy
 | Field | Type |
 | --- | --- |
 | `kind` | `ReadOnly[Literal['saved']]` |
+| `document_version` | `ReadOnly[int]` |
 | `content` | `ReadOnly[str]` |
 | `path` | `ReadOnly[str]` |
 | `fingerprint` | `ReadOnly[Fingerprint]` |

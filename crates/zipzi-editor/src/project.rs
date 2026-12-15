@@ -282,11 +282,17 @@ impl EditorView {
             .map(PathBuf::from)
             .or_else(|| zipzi_editor_core::platform_paths::user_home().ok())
             .unwrap_or_else(|| std::env::current_dir().expect("file dialog initial directory"));
+        let suffix = self
+            .editor
+            .pending_project_upgrade(id)
+            .map(|(_, v)| format!("-v{v}"))
+            .unwrap_or_default();
         let suggested = format!(
-            "{}.zipzi",
+            "{}{}.zipzi",
             summary
                 .title
-                .unwrap_or_else(|| t!("project.untitled").into_owned())
+                .unwrap_or_else(|| t!("project.untitled").into_owned()),
+            suffix
         );
         let picker = cx.prompt_for_new_path_with_extension(&directory, Some(&suggested), "zipzi");
         self.editor.pause_animation();
@@ -406,7 +412,37 @@ impl EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.save_to_with_baseline(id, path, close_after, None, window, cx);
+        let Some((from, to)) = self.editor.pending_project_upgrade(id) else {
+            self.save_to_with_baseline(id, path, close_after, None, window, cx);
+            return;
+        };
+        let confirmation = window.prompt(
+            PromptLevel::Warning,
+            &t!("project.upgrade", from = from, to = to),
+            Some(&t!("project.upgrade_help")),
+            &[
+                PromptButton::Cancel(t!("project.cancel").into()),
+                PromptButton::Ok(t!("project.save_copy").into()),
+                PromptButton::Other(t!("project.upgrade_replace").into()),
+            ],
+            cx,
+        );
+        let modal = self.begin_native_modal(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = confirmation.await.ok();
+            let _ = this.update_in(cx, |this, window, cx| {
+                modal.finish(this);
+                match choice {
+                    Some(1) => this.save_document(id, true, close_after, window, cx),
+                    Some(2) => this.save_to_with_baseline(id, path, close_after, None, window, cx),
+                    _ => {
+                        this.editor.cancel_exit();
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     fn save_to_with_baseline(

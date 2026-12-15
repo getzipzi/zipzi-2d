@@ -10,10 +10,15 @@ use zipzi_project::{ProjectIo, ProjectMetadata, ResourceDiagnostic};
 /// Project destination is session metadata, never part of a historical snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectContext {
+    document_version: u64,
     metadata: ProjectMetadata,
     generation: u64,
 }
 impl ProjectContext {
+    /// Format currently published at the session path, independent of history.
+    pub fn document_version(&self) -> u64 {
+        self.document_version
+    }
     pub fn path(&self) -> &Path {
         &self.metadata.path
     }
@@ -33,6 +38,7 @@ pub struct SavedMarker {
 /// A prepared load owns values only. It may cross threads without moving Session.
 #[derive(Debug)]
 pub struct PreparedProject {
+    document_version: u64,
     source: Version,
     snapshot: Snapshot,
     metadata: ProjectMetadata,
@@ -48,6 +54,7 @@ impl PreparedProject {
         let loaded = io.load(path, keep_going).map_err(Status::from)?;
         Ok(Self {
             source,
+            document_version: loaded.document_version,
             snapshot: Snapshot::new(loaded.document, loaded.resources)?,
             metadata: loaded.metadata,
             diagnostics: loaded.diagnostics,
@@ -67,6 +74,7 @@ pub struct OpenReceipt {
 }
 #[derive(Debug, Clone)]
 pub struct SaveReceipt {
+    pub document_version: u64,
     pub content: ContentId,
     pub path: PathBuf,
     pub fingerprint: ProjectFingerprint,
@@ -122,6 +130,7 @@ impl PreparedSave {
         Ok(CompletedSave {
             source: self.source,
             receipt: SaveReceipt {
+                document_version: self.io.target_version(self.snapshot.document()),
                 content: self.snapshot.content_id(),
                 path: published.path,
                 fingerprint: published.fingerprint,
@@ -164,6 +173,7 @@ impl AuthoringSession {
             content: session.current.content_id(),
         });
         session.project = Some(ProjectContext {
+            document_version: loaded.document_version,
             metadata: loaded.metadata,
             generation: session.version.generation,
         });
@@ -171,6 +181,17 @@ impl AuthoringSession {
     }
     pub fn project(&self) -> Option<&ProjectContext> {
         self.project.as_ref()
+    }
+    /// The first successful upgrade sets a floor for all future saves, even
+    /// after Undo or switching back to the reader-first default policy.
+    pub fn save_document_version(&self, io: &ProjectIo) -> u64 {
+        self.project()
+            .map_or(0, ProjectContext::document_version)
+            .max(io.target_version(self.current.document()))
+    }
+    pub fn upgrade_pending(&self, io: &ProjectIo) -> bool {
+        self.project()
+            .is_some_and(|p| p.document_version() < self.save_document_version(io))
     }
     pub fn saved_marker(&self) -> Option<SavedMarker> {
         self.saved
@@ -185,6 +206,7 @@ impl AuthoringSession {
         let content = prepared.snapshot.content_id();
         let publication = self.replace(prepared.source, prepared.snapshot)?;
         self.project = Some(ProjectContext {
+            document_version: prepared.document_version,
             metadata: prepared.metadata,
             generation: publication.version.generation,
         });
@@ -245,7 +267,12 @@ impl AuthoringSession {
         Ok(PreparedSave {
             source: self.version,
             snapshot: self.current.clone(),
-            io: io.clone(),
+            io: if self.save_document_version(io) == zipzi_project::codec::FUNCTION_DOCUMENT_VERSION
+            {
+                io.clone().with_function_format()
+            } else {
+                io.clone()
+            },
             target,
             expected,
             lease: SaveLease(state),
@@ -268,6 +295,7 @@ impl AuthoringSession {
         }
         let receipt = completed.receipt.clone();
         self.project = Some(ProjectContext {
+            document_version: receipt.document_version,
             metadata: ProjectMetadata {
                 path: receipt.path.clone(),
                 fingerprint: receipt.fingerprint.clone(),

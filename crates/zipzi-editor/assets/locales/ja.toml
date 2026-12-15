@@ -379,6 +379,10 @@ aggregate_key_marks = "キーマークは各対象の保存済みキーをまと
 binding_key_marks = "アクティブなバインドの軸は自身のキーを表示し、他の軸は集約したマークを表示します。"
 
 [project]
+upgrade = "プロジェクトを v%{from} から v%{to} に更新しますか？"
+upgrade_help = "更新後のファイルは旧版の Zipzi では開けません。元のファイルを残すにはコピーを保存してください。"
+save_copy = "コピーを保存"
+upgrade_replace = "更新して上書き"
 extension_error = "Zipzi プロジェクトには .zipzi 拡張子を使用してください。"
 replace = "%{path} を置き換えますか？"
 replace_action = "置き換える"

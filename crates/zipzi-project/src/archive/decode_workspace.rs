@@ -80,6 +80,10 @@ enum Shape {
     Version,
     Document,
     AnimationAssets,
+    FunctionGraph,
+    Definitions,
+    Definition,
+    TimelineScalar,
     Motions,
     Motion,
     Tracks,
@@ -104,12 +108,17 @@ impl Shape {
         match (self, key) {
             (Project, b"format_version") => Version,
             (Project, b"document") => Document,
+            (Document, b"function_graph") => FunctionGraph,
+            (FunctionGraph, b"functions") => Definitions,
+            (Definitions, _) => Definition,
+            (Definition, b"scalar") => TimelineScalar,
+            (TimelineScalar, b"curve") => ScalarCurve,
             (Document, b"animation_assets") => AnimationAssets,
             (Document | AnimationAssets, b"motions") => Motions,
             (Motion, b"tracks") => Tracks,
-            (Track, b"segments") => Segments,
+            (Track | Definition, b"segments") => Segments,
             (Track, b"curve") => ScalarCurve,
-            (Track, b"initial") | (Segment, b"end") => Key,
+            (Track | Definition, b"initial") | (Segment, b"end") => Key,
             (Track, b"target") => Target,
             (Segment, b"curve") => Curve,
             (Segment, b"frame_step") => FrameStep,
@@ -202,7 +211,13 @@ impl Scope {
         if shape.motion_object()
             || matches!(
                 shape,
-                Shape::Project | Shape::Document | Shape::AnimationAssets
+                Shape::Project
+                    | Shape::Document
+                    | Shape::AnimationAssets
+                    | Shape::FunctionGraph
+                    | Shape::Definitions
+                    | Shape::Definition
+                    | Shape::TimelineScalar
             )
         {
             return Self {
@@ -272,6 +287,7 @@ pub(super) fn document_decode_workspace(
     let mut version = None;
     let mut grouped_assets = false;
     let mut flat_motions = false;
+    let mut function_graph = false;
     let mut reading_version = false;
     let mut string_start: Option<usize> = None;
     let mut escaped = false;
@@ -292,6 +308,7 @@ pub(super) fn document_decode_workspace(
                     string_start = None;
                     if scope.reading_key {
                         scope.next = scope.object.field(&bytes[start..position]);
+                        function_graph |= scope.next == Shape::FunctionGraph;
                         grouped_assets |= scope.next == Shape::AnimationAssets;
                         flat_motions |=
                             scope.object == Shape::Document && scope.next == Shape::Motions;
@@ -372,14 +389,22 @@ pub(super) fn document_decode_workspace(
     }
     // Only discount motion data reached through the typed path for its version.
     let typed_motions = match version {
-        Some(23..=38) => !flat_motions,
-        Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => !grouped_assets,
+        Some(23..=38) => !flat_motions && !function_graph,
+        Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => {
+            !grouped_assets && !function_graph
+        }
+        Some(crate::codec::FUNCTION_DOCUMENT_VERSION) => {
+            !grouped_assets && !flat_motions && function_graph
+        }
         _ => false,
     };
     Ok(if typed_motions && workspace != usize::MAX {
         let skeletal_savings = if matches!(
             version,
-            Some(43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION)
+            Some(
+                43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION
+                    | crate::codec::FUNCTION_DOCUMENT_VERSION
+            )
         ) {
             skeletal_savings
         } else {

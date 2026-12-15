@@ -2712,7 +2712,14 @@ class Lifecycle(ObservationCases):
             draft.apply(v.CommandCreateAsset(id=asset,name='pixel'),v.CommandReplaceImage(id=asset,input=v.ImageInputRgba(width=1,height=1,bytes=(255,0,0,255))))
             draft.publish()
             path=Path(directory)/'native.zipzi'
-            with session.save(path) as job: self.assertTrue(job.wait(timeout=10)['published'])
+            info = session.info()
+            self.assertIsNone(info['document_version'])
+            self.assertFalse(info['upgrade_pending'])
+            with session.save(path) as job:
+                receipt = job.wait(timeout=10)
+                self.assertTrue(receipt['published'])
+                self.assertEqual(receipt['document_version'], info['save_document_version'])
+            self.assertEqual(session.info()['document_version'], info['save_document_version'])
             self.assertFalse(session.info()['dirty'])
             session.undo(); self.assertTrue(session.info()['dirty'])
             session.redo(); self.assertFalse(session.info()['dirty'])

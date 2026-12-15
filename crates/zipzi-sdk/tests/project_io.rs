@@ -402,3 +402,58 @@ fn moved_archive_opens_in_new_process_without_sources_and_stale_process_conflict
     );
     assert_eq!(fs::read(moved).unwrap(), saved);
 }
+
+#[test]
+fn function_upgrade_is_independent_of_history_and_only_published_saves_change_the_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v48.zipzi");
+    let bytes = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    fs::write(&path, bytes).unwrap();
+    let default = io(dir.path());
+    let upgrade = default.clone().with_function_format();
+    let (mut session, _) = AuthoringSession::open(&upgrade, &path, || true).unwrap();
+    assert!(!session.is_dirty());
+    assert!(session.upgrade_pending(&upgrade));
+    assert_eq!(session.save_document_version(&upgrade), 53);
+    let project = session.project().unwrap().clone();
+    assert_eq!(project.document_version(), 48);
+    let version = session.version();
+    let history = session.history_state();
+    let marker = session.saved_marker();
+    assert!(session.save(&upgrade, || false).is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(session.project(), Some(&project));
+    assert_eq!(session.saved_marker(), marker);
+    assert!(session.upgrade_pending(&upgrade));
+    fs::write(&path, b"external change").unwrap();
+    assert!(session.save(&upgrade, || true).is_err());
+    assert_eq!(session.project(), Some(&project));
+    assert_eq!(session.saved_marker(), marker);
+    assert_eq!(fs::read(&path).unwrap(), b"external change");
+    let copy = dir.path().join("upgraded.zipzi");
+    let pending = session.prepare_save_as(&upgrade, &copy, None).unwrap();
+    let completed = pending.write(|| true).unwrap();
+    assert_eq!(session.project(), Some(&project));
+    let receipt = session.complete_save(&completed).unwrap();
+    assert_eq!(receipt.document_version, 53);
+    assert_eq!(session.project().unwrap().document_version(), 53);
+    assert_eq!(
+        session.project().unwrap().path(),
+        upgrade.normalize_path(&copy).unwrap()
+    );
+    assert!(!session.upgrade_pending(&upgrade));
+    assert!(!session.is_dirty());
+    assert_eq!(session.version(), version);
+    assert_eq!(session.history_state(), history);
+    assert_eq!(session.saved_marker(), marker);
+    assert_eq!(
+        session.save(&default, || true).unwrap().document_version,
+        53
+    );
+    let reopened = default.load(&copy, || true).unwrap();
+    assert_eq!(reopened.document_version, 53);
+    assert_eq!(
+        session.snapshot().document().function_data().unwrap(),
+        reopened.document.function_data().unwrap()
+    );
+}

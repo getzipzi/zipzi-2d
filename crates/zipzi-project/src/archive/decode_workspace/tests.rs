@@ -158,11 +158,16 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
         assert_eq!(result.err().expect("invalid fixture accepted").code, code);
     } else {
         let decoded = result.unwrap();
-        let freeze_estimate = document_freeze_workspace(&decoded);
+        let mut freeze_estimate = document_freeze_workspace(&decoded);
+        if decoded.functions.is_some() {
+            freeze_estimate = freeze_estimate.max(estimate);
+        }
         assert!(decoded_usage.live >= 0);
-        let (frozen, freeze_usage) = allocation::measure(decoded_usage.live as usize, || {
-            DocumentState::from_owned(decoded.model)
-        });
+        let (frozen, freeze_usage) =
+            allocation::measure(decoded_usage.live as usize, || match decoded.functions {
+                Some(data) => DocumentState::from_function_data(decoded.model, data),
+                None => DocumentState::from_owned(decoded.model),
+            });
         frozen.unwrap();
         println!(
             "{name}: freeze_peak={}, estimate={freeze_estimate}",
@@ -421,6 +426,16 @@ fn dense_skeletal_scalar_curves_fit_a_smaller_decode_budget() {
     let with_samples = skeletal_scalar_motion(1, 8193);
     let bytes = encode_state(&with_samples, vec![]).unwrap();
     calibrate("skeletal_interior_8193", &bytes, None);
+    for (name, state) in [
+        ("function_bezier_8193", &document),
+        ("function_interior_8193", &with_samples),
+    ] {
+        calibrate(
+            name,
+            &crate::codec::encode_functions(state, vec![]).unwrap(),
+            None,
+        );
+    }
 
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("dense-skeletal.zipzi");
@@ -428,7 +443,8 @@ fn dense_skeletal_scalar_curves_fit_a_smaller_decode_budget() {
     let mut io = ProjectIo::new(
         root.path().join("cache"),
         ResourceStore::new(budget.clone()),
-    );
+    )
+    .with_function_format();
     io.save(&document, &ResourceView::default(), &path, None, || true)
         .unwrap();
     budget.bind_host_budget(0, 32 << 20);
