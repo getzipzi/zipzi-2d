@@ -32,8 +32,11 @@ class Editor:
         self.env = dict(os.environ, ZIPZI_DEV_BACKGROUND='1',
                         ZIPZI_DEV_CONTROL_DIR=str(self.state),
                         ZIPZI_DEV_SESSION_DIR=str(self.root / 'target/dev-session-zipzi-editor'),
-                        ZIPZI_EDITOR_HOST=str(self.binary), MTL_HUD_ENABLED='1',
-                        MTL_HUD_ALIGNMENT='bottomleft', MTL_HUD_SCALE='0.16')
+                        ZIPZI_EDITOR_HOST=str(self.binary))
+        # Metal also draws a compact counter on popup layers.
+        if self.env.get('MTL_HUD_ENABLED') == '1':
+            self.env.setdefault('MTL_HUD_ALIGNMENT', 'bottomleft')
+            self.env.setdefault('MTL_HUD_SCALE', '0.16')
 
     def build(self):
         # Separate from tests. An explicit dev override is caller-relative.

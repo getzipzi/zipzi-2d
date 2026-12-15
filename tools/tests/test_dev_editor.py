@@ -15,6 +15,17 @@ from dev_editor import Editor
 
 
 class EditorBuild(unittest.TestCase):
+    def test_metal_hud_is_opt_in(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertNotIn('MTL_HUD_ENABLED', Editor().env)
+        with patch.dict(os.environ, {'MTL_HUD_ENABLED': '0'}, clear=True):
+            self.assertEqual(Editor().env['MTL_HUD_ENABLED'], '0')
+        with patch.dict(os.environ, {'MTL_HUD_ENABLED': '1', 'MTL_HUD_SCALE': '0.3'}, clear=True):
+            env = Editor().env
+            self.assertEqual(env['MTL_HUD_ENABLED'], '1')
+            self.assertEqual(env['MTL_HUD_ALIGNMENT'], 'bottomleft')
+            self.assertEqual(env['MTL_HUD_SCALE'], '0.3')
+
     def test_json_artifact_custom_target_and_publication(self):
         with tempfile.TemporaryDirectory(prefix='中文 editor ') as folder:
             editor = Editor(Path(folder))
