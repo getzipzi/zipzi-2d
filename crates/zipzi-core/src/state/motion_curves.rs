@@ -322,3 +322,180 @@ impl DocumentBuilder {
         self.install_motion_source(next)
     }
 }
+
+impl DocumentState {
+    /// Check sharing without projecting motion tracks or cloning any keys.
+    pub fn has_shared_motion_curves(&self) -> bool {
+        if !self.content.has_linked_curves {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::new();
+        self.content
+            .motions
+            .ordered()
+            .filter_map(FunctionRecord::source)
+            .flat_map(|m| m.curves.iter())
+            .any(|u| !seen.insert(&u.call.function_id))
+    }
+
+    /// Inspector fast path for the usual project without linked tracks.
+    pub fn motion_curve_peer(&self, track: &str) -> Option<&str> {
+        if !self.content.has_linked_curves {
+            return None;
+        }
+        self.motion_curve_users(track)
+            .ok()?
+            .into_iter()
+            .find(|&id| id != track)
+    }
+
+    /// The stable track IDs a curve edit will reach, in library and execution order.
+    pub fn motion_curve_users(&self, track: &str) -> Result<Vec<&str>, Status> {
+        let users = || {
+            self.content
+                .motions
+                .ordered()
+                .filter_map(FunctionRecord::source)
+                .flat_map(|m| m.curves.iter())
+        };
+        let source = users()
+            .find(|u| u.call.id == track)
+            .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
+        Ok(users()
+            .filter(|u| u.call.function_id == source.call.function_id)
+            .map(|u| u.call.id.as_str())
+            .collect())
+    }
+}
+
+impl DocumentBuilder {
+    fn locate_curve(&mut self, track: &str) -> Result<(Arc<MotionSource>, usize), Status> {
+        let id = self
+            .content
+            .model()
+            .get_motion_track(track)
+            .map(|(clip, _)| clip.id.clone())
+            .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
+        let motion = self.motion_source_for_edit(&id)?;
+        let index = motion
+            .curves
+            .iter()
+            .position(|u| u.call.id == track)
+            .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", track))?;
+        Ok((motion, index))
+    }
+
+    /// Moving a track between composites moves the call, including its key aliases.
+    /// Copy operations intentionally construct fresh private definitions.
+    pub(super) fn moved_curves(
+        &mut self,
+        edit: &MotionEdit,
+    ) -> Result<Option<(String, Vec<MotionCurveUse>)>, Status> {
+        let MotionEdit::MoveTracks {
+            ids,
+            destination,
+            copy: false,
+            ..
+        } = edit
+        else {
+            return Ok(None);
+        };
+        let mut uses = Vec::new();
+        for id in ids {
+            let (source, i) = self.locate_curve(id)?;
+            if source.id != *destination {
+                uses.push(source.curves.uses[i].clone());
+            }
+        }
+        Ok((!uses.is_empty()).then(|| (destination.clone(), uses)))
+    }
+
+    pub(super) fn restore_moved_curves(
+        &mut self,
+        id: &str,
+        moved: Vec<MotionCurveUse>,
+    ) -> Result<(), Status> {
+        let mut motion = (*self.motion_source_for_edit(id)?).clone();
+        let mut uses = motion.curves.uses.clone();
+        for usage in moved {
+            let target = uses
+                .iter_mut()
+                .find(|u| u.call.id == usage.call.id)
+                .ok_or_else(|| Status::error("MISSING_MOTION_TRACK", &usage.call.id))?;
+            *target = usage;
+        }
+        motion.curves = Arc::new(MotionCurves {
+            uses,
+            projection: OnceLock::new(),
+        });
+        self.install_motion_source(motion)
+    }
+
+    pub fn link_motion_curve(
+        &mut self,
+        clip: &str,
+        track: &str,
+        source_track: Option<&str>,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            let (motion, index) = this.locate_curve(track)?;
+            if clip != motion.id {
+                return Err(Status::error("MISSING_MOTION_TRACK", track));
+            }
+            if this.motion(clip).unwrap().has_extensions() {
+                return Err(Status::error("OPAQUE_EDIT_REQUIRES_IMPORT", clip));
+            }
+            let mut uses = motion.curves.uses.clone();
+            let target = &mut uses[index];
+            let local = target.project();
+            if let Some(source_track) = source_track {
+                let (source, i) = this.locate_curve(source_track)?;
+                if this.motion(&source.id).unwrap().has_extensions() {
+                    return Err(Status::error("OPAQUE_EDIT_REQUIRES_IMPORT", &source.id));
+                }
+                let from = &source.curves.uses[i];
+                if from.call.function_id == target.call.function_id {
+                    return Ok(());
+                }
+                // Existing fades and targets remain properties of this call.
+                // Replacing the source replaces the keys. Keep local identities only
+                // when both calls already address the very same definition.
+                target.call.function_id.clone_from(&from.call.function_id);
+                target.call.arguments.clone_from(&from.call.arguments);
+                target.definition = from.definition.clone();
+                target.key_aliases = from
+                    .keys()
+                    .map(|key| (key.to_owned(), uuid::Uuid::new_v4().to_string()))
+                    .collect();
+                this.content.has_linked_curves = true;
+            } else {
+                if !this
+                    .content
+                    .motions
+                    .ordered()
+                    .filter_map(FunctionRecord::source)
+                    .flat_map(|m| m.curves.iter())
+                    .any(|u| u.call.id != track && u.call.function_id == target.call.function_id)
+                {
+                    return Ok(());
+                }
+                // Materialize the local identity space without changing any selection.
+                target.call.function_id = format!("curve/{}", uuid::Uuid::new_v4());
+                target.definition = Arc::new(Curve {
+                    input_id: target.definition.input_id.clone(),
+                    output_id: target.definition.output_id.clone(),
+                    initial: local.initial,
+                    segments: local.segments,
+                });
+                target.key_aliases.clear();
+            }
+            this.content.model().motion_unlocked(track)?;
+            let mut result = (*motion).clone();
+            result.curves = Arc::new(MotionCurves {
+                uses,
+                projection: OnceLock::new(),
+            });
+            this.install_motion_source(result)
+        })
+    }
+}

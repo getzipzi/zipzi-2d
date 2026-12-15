@@ -454,6 +454,19 @@ pub enum MotionCurveEdit {
         key_id: String,
         time: f32,
     },
+    /// Replace the selected continuous track's keys with a reference to a
+    /// source track. Editing either call updates every use of the definition.
+    Share {
+        /// Receiving track in the selected clip. Its target and fades stay local.
+        track: String,
+        /// Stable ID of a continuous source track in this project.
+        source_track: String,
+    },
+    /// Isolate a continuous track before editing it in the same draft.
+    MakeIndependent {
+        /// Track to detach. Existing local keys keep their timeline identities.
+        track: String,
+    },
 }
 
 /// Stable address. Nested objects are identified by their stable child ID.

@@ -95,6 +95,15 @@ fn graph_only_key_edit_preserves_unreferenced_definitions_and_has_no_legacy_fall
         project_json(&saved)["document"]["function_graph"]["functions"]["detached"],
         wire["document"]["function_graph"]["functions"]["detached"]
     );
+    let mut data = reopened.function_data().unwrap();
+    assert_eq!(data.function_references(id).len(), 1);
+    assert_eq!(
+        data.remove_unreferenced_function(id).unwrap_err().code,
+        "FUNCTION_IN_USE"
+    );
+    assert!(data.function_references("detached").is_empty());
+    data.remove_unreferenced_function("detached").unwrap();
+    assert!(!data.function_graph.functions.contains_key("detached"));
     for key in ["motions", "bindings", "parameters", "scene_bindings"] {
         let mut invalid = wire.clone();
         invalid["document"][key] = json!([]);

@@ -457,3 +457,199 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
         reopened.document.function_data().unwrap()
     );
 }
+
+#[test]
+fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys() {
+    use zipzi_core::document::{MotionContainer, MotionEdit, MotionPoint};
+    use zipzi_sdk::{MotionCurveEdit as Edit, MotionKeyMove, MotionKeyRef};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blink.zipzi");
+    fs::write(
+        &path,
+        include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi"),
+    )
+    .unwrap();
+    let io = io(dir.path());
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    let doc = session.snapshot().document();
+    let idle = doc.motion_order()[0].clone();
+    let track = doc.motion(&idle).unwrap().tracks[0].id.clone();
+    let happy = "81000000-0000-4000-8000-000000000001";
+    let (_, duplicate) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::DuplicateClip {
+            source: idle.clone(),
+            id: happy.into(),
+            name: "Happy".into(),
+            registration_id: "81000000-0000-4000-8000-000000000002".into(),
+            destination: MotionContainer::Root,
+        })
+    })
+    .unwrap();
+    session.publish(duplicate).unwrap();
+    let doc = session.snapshot().document();
+    let other = doc.motion(happy).unwrap().tracks[0].id.clone();
+    let original = doc
+        .motion_source(happy)
+        .unwrap()
+        .curves
+        .get(&other)
+        .unwrap()
+        .call
+        .function_id
+        .clone();
+    assert_eq!(doc.motion_curve_users(&track).unwrap(), [&track]);
+    let (_, share) = prepared(&session, |c| {
+        c.edit_motion_curve(
+            happy,
+            Edit::Share {
+                track: other.clone(),
+                source_track: track.clone(),
+            },
+        )
+    })
+    .unwrap();
+    session.publish(share).unwrap();
+    assert_eq!(session.save(&io, || true).unwrap().document_version, 53);
+    let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
+    let doc = session.snapshot().document();
+    assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert!(doc
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(&original));
+    let insert = Edit::InsertKey {
+        track: track.clone(),
+        id: "81000000-0000-4000-8000-000000000003".into(),
+        time: 0.5,
+        value: Some(0.35),
+    };
+    let (_, edit) = prepared(&session, |c| c.edit_motion_curve(&idle, insert)).unwrap();
+    session.publish(edit).unwrap();
+    let key =
+        |doc: &DocumentState, id: &str| doc.motion(id).unwrap().tracks[0].segments[0].end.clone();
+    let before = session.snapshot().document();
+    let local = key(before, happy);
+    assert_ne!(local.id, key(before, &idle).id);
+    assert_eq!(local.value, 0.35);
+    let update = |value| {
+        Edit::MoveKeys(vec![MotionKeyMove {
+            key: MotionKeyRef {
+                track_id: other.clone(),
+                key_id: local.id.clone(),
+            },
+            point: MotionPoint { time: 0.5, value },
+        }])
+    };
+    let mut locks = before.editor_state().clone();
+    locks
+        .objects
+        .entry(key(before, &idle).id)
+        .or_default()
+        .locked = true;
+    let version = session.version();
+    let error = prepared(&session, |c| {
+        c.replace_editor_state(locks)?;
+        c.edit_motion_curve(happy, update(1.))
+    })
+    .err()
+    .unwrap();
+    assert_eq!(error.code, "OBJECT_LOCKED");
+    assert_eq!(session.version(), version);
+    let (_, edit) = prepared(&session, |c| c.edit_motion_curve(happy, update(0.7))).unwrap();
+    session.publish(edit).unwrap();
+    assert_eq!(key(session.snapshot().document(), &idle).value, 0.7);
+    let (_, detach) = prepared(&session, |c| {
+        c.edit_motion_curves(
+            happy,
+            vec![
+                Edit::MakeIndependent {
+                    track: other.clone(),
+                },
+                update(1.),
+            ],
+        )
+    })
+    .unwrap();
+    session.publish(detach).unwrap();
+    let isolated = session.snapshot().document();
+    assert_eq!(key(isolated, &idle).value, 0.7);
+    assert_eq!(key(isolated, happy).value, 1.);
+    assert_eq!(isolated.motion_curve_users(&other).unwrap(), [&other]);
+    session.undo(session.version()).unwrap();
+    let linked = session.snapshot().document();
+    assert_eq!(linked.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert_eq!(key(linked, happy).id, local.id);
+    assert_eq!(key(linked, happy).value, 0.7);
+    session.save(&io, || true).unwrap();
+    let loaded = io.load(&path, || true).unwrap();
+    assert_eq!(
+        loaded.document.motion_curve_users(&track).unwrap(),
+        [&track, &other]
+    );
+    assert_eq!(key(&loaded.document, happy).value, 0.7);
+    assert!(loaded.document.has_shared_motion_curves());
+    let (_, moved) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::MoveTracks {
+            ids: vec![other.clone()],
+            destination: idle.clone(),
+            before: None,
+            copy: false,
+        })
+    })
+    .unwrap();
+    session.publish(moved).unwrap();
+    let doc = session.snapshot().document();
+    assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);
+    assert_eq!(
+        doc.motion(&idle).unwrap().tracks[1].segments[0].end.id,
+        local.id
+    );
+    session.undo(session.version()).unwrap();
+    let (_, delete) = prepared(&session, |c| {
+        c.edit_motion(MotionEdit::DeleteClip { id: idle.clone() })
+    })
+    .unwrap();
+    session.publish(delete).unwrap();
+    let event_id = "81000000-0000-4000-8000-000000000004";
+    let insert = |text: &str| MotionEdit::SetEvent {
+        clip: happy.into(),
+        event: zipzi_core::document::MotionEvent {
+            id: event_id.into(),
+            time: 0.5,
+            value: text.into(),
+            extensions: Default::default(),
+            skeletal: None,
+        },
+    };
+    for command in [
+        insert("first"),
+        MotionEdit::DeleteEvents {
+            ids: vec![event_id.into()],
+        },
+        insert("second"),
+    ] {
+        let (_, change) = prepared(&session, |c| c.edit_motion(command)).unwrap();
+        session.publish(change).unwrap();
+        session.save(&io, || true).unwrap();
+    }
+    let loaded = io.load(&path, || true).unwrap();
+    assert_eq!(
+        loaded.document.motion_curve_users(&other).unwrap(),
+        [&other]
+    );
+    assert!(!loaded.document.has_shared_motion_curves());
+    assert_eq!(key(&loaded.document, happy).value, 0.7);
+    assert_eq!(
+        loaded.document.motion(happy).unwrap().events[0].value,
+        "second"
+    );
+    assert!(loaded
+        .document
+        .function_data()
+        .unwrap()
+        .function_graph
+        .functions
+        .contains_key(&format!("motion/{idle}")));
+}

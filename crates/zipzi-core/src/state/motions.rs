@@ -483,6 +483,7 @@ impl DocumentBuilder {
                 }
                 _ => {}
             }
+            let moved = this.moved_curves(&edit)?;
             let changes = this.content.model().motion_changes(edit)?;
             // A domain operation knows its affected records; publication never
             // reconstructs a global document diff to discover these writes.
@@ -507,6 +508,9 @@ impl DocumentBuilder {
                     }
                     _ => {}
                 }
+            }
+            if let Some((id, uses)) = moved {
+                this.restore_moved_curves(&id, uses)?;
             }
             let retained: std::collections::HashSet<_> = changes
                 .groups

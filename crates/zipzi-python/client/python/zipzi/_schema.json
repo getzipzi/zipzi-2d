@@ -12868,6 +12868,49 @@
           "form": "record",
           "name": "insert_physics_reset",
           "rust_name": "InsertPhysicsReset"
+        },
+        {
+          "doc": "Replace the selected continuous track's keys with a reference to a\nsource track. Editing either call updates every use of the definition.",
+          "fields": [
+            {
+              "doc": "Receiving track in the selected clip. Its target and fades stay local.",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Stable ID of a continuous source track in this project.",
+              "name": "source_track",
+              "rust_name": "source_track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "share",
+          "rust_name": "Share"
+        },
+        {
+          "doc": "Isolate a continuous track before editing it in the same draft.",
+          "fields": [
+            {
+              "doc": "Track to detach. Existing local keys keep their timeline identities.",
+              "name": "track",
+              "rust_name": "track",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "make_independent",
+          "rust_name": "MakeIndependent"
         }
       ]
     },

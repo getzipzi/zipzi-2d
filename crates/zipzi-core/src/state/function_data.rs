@@ -9,6 +9,8 @@ use serde_json::Value;
 use zipzi_contract::document::ExpressionAsset as ExpressionFields;
 
 mod collect;
+mod library;
+pub use library::FunctionReference;
 mod restore;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

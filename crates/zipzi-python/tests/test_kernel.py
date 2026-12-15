@@ -2077,6 +2077,51 @@ class Lifecycle(ObservationCases):
             ))).records(v.Parameter)
             self.assertEqual(parameter_value.default_value, 0)
 
+    def test_linked_curves_survive_save_export_and_local_edit_undo(self):
+        from zipzi.docs import recipes
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as directory:
+            session = runtime.sessions.create()
+            parameter, _, _ = recipes.create_scene(session)
+            idle = recipes.create_linear_motion(session, parameter)
+            happy = str(uuid4())
+            with session.draft("Duplicate motion") as draft:
+                draft.apply(v.CommandMotion(edit=v.MotionEditDuplicateClip(
+                    source=idle, id=happy, name="Happy", registration_id=str(uuid4()),
+                    destination=v.MotionContainerRoot())))
+
+            def track(clip_id):
+                address = v.ObjectAddress(kind=v.ObjectKind.MOTION, id=clip_id)
+                clip, = session.query(v.QueryObjects(addresses=(address,))).records(v.MotionClip)
+                return clip.tracks[0]
+
+            source, target = track(idle).id, track(happy).id
+            with session.draft("Link curves") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditShare(
+                    track=target, source_track=source)))
+            path = Path(directory) / 'linked.zipzi'
+            with session.save(path) as job:
+                self.assertTrue(job.wait(timeout=10)['published'])
+            with session.open(path) as job:
+                job.wait(timeout=10)
+            with session.draft("Shared key") as draft:
+                draft.apply(v.CommandMotionCurve(clip=idle, edit=v.MotionCurveEditInsertKey(
+                    track=source, id=str(uuid4()), time=0.5, value=10)))
+            self.assertEqual(track(happy).segments[0].end.value, 10)
+            with session.export(Path(directory) / 'runtime', v.ExportFormat.RUNTIME) as job:
+                receipt = job.wait(timeout=30)['receipt']
+            self.assertTrue(any('shared curves' in note for note in receipt['notices']))
+            with session.draft("Local key") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditMakeIndependent(track=target)),
+                            v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
+                                track=target, id=str(uuid4()), time=0.25, value=5)))
+            self.assertEqual((len(track(idle).segments), len(track(happy).segments)), (2, 3))
+            session.undo()
+            self.assertEqual((len(track(idle).segments), len(track(happy).segments)), (2, 2))
+            with session.draft("Shared again") as draft:
+                draft.apply(v.CommandMotionCurve(clip=happy, edit=v.MotionCurveEditInsertKey(
+                    track=target, id=str(uuid4()), time=0.25, value=4)))
+            self.assertEqual(track(idle).segments[0].end.value, 4)
+
     def test_motion_curve_modes_presets_steps_and_history_roundtrip(self):
         import math
         from zipzi.docs import recipes

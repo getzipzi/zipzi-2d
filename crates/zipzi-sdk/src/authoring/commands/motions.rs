@@ -165,6 +165,17 @@ impl Commands<'_> {
                 .ok_or_else(|| Status::error("MISSING_MOTION", id))?;
             let mut workspace = CurveWorkspace::new(document, original)?;
             match intent {
+                E::Share {
+                    track,
+                    source_track,
+                } => {
+                    return this
+                        .builder
+                        .link_motion_curve(id, &track, Some(&source_track))
+                }
+                E::MakeIndependent { track } => {
+                    return this.builder.link_motion_curve(id, &track, None)
+                }
                 E::MoveKeys(moves) => workspace.move_keys(document, &moves)?,
                 E::PasteKeys {
                     track,

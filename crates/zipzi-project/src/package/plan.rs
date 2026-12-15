@@ -333,10 +333,13 @@ pub fn build_export_plan_with(
         motions.push((path, clip.name.clone(), exported.json));
     }
     // Keep the job receipt bounded independently of clip count and user names.
-    let motion_notices: Vec<_> = motion_total
+    let mut motion_notices: Vec<_> = motion_total
         .notice("Animation curves")
         .into_iter()
         .collect();
+    if doc.has_shared_motion_curves() {
+        motion_notices.push("motion3 stores shared curves as independent tracks. The native project retains the shared definitions.".into());
+    }
     let pose = export_pose3(doc)
         .map_err(|error| Status::error(error.code, format!("{}: {}", error.path, error.message)))?;
     let (physics, unassigned_physics_outputs) = crate::physics::export_physics_with_omissions(doc)
