@@ -295,7 +295,7 @@ pub(crate) fn tree_links(
                         Solver::Transform => "skeletal.source_for",
                         Solver::Ik => "skeletal.ik_target_for",
                         Solver::Path => "skeletal.path_target_for",
-                        Solver::Physics => return None,
+                        Solver::Physics | Solver::Slider => return None,
                     },
                     true,
                 )

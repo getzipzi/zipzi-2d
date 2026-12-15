@@ -49,6 +49,8 @@ pub struct EvaluatedRigPose {
     pub worlds: Vec<crate::skeleton::BoneWorld>,
     pub locals: Vec<crate::skeleton::BoneLocal>,
     pub constraint_effects: Vec<crate::skeleton::BoneConstraintEffect>,
+    /// Explicit sequence frames after constraints. Absence selects the attachment setup frame.
+    pub sequences: std::collections::HashMap<String, usize>,
     /// Animated overrides supplied to the constraint solver for this frame.
     pub constraint_values: std::collections::HashMap<
         String,
@@ -432,6 +434,7 @@ fn evaluate_into(
         Some(Capture::Rig(rig)) if rig.paths.is_some() => Some(Vec::new()),
         _ => None,
     };
+    let mut appearance = None;
     let worlds = match &prepared.rig {
         Some(rig) => match rig.frame_worlds(
             pose,
@@ -439,12 +442,14 @@ fn evaluate_into(
             rig_workspace,
             trace.as_mut(),
             paths.as_mut(),
+            &mut appearance,
         ) {
             Ok(w) => w,
             Err(e) => return e,
         },
         None => &[],
     };
+    let appearance = appearance.as_ref().or(pose.channels);
     let status = super::transforms::evaluate(doc, layout, worlds, &mut state);
     if !status.is_ok() {
         return status;
@@ -483,7 +488,8 @@ fn evaluate_into(
             return error;
         }
     }
-    let status = super::meshes::evaluate(doc, prepared, worlds, pose.channels, &mut state);
+    let status =
+        super::meshes::evaluate(doc, prepared, worlds, pose.channels, appearance, &mut state);
     if !status.is_ok() {
         return status;
     }
@@ -501,7 +507,13 @@ fn evaluate_into(
         return Status::ok();
     }
     if let Some(rig) = &prepared.rig {
-        if let Err(error) = rig.apply(pose, state.frame, rig_workspace, include_hidden_geometry) {
+        if let Err(error) = rig.apply(
+            pose,
+            state.frame,
+            rig_workspace,
+            include_hidden_geometry,
+            appearance,
+        ) {
             return error;
         }
     } else if pose.locals.is_some() || pose.skin_id.is_some() || !pose.slots.is_empty() {
@@ -551,6 +563,7 @@ fn evaluate_into(
                     .unwrap_or_else(|| rig.bone_tree().setup())
                     .to_vec(),
                 constraint_effects,
+                sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
                 constraint_values: pose
                     .channels
                     .map(|c| c.constraints.clone())

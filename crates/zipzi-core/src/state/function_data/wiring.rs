@@ -667,6 +667,21 @@ impl DocumentState {
             .iter()
             .filter(|w| w.domain == RecordDomain::Motion && w.change == RecordChange::Deleted)
         {
+            if let Some(c) = self
+                .content
+                .skeletal_constraints
+                .shared_map()
+                .values()
+                .find(|c| {
+                    matches!(c.kind, crate::skeleton::ConstraintKind::Slider { .. })
+                        && c.target == w.id
+                })
+            {
+                return Err(Status::error(
+                    "SLIDER_MOTION_IN_USE",
+                    format!("{} / {}", c.name, w.id),
+                ));
+            }
             let Some(source) = prior.motion_source(&w.id) else {
                 continue;
             };

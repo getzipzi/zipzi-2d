@@ -80,6 +80,7 @@ pub(crate) fn constraint_kind_label(kind: &ConstraintKind) -> SharedString {
         ConstraintKind::Ik { .. } => "skeletal.constraint_ik",
         ConstraintKind::Path { .. } => "skeletal.constraint_path",
         ConstraintKind::Transform { .. } => "skeletal.constraint_transform",
+        ConstraintKind::Slider { .. } => "skeletal.constraint_slider",
         ConstraintKind::Physics(_) => "editor.physics",
     })
     .into()

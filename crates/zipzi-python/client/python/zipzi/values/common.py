@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
 from . import bindings as bindings
+from . import rig as rig
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class AnimationDeletionImpact(Value):
@@ -411,6 +412,38 @@ class QuerySourceDraft(QuerySource):
     _variant = 'draft'
     value: DraftSource
 
+class SliderSource(Value):
+    """Determines the sampled time at the Slider's position in constraint order.
+    Mapping coefficients keep file precision through signed loop reduction.
+    """
+    _type = 'SliderSource'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SliderSourceManual(SliderSource):
+    """Use the setup time or the active Time timeline.
+    """
+    _variant = 'Manual'
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class SliderSourceBone(SliderSource):
+    """Read the current pose after preceding constraints.
+
+    Fields:
+    bone: Source bone identity in the containing skeleton.
+    from: Origin in source property units.
+    to: Offset in target seconds.
+    scale: Seconds per unit of source property.
+    max: Optional editor extent. The runtime uses the scale.
+    """
+    _variant = 'Bone'
+    bone: str
+    property: rig.TransformProperty
+    local: bool
+    from_: float
+    to: float
+    scale: float
+    max: float | None = None
+
 class SlotColorChannel(StrEnum):
     """Color or dark-tint channel written on a Slot.
     """
@@ -469,6 +502,7 @@ from .rig import (
     ConstraintKindPath as ConstraintKindPath,
     ConstraintKindIk as ConstraintKindIk,
     ConstraintKindTransform as ConstraintKindTransform,
+    ConstraintKindSlider as ConstraintKindSlider,
     PathRotation as PathRotation,
     PathSpacing as PathSpacing,
     ScaleYMode as ScaleYMode,
@@ -485,9 +519,10 @@ __all__ = [
     'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
     'InfluencePath', 'InfluenceReport', 'ObjectAddress', 'ObjectKind',
     'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SlotColorChannel',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
     'SequenceFrame',
 ]

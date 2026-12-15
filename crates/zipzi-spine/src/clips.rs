@@ -33,6 +33,8 @@ struct Clip {
     #[serde(default)]
     events: Vec<EventKey>,
     #[serde(default)]
+    slider: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
+    #[serde(default)]
     physics: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
     #[serde(default)]
     path: BTreeMap<String, Timelines<serde_json::Map<String, serde_json::Value>>>,
@@ -327,10 +329,15 @@ pub fn import_animation_with_region_visitor(
 ) -> Result<BTreeMap<String, SkeletalClip>, Status> {
     let normalized = super::compat::normalize_data(data.as_ref())?;
     let json = normalized.as_ref();
-    let (mut draft, mut rig) =
-        build_normalized_setup(builder, &part_id, json, regions, &mut visit)?;
     let source: Source =
         serde_json::from_str(json).map_err(|e| invalid("animations", &e.to_string()))?;
+    let definitions: BTreeMap<_, _> = source
+        .animations
+        .keys()
+        .map(|name| (name.clone(), uuid::Uuid::new_v4().to_string()))
+        .collect();
+    let (mut draft, mut rig) =
+        build_normalized_setup(builder, &part_id, json, regions, &definitions, &mut visit)?;
     let fps = source
         .skeleton
         .get("fps")
@@ -346,6 +353,16 @@ pub fn import_animation_with_region_visitor(
             return Err(unsupported(&format!("{path}.{key}")));
         }
         let mut tracks = SkeletalChannels::default();
+        for (name, groups) in clip.slider {
+            for (kind, keys) in groups {
+                constraint_tracks(
+                    &rig,
+                    &format!("slider.{kind}"),
+                    BTreeMap::from([(name.clone(), keys)]),
+                    &mut tracks,
+                )?;
+            }
+        }
         for (id, groups) in clip.physics {
             for (kind, keys) in groups {
                 let channel = if kind == "reset" {
@@ -637,7 +654,7 @@ pub fn import_animation_with_region_visitor(
         let event_duration = events.iter().map(|event| event.time).fold(0., f32::max);
         let source_duration = tracks.duration().max(event_duration);
         let mut motion = zipzi_core::document::MotionClip {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: definitions[&name].clone(),
             name: name.clone(),
             duration: if source_duration == 0. {
                 1. / fps
@@ -670,9 +687,7 @@ pub fn import_animation_with_region_visitor(
         super::merge_slots::merge(&mut draft, &mut rig, &mut motions)?;
     }
     draft.admit_imported_skeleton(part_id, rig)?;
-    let mut definitions = BTreeMap::new();
     for motion in motions {
-        definitions.insert(motion.name.clone(), motion.id.clone());
         draft.create_authored_motion(motion)?;
     }
     let document = draft.preview()?;
@@ -761,17 +776,9 @@ fn color_tracks(
                                 } else {
                                     "ffffff"
                                 };
-                                (
-                                    k.light.as_deref().unwrap_or(default),
-                                    axis,
-                                    2 * light_axes,
-                                )
+                                (k.light.as_deref().unwrap_or(default), axis, 2 * light_axes)
                             } else {
-                                (
-                                    k.dark.as_deref().unwrap_or("000000"),
-                                    axis - light_axes,
-                                    6,
-                                )
+                                (k.dark.as_deref().unwrap_or("000000"), axis - light_axes, 6)
                             }
                         } else {
                             let color = k
@@ -820,6 +827,8 @@ fn constraint_tracks(
         let c = super::constraints::find_named(rig, group, &name)
             .ok_or_else(|| invalid(kind, &name))?;
         let channels: &[(C, &str, f32)] = match kind {
+            "slider.time" => &[(C::Time, "value", 1.)],
+            "slider.mix" => &[(C::Mix, "value", 1.)],
             "path.position" => &[(C::Position, "value", 0.)],
             "path.spacing" => &[(C::Spacing, "value", 0.)],
             "path.mix" => &[

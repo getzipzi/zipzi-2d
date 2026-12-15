@@ -56,6 +56,8 @@ pub enum ConstraintChannel {
     Wind,
     /// Vertical force on the simulated bone.
     Gravity,
+    /// Target motion time in seconds for a manual Slider.
+    Time,
 }
 impl ConstraintChannel {
     pub fn is_discrete(self) -> bool {
@@ -158,6 +160,36 @@ pub struct TransformMapping {
     /// Other endpoint of the output interval when clamping is enabled.
     pub max: f32,
 }
+/// Determines the sampled time at the Slider's position in constraint order.
+/// Mapping coefficients keep file precision through signed loop reduction.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Serialize,
+    Deserialize,
+    zipzi_api_derive::ApiShape,
+    zipzi_api_derive::BinaryWire,
+)]
+pub enum SliderSource {
+    /// Use the setup time or the active Time timeline.
+    Manual,
+    /// Read the current pose after preceding constraints.
+    Bone {
+        /// Source bone identity in the containing skeleton.
+        bone: String,
+        property: TransformProperty,
+        local: bool,
+        /// Origin in source property units.
+        from: f64,
+        /// Offset in target seconds.
+        to: f64,
+        /// Seconds per unit of source property.
+        scale: f64,
+        /// Optional editor extent. The runtime uses the scale.
+        max: Option<f64>,
+    },
+}
 /// Solver and settings used by a skeletal constraint.
 #[derive(
     Clone,
@@ -205,6 +237,12 @@ pub enum ConstraintKind {
         /// Component mappings applied to each driven bone in list order.
         mappings: Vec<TransformMapping>,
     },
+    /// Sample the motion identified by the constraint target exactly once.
+    Slider {
+        source: SliderSource,
+        looping: bool,
+        additive: bool,
+    },
 }
 /// An ordered set of bones driven by one skeletal solver.
 #[derive(
@@ -221,7 +259,7 @@ pub struct RigConstraint {
     pub id: String,
     /// Display name of the constraint.
     pub name: String,
-    /// Slot ID for a path constraint, or bone ID for other solvers.
+    /// Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.
     pub target: String,
     /// Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     pub bones: Vec<String>,
@@ -250,6 +288,12 @@ impl RigConstraint {
             }
         };
         match &self.kind {
+            ConstraintKind::Slider { source, .. } => {
+                if matches!(source, SliderSource::Manual) {
+                    add(C::Time, 0.);
+                }
+                add(C::Mix, 0.);
+            }
             ConstraintKind::Ik { .. } => {
                 add(C::Mix, 1.);
                 if self.bones.len() == 2 {

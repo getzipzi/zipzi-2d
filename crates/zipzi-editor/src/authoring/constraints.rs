@@ -17,6 +17,7 @@ pub(crate) enum Solver {
     Transform,
     Path,
     Physics,
+    Slider,
 }
 
 impl Solver {
@@ -30,6 +31,11 @@ impl Solver {
                 spacing: PathSpacing::Length,
                 rotation: PathRotation::Tangent,
                 offset: 0.,
+            },
+            Self::Slider => ConstraintKind::Slider {
+                source: SliderSource::Manual,
+                looping: false,
+                additive: false,
             },
             Self::Physics => ConstraintKind::Physics(PhysicsConfig {
                 translation: [0.; 2],
@@ -61,8 +67,10 @@ pub(crate) fn constraint_menu(
     owner: WeakEntity<EditorView>,
     context: AuthoringContext,
     selection: Vec<ObjectRef>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> PopupMenu {
-    [Solver::Ik, Solver::Transform, Solver::Path, Solver::Physics]
+    let menu = [Solver::Ik, Solver::Transform, Solver::Path, Solver::Physics]
         .into_iter()
         .fold(menu, |menu, solver| {
             let selection = selection.clone();
@@ -75,7 +83,55 @@ pub(crate) fn constraint_menu(
                         });
                     }),
             )
+        });
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let Some(doc) = host.read(cx).editor.document() else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let mut drivers = selection.iter().filter(|o| o.kind == ObjectKind::Bone);
+    let driver = drivers
+        .next()
+        .filter(|_| drivers.next().is_none())
+        .and_then(|d| model.bone(&d.id));
+    let mut choices = vec![];
+    for id in model.motion_order() {
+        let Some(source) = model.motion_source(id) else {
+            continue;
+        };
+        if source.skeletal.is_none() && model.function_applications(id).next().is_none() {
+            continue;
+        }
+        let motion = ObjectRef::new(ObjectKind::Motion, id);
+        choices.push((source.name.clone(), vec![motion.clone()]));
+        if let Some(driver) = driver {
+            choices.push((
+                format!("{}  ·  {} ↻", source.name, driver.name),
+                vec![motion, ObjectRef::new(ObjectKind::Bone, &driver.id)],
+            ));
+        }
+    }
+    if choices.is_empty() {
+        return menu;
+    }
+    let items = PopupMenu::build(window, cx, |menu, _, _| {
+        choices.into_iter().fold(menu, |menu, (title, source)| {
+            let owner = owner.clone();
+            menu.item(
+                PopupMenuItem::new(SharedString::from(title)).on_click(move |_, w, cx| {
+                    _ = owner.update(cx, |view, cx| {
+                        view.start_constraint(context, Solver::Slider, &source, w, cx)
+                    });
+                }),
+            )
         })
+    });
+    menu.item(PopupMenuItem::submenu(
+        t!("skeletal.constraint_slider"),
+        items,
+    ))
 }
 
 pub(crate) fn add_constraint_submenu(
@@ -86,8 +142,8 @@ pub(crate) fn add_constraint_submenu(
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    let items = PopupMenu::build(window, cx, |menu, _, _| {
-        constraint_menu(menu, owner, context, selection)
+    let items = PopupMenu::build(window, cx, |menu, w, cx| {
+        constraint_menu(menu, owner, context, selection, w, cx)
     });
     menu.item(PopupMenuItem::submenu(t!("skeletal.add_constraint"), items))
 }
@@ -242,7 +298,9 @@ impl ConstraintDraft {
             .map(|id| ObjectRef::new(ObjectKind::Bone, id))
             .collect();
         if !self.record.target.is_empty() && self.control.is_none() {
-            let kind = if matches!(self.record.kind, ConstraintKind::Path { .. }) {
+            let kind = if matches!(self.record.kind, ConstraintKind::Slider { .. }) {
+                ObjectKind::Motion
+            } else if matches!(self.record.kind, ConstraintKind::Path { .. }) {
                 ObjectKind::Slot
             } else {
                 ObjectKind::Bone
@@ -374,10 +432,11 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let doc = self.editor.document().unwrap();
-        if !draft.record.bones.is_empty()
+        let slider = matches!(draft.record.kind, ConstraintKind::Slider { .. });
+        if (slider || !draft.record.bones.is_empty())
             && let Err(error) = draft.prepare(doc)
         {
-            if !draft.creating {
+            if slider || !draft.creating {
                 self.set_edit_error(error.to_string(), cx);
                 return;
             }
@@ -418,7 +477,7 @@ impl EditorView {
             .filter(|o| o.kind == ObjectKind::Bone)
             .map(|o| o.id.clone())
             .collect();
-        let kind = solver.kind();
+        let mut kind = solver.kind();
         let label = crate::properties::constraint_kind_label(&kind);
         let model = doc.skeletal_document();
         if solver == Solver::Path && bones.len() > 1 {
@@ -447,6 +506,33 @@ impl EditorView {
                 }
             }
         }
+        let mut target = String::new();
+        if solver == Solver::Slider {
+            let Some(motion) = selection
+                .iter()
+                .find(|o| o.kind == ObjectKind::Motion)
+                .and_then(|o| model.motion(&o.id))
+            else {
+                return;
+            };
+            target = motion.id.clone();
+            if let Some(bone) = bones.pop() {
+                kind = ConstraintKind::Slider {
+                    source: SliderSource::Bone {
+                        bone,
+                        property: TransformProperty::Rotate,
+                        local: true,
+                        from: 0.,
+                        to: 0.,
+                        scale: f64::from(motion.duration) / 360.,
+                        max: Some(360.),
+                    },
+                    looping: false,
+                    additive: false,
+                };
+            }
+            bones.clear();
+        }
         let base = bones.last().and_then(|id| model.bone(id)).map_or_else(
             || label.to_string(),
             |bone| format!("{} {}", bone.name, label),
@@ -463,7 +549,7 @@ impl EditorView {
             name,
             bones,
             kind,
-            target: String::new(),
+            target,
             setup: Default::default(),
             globals: vec![],
             skin_required: false,

@@ -216,7 +216,7 @@ fn constraint_tracks(
             Ok(())
         };
     match &c.kind {
-        ConstraintKind::Physics(_) => {
+        ConstraintKind::Slider { .. } | ConstraintKind::Physics(_) => {
             for t in tracks {
                 let Channel::Constraint(ch) = t.channel else {
                     unreachable!()

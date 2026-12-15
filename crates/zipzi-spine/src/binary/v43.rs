@@ -27,11 +27,45 @@ impl Decoder<'_> {
                 1 => PATH,
                 2 => TRANSFORM,
                 3 => PHYSICS,
-                4 => return Err(feature("slider constraint")),
+                4 => SLIDER,
                 _ => return Err(self.input.err("unknown constraint type")),
             };
             let mut constraint = json!({"name":name,"type":GROUPS[kind]});
-            if kind == PHYSICS {
+            if kind == SLIDER {
+                let flags = self.input.byte()?;
+                constraint["skin"] = json!(flags & 1 != 0);
+                constraint["loop"] = json!(flags & 2 != 0);
+                constraint["additive"] = json!(flags & 4 != 0);
+                if flags & 8 != 0 {
+                    let key = if self.nonessential && flags & 64 != 0 {
+                        "max"
+                    } else {
+                        "time"
+                    };
+                    constraint[key] = json!(self.input.float()?);
+                }
+                constraint["mix"] = json!(if flags & 16 == 0 {
+                    0.
+                } else if flags & 32 != 0 {
+                    self.input.float()?
+                } else {
+                    1.
+                });
+                if flags & 64 != 0 {
+                    constraint["bone"] = json!(self.index(BONES)?);
+                    constraint["local"] = json!(flags & 128 != 0);
+                    constraint["from"] = json!(f64::from(self.input.float()?));
+                    let property = u32::from(self.input.byte()?);
+                    constraint["property"] = json!(self.input.choice(
+                        property,
+                        &["rotate", "x", "y", "scaleX", "scaleY", "shearY"]
+                    )?);
+                    constraint["to"] = json!(f64::from(self.input.float()?));
+                    // Preserve the exact decoded float when crossing the
+                    // JSON bridge. Rounding a scale can change a loop boundary.
+                    constraint["scale"] = json!(f64::from(self.input.float()?));
+                }
+            } else if kind == PHYSICS {
                 constraint["bone"] = json!(self.index(BONES)?);
                 self.physics(&mut constraint)?;
                 if let Some(x) = constraint["scaleX"].as_f64().filter(|x| *x < 0.) {

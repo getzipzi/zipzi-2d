@@ -73,6 +73,12 @@ pub trait EvaluationModel {
     fn character_calls(&self) -> Option<&crate::state::DocumentState> {
         None
     }
+    fn slider_motion(&self, _id: &str) -> Option<&crate::document::MotionClip> {
+        None
+    }
+    fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+        Ok(None)
+    }
     fn has_character_bone_calls(&self) -> bool {
         use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
         self.character_calls().is_some_and(|model| {
@@ -313,6 +319,9 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+        self.get_motion(id)
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig
     }
@@ -417,6 +426,16 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+        self.motion(id)
+    }
+    fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+        if self.function_program().is_some() {
+            self.function_snapshot().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
     fn character_calls(&self) -> Option<&crate::state::DocumentState> {
         self.function_applications(crate::function::CHARACTER_INSTANCE)
             .next()
@@ -574,6 +593,15 @@ impl EvaluationModel for crate::state::DocumentState {
 // Preserve specialized lookups on the wrapped model as well as required methods.
 macro_rules! forward_evaluation_model {
     () => {
+        fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
+            self.as_ref().slider_motion(id)
+        }
+        fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
+            self.as_ref().slider_program()
+        }
+        fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+            self.as_ref().character_calls()
+        }
         fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
             self.as_ref().rig()
         }

@@ -1,0 +1,121 @@
+//! Official 4.3.75 beta originals. Pin the JSON and binary observations separately.
+//! See docs/plans/spine-slider-constraint.md for the independent runtime probe.
+use super::*;
+use zipzi_animation::skeletal::SkeletalClip;
+use zipzi_core::{
+    evaluation::EvaluatedRigPose, skeleton::ConstraintChannel, DrawableFrame, FrameEvaluator,
+};
+
+fn observe(doc: &DocumentState, binary: bool) {
+    let rig = doc.rig().unwrap();
+    let bone = |name: &str| rig.bones.iter().position(|b| b.name == name).unwrap();
+    let slot = |name: &str| rig.slots.iter().position(|s| s.name == name).unwrap();
+    let mut evaluator = FrameEvaluator::default();
+    let mut frame = DrawableFrame::default();
+    let mut pose = EvaluatedRigPose {
+        constraint_trace: Some(vec![]),
+        ..Default::default()
+    };
+    let probes = [
+        (
+            "idle-rotating",
+            0.,
+            1.,
+            0.928282,
+            1.,
+            if binary { 0 } else { 6 },
+        ),
+        ("idle-rotating", 0.25, 1., 0.659236, 0.669630, 0),
+        ("idle-rotating", 0.5, 1., -0.000047, 0.200951, 4),
+        ("idle-rotating", 1., 1., -0.929616, 0., 0),
+        ("disappear", 1. / 3., 0.5, -0.569030, 0.289050, 0),
+        ("idle-still", 0., 0., 1., 1., -1),
+    ];
+    let mut mismatches = vec![];
+    for &(name, t, mix, a, alpha, seq) in probes.iter().chain(probes.iter().rev()) {
+        let id = doc
+            .motion_order()
+            .iter()
+            .find(|id| doc.motion(id).unwrap().name == name)
+            .unwrap();
+        let clip = SkeletalClip::bind_motion(doc, id).unwrap();
+        let input = clip.sample(t).unwrap();
+        let status = evaluator.evaluate_rig_with_pose(
+            doc,
+            &Default::default(),
+            input.pose(None),
+            &mut frame,
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        let selected = |i: usize| &rig.slots[i].members[frame.slot_members[i].unwrap()];
+        let drawable = |i: usize| {
+            frame
+                .drawables
+                .iter()
+                .find(|d| d.id == selected(i).target_id())
+                .unwrap()
+        };
+        let actual_alpha = drawable(slot("top-shine")).opacity;
+        let actual_a = pose.worlds[bone("middle-rotation")].x_axis[0];
+        let i = slot("shine/lower-side-2-shine");
+        let member = selected(i);
+        let sequence = member.sequence().unwrap();
+        let explicit = pose
+            .sequences
+            .get(member.timeline_source().unwrap_or(member.target_id()))
+            .copied();
+        let actual_seq = explicit.map_or(-1, |v| v as i32);
+        let image = &sequence.frames[explicit.unwrap_or(sequence.setup)];
+        assert_eq!(drawable(i).texture_asset_id, image.asset);
+        assert_eq!(&*drawable(i).uvs, image.uvs.as_slice());
+        let trace = pose
+            .constraint_trace
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|c| c.kind == "slider");
+        let read = |ch| {
+            trace
+                .and_then(|r| r.channels.iter().find(|c| c.channel == ch))
+                .map_or(0., |c| c.value)
+        };
+        let actual_mix = read(ConstraintChannel::Mix);
+        let time = read(ConstraintChannel::Time);
+        if (actual_mix - mix).abs() > 1e-4
+            || (actual_a - a).abs() > 1e-4
+            || (actual_alpha - alpha).abs() > 1e-4
+            || actual_seq != seq
+        {
+            mismatches.push(format!("{name} {t} driver {:?} time {time} mix {actual_mix} a {actual_a} alpha {actual_alpha} seq {actual_seq} expected {mix} {a} {alpha} {seq}",input.locals[bone("diamond-rotation-control")].rotation));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+fn diamond(ext: &str) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        "../../third_party/spine-runtimes/examples/diamond/export/diamond-pro.{ext}"
+    ));
+    let imported = zipzi_project::ProjectImporter::default()
+        .import_spine(&source)
+        .unwrap();
+    let doc = imported.document;
+    assert_eq!(doc.mesh_order().len(), 30);
+    assert_eq!(doc.motion_order().len(), 8);
+    observe(&doc, ext == "skel");
+    let mut bytes = upgrade(&doc, &imported.resources);
+    for _ in 0..2 {
+        let copy = load_native_with_resources(&bytes).unwrap();
+        assert_eq!(copy.document_version, 54);
+        observe(&copy.document, ext == "skel");
+        bytes = upgrade(&copy.document, &copy.resources);
+    }
+}
+#[test]
+fn diamond_json() {
+    diamond("json");
+}
+#[test]
+fn diamond_binary() {
+    diamond("skel");
+}

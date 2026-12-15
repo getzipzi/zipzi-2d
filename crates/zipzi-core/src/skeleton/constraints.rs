@@ -4,6 +4,7 @@ use super::*;
 use crate::Status;
 use std::collections::{BTreeMap, HashMap};
 
+mod slider;
 type V = [f64; 2];
 fn len(v: V) -> f64 {
     v[0].hypot(v[1])
@@ -62,12 +63,16 @@ impl BoneConstraintEffect {
 
 #[derive(Clone, Debug)]
 pub(super) struct Solver {
+    slider: Option<Box<slider::Slider>>,
     data: RigConstraint,
     target: usize,
     bones: Vec<usize>,
     skins: Vec<String>,
 }
 impl Solver {
+    pub(super) fn writes_appearance(&self) -> bool {
+        self.slider.as_ref().is_some_and(|s| s.appearance)
+    }
     pub(super) fn is_path(&self) -> bool {
         matches!(self.data.kind, ConstraintKind::Path { .. })
     }
@@ -77,12 +82,64 @@ impl Solver {
         tree: &BoneTree,
         ids: &HashMap<&str, usize>,
         slots: &HashMap<String, usize>,
+        program: Option<&(std::sync::Arc<crate::function::FunctionProgram>, f32)>,
     ) -> Result<Self, Status> {
         let index = |id: &str| {
             ids.get(id)
                 .copied()
                 .ok_or_else(|| Status::error("INVALID_CONSTRAINT", id))
         };
+        if let ConstraintKind::Slider { source, .. } = &c.kind {
+            let (program, duration) =
+                program.ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &c.name))?;
+            let target = match source {
+                SliderSource::Manual => 0,
+                SliderSource::Bone {
+                    bone,
+                    from,
+                    to,
+                    scale,
+                    max,
+                    ..
+                } => {
+                    if ![from, to, scale].iter().all(|v| v.is_finite())
+                        || max.is_some_and(|v| !v.is_finite())
+                    {
+                        return Err(Status::error("INVALID_SLIDER_MAPPING", &c.name));
+                    }
+                    index(bone)?
+                }
+            };
+            if !c.bones.is_empty()
+                || c.setup.iter().any(|(ch, v)| {
+                    !matches!(ch, ConstraintChannel::Mix | ConstraintChannel::Time)
+                        || !v.is_finite()
+                })
+            {
+                return Err(Status::error("INVALID_SLIDER", &c.name));
+            }
+            let mut data = c.clone();
+            let slider =
+                slider::Slider::bind(&mut data, rig, ids, slots, program.clone(), *duration)?;
+            let bones = data
+                .bones
+                .iter()
+                .map(|b| index(b))
+                .collect::<Result<_, _>>()?;
+            let skins = rig
+                .skin_constraints
+                .iter()
+                .filter(|(_, v)| v.contains(&c.id))
+                .map(|(s, _)| s.clone())
+                .collect();
+            return Ok(Self {
+                slider: Some(Box::new(slider)),
+                target,
+                data,
+                bones,
+                skins,
+            });
+        }
         let target = if matches!(c.kind, ConstraintKind::Path { .. }) {
             *slots
                 .get(&c.target)
@@ -129,6 +186,7 @@ impl Solver {
             .collect();
         Ok(Self {
             data: c.clone(),
+            slider: None,
             target,
             bones,
             skins,
@@ -140,7 +198,13 @@ impl Solver {
         } else {
             self.target
         };
-        active[source]
+        (matches!(
+            self.data.kind,
+            ConstraintKind::Slider {
+                source: SliderSource::Manual,
+                ..
+            }
+        ) || active[source])
             && (!self.data.skin_required
                 || self.skins.iter().any(|v| {
                     (pose.skin_id.is_none()
@@ -180,6 +244,7 @@ impl Solver {
         let mixed = |channel| values.get(channel, 1.) != 0.;
         use ConstraintChannel as C;
         match &self.data.kind {
+            ConstraintKind::Slider { .. } => effect.active = values.get(C::Mix, 0.) != 0.,
             ConstraintKind::Physics(_) => effect.active = mixed(C::Mix),
             ConstraintKind::Ik { .. } if self.ik_mix(rig.bone_tree(), &values).is_some() => {
                 effect.active = true;
@@ -222,6 +287,12 @@ impl Solver {
         effects: &mut [BoneConstraintEffect],
     ) {
         let effect = self.bone_effect(pose, rig, selected, active);
+        if let Some(slider) = &self.slider {
+            if effect.active {
+                slider.mark_effects(active, effects);
+            }
+            return;
+        }
         for &i in self.bones.iter().filter(|&&i| active[i]) {
             effects[i].active |= effect.active;
             effects[i].driven |= effect.driven;
@@ -249,7 +320,13 @@ impl Solver {
         }
         if matches!(self.data.kind, ConstraintKind::Path { .. }) {
             rig.mark_path_inputs(self.target, selected, needed);
-        } else {
+        } else if !matches!(
+            self.data.kind,
+            ConstraintKind::Slider {
+                source: SliderSource::Manual,
+                ..
+            }
+        ) {
             rig.mark_ancestors(self.target, needed);
         }
     }
@@ -264,6 +341,7 @@ impl Solver {
         simulation: Option<&mut PhysicsStep>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
+        appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
         if !self.active(pose, rig, active) {
             if let (Some(step), ConstraintKind::Physics(_)) = (simulation, &self.data.kind) {
@@ -279,7 +357,31 @@ impl Solver {
             animated: input,
         };
         let mut applied = true;
+        let mut slider_time = 0.;
         match &self.data.kind {
+            ConstraintKind::Slider {
+                source,
+                looping,
+                additive,
+            } => {
+                let mix = values.get(ConstraintChannel::Mix, 0.) as f32;
+                if mix == 0. {
+                    return Ok(());
+                }
+                let slider = self.slider.as_ref().expect("bound slider");
+                slider_time = slider.time(s, self.target, source, &values, *looping);
+                slider.apply(
+                    s,
+                    rig,
+                    selected,
+                    active,
+                    appearance,
+                    slider_time,
+                    mix,
+                    *additive,
+                    *looping,
+                )?;
+            }
             ConstraintKind::Physics(config) => {
                 let mix = values.get(ConstraintChannel::Mix, 1.);
                 if mix == 0. {
@@ -441,6 +543,14 @@ impl Solver {
                 }
             };
             let (kind, member) = match &self.data.kind {
+                ConstraintKind::Slider { .. } => {
+                    add(C::Mix, 0.);
+                    channels.push(EffectiveChannel {
+                        channel: C::Time,
+                        value: slider_time,
+                    });
+                    ("slider", None)
+                }
                 ConstraintKind::Physics(_) => {
                     for (c, v) in [
                         (C::Mix, 1.),

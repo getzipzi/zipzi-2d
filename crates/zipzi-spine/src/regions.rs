@@ -327,8 +327,14 @@ pub fn import_mesh_setup(
     regions: &HashMap<String, ResolvedRegion>,
 ) -> Result<(), Status> {
     let json = super::compat::normalize(json)?;
-    let (mut staged, rig) =
-        build_normalized_setup(builder, &part_id, &json, regions, &mut |_, _, _| {})?;
+    let (mut staged, rig) = build_normalized_setup(
+        builder,
+        &part_id,
+        &json,
+        regions,
+        &Default::default(),
+        &mut |_, _, _| {},
+    )?;
     staged.admit_imported_skeleton(part_id, rig)?;
     staged.validate_candidate()?;
     *builder = staged;
@@ -340,6 +346,7 @@ pub(super) fn build_normalized_setup(
     part_id: &PartId,
     json: &str,
     regions: &HashMap<String, ResolvedRegion>,
+    animations: &std::collections::BTreeMap<String, String>,
     visit: &mut impl FnMut(&str, Option<usize>, &ResolvedRegion),
 ) -> Result<(DocumentBuilder, Skeleton), Status> {
     if builder
@@ -450,7 +457,7 @@ pub(super) fn build_normalized_setup(
     rig.constraints = setup
         .constraints
         .into_iter()
-        .map(|c| c.decode(&rig, reference_scale))
+        .map(|c| c.decode(&rig, reference_scale, animations))
         .collect::<Result<_, _>>()?;
     let mut staged = builder.clone();
     let mut imported_meshes = Vec::new();

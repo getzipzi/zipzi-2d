@@ -589,11 +589,46 @@ impl PreparedRig {
             }
         }
         super::animation::validate_clips(doc, Some(rig))?;
+        let mut slider_programs = HashMap::new();
+        for c in &rig.constraints {
+            if matches!(c.kind, super::ConstraintKind::Slider { .. })
+                && !slider_programs.contains_key(&c.target)
+            {
+                let clip = doc.slider_motion(&c.target).ok_or_else(|| {
+                    Status::error(
+                        "MISSING_SLIDER_MOTION",
+                        format!("{} / {}", c.name, c.target),
+                    )
+                })?;
+                let program = match doc.slider_program()? {
+                    Some(program) => program,
+                    None => crate::state::function_data::slider_program(clip)?,
+                };
+                slider_programs.insert(
+                    c.target.clone(),
+                    (
+                        program,
+                        if clip.spine_zero_source_duration() {
+                            0.
+                        } else {
+                            clip.duration
+                        },
+                    ),
+                );
+            }
+        }
         let solvers = rig
             .constraints
             .iter()
             .map(|c| {
-                super::constraints::Solver::compile(c, rig, &bones, &bone_indices, &slot_indices)
+                super::constraints::Solver::compile(
+                    c,
+                    rig,
+                    &bones,
+                    &bone_indices,
+                    &slot_indices,
+                    slider_programs.get(&c.target),
+                )
             })
             .collect::<Result<_, _>>()?;
         let layout = Arc::new(RigLayout {
@@ -739,7 +774,7 @@ impl PreparedRig {
 
     pub fn pose_worlds(&self, input: RigPoseInput<'_>) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();
-        self.solve(input, &mut worlds, &mut Vec::new(), None, None, None)?;
+        self.solve(input, &mut worlds, &mut Vec::new(), None, None, None, None)?;
         Ok(worlds)
     }
     /// Setup and layer-specific bone activation, in native bone order.
@@ -793,6 +828,13 @@ impl PreparedRig {
         Ok(effects)
     }
 
+    pub(super) fn member_timeline(&self, slot: usize, member: usize) -> &str {
+        &self.layout.slots[slot].members[member].timeline
+    }
+    pub(super) fn slot_colors(&self, slot: usize) -> ([f32; 4], [f32; 3]) {
+        let setup = &self.slot_setup[slot];
+        (setup.color, setup.dark_color)
+    }
     pub(super) fn member_id(&self, slot: usize, member: usize) -> &str {
         &self.layout.slots[slot].members[member].id
     }
@@ -1062,6 +1104,7 @@ impl PreparedRig {
             Some(&mut step),
             None,
             None,
+            None,
         )?;
         *state = next;
         Ok(output)
@@ -1074,6 +1117,7 @@ impl PreparedRig {
         mut simulation: Option<&mut super::constraints::PhysicsStep>,
         mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         mut paths: Option<&mut Vec<PosedControlPath>>,
+        mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
         let base = input.locals.unwrap_or(self.bones.setup());
         self.bones.evaluate_into(base, worlds)?;
@@ -1101,6 +1145,7 @@ impl PreparedRig {
                     simulation.as_deref_mut(),
                     trace.as_deref_mut(),
                     paths.as_deref_mut(),
+                    appearance.as_deref_mut(),
                 )?;
                 if let Some(row) = trace.as_ref().and_then(|t| t.get(entries)) {
                     traced_bones += row.bone_ids.len();
@@ -1150,6 +1195,7 @@ impl PreparedRig {
                 None,
                 None,
                 Some(&mut paths),
+                None,
             )?;
             std::borrow::Cow::Owned(worlds)
         };
@@ -1169,11 +1215,30 @@ impl PreparedRig {
         scratch: &mut RigWorkspace,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
+        appearance: &mut Option<RigPoseChannels>,
     ) -> Result<&'a [BoneWorld], Status> {
-        if self.can_use_setup_worlds(input, trace.is_some(), paths.is_some()) {
+        if self.layout.solvers.iter().any(|s| s.writes_appearance()) {
+            let out = appearance.get_or_insert_with(Default::default);
+            if let Some(input) = input.channels {
+                out.colors.clone_from(&input.colors);
+                out.dark_colors.clone_from(&input.dark_colors);
+                out.sequences.clone_from(&input.sequences);
+            }
+        }
+        if appearance.is_none()
+            && self.can_use_setup_worlds(input, trace.is_some(), paths.is_some())
+        {
             return Ok(&self.setup_worlds);
         }
-        self.solve(input, worlds, &mut scratch.locals, None, trace, paths)?;
+        self.solve(
+            input,
+            worlds,
+            &mut scratch.locals,
+            None,
+            trace,
+            paths,
+            appearance.as_mut(),
+        )?;
         Ok(worlds)
     }
     /// Resolve imported contributions before applying native Mesh keys and its space parent.
@@ -1183,6 +1248,15 @@ impl PreparedRig {
         vertex_count: usize,
         channels: Option<&'a RigPoseChannels>,
     ) -> Result<Option<RigidMeshGeometry<'a>>, Status> {
+        self.rigid_geometry(mesh, vertex_count, channels, channels)
+    }
+    fn rigid_geometry<'a>(
+        &'a self,
+        mesh: usize,
+        vertex_count: usize,
+        channels: Option<&'a RigPoseChannels>,
+        appearance: Option<&'a RigPoseChannels>,
+    ) -> Result<Option<RigidMeshGeometry<'a>>, Status> {
         let Some((slot, member)) = self.layout.mesh_members.get(mesh).copied().flatten() else {
             return Ok(None);
         };
@@ -1191,7 +1265,7 @@ impl PreparedRig {
             return Ok(None);
         }
         let plan = &self.layout.slots[slot].members[member];
-        let positions = plan.frame(channels).and_then(|f| f.positions.as_deref());
+        let positions = plan.frame(appearance).and_then(|f| f.positions.as_deref());
         let offsets = channels
             .and_then(|c| c.source_deforms.get(&plan.timeline))
             .map(Vec::as_slice);
@@ -1218,7 +1292,20 @@ impl PreparedRig {
         positions: &mut [Vec2],
         channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
-        if let Some(geometry) = self.rigid_mesh_geometry(slot, mesh.vertex_ids.len(), channels)? {
+        self.evaluate_posed_geometry(slot, mesh, worlds, positions, channels, channels)
+    }
+    pub(crate) fn evaluate_posed_geometry(
+        &self,
+        slot: usize,
+        mesh: &crate::Mesh,
+        worlds: &[BoneWorld],
+        positions: &mut [Vec2],
+        channels: Option<&RigPoseChannels>,
+        appearance: Option<&RigPoseChannels>,
+    ) -> Result<(), Status> {
+        if let Some(geometry) =
+            self.rigid_geometry(slot, mesh.vertex_ids.len(), channels, appearance)?
+        {
             for (index, point) in positions.iter_mut().enumerate() {
                 *point = geometry.position(index, mesh.base_positions[index], *point);
             }
@@ -1310,6 +1397,7 @@ impl PreparedRig {
         frame: &mut DrawableFrame,
         scratch: &mut RigWorkspace,
         include_hidden: bool,
+        channels: Option<&RigPoseChannels>,
     ) -> Result<(), Status> {
         self.select(
             input.skin_id,
@@ -1317,7 +1405,6 @@ impl PreparedRig {
             input.slots,
             &mut scratch.selected,
         )?;
-        let channels = input.channels;
         frame.slot_members.clone_from(&scratch.selected);
         for (slot_index, slot) in self.layout.slots.iter().enumerate() {
             for plan in &slot.members {

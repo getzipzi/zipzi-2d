@@ -47,6 +47,9 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 - [zipzi.values.QuerySourcePublished](values-common.md#zipzi-values-querysourcepublished)
 - [zipzi.values.QuerySourceDraft](values-common.md#zipzi-values-querysourcedraft)
+- [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
+- [zipzi.values.SliderSourceManual](values-common.md#zipzi-values-slidersourcemanual)
+- [zipzi.values.SliderSourceBone](values-common.md#zipzi-values-slidersourcebone)
 - [zipzi.values.SlotColorChannel](values-common.md#zipzi-values-slotcolorchannel)
 - [zipzi.values.Status](values-common.md#zipzi-values-status)
 - [zipzi.values.Unit](values-common.md#zipzi-values-unit)
@@ -772,6 +775,53 @@ Draft variant of QuerySource.
 
 Related: [zipzi.values.DraftSource](values-common.md#zipzi-values-draftsource), [zipzi.values.QuerySource](values-common.md#zipzi-values-querysource)
 
+<a id="zipzi-values-slidersource"></a>
+
+## zipzi.values.SliderSource
+
+```python
+class SliderSource(Value)
+```
+
+Determines the sampled time at the Slider's position in constraint order.
+Mapping coefficients keep file precision through signed loop reduction.
+
+Variants: [SliderSourceManual](values-common.md#zipzi-values-slidersourcemanual), [SliderSourceBone](values-common.md#zipzi-values-slidersourcebone)
+
+<a id="zipzi-values-slidersourcemanual"></a>
+
+## zipzi.values.SliderSourceManual
+
+```python
+class SliderSourceManual(SliderSource)
+```
+
+Use the setup time or the active Time timeline.
+
+Related: [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
+
+<a id="zipzi-values-slidersourcebone"></a>
+
+## zipzi.values.SliderSourceBone
+
+```python
+class SliderSourceBone(SliderSource)
+```
+
+Read the current pose after preceding constraints.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `bone` | `str` | Required | Source bone identity in the containing skeleton. |
+| `property` | `rig.TransformProperty` | Required |  |
+| `local` | `bool` | Required |  |
+| `from_` | `float` | Required | Origin in source property units. |
+| `to` | `float` | Required | Offset in target seconds. |
+| `scale` | `float` | Required | Seconds per unit of source property. |
+| `max` | `float \| None` | `null` (`None`) | Optional editor extent. The runtime uses the scale. |
+
+Related: [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource), [zipzi.values.TransformProperty](values-rig.md#zipzi-values-transformproperty)
+
 <a id="zipzi-values-slotcolorchannel"></a>
 
 ## zipzi.values.SlotColorChannel
@@ -866,6 +916,7 @@ These names are also available from this module.
 - <a id="zipzi-values-constraintkindik"></a>[ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik)
 - <a id="zipzi-values-constraintkindpath"></a>[ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath)
 - <a id="zipzi-values-constraintkindphysics"></a>[ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics)
+- <a id="zipzi-values-constraintkindslider"></a>[ConstraintKindSlider](values-rig.md#zipzi-values-constraintkindslider)
 - <a id="zipzi-values-constraintkindtransform"></a>[ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform)
 - <a id="zipzi-values-pathrotation"></a>[PathRotation](values-rig.md#zipzi-values-pathrotation)
 - <a id="zipzi-values-pathspacing"></a>[PathSpacing](values-rig.md#zipzi-values-pathspacing)

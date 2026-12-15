@@ -28,39 +28,7 @@ fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
 }
 
-fn sequence_frame(
-    count: usize,
-    keys: &[zipzi_core::skeleton::SequenceKey],
-    time: f32,
-) -> Option<usize> {
-    let i = at(keys, time, |k| k.time)?;
-    let k = &keys[i];
-    use zipzi_core::skeleton::SequenceMode::*;
-    let steps = if k.mode == Hold || k.delay == 0. {
-        0
-    } else {
-        ((time - k.time) / k.delay + 0.00001).floor() as usize
-    };
-    let n = k.index.saturating_add(steps);
-    Some(match k.mode {
-        Hold | Once => n.min(count - 1),
-        OnceReverse => count - 1 - n.min(count - 1),
-        Loop => n % count,
-        LoopReverse => count - 1 - n % count,
-        Pingpong | PingpongReverse if count == 1 => 0,
-        Pingpong | PingpongReverse => {
-            let period = 2 * (count - 1);
-            let pos = (n % period
-                + if k.mode == PingpongReverse {
-                    count - 1
-                } else {
-                    0
-                })
-                % period;
-            pos.min(period - pos)
-        }
-    })
-}
+use zipzi_core::curve::sequence_frame;
 
 /// Sample only the imported geometry channels used by the Timeline's rigid Mesh input.
 pub fn sample_rigid_mesh_channels(

@@ -95,6 +95,8 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
             C::Bone(B::Rotation | B::ShearX | B::ShearY) => Unit::Degrees,
             C::Bone(B::X | B::Y) => Unit::Distance,
             C::Bone(_) => Unit::Ratio,
+            C::Constraint(crate::skeleton::ConstraintChannel::Time) => Unit::Seconds,
+            C::Constraint(crate::skeleton::ConstraintChannel::Mix) => Unit::Weight,
             C::Constraint(_) => Unit::Control,
             _ => Unit::Weight,
         }),

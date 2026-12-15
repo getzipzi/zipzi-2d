@@ -163,6 +163,7 @@ impl ObjectKind {
     pub(crate) fn skeletal_node(node: zipzi_core::skeleton::SkeletalNode<'_>) -> Self {
         use zipzi_core::skeleton::SkeletalNode::*;
         match node {
+            Motion(_) => Self::Motion,
             Bone(_) => Self::Bone,
             Slot(_) => Self::Slot,
             Placeholder(_) => Self::Placeholder,

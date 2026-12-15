@@ -65,7 +65,8 @@ pub(super) fn find_named<'a>(
         constraint.name == name
             && matches!(
                 (group, &constraint.kind),
-                ("ik", ConstraintKind::Ik { .. })
+                ("slider", ConstraintKind::Slider { .. })
+                    | ("ik", ConstraintKind::Ik { .. })
                     | ("transform", ConstraintKind::Transform { .. })
                     | ("path", ConstraintKind::Path { .. })
                     | ("physics", ConstraintKind::Physics(_))
@@ -81,6 +82,7 @@ impl SourceConstraint {
         self,
         rig: &Skeleton,
         reference_scale: f32,
+        animations: &BTreeMap<String, String>,
     ) -> Result<RigConstraint, Status> {
         use ConstraintChannel as C;
         let bone = |s: &str| {
@@ -103,6 +105,56 @@ impl SourceConstraint {
             Ok::<f32, Status>(v)
         };
         let (target, kind) = match self.kind.as_str() {
+            "slider" => {
+                let text = |key: &str| {
+                    self.params
+                        .get(key)
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| invalid(&self.name, key))
+                };
+                let flag = |key: &str| match self.params.get(key) {
+                    None => Ok(false),
+                    Some(v) => v.as_bool().ok_or_else(|| invalid(&self.name, key)),
+                };
+                let number64 = |key: &str, default: f64| match self.params.get(key) {
+                    None => Ok(default),
+                    Some(v) => v
+                        .as_f64()
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| invalid(&self.name, key)),
+                };
+                let animation = text("animation")?;
+                let target = animations.get(animation).ok_or_else(|| {
+                    invalid(&self.name, &format!("missing slider animation {animation}"))
+                })?;
+                let source = if self.params.contains_key("bone") {
+                    SliderSource::Bone {
+                        bone: bone(text("bone")?)?,
+                        property: property(text("property")?)?,
+                        local: flag("local")?,
+                        from: number64("from", 0.)?,
+                        to: number64("to", 0.)?,
+                        scale: number64("scale", 1.)?,
+                        max: self
+                            .params
+                            .contains_key("max")
+                            .then(|| number64("max", 0.))
+                            .transpose()?,
+                    }
+                } else {
+                    SliderSource::Manual
+                };
+                param(C::Mix, "mix", 1.)?;
+                param(C::Time, "time", 0.)?;
+                (
+                    target.clone(),
+                    ConstraintKind::Slider {
+                        source,
+                        looping: flag("loop")?,
+                        additive: self.additive,
+                    },
+                )
+            }
             "ik" => {
                 param(C::Mix, "mix", 1.)?;
                 param(C::Softness, "softness", 0.)?;

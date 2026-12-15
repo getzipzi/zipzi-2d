@@ -297,7 +297,35 @@ fn constraint_workflow_reorder_previews_hover_then_drops_once(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestAppContext) {
-    let (h, bones, _) = arm(cx, true);
+    scrub_constraint(cx, false)
+}
+
+#[gpui_kit::test]
+fn constraint_workflow_slider_time_previews_pose_and_keeps_one_undo(cx: &mut TestAppContext) {
+    scrub_constraint(cx, true)
+}
+
+fn scrub_constraint(cx: &mut TestAppContext, slider: bool) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let (h, bones, _) = if slider {
+        arm_with(cx, |s| {
+            s["constraints"] =
+                serde_json::json!([{"type":"slider","name":"turn","animation":"lift","time":0.2}]);
+            s["animations"] = serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":100,"value":150}]}}}});
+        })
+    } else {
+        arm(cx, true)
+    };
+    let channel = if slider {
+        ConstraintChannel::Time
+    } else {
+        ConstraintChannel::Mix
+    };
+    let field = if slider {
+        "property-input-slider_time"
+    } else {
+        "property-input-mix"
+    };
     let id = h.view.read_with(cx, |v, _| {
         v.editor
             .document()
@@ -311,14 +339,13 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
         w.click(format!("Constraints-{id}"), cx)
     })
     .unwrap();
-    super::super::properties::show(&h, "property-input-mix", cx);
+    super::super::properties::show(&h, field, cx);
     let sample = |cx: &TestAppContext| {
         h.view.read_with(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             let m = doc.skeletal_document();
             (
-                m.skeletal_constraint(&id).unwrap().setup
-                    [&zipzi_core::skeleton::ConstraintChannel::Mix],
+                m.skeletal_constraint(&id).unwrap().setup[&channel],
                 zipzi_core::evaluation::bone_world_at(&m, &bones[1], &Default::default())
                     .unwrap()
                     .unwrap()
@@ -339,11 +366,7 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
     for cancel in [true, false] {
         let start = cx
             .update_window(h.window, |_, w, cx| {
-                let start = w
-                    .within("property-input-mix")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center();
+                let start = w.within(field).find("slide-number-input").bounds().center();
                 w.render_frame(cx);
                 press(w, start, cx);
                 start
@@ -401,7 +424,7 @@ fn constraint_workflow_mix_scrub_previews_pose_and_keeps_one_undo(cx: &mut TestA
             assert_ne!(
                 prev.0,
                 next.0,
-                "mix at delta {delta}: {:?}",
+                "{channel:?} at delta {delta}: {:?}",
                 h.view.read_with(cx, |v, _| (
                     v.feedback.error.clone(),
                     v.editor.document().unwrap().has_pending_edit()
@@ -2115,4 +2138,87 @@ fn pinned_skin_mapping_survives_exit_redraw(cx: &mut TestAppContext) {
         assert!(w.find(key).visible());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn constraint_workflow_slider_menu_binds_motion_and_optional_driver(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, SliderSource};
+    let (h, bones, _) = arm_with(cx, |s| {
+        s["animations"] =
+            serde_json::json!({"lift":{"bones":{"upper":{"rotate":[{},{"time":1,"value":90}]}}}});
+    });
+    show(&h, PanelKind::Constraints, cx);
+    for driven in [false, true] {
+        cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| {
+                let document = v.editor.active_id().unwrap();
+                v.editor
+                    .select_workspace_objects(
+                        document,
+                        vec![ObjectRef::new(ObjectKind::Bone, &bones[2])],
+                    )
+                    .unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.click("constraints-create", cx);
+            w.render_frame(cx);
+            w.within("popup-menu").hover(4usize, cx);
+            w.render_frame(cx);
+            w.within("submenu")
+                .within("popup-menu")
+                .click(usize::from(driven), cx);
+            w.render_frame(cx);
+            let v = h.view.read(cx);
+            let doc = v.editor.document().unwrap();
+            let model = doc.skeletal_document();
+            assert_eq!(
+                model.skeletal_constraint_order().len(),
+                1,
+                "{:?}",
+                v.feedback.error
+            );
+            let constraint = model
+                .skeletal_constraint(&model.skeletal_constraint_order()[0])
+                .unwrap();
+            assert_eq!(model.motion(&constraint.target).unwrap().name, "lift");
+            assert!(constraint.bones.is_empty());
+            assert!(
+                constraint
+                    .setup_channels()
+                    .contains(&(ConstraintChannel::Mix, 0.))
+            );
+            let ConstraintKind::Slider { source, .. } = &constraint.kind else {
+                unreachable!()
+            };
+            if driven {
+                assert!(matches!(source,SliderSource::Bone{bone,..} if bone==&bones[2]));
+                assert!(
+                    !constraint
+                        .setup_channels()
+                        .iter()
+                        .any(|(ch, _)| *ch == ConstraintChannel::Time)
+                );
+            } else {
+                assert_eq!(*source, SliderSource::Manual);
+            }
+            assert_eq!(doc.history_lengths(), (1, 0));
+            h.view.update(cx, |v, cx| {
+                v.run_command(zipzi_editor_core::CommandId::Undo, w, cx)
+            });
+            w.render_frame(cx);
+            assert!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .skeletal_constraint_order()
+                    .is_empty()
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
 }

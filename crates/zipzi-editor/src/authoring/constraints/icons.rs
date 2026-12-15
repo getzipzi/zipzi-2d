@@ -8,6 +8,7 @@ impl From<&ConstraintKind> for Solver {
             ConstraintKind::Ik { .. } => Self::Ik,
             ConstraintKind::Transform { .. } => Self::Transform,
             ConstraintKind::Path { .. } => Self::Path,
+            ConstraintKind::Slider { .. } => Self::Slider,
             ConstraintKind::Physics(_) => Self::Physics,
         }
     }
@@ -19,6 +20,7 @@ impl Solver {
             Self::Ik => include_bytes!("../../../assets/icons/constraint-ik.svg"),
             Self::Transform => include_bytes!("../../../assets/icons/constraint-transform.svg"),
             Self::Path => include_bytes!("../../../assets/icons/constraint-path.svg"),
+            Self::Slider => include_bytes!("../../../assets/icons/constraint-slider.svg"),
             Self::Physics => include_bytes!("../../../assets/icons/constraint-physics.svg"),
         };
         Icon::default().data(svg).xsmall()

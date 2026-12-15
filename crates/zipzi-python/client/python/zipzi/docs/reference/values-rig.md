@@ -21,6 +21,7 @@ Import from `zipzi.values.rig` or `zipzi.values`; both expose the same classes. 
 - [zipzi.values.ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath)
 - [zipzi.values.ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik)
 - [zipzi.values.ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform)
+- [zipzi.values.ConstraintKindSlider](values-rig.md#zipzi-values-constraintkindslider)
 - [zipzi.values.ControlKind](values-rig.md#zipzi-values-controlkind)
 - [zipzi.values.ControlKindPoint](values-rig.md#zipzi-values-controlkindpoint)
 - [zipzi.values.ControlKindBoundingBox](values-rig.md#zipzi-values-controlkindboundingbox)
@@ -238,6 +239,7 @@ Scalar property addressed by a constraint setup value or motion channel.
 | `MASS` | `'mass'` | Mass used to convert force into acceleration. |
 | `WIND` | `'wind'` | Horizontal force on the simulated bone. |
 | `GRAVITY` | `'gravity'` | Vertical force on the simulated bone. |
+| `TIME` | `'time'` | Target motion time in seconds for a manual Slider. |
 
 <a id="zipzi-values-constraintkind"></a>
 
@@ -249,7 +251,7 @@ class ConstraintKind(Value)
 
 Solver and settings used by a skeletal constraint.
 
-Variants: [ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics), [ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath), [ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik), [ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform)
+Variants: [ConstraintKindPhysics](values-rig.md#zipzi-values-constraintkindphysics), [ConstraintKindPath](values-rig.md#zipzi-values-constraintkindpath), [ConstraintKindIk](values-rig.md#zipzi-values-constraintkindik), [ConstraintKindTransform](values-rig.md#zipzi-values-constraintkindtransform), [ConstraintKindSlider](values-rig.md#zipzi-values-constraintkindslider)
 
 <a id="zipzi-values-constraintkindphysics"></a>
 
@@ -322,6 +324,24 @@ Drive bone components from a source transform.
 | `mappings` | `tuple[TransformMapping, ...]` | Required | Component mappings applied to each driven bone in list order. |
 
 Related: [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind), [zipzi.values.TransformMapping](values-rig.md#zipzi-values-transformmapping)
+
+<a id="zipzi-values-constraintkindslider"></a>
+
+## zipzi.values.ConstraintKindSlider
+
+```python
+class ConstraintKindSlider(ConstraintKind)
+```
+
+Sample the motion identified by the constraint target exactly once.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `source` | `common.SliderSource` | Required |  |
+| `looping` | `bool` | Required |  |
+| `additive` | `bool` | Required |  |
+
+Related: [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind), [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
 
 <a id="zipzi-values-controlkind"></a>
 
@@ -521,7 +541,7 @@ An ordered set of bones driven by one skeletal solver.
 | --- | --- | --- | --- |
 | `id` | `str` | Required | Stable constraint ID used by skins and motion channels. |
 | `name` | `str` | Required | Display name of the constraint. |
-| `target` | `str` | Required | Slot ID for a path constraint, or bone ID for other solvers. |
+| `target` | `str` | Required | Motion ID for Slider, slot ID for Path, or a bone ID for other solvers. |
 | `bones` | `tuple[str, ...]` | Required | Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child. |
 | `kind` | `ConstraintKind` | Required | Solver and its geometric or physical settings. |
 | `globals` | `tuple[ConstraintChannel, ...]` | `[]` | Physics channels that accept untargeted animation timelines on Spine import. |

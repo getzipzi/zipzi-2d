@@ -1,6 +1,8 @@
 //! Exercise the production graph reader and writer via the archive boundary.
 #[path = "function_native/edits.rs"]
 mod edits;
+#[path = "function_native/slider.rs"]
+mod slider;
 mod support;
 #[path = "function_native/v53.rs"]
 mod v53;

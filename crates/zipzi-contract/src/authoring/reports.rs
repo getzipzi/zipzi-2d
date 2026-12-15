@@ -160,6 +160,7 @@ fn node(k: ObjectKind, id: &str) -> DependencyNode {
 impl From<SkeletalNode<'_>> for DependencyNode {
     fn from(value: SkeletalNode<'_>) -> Self {
         let k = match value {
+            SkeletalNode::Motion(_) => ObjectKind::Motion,
             SkeletalNode::Bone(_) => ObjectKind::Bone,
             SkeletalNode::Slot(_) => ObjectKind::Slot,
             SkeletalNode::Mesh(_) => ObjectKind::Mesh,

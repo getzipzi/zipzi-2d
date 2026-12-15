@@ -1,0 +1,265 @@
+//! A slider samples an already bound motion in constraint order. It never
+//! advances a player, dispatches events or runs another rig solve.
+use super::*;
+use crate::function::{
+    Arguments, FunctionDef, FunctionProgram, SampleValue, Target, Timeline, TimelineTarget,
+};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+enum Write {
+    Bone(usize, BoneChannel),
+    Color(usize, String, usize),
+    Sequence(String, usize, Vec<usize>),
+}
+#[derive(Clone, Debug)]
+pub(super) struct Slider {
+    program: Arc<FunctionProgram>,
+    root: String,
+    duration: f64,
+    writes: Vec<(String, Write)>,
+    pub(super) appearance: bool,
+}
+impl Slider {
+    pub(super) fn bind(
+        data: &mut RigConstraint,
+        rig: &Skeleton,
+        ids: &HashMap<&str, usize>,
+        slots: &HashMap<String, usize>,
+        program: Arc<FunctionProgram>,
+        duration: f32,
+    ) -> Result<Self, Status> {
+        let inst = program
+            .graph()
+            .instances
+            .get(&data.target)
+            .ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &data.target))?;
+        let mut writes = Vec::new();
+        let mut appearance = false;
+        for app in &inst.applications {
+            let invalid = || {
+                Status::error(
+                    "UNSUPPORTED_SLIDER_TARGET",
+                    format!(
+                        "{} / {} / {} / {:?}",
+                        data.name, data.target, app.id, app.target
+                    ),
+                )
+            };
+            let Target::Timeline { channel } = &app.target else {
+                return Err(invalid());
+            };
+            let write = match channel {
+                TimelineTarget::Events => continue,
+                TimelineTarget::Scalar { target, channel } => match channel {
+                    Channel::Bone(ch) => {
+                        let i = *ids.get(target.as_str()).ok_or_else(invalid)?;
+                        if !data.bones.contains(target) {
+                            data.bones.push(target.clone());
+                        }
+                        Write::Bone(i, *ch)
+                    }
+                    Channel::Constraint(_) => return Err(invalid()),
+                    ch => {
+                        let i = *slots.get(target).ok_or_else(invalid)?;
+                        let k = match ch {
+                            Channel::SlotRed => 0,
+                            Channel::SlotGreen => 1,
+                            Channel::SlotBlue => 2,
+                            Channel::SlotAlpha => 3,
+                            Channel::SlotDarkRed => 4,
+                            Channel::SlotDarkGreen => 5,
+                            Channel::SlotDarkBlue => 6,
+                            _ => unreachable!(),
+                        };
+                        appearance = true;
+                        Write::Color(i, target.clone(), k)
+                    }
+                },
+                TimelineTarget::Sequence { attachment } => {
+                    let (_, member) = rig.slot_member(attachment).ok_or_else(invalid)?;
+                    let n = member.sequence().ok_or_else(invalid)?.frames.len();
+                    let matching = rig
+                        .slot_members()
+                        .filter(|(_, m)| m.timeline_source().unwrap_or(m.target_id()) == attachment)
+                        .map(|(slot, _)| slots[&slot.id])
+                        .collect();
+                    appearance = true;
+                    Write::Sequence(attachment.clone(), n, matching)
+                }
+                _ => return Err(invalid()),
+            };
+            writes.push((app.output_id.clone(), write));
+        }
+        Ok(Self {
+            root: inst.function_id.clone(),
+            program,
+            duration: duration.into(),
+            writes,
+            appearance,
+        })
+    }
+
+    pub(super) fn mark_effects(&self, active: &[bool], effects: &mut [BoneConstraintEffect]) {
+        use TransformProperty as P;
+        for (_, w) in &self.writes {
+            if let Write::Bone(i, ch) = *w {
+                if !active[i] {
+                    continue;
+                }
+                effects[i].active = true;
+                effects[i].drive(match ch {
+                    BoneChannel::X => P::X,
+                    BoneChannel::Y => P::Y,
+                    BoneChannel::Rotation | BoneChannel::ShearX => P::Rotate,
+                    BoneChannel::ScaleX => P::ScaleX,
+                    BoneChannel::ScaleY => P::ScaleY,
+                    BoneChannel::ShearY => P::ShearY,
+                });
+            }
+        }
+    }
+
+    pub(super) fn time(
+        &self,
+        s: &Pose<'_>,
+        driver: usize,
+        source: &SliderSource,
+        values: &Values<'_>,
+        looping: bool,
+    ) -> f64 {
+        match source {
+            SliderSource::Manual => values.get(ConstraintChannel::Time, 0.),
+            SliderSource::Bone {
+                property,
+                local,
+                from,
+                to,
+                scale,
+                ..
+            } => {
+                let t = to + (s.property(driver, *property, *local, &[0.; 6]) - from) * scale;
+                if looping && self.duration > 0. {
+                    self.duration + t % self.duration
+                } else {
+                    t.max(0.)
+                }
+            }
+        }
+    }
+
+    pub(super) fn apply(
+        &self,
+        s: &mut Pose<'_>,
+        rig: &PreparedRig,
+        selected: &[Option<usize>],
+        active: &[bool],
+        mut appearance: Option<&mut RigPoseChannels>,
+        time: f64,
+        mix: f32,
+        additive: bool,
+        looping: bool,
+    ) -> Result<(), Status> {
+        if !time.is_finite() {
+            return Err(Status::error("INVALID_SLIDER_TIME", &self.root));
+        }
+        // Round only after both signed remainders. A time just below the loop
+        // boundary must still select the last discrete key, not the first.
+        let time = if self.duration == 0. {
+            0.
+        } else if looping {
+            time % self.duration
+        } else {
+            time.min(self.duration)
+        };
+        if time < 0. {
+            return Ok(());
+        }
+        let outputs = self
+            .writes
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>();
+        let samples = self.program.sample_outputs(
+            &self.root,
+            &Arguments::from([("time".into(), time as f32)]),
+            &outputs,
+        )?;
+        let mut touched = Vec::new();
+        for (id, write) in &self.writes {
+            let sample = &samples[id];
+            match (write, sample.value) {
+                (_, SampleValue::Inactive) => continue,
+                (Write::Bone(i, ch), SampleValue::Scalar { value, .. }) => {
+                    let i = *i;
+                    if !active[i] {
+                        continue;
+                    }
+                    let setup = ch.value(s.tree.setup()[i]);
+                    let current = ch.value(s.locals[i]);
+                    let target = ch.compose(setup, value);
+                    let v = if additive {
+                        current + (target - setup) * mix
+                    } else if mix == 1. {
+                        target
+                    } else {
+                        let base = if matches!(ch, BoneChannel::ScaleX | BoneChannel::ScaleY) {
+                            if target == 0. {
+                                0.
+                            } else {
+                                current.abs() * target.signum()
+                            }
+                        } else {
+                            current
+                        };
+                        base + (target - base) * mix
+                    };
+                    ch.set(&mut s.locals[i], v);
+                    if !touched.contains(&i) {
+                        touched.push(i);
+                    }
+                }
+                (Write::Color(slot, id, k), SampleValue::Scalar { value, .. }) => {
+                    let Some(out) = appearance.as_deref_mut() else {
+                        continue;
+                    };
+                    if !active[rig.slot_bone(*slot)] {
+                        continue;
+                    }
+                    let (light, dark) = rig.slot_colors(*slot);
+                    let component = if *k < 4 {
+                        &mut out.colors.entry(id.clone()).or_insert(light)[*k]
+                    } else {
+                        &mut out.dark_colors.entry(id.clone()).or_insert(dark)[*k - 4]
+                    };
+                    *component = (*component + (value - *component) * mix).clamp(0., 1.);
+                }
+                (Write::Sequence(id, n, slots), SampleValue::Timeline { seconds }) => {
+                    let Some(out) = appearance.as_deref_mut() else {
+                        continue;
+                    };
+                    if !slots.iter().any(|&slot| {
+                        active[rig.slot_bone(slot)]
+                            && selected[slot].is_some_and(|m| rig.member_timeline(slot, m) == id)
+                    }) {
+                        continue;
+                    }
+                    let FunctionDef::Timeline(Timeline::Sequence(keys)) =
+                        &self.program.graph().functions[&sample.definition]
+                    else {
+                        return Err(Status::error("INVALID_SLIDER_SEQUENCE", id));
+                    };
+                    if let Some(index) = crate::curve::sequence_frame(*n, keys, seconds) {
+                        out.sequences.insert(id.clone(), index);
+                    }
+                }
+                _ => return Err(Status::error("INVALID_SLIDER_OUTPUT", id)),
+            }
+        }
+        for i in touched {
+            s.update(i);
+            s.descendants(i);
+        }
+        Ok(())
+    }
+}

@@ -35,7 +35,7 @@ impl DocumentPanel {
             .control(
                 new_object_button("constraints-create", disabled)
                     .tooltip(t!("skeletal.add_constraint"))
-                    .dropdown_menu(move |menu, _, cx| {
+                    .dropdown_menu(move |menu, w, cx| {
                         let menu = compact::menu(menu);
                         let Some(view) = owner.upgrade() else {
                             return menu;
@@ -53,6 +53,8 @@ impl DocumentPanel {
                             owner.clone(),
                             context,
                             selection,
+                            w,
+                            cx,
                         )
                     }),
             )

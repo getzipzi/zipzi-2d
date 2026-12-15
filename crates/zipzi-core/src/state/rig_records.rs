@@ -120,7 +120,9 @@ impl DocumentBuilder {
             this.check_new_id(&constraint.id)?;
             let invalid = || Status::error("INVALID_CONSTRAINT", &constraint.name);
             let bones: HashSet<_> = constraint.bones.iter().collect();
-            if bones.is_empty() || bones.len() != constraint.bones.len() {
+            if bones.is_empty() != matches!(constraint.kind, ConstraintKind::Slider { .. })
+                || bones.len() != constraint.bones.len()
+            {
                 return Err(invalid());
             }
             for id in &constraint.bones {
@@ -129,6 +131,13 @@ impl DocumentBuilder {
             }
             this.authoring_unlocked(&constraint.target)?;
             match &constraint.kind {
+                ConstraintKind::Slider { source, .. } => {
+                    this.motion(&constraint.target).ok_or_else(invalid)?;
+                    if let crate::skeleton::SliderSource::Bone { bone, .. } = source {
+                        this.bone(bone).ok_or_else(invalid)?;
+                        this.authoring_unlocked(bone)?;
+                    }
+                }
                 ConstraintKind::Ik { .. } => {
                     if constraint.bones.len() > 2
                         || (constraint.bones.len() == 2

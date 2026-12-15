@@ -9,6 +9,7 @@ use serde_json::Value;
 use zipzi_contract::document::ExpressionAsset as ExpressionFields;
 
 mod collect;
+pub(crate) use collect::slider_program;
 mod edit;
 mod library;
 pub use library::FunctionReference;

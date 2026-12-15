@@ -15,8 +15,9 @@ const IK: usize = 2;
 const TRANSFORM: usize = 3;
 const PATH: usize = 4;
 const PHYSICS: usize = 5;
-const SKINS: usize = 6;
-const EVENTS: usize = 7;
+const SLIDER: usize = 6;
+const SKINS: usize = 7;
+const EVENTS: usize = 8;
 const INHERIT: [&str; 5] = [
     "normal",
     "onlyTranslation",
@@ -24,7 +25,15 @@ const INHERIT: [&str; 5] = [
     "noScale",
     "noScaleOrReflection",
 ];
-const GROUPS: [&str; 6] = ["bones", "slots", "ik", "transform", "path", "physics"];
+const GROUPS: [&str; 7] = [
+    "bones",
+    "slots",
+    "ik",
+    "transform",
+    "path",
+    "physics",
+    "slider",
+];
 
 #[derive(Clone, Copy)]
 struct Input<'a> {
@@ -140,7 +149,7 @@ struct Decoder<'a> {
     version: u8,
     nonessential: bool,
     strings: Vec<String>,
-    names: [Vec<String>; 8],
+    names: [Vec<String>; 9],
     events: Vec<Value>,
 }
 impl Decoder<'_> {
@@ -240,10 +249,25 @@ fn read(input: Input<'_>, version: &str, minor_version: u8, editor_43: bool) -> 
     decoder.setup(&mut root)?;
     decoder.skins(&mut root)?;
     decoder.event_definitions(&mut root)?;
+    // The trailing slider targets use stream order, independent of the
+    // object order selected by the normalized JSON representation.
+    let mut animations = Vec::new();
     for _ in 0..decoder.input.count()? {
         let name = decoder.input.name()?;
+        animations.push(name.clone());
         let clip = decoder.animation()?;
         put(&mut root["animations"], &name, clip)?;
+    }
+    if editor_43 {
+        for (i, (kind, _)) in decoder.constraints.iter().enumerate() {
+            if *kind == SLIDER {
+                let index = decoder.input.varint()? as usize;
+                let name = animations
+                    .get(index)
+                    .ok_or_else(|| decoder.input.err("invalid slider animation index"))?;
+                root["constraints"][i]["animation"] = json!(name);
+            }
+        }
     }
     if decoder.input.pos != decoder.input.bytes.len() {
         return Err(decoder.input.err("trailing data"));

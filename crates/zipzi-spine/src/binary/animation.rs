@@ -201,7 +201,10 @@ impl Decoder<'_> {
         }
         self.slot_tracks(&mut animation)?;
         self.bone_tracks(&mut animation)?;
-        for group in [IK, TRANSFORM, PATH, PHYSICS] {
+        for group in [IK, TRANSFORM, PATH, PHYSICS, SLIDER] {
+            if group == SLIDER && !self.editor_43 {
+                break;
+            }
             if group == PHYSICS && self.version < 42 {
                 break;
             }
@@ -257,6 +260,10 @@ impl Decoder<'_> {
                             };
                             (kind, keys)
                         }
+                        SLIDER => {
+                            let kind = self.input.choice(id, &["time", "mix"])?;
+                            (kind, self.numeric(count, &["value"])?)
+                        }
                         PHYSICS => {
                             let kind = self.input.choice(
                                 id,
@@ -281,9 +288,6 @@ impl Decoder<'_> {
                 }
                 put(dest, &name, tracks)?;
             }
-        }
-        if self.editor_43 && self.input.count()? != 0 {
-            return Err(feature("slider timeline"));
         }
         self.attachment_tracks(&mut animation)?;
         let mut draw = Vec::new();

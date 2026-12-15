@@ -26,6 +26,15 @@ impl ConstraintRow {
         if !matches!(c.kind, ConstraintKind::Physics(_)) {
             rows.push(Self::Reference(Reference::Target));
         }
+        if matches!(
+            c.kind,
+            ConstraintKind::Slider {
+                source: zipzi_core::skeleton::SliderSource::Bone { .. },
+                ..
+            }
+        ) {
+            rows.push(Self::Reference(Reference::Driver));
+        }
         rows.push(Self::Skin);
         match c.kind {
             ConstraintKind::Transform { ref mappings, .. } if mappings.is_empty() => {

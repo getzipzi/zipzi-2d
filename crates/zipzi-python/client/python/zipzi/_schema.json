@@ -5254,6 +5254,13 @@
           "form": "unit",
           "name": "gravity",
           "rust_name": "Gravity"
+        },
+        {
+          "doc": "Target motion time in seconds for a manual Slider.",
+          "fields": [],
+          "form": "unit",
+          "name": "time",
+          "rust_name": "Time"
         }
       ]
     },
@@ -5415,6 +5422,42 @@
           "form": "record",
           "name": "Transform",
           "rust_name": "Transform"
+        },
+        {
+          "doc": "Sample the motion identified by the constraint target exactly once.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "ref",
+                "name": "SliderSource"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "looping",
+              "rust_name": "looping",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "additive",
+              "rust_name": "additive",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Slider",
+          "rust_name": "Slider"
         }
       ]
     },
@@ -25464,7 +25507,7 @@
           "skip": false
         },
         {
-          "doc": "Slot ID for a path constraint, or bone ID for other solvers.",
+          "doc": "Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.",
           "name": "target",
           "rust_name": "target",
           "shape": {
@@ -30390,6 +30433,98 @@
       "name": "zipzi_contract::skeleton::SkinRecord",
       "transparent": false,
       "tuple": false
+    },
+    "SliderSource": {
+      "content": null,
+      "doc": "Determines the sampled time at the Slider's position in constraint order.\nMapping coefficients keep file precision through signed loop reduction.",
+      "kind": "serde_enum",
+      "name": "zipzi_contract::skeleton::constraints::SliderSource",
+      "tag": null,
+      "variants": [
+        {
+          "doc": "Use the setup time or the active Time timeline.",
+          "fields": [],
+          "form": "unit",
+          "name": "Manual",
+          "rust_name": "Manual"
+        },
+        {
+          "doc": "Read the current pose after preceding constraints.",
+          "fields": [
+            {
+              "doc": "Source bone identity in the containing skeleton.",
+              "name": "bone",
+              "rust_name": "bone",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "property",
+              "rust_name": "property",
+              "shape": {
+                "kind": "ref",
+                "name": "TransformProperty"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "local",
+              "rust_name": "local",
+              "shape": {
+                "kind": "bool"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Origin in source property units.",
+              "name": "from",
+              "rust_name": "from",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Offset in target seconds.",
+              "name": "to",
+              "rust_name": "to",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            },
+            {
+              "doc": "Seconds per unit of source property.",
+              "name": "scale",
+              "rust_name": "scale",
+              "shape": {
+                "kind": "f64"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "Optional editor extent. The runtime uses the scale.",
+              "name": "max",
+              "rust_name": "max",
+              "shape": {
+                "item": {
+                  "kind": "f64"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "Bone",
+          "rust_name": "Bone"
+        }
+      ]
     },
     "Slot": {
       "doc": "A bone-owned drawing slot. The selected placeholder and skin determine its active member.",

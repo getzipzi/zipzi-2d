@@ -95,9 +95,17 @@ impl Model<'_> {
         }
         for constraint in &rig.constraints {
             control.checkpoint()?;
-            if let Some(id) = std::iter::once(&constraint.target)
-                .chain(&constraint.bones)
-                .find(|id| bones.contains(id.as_str()))
+            if let Some(id) = match &constraint.kind {
+                crate::skeleton::ConstraintKind::Slider {
+                    source: crate::skeleton::SliderSource::Bone { bone, .. },
+                    ..
+                } => Some(bone),
+                crate::skeleton::ConstraintKind::Slider { .. } => None,
+                _ => Some(&constraint.target),
+            }
+            .into_iter()
+            .chain(&constraint.bones)
+            .find(|id| bones.contains(id.as_str()))
             {
                 block(
                     &constraint.id,

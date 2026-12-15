@@ -149,6 +149,7 @@ class ConstraintChannel(StrEnum):
     MASS = 'mass'
     WIND = 'wind'
     GRAVITY = 'gravity'
+    TIME = 'time'
 
 class ConstraintKind(Value):
     """Solver and settings used by a skeletal constraint.
@@ -210,6 +211,15 @@ class ConstraintKindTransform(ConstraintKind):
     clamp: bool
     offsets: tuple[float, ...]
     mappings: tuple[TransformMapping, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ConstraintKindSlider(ConstraintKind):
+    """Sample the motion identified by the constraint target exactly once.
+    """
+    _variant = 'Slider'
+    source: common.SliderSource
+    looping: bool
+    additive: bool
 
 class ControlKind(Value):
     """Geometry and evaluation settings for a non-drawing slot member.
@@ -343,7 +353,7 @@ class RigConstraint(Value):
     Fields:
     id: Stable constraint ID used by skins and motion channels.
     name: Display name of the constraint.
-    target: Slot ID for a path constraint, or bone ID for other solvers.
+    target: Motion ID for Slider, slot ID for Path, or a bone ID for other solvers.
     bones: Driven bone IDs in solve order. Two-bone IK takes a parent followed by its child.
     kind: Solver and its geometric or physical settings.
     globals: Physics channels that accept untargeted animation timelines on Spine import.
@@ -865,18 +875,18 @@ __all__ = [
     'AttachmentSequence', 'Bone', 'BoneDependencyReport', 'BoneDisplay',
     'BoneLocal', 'BoneRecord', 'BoneSegmentSpec', 'ConstraintChannel',
     'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ControlKind', 'ControlKindPoint', 'ControlKindBoundingBox',
-    'ControlKindPath', 'ControlKindClipping', 'ControlShape', 'Inherit',
-    'PathRotation', 'PathSpacing', 'PhysicsConfig', 'Placeholder',
-    'RigConstraint', 'RigEdit', 'RigEditCreateSlot', 'RigEditCreatePlaceholder',
-    'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor', 'RigEditSetSlotDarkColor',
-    'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot', 'RigEditRenameSkin',
-    'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot', 'RigEditSetSkinActivation',
-    'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape', 'RigEditRemoveControlShape',
-    'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint', 'RigEditAddMeshToSlot',
-    'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint', 'ScaleYMode',
-    'SequenceFrame', 'Skin', 'SkinEntry', 'SkinMappingTarget',
-    'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord', 'Slot',
-    'SlotMember', 'SlotMemberMesh', 'SlotMemberControl', 'TransformMapping',
-    'TransformProperty',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'ControlKind', 'ControlKindPoint',
+    'ControlKindBoundingBox', 'ControlKindPath', 'ControlKindClipping', 'ControlShape',
+    'Inherit', 'PathRotation', 'PathSpacing', 'PhysicsConfig',
+    'Placeholder', 'RigConstraint', 'RigEdit', 'RigEditCreateSlot',
+    'RigEditCreatePlaceholder', 'RigEditCreateSkin', 'RigEditSetSlotPlaceholder', 'RigEditSetSlotColor',
+    'RigEditSetSlotDarkColor', 'RigEditSetSlotDrawOrder', 'RigEditSetSlotOrder', 'RigEditRemoveSlot',
+    'RigEditRenameSkin', 'RigEditSetDefaultSkin', 'RigEditRemoveSkin', 'RigEditPutSlot',
+    'RigEditSetSkinActivation', 'RigEditSetSetupSkins', 'RigEditCreateControlShape', 'RigEditPutControlShape',
+    'RigEditRemoveControlShape', 'RigEditSetSkinMapping', 'RigEditRemoveMeshFromSlot', 'RigEditPutConstraint',
+    'RigEditAddMeshToSlot', 'RigEditCreateConstraint', 'RigEditMoveConstraint', 'RigEditRemoveConstraint',
+    'ScaleYMode', 'SequenceFrame', 'Skin', 'SkinEntry',
+    'SkinMappingTarget', 'SkinMappingTargetControl', 'SkinMappingTargetMesh', 'SkinRecord',
+    'Slot', 'SlotMember', 'SlotMemberMesh', 'SlotMemberControl',
+    'TransformMapping', 'TransformProperty',
 ]

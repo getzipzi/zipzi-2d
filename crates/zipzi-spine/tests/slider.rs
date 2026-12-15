@@ -1,0 +1,225 @@
+use serde_json::{json, Value};
+use zipzi_core::{
+    skeleton::RigPoseInput,
+    state::{DocumentState, OwnedDocument},
+    Part,
+};
+const PART: &str = "00000000-0000-4000-8000-000000000002";
+fn document() -> DocumentState {
+    DocumentState::from_owned(OwnedDocument {
+        id: "00000000-0000-4000-8000-000000000001".into(),
+        parts: vec![Part {
+            id: PART.into(),
+            runtime_id: "Actor".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap()
+}
+fn load(source: &Value) -> DocumentState {
+    let mut b = document().builder();
+    zipzi_spine::import_animation(&mut b, PART.into(), source.to_string(), &Default::default())
+        .unwrap();
+    b.freeze().unwrap().state
+}
+fn source() -> Value {
+    json!({"skeleton":{"spine":"4.3.75-beta"},
+        "bones":[{"name":"root"},{"name":"driver","parent":"root","x":-0.25},{"name":"lid","parent":"root"},{"name":"tip","parent":"lid","x":2}],
+        "constraints":[{"type":"slider","name":"pose","animation":"target","time":-0.25}],
+        "animations":{"target":{"bones":{"lid":{"translatex":[{"value":10},{"time":1,"value":20}]}}}}
+    })
+}
+fn x(doc: &DocumentState) -> f64 {
+    let rig = doc.prepared_rig().unwrap().unwrap();
+    let w = rig.setup_worlds();
+    assert_eq!(w[2].origin[0] + 2., w[3].origin[0]);
+    w[2].origin[0]
+}
+#[test]
+fn negative_manual_and_driven_time_and_zero_source_duration() {
+    for (driven, looping, expected) in [
+        (false, false, 0.),
+        (false, true, 0.),
+        (true, false, 10.),
+        (true, true, 17.5),
+    ] {
+        let mut s = source();
+        let c = &mut s["constraints"][0];
+        c["loop"] = json!(looping);
+        if driven {
+            c["bone"] = json!("driver");
+            c["property"] = json!("x");
+        }
+        assert_eq!(x(&load(&s)), expected);
+        if driven && looping {
+            s["animations"]["target"]["bones"]["lid"]["translatex"] = json!([{"value":13}]);
+            assert_eq!(x(&load(&s)), 13.);
+        }
+    }
+}
+#[test]
+fn time_and_mix_keys_sample_on_parent_clock_and_export() {
+    let mut s = source();
+    s["constraints"][0]["mix"] = json!(0);
+    s["animations"]["main"] = json!({"slider":{"pose":{"time":[{"value":0},{"time":2}],"mix":[{"value":0.5},{"time":2}]}}});
+    let doc = load(&s);
+    let check = |doc: &DocumentState| {
+        let rig = doc.prepared_rig().unwrap().unwrap();
+        assert_eq!(x(doc), 0.);
+        let id = doc
+            .motion_order()
+            .iter()
+            .find(|id| doc.motion(id).unwrap().name == "main")
+            .unwrap();
+        let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(doc, id).unwrap();
+        for (t, expected) in [(2., 20.), (1., 11.25), (0., 5.), (1., 11.25)] {
+            let sample = clip.sample(t).unwrap();
+            let pose = rig.pose_worlds(sample.pose(None)).unwrap();
+            assert_eq!(pose[2].origin[0], expected);
+        }
+    };
+    check(&doc);
+    let exported = zipzi_spine::export::build(&doc).unwrap();
+    check(&load(&serde_json::from_str(&exported.skeleton).unwrap()));
+}
+#[test]
+fn mix_additive_first_key_and_scale_sign_preserve_incoming_components() {
+    for (t, mix, add, x, scale) in [
+        (0., 1., false, 30., 3.),
+        (1., 0., false, 30., 3.),
+        (1., 0.5, false, 22., -2.5),
+        (1., 0.5, true, 32., 1.5),
+    ] {
+        let mut s = source();
+        s["bones"][2]["x"] = json!(10.);
+        let c = &mut s["constraints"][0];
+        c["time"] = json!(t);
+        c["mix"] = json!(mix);
+        c["additive"] = json!(add);
+        s["animations"]["target"]["bones"]["lid"] =
+            json!({"translatex":[{"time":1,"value":4}],"scalex":[{"time":1,"value":-2}]});
+        let d = load(&s);
+        let r = d.prepared_rig().unwrap().unwrap();
+        let mut locals = r.bone_tree().setup().to_vec();
+        locals[2].x = 30.;
+        locals[2].y = 5.;
+        locals[2].scale_x = 3.;
+        let worlds = r
+            .pose_worlds(RigPoseInput {
+                locals: Some(&locals),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(worlds[2].origin, [x, 5.]);
+        assert_eq!(worlds[2].x_axis[0], scale);
+    }
+}
+#[test]
+fn each_slider_reads_only_preceding_writes_including_descendants() {
+    let mut s = source();
+    s["constraints"][0]["time"] = json!(0.5);
+    s["animations"]["follow"] =
+        json!({"bones":{"driver":{"translatey":[{},{"time":1,"value":100}]}}});
+    s["constraints"].as_array_mut().unwrap().push(Value::Null);
+    for (local, expected) in [(false, 17.), (true, 2.)] {
+        s["constraints"][1] = json!({"type":"slider","name":"follow","animation":"follow","bone":"tip","property":"x","local":local,"scale":0.01});
+        let value =
+            |s: &Value| load(s).prepared_rig().unwrap().unwrap().setup_worlds()[1].origin[1];
+        assert!((value(&s) - expected).abs() < 1e-5);
+        s["constraints"].as_array_mut().unwrap().reverse();
+        assert!((value(&s) - 2.).abs() < 1e-5);
+        s["constraints"].as_array_mut().unwrap().reverse();
+    }
+}
+
+#[test]
+fn nested_slider_rebinds_after_an_ordinary_key_edit_and_rejects_target_deletion() {
+    use zipzi_core::function::{FunctionArgument, FunctionEdit, FunctionValue, Unit};
+    let mut s = source();
+    s["constraints"][0]["time"] = json!(0.5);
+    s["animations"]["child"] =
+        json!({"bones":{"driver":{"translatey":[{"value":2},{"time":1,"value":6}]}}});
+    let d = load(&s);
+    let id = d.skeletal_motion_by_name("target").unwrap().id.clone();
+    let mut child = d.skeletal_motion_by_name("child").unwrap().clone();
+    let mut builder = d.builder();
+    builder
+        .edit_function(FunctionEdit::AddCall {
+            owner: d.motion_source(&id).unwrap().function_id.clone(),
+            id: "nested".into(),
+            function: d.motion_source(&child.id).unwrap().function_id.clone(),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Seconds,
+                    value: 0.25,
+                },
+            }],
+            outputs: None,
+        })
+        .unwrap();
+    let nested = builder.freeze().unwrap().state;
+    let driver =
+        |doc: &DocumentState| doc.prepared_rig().unwrap().unwrap().setup_worlds()[1].origin[1];
+    assert_eq!(driver(&nested), 3.);
+    assert_eq!(x(&nested), 15.);
+    let mut builder = nested.builder();
+    std::sync::Arc::make_mut(&mut child.skeletal.as_mut().unwrap().channels).scalars[0]
+        .curve
+        .initial
+        .value = 10.;
+    builder.replace_authored_motion(child).unwrap();
+    let edited = builder.freeze().unwrap().state;
+    assert_eq!(driver(&edited), 9.);
+    assert_eq!(driver(&nested), 3.);
+    let mut builder = edited.builder();
+    let result = builder
+        .edit_motion(zipzi_core::document::MotionEdit::DeleteClip { id })
+        .and_then(|_| builder.freeze().map(|_| ()));
+    assert!(result.is_err());
+    assert_eq!(x(&edited), 15.);
+}
+
+#[test]
+fn skin_enablement_and_unresolved_or_unsupported_targets_are_atomic() {
+    let mut s = source();
+    s["constraints"][0]["time"] = json!(0.5);
+    s["constraints"][0]["skin"] = json!(true);
+    s["skins"] = json!([{"name":"default","attachments":{}},{"name":"hat","slider":["pose"],"attachments":{}}]);
+    let doc = load(&s);
+    assert_eq!(x(&doc), 0.);
+    let skin = doc
+        .rig()
+        .unwrap()
+        .skins
+        .iter()
+        .find(|s| s.name == "hat")
+        .unwrap();
+    let w = doc
+        .prepared_rig()
+        .unwrap()
+        .unwrap()
+        .pose_worlds(RigPoseInput {
+            skin_id: Some(&skin.id),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(w[2].origin[0], 15.);
+    for bad in ["missing", "invalid-property", "recursive"] {
+        let mut s = source();
+        match bad {
+            "missing" => s["constraints"][0]["animation"] = json!("missing"),
+            "invalid-property" => {
+                s["constraints"][0]["bone"] = json!("driver");
+                s["constraints"][0]["property"] = json!("z");
+            }
+            _ => s["animations"]["target"]["slider"] = json!({"pose":{"mix":[{}]}}),
+        }
+        let mut b = document().builder();
+        let result =
+            zipzi_spine::import_animation(&mut b, PART.into(), s.to_string(), &Default::default());
+        assert!(result.is_err(), "{bad}");
+        assert!(b.freeze().unwrap().state.rig().is_none());
+    }
+}

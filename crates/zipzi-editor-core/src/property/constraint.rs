@@ -1,7 +1,7 @@
 //! Inspector fields for the active solver. Missing setup values retain the solver's defaults.
 use super::*;
 use PropertyValue as V;
-use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, RigConstraint};
+use zipzi_core::skeleton::{ConstraintChannel, ConstraintKind, RigConstraint, SliderSource};
 
 const fn field(name: &'static str, path: &'static str, value_type: PropertyType) -> PropertySpec {
     let spec = PropertySpec::new(ObjectKind::RigConstraint, name, path, value_type);
@@ -16,6 +16,14 @@ const fn field(name: &'static str, path: &'static str, value_type: PropertyType)
     }
 }
 
+pub const SLIDER_PROPERTY: PropertySpec =
+    field("slider_property", "source/property", PropertyType::Text);
+pub const SLIDER_FROM: PropertySpec = field("slider_from", "source/from", PropertyType::Float);
+pub const SLIDER_TO: PropertySpec = field("slider_to", "source/to", PropertyType::Float);
+pub const SLIDER_SCALE: PropertySpec = field("slider_scale", "source/scale", PropertyType::Float);
+pub const SLIDER_TIME: PropertySpec = field("slider_time", "slider_time", PropertyType::Float)
+    .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::Time));
+pub const SLIDER_LOOP: PropertySpec = field("slider_loop", "slider_loop", PropertyType::Bool);
 pub const MIX: PropertySpec = field("mix", "mix", PropertyType::Float)
     .range(0., 1., 0.01)
     .motion_channel(PropertyMotionChannel::Constraint(ConstraintChannel::Mix));
@@ -142,6 +150,12 @@ pub const FIELDS: &[PropertySpec] = &[
     MASS,
     WIND,
     GRAVITY,
+    SLIDER_TIME,
+    SLIDER_LOOP,
+    SLIDER_PROPERTY,
+    SLIDER_FROM,
+    SLIDER_TO,
+    SLIDER_SCALE,
     SCALE_Y_MODE,
     LOCAL_SOURCE,
     LOCAL_TARGET,
@@ -190,6 +204,7 @@ pub fn channel_spec(c: ConstraintChannel) -> PropertySpec {
         C::Mass => MASS,
         C::Wind => WIND,
         C::Gravity => GRAVITY,
+        C::Time => SLIDER_TIME,
     }
 }
 
@@ -197,6 +212,18 @@ pub fn visible(c: &RigConstraint) -> Vec<PropertySpec> {
     let mut out = vec![SKELETAL_CONSTRAINT_NAME];
     out.extend(c.setup_channels().into_iter().map(|(c, _)| channel_spec(c)));
     match &c.kind {
+        ConstraintKind::Slider { source, .. } => {
+            out.extend([SLIDER_LOOP, ADDITIVE]);
+            if matches!(source, SliderSource::Bone { .. }) {
+                out.extend([
+                    SLIDER_PROPERTY,
+                    LOCAL_SOURCE,
+                    SLIDER_FROM,
+                    SLIDER_TO,
+                    SLIDER_SCALE,
+                ]);
+            }
+        }
         ConstraintKind::Ik { .. } => out.push(SCALE_Y_MODE),
         ConstraintKind::Path { .. } => out.extend([
             PERCENT_POSITION,
@@ -254,6 +281,33 @@ pub fn values(record: &RigConstraint) -> Result<PropertyValues> {
         values.insert(channel_spec(channel).key, value);
     }
     match &record.kind {
+        ConstraintKind::Slider {
+            source,
+            looping,
+            additive,
+        } => {
+            values.extend([
+                (SLIDER_LOOP.key, V::Bool(*looping)),
+                (ADDITIVE.key, V::Bool(*additive)),
+            ]);
+            if let SliderSource::Bone {
+                property,
+                local,
+                from,
+                to,
+                scale,
+                ..
+            } = source
+            {
+                values.extend([
+                    (SLIDER_PROPERTY.key, choice(property)?),
+                    (LOCAL_SOURCE.key, V::Bool(*local)),
+                    (SLIDER_FROM.key, V::Float(*from as f32)),
+                    (SLIDER_TO.key, V::Float(*to as f32)),
+                    (SLIDER_SCALE.key, V::Float(*scale as f32)),
+                ]);
+            }
+        }
         ConstraintKind::Ik { scale_y } => {
             values.insert(SCALE_Y_MODE.key, choice(scale_y)?);
         }
@@ -351,6 +405,35 @@ fn parse_choice<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
 fn patch_solver(kind: &mut ConstraintKind, key: PropertyKey, value: &V) -> Result<()> {
     let unavailable = || anyhow::anyhow!("Constraint field changed: {}", key.name());
     match kind {
+        ConstraintKind::Slider {
+            source,
+            looping,
+            additive,
+        } => match value {
+            V::Bool(v) if key == SLIDER_LOOP.key => *looping = *v,
+            V::Bool(v) if key == ADDITIVE.key => *additive = *v,
+            value => {
+                let SliderSource::Bone {
+                    property,
+                    local,
+                    from,
+                    to,
+                    scale,
+                    ..
+                } = source
+                else {
+                    return Err(unavailable());
+                };
+                match value {
+                    V::Text(v) if key == SLIDER_PROPERTY.key => *property = parse_choice(v)?,
+                    V::Bool(v) if key == LOCAL_SOURCE.key => *local = *v,
+                    V::Float(v) if key == SLIDER_FROM.key => *from = (*v).into(),
+                    V::Float(v) if key == SLIDER_TO.key => *to = (*v).into(),
+                    V::Float(v) if key == SLIDER_SCALE.key => *scale = (*v).into(),
+                    _ => return Err(unavailable()),
+                }
+            }
+        },
         ConstraintKind::Ik { scale_y } => match value {
             V::Text(value) if key == SCALE_Y_MODE.key => *scale_y = parse_choice(value)?,
             _ => return Err(unavailable()),

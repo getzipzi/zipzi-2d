@@ -12,6 +12,7 @@ pub(super) fn evaluate(
     prepared: &PreparedEvaluation,
     bone_worlds: &[crate::skeleton::BoneWorld],
     channels: Option<&crate::skeleton::RigPoseChannels>,
+    slot_appearance: Option<&crate::skeleton::RigPoseChannels>,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let layout = &prepared.layout;
@@ -248,12 +249,13 @@ pub(super) fn evaluate(
                 t.stage("after_blend_shapes", &d.positions);
             }
             if let Some(rig) = &prepared.rig {
-                if let Err(status) = rig.evaluate_mesh_geometry(
+                if let Err(status) = rig.evaluate_posed_geometry(
                     mesh_index,
                     mesh,
                     bone_worlds,
                     &mut d.positions,
                     channels,
+                    slot_appearance,
                 ) {
                     return status;
                 }

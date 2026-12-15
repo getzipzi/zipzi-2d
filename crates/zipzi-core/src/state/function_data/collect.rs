@@ -56,6 +56,23 @@ impl<'a> Root<'a> {
         Ok(())
     }
 
+    fn timelines(&mut self, source: &MotionSource) -> Result<(), Status> {
+        for usage in source
+            .skeletal
+            .iter()
+            .flat_map(|s| s.timelines.iter())
+            .chain(&source.event_stream)
+        {
+            self.output(
+                &usage.call,
+                FunctionDef::Timeline((*usage.definition).clone()),
+                usage.export(),
+                &usage.application,
+            )?;
+        }
+        Ok(())
+    }
+
     fn finish(self, id: &str) -> Result<(), Status> {
         if self
             .graph
@@ -75,6 +92,33 @@ impl<'a> Root<'a> {
         }
         Ok(())
     }
+}
+
+/// Validation models and ordinary clips only need this motion's timeline leaves.
+pub(crate) fn slider_program(clip: &MotionClip) -> Result<Arc<FunctionProgram>, Status> {
+    let source = MotionSource::from_clip(clip.clone(), None, None);
+    if source.curves.iter().next().is_some() {
+        return Err(Status::error(
+            "UNSUPPORTED_SLIDER_TARGET",
+            format!(
+                "{} / {}",
+                clip.name,
+                source.curves.iter().next().unwrap().application.id
+            ),
+        ));
+    }
+    let mut graph = FunctionGraph::default();
+    let mut root = Root::new(&mut graph, &source.function_id);
+    root.input(&source.time, &source.driver);
+    root.timelines(&source)?;
+    root.finish(&source.id)?;
+    let ranges = source
+        .meta_extensions
+        .source_key_range()
+        .map(|r| (source.function_id.as_str(), r))
+        .into_iter()
+        .collect();
+    FunctionProgram::compile_with_ranges(Arc::new(graph), &ranges, None).map(Arc::new)
 }
 
 impl FunctionData {
@@ -99,19 +143,7 @@ impl FunctionData {
                 },
             );
         }
-        for usage in source
-            .skeletal
-            .iter()
-            .flat_map(|s| s.timelines.iter())
-            .chain(&source.event_stream)
-        {
-            root.output(
-                &usage.call,
-                FunctionDef::Timeline((*usage.definition).clone()),
-                usage.export(),
-                &usage.application,
-            )?;
-        }
+        root.timelines(source)?;
         root.finish(&source.id)?;
         self.motion_properties.insert(
             source.id.clone(),

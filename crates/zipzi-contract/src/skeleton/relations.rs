@@ -16,6 +16,7 @@ pub enum SkeletalNode<'a> {
     Control(&'a str),
     Skin(&'a str),
     Constraint(&'a str),
+    Motion(&'a str),
 }
 
 impl<'a> SkeletalNode<'a> {
@@ -23,7 +24,7 @@ impl<'a> SkeletalNode<'a> {
         use SkeletalNode::*;
         match self {
             Bone(id) | Slot(id) | Placeholder(id) | Mesh(id) | Texture(id) | Control(id)
-            | Skin(id) | Constraint(id) => id,
+            | Skin(id) | Constraint(id) | Motion(id) => id,
         }
     }
 
@@ -124,7 +125,13 @@ impl Skeleton {
         for constraint in &self.constraints {
             let source = Constraint(&constraint.id);
             if !constraint.target.is_empty() {
-                let target = if matches!(constraint.kind, ConstraintKind::Path { .. }) {
+                let target = if let ConstraintKind::Slider { source: input, .. } = &constraint.kind
+                {
+                    if let super::SliderSource::Bone { bone, .. } = input {
+                        visit(source, Bone(bone), "driver");
+                    }
+                    Motion(&constraint.target)
+                } else if matches!(constraint.kind, ConstraintKind::Path { .. }) {
                     Slot(&constraint.target)
                 } else {
                     Bone(&constraint.target)

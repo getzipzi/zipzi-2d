@@ -593,7 +593,31 @@ impl DocumentBuilder {
         if estimate_cost {
             writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
         }
-        let frame_changed = self.frame_inputs_changed(&writes);
+        // Slider solvers hold immutable programs. Even a scoped timeline edit
+        // can change a target directly or through another composite.
+        let slider_changed = self
+            .content
+            .skeletal_constraints
+            .shared_map()
+            .values()
+            .any(|c| {
+                matches!(c.kind, crate::skeleton::ConstraintKind::Slider { .. })
+                    && (writes.root_changed(RootDomain::Functions)
+                        || writes.records.iter().any(|w| {
+                            w.domain == RecordDomain::SkeletalConstraint
+                                || (w.domain == RecordDomain::Motion
+                                    && (w.id == c.target
+                                        || self
+                                            .content
+                                            .function_wiring
+                                            .roots
+                                            .contains_key(&c.target)))
+                        }))
+            });
+        if slider_changed {
+            self.validation = CandidateValidation::Validated(EvaluationReuse::Rebuild);
+        }
+        let frame_changed = slider_changed || self.frame_inputs_changed(&writes);
         writes.animation_inputs_changed = frame_changed || self.animation_inputs_changed(&writes);
         if writes.is_empty() {
             return Ok(FrozenDocument {
@@ -666,6 +690,9 @@ impl DocumentBuilder {
             state.check_deleted_callees(&self.base, &writes)?;
             state.prepare_functions()?;
             state.check_function_writes(&self.base)?;
+        }
+        if slider_changed {
+            state.prepared_rig().map_err(Clone::clone)?;
         }
         Ok(FrozenDocument { state, writes })
     }
