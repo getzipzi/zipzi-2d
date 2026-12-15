@@ -198,6 +198,36 @@ fn loop_events_survive_multiple_cycles_and_failed_advance_is_atomic() {
 }
 
 #[test]
+fn overlapping_activations_of_one_function_keep_separate_clocks_and_event_cursors() {
+    let mut source: serde_json::Value = serde_json::from_str(TYPED_MOTION3).unwrap();
+    source["Meta"]["FadeOutTime"] = 1.into();
+    let doc = import_motion3(&document(), MOTION, "Idle", &source.to_string())
+        .unwrap()
+        .candidate;
+    let before = doc.function_data().unwrap();
+    let mut preview = MotionPreview::new(&doc);
+    preview.schedule_motion(MOTION, 0.0).unwrap();
+    preview.schedule_motion(MOTION, 0.125).unwrap();
+    preview.advance(0.0).unwrap();
+    preview.advance(0.125).unwrap();
+
+    // The same authored event at local time 0.75 must fire once per activation.
+    let first = preview.advance(0.625).unwrap();
+    assert_eq!(first.motion_positions.len(), 2);
+    assert_eq!(first.motion_positions[0].local_time, 0.75);
+    assert_eq!(first.motion_positions[1].local_time, 0.625);
+    assert_eq!(first.fired_events.len(), 1);
+    let event = first.fired_events[0].clone();
+    assert!(preview.advance(0.0).unwrap().fired_events.is_empty());
+    assert_eq!(preview.advance(0.125).unwrap().fired_events, [event]);
+    assert!(preview.advance(0.0).unwrap().fired_events.is_empty());
+
+    preview.reset();
+    assert!(preview.snapshot().active_motions.is_empty());
+    assert_eq!(doc.function_data().unwrap(), before);
+}
+
+#[test]
 fn editing_one_track_preserves_shared_snapshots_and_other_track_storage() {
     let imported = import_motion3(&document(), MOTION, "Shared", LOOP_MOTION3).unwrap();
     let original = imported.candidate;
