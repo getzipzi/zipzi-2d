@@ -21,7 +21,7 @@ pub(super) fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
             window.within("popup-menu").find(index).disabled(),
             Some(true)
         );
-        window.within("popup-menu").click(index, cx);
+        super::click_popup_item(window, index, cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -341,7 +341,7 @@ fn menu_feedback_explains_locked_creation_without_publication(cx: &mut TestAppCo
             })
             .expect("locked creation reason");
 
-        window.within("popup-menu").click(index, cx);
+        super::click_popup_item(window, index, cx);
         assert!(h.view.read(cx).feedback.message.starts_with("Unlock"));
         assert!(h.view.read(cx).feedback.error.is_none());
     })

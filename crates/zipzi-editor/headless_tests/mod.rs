@@ -146,6 +146,20 @@ fn settle_object_deletion(h: &Harness, cx: &mut TestAppContext) {
         .unwrap();
 }
 
+fn click_popup_item(window: &mut gpui_kit::Window, index: usize, cx: &mut gpui_kit::App) {
+    use gpui_kit::test::TestWindowExt;
+    if !window.within("popup-menu").find(index).visible() {
+        use gpui_kit::{ScrollDelta, point, px};
+        window.scroll(
+            "popup-menu",
+            ScrollDelta::Pixels(point(px(0.), px(-1000.))),
+            cx,
+        );
+        window.render_frame(cx);
+    }
+    window.within("popup-menu").click(index, cx);
+}
+
 fn create_panel_object(
     window: &mut gpui_kit::Window,
     button: &str,

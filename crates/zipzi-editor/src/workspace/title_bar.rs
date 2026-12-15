@@ -113,7 +113,7 @@ pub fn render_title_bar(
                 .h(px(32.))
                 .bg(compact::workspace(cx))
                 .border_0()
-                .when(window.is_fullscreen(), |bar| bar.pl_0())
+                .when(window.is_fullscreen(), |bar| bar.pl(native_inset))
                 .child(div().relative().flex_1().min_w_0().h_full().child(chrome)),
         )
 }

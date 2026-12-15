@@ -185,9 +185,11 @@ mod tests {
         let mut count = 0;
         for (index, line) in lines.iter().enumerate() {
             if let Some(english) = line.strip_prefix("    en: ") {
-                let japanese = lines[index + 1]
-                    .strip_prefix("    ja: ")
-                    .expect("shared component message needs a Japanese translation");
+                let japanese = lines[index + 1..]
+                    .iter()
+                    .take_while(|line| line.starts_with("    "))
+                    .find_map(|line| line.strip_prefix("    ja: "))
+                    .unwrap_or_else(|| panic!("missing Japanese translation for {english}"));
                 let placeholders = |text: &str| {
                     let mut result: Vec<String> = text
                         .split("%{")

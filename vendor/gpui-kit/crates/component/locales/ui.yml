@@ -1066,6 +1066,7 @@ Table:
     da: "Sortér efter %{column}, prioritet %{priority}"
     es: "Ordenar por %{column}, prioridad %{priority}"
     fr: "Trier par %{column}, priorité %{priority}"
+    ja: "%{column} で並べ替え、優先度 %{priority}"
     uk: "Сортувати за: %{column}, пріоритет %{priority}"
     zh-CN: "按 %{column} 排序，优先级 %{priority}"
     zh-HK: "按 %{column} 排序，優先級 %{priority}"

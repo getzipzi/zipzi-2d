@@ -31,7 +31,7 @@ fn open(h: &Harness, row: String, cx: &mut TestAppContext) {
                     .is_some_and(|item| item.label() == Some("Move to…"))
             })
             .expect("Move to menu");
-        window.within("popup-menu").click(index, cx);
+        super::click_popup_item(window, index, cx);
     })
     .unwrap();
     settle(cx);
