@@ -92,6 +92,7 @@ impl FunctionData {
             curve_properties.insert(
                 usage.application.id.clone(),
                 CurveProperties {
+                    key_aliases: usage.key_aliases.clone(),
                     fade_in: usage.fade_in,
                     fade_out: usage.fade_out,
                     extensions: usage.extensions.clone(),

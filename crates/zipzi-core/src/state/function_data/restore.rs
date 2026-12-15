@@ -165,17 +165,22 @@ impl FunctionData {
     ) -> Result<BTreeMap<String, FunctionDef>, Status> {
         self.validate(scene, builder.content.rig())?;
         self.install_character(builder)?;
+        let mut definitions = BTreeMap::new();
         for id in std::mem::take(&mut self.motion_instances) {
-            let source = self.take_motion(&id)?;
+            let previous = definitions.len();
+            let source = self.take_motion(&id, &mut definitions)?;
+            builder.content.has_linked_curves |= definitions.len() - previous
+                < source.curves.iter().len()
+                || source.curves.iter().any(|u| !u.key_aliases.is_empty());
             install!(builder, motions, Motion, id, source);
         }
         for asset in std::mem::take(&mut self.expressions) {
             let id = asset.fields.id.clone();
             let scene = match asset.source_instance {
                 None => None,
-                Some(instance) if instance == id => {
-                    Some(Arc::new(published(self.take_motion(&instance)?)))
-                }
+                Some(instance) if instance == id => Some(Arc::new(published(
+                    self.take_motion(&instance, &mut BTreeMap::new())?,
+                ))),
                 _ => return Err(invalid(&id)),
             };
             install!(
@@ -341,7 +346,11 @@ impl FunctionData {
         Ok(())
     }
 
-    fn take_motion(&mut self, id: &str) -> Result<MotionSource, Status> {
+    fn take_motion(
+        &mut self,
+        id: &str,
+        definitions: &mut BTreeMap<String, Arc<Curve>>,
+    ) -> Result<MotionSource, Status> {
         let graph = &mut self.function_graph;
         let mut root = Root::take(graph, id)?;
         let mut props = self
@@ -361,28 +370,45 @@ impl FunctionData {
         let mut event_stream = None;
         for call in std::mem::take(&mut root.calls) {
             let application = root.application(&call)?;
-            let body = graph
-                .functions
-                .remove(&call.function_id)
-                .ok_or_else(|| invalid(&call.function_id))?;
-            match body {
-                FunctionDef::Curve(curve)
-                    if timelines.uses.is_empty() && event_stream.is_none() =>
-                {
-                    let track = props
-                        .curve_properties
-                        .remove(&application.id)
-                        .ok_or_else(|| invalid(&application.id))?;
-                    curves.uses.push(MotionCurveUse {
-                        call,
-                        application,
-                        definition: Arc::new(curve),
-                        fade_in: track.fade_in,
-                        fade_out: track.fade_out,
-                        extensions: track.extensions,
-                    });
+            if let Some(track) = props.curve_properties.remove(&application.id) {
+                if !timelines.uses.is_empty() || event_stream.is_some() {
+                    return Err(invalid(&application.id));
                 }
-                FunctionDef::Timeline(body) if event_stream.is_none() => {
+                let definition = if let Some(curve) = definitions.get(&call.function_id) {
+                    curve.clone()
+                } else {
+                    let Some(FunctionDef::Curve(curve)) = graph.functions.remove(&call.function_id)
+                    else {
+                        return Err(invalid(&call.function_id));
+                    };
+                    definitions
+                        .entry(call.function_id.clone())
+                        .or_insert_with(|| Arc::new(curve))
+                        .clone()
+                };
+                let usage = MotionCurveUse {
+                    call,
+                    application,
+                    definition,
+                    key_aliases: track.key_aliases,
+                    fade_in: track.fade_in,
+                    fade_out: track.fade_out,
+                    extensions: track.extensions,
+                };
+                if !usage.key_aliases.is_empty()
+                    && usage
+                        .keys()
+                        .filter(|id| usage.key_aliases.contains_key(*id))
+                        .count()
+                        != usage.key_aliases.len()
+                {
+                    return Err(invalid(&usage.application.id));
+                }
+                curves.uses.push(usage);
+                continue;
+            }
+            match graph.functions.remove(&call.function_id) {
+                Some(FunctionDef::Timeline(body)) if event_stream.is_none() => {
                     let is_events = matches!(body, Timeline::Events(_));
                     let usage = TimelineUse {
                         call,

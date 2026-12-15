@@ -99,6 +99,8 @@ struct Content {
     id: String,
     setup: ModelSetup,
     assets: Records<AssetRecord>,
+    // Conservative fast path. Plain projects never scan other motions on a key edit.
+    has_linked_curves: bool,
     function_library: Option<Arc<BTreeMap<String, crate::function::FunctionDef>>>,
     character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
@@ -181,6 +183,7 @@ impl DocumentState {
                 setup,
                 assets: Records::default(),
                 function_library: None,
+                has_linked_curves: false,
                 character_inputs: Records::default(),
                 parameter_runtime_ids: Arc::default(),
                 parts: Records::default(),

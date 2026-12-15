@@ -48,6 +48,8 @@ pub struct MotionProperties {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CurveProperties {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub key_aliases: BTreeMap<String, String>,
     pub fade_in: Option<f32>,
     pub fade_out: Option<f32>,
     pub extensions: BTreeMap<String, Value>,

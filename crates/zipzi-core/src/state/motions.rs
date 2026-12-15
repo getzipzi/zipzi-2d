@@ -392,7 +392,11 @@ impl DocumentBuilder {
         self.write(|this| {
             normalize_frame_steps(&mut clip)?;
             assign_missing_skeletal_ids(&mut clip);
-            this.replace_motion_record(clip)
+            if this.content.has_linked_curves {
+                this.replace_linked_motion(clip)
+            } else {
+                this.replace_motion_record(clip)
+            }
         })
     }
     pub fn create_authored_motion(&mut self, clip: MotionClip) -> Result<(), Status> {

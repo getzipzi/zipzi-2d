@@ -64,7 +64,10 @@ impl FunctionPayload for MotionClip {
 
     fn into_source(self, previous: Self::Layout) -> Self::Source {
         MotionSource {
-            function_id: format!("motion/{}", self.id),
+            function_id: previous
+                .as_ref()
+                .map(|p| p.function_id.clone())
+                .unwrap_or_else(|| format!("motion/{}", self.id)),
             event_stream: TimelineUse::events(&self.id, self.events),
             id: self.id,
             time: Input {

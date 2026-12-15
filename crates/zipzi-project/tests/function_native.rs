@@ -182,3 +182,98 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
         std::fs::remove_file(&copy).unwrap();
     }
 }
+
+#[test]
+fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save() {
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    let base = load_native_with_resources(BLINK).unwrap();
+    let idle = &base.document.motion_order()[0];
+    let happy = "30000000-0000-4000-8000-000000000099";
+    let state = prepare(&base.document, |b| {
+        b.edit_motion(MotionEdit::DuplicateClip {
+            source: idle.clone(),
+            id: happy.into(),
+            name: "Happy".into(),
+            registration_id: "30000000-0000-4000-8000-000000000098".into(),
+            destination: MotionContainer::Root,
+        })
+    });
+    let a = state
+        .motion_source(idle)
+        .unwrap()
+        .curves
+        .iter()
+        .next()
+        .unwrap();
+    let b = state
+        .motion_source(happy)
+        .unwrap()
+        .curves
+        .iter()
+        .next()
+        .unwrap();
+    assert_ne!(a.call.function_id, b.call.function_id);
+    let bytes = upgrade(&state, &base.resources);
+    let mut wire = project_json(&bytes);
+    let doc = &mut wire["document"];
+    let root = &state.motion_source(happy).unwrap().function_id;
+    doc["function_graph"]["functions"][root]["calls"][0]["function_id"] =
+        json!(&a.call.function_id);
+    let keys = |id: &str| {
+        let t = &state.motion(id).unwrap().tracks[0];
+        std::iter::once(t.initial.id.clone())
+            .chain(t.segments.iter().map(|s| s.end.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let aliases: std::collections::BTreeMap<_, _> =
+        keys(idle).into_iter().zip(keys(happy)).collect();
+    doc["motion_properties"][happy]["curve_properties"][&b.call.id]["key_aliases"] =
+        json!(&aliases);
+    let linked = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let mut editor = linked.document.editor_state().clone();
+    editor
+        .objects
+        .entry(a.definition.initial.id.clone())
+        .or_default()
+        .locked = true;
+    let mut draft = linked.document.builder();
+    draft.set_editor_state(editor).unwrap();
+    let mut clip = linked.document.motion(happy).unwrap().clone();
+    clip.tracks[0].initial.value = 0.4;
+    assert_eq!(
+        draft
+            .replace_authored_motion(clip.clone())
+            .unwrap_err()
+            .code,
+        "OBJECT_LOCKED"
+    );
+    assert!(draft.freeze().is_err());
+
+    let edited = prepare(&linked.document, |b| b.replace_authored_motion(clip));
+    let output = native_bytes_with_resources(&edited, &linked.resources);
+    let reloaded = load_native(&output).unwrap();
+    for id in [idle.as_str(), happy] {
+        let track = &reloaded.motion(id).unwrap().tracks[0];
+        assert_eq!(track.initial.id, keys(id)[0]);
+        assert_eq!(track.initial.value, 0.4);
+    }
+    let left = reloaded
+        .motion_source(idle)
+        .unwrap()
+        .curves
+        .iter()
+        .next()
+        .unwrap();
+    let right = reloaded
+        .motion_source(happy)
+        .unwrap()
+        .curves
+        .iter()
+        .next()
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&left.definition, &right.definition));
+    assert_eq!(
+        reloaded.function_data().unwrap(),
+        edited.function_data().unwrap()
+    );
+}

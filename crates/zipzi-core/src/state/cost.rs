@@ -266,7 +266,7 @@ fields! {
     MotionEvent => [id, value, extensions, skeletal];
     crate::function::Input => [id, name];
     crate::function::Curve => [input_id,output_id,initial,segments];
-    MotionCurveUse => [call,application,definition,extensions];
+    MotionCurveUse => [call,application,definition,key_aliases,extensions];
     MotionCurves => [uses];
     TimelineUse => [call,application,definition];
     MotionTimelines => [uses];
