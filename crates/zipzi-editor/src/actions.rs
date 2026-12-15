@@ -57,6 +57,7 @@ actions!(
     [
         CloseWindow,
         About,
+        AgentSetup,
         ShowWelcome,
         CheckUpdates,
         Hide,
@@ -186,6 +187,7 @@ impl EditorView {
                 .on_action(cx.listener(|this, _: &ShowWelcome, window, cx| {
                     this.show_welcome(window, cx);
                 }))
+                .on_action(|_: &AgentSetup, window, cx| ui::agent::show(window, cx))
                 .on_action(|_: &About, window, cx| ui::about::show(window, cx))
                 .on_action(|_: &CheckUpdates, window, cx| updates::ui::show(window, cx, true))
             })

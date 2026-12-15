@@ -1925,3 +1925,15 @@ shared = "新しいグルーは元のメッシュ「%{names}」に接続され�
 detached = "「%{names}」は独立したメッシュとして貼り付けられます。元のスロットは変更されません。"
 skins = "スキン「%{names}」の割り当てまたは有効化リストが更新されます。"
 external = "外部描画メンバー「%{names}」は元のグループに残ります。"
+
+[agent]
+title = "AI エージェントを使う"
+intro = "モデルを開き、Python を実行できるエージェントに手順を貼り付け、依頼内容を追記してください。エージェントは開いているモデルを編集できます。"
+prompt = "仮想環境の CPython %{python} で Zipzi Editor %{editor} を操作してください。%{install} を実行し、zipzi.connect() で接続してセッションを一覧表示してください。対象が曖昧なら確認してください。必要に応じてパッケージ内の zipzi/docs/guide.md、zipzi.docs.recipes、zipzi.describe('Session.query').format() を参照し、保存前に確認してください。依頼内容は以下のとおりです。"
+copy = "エージェント用の手順をコピー"
+copied = "コピーしました"
+connected = "起動中のエディターに接続"
+local = "エディターなしで実行"
+guide = "オフライン入門ガイドを表示（英語）"
+hide = "入門ガイドを閉じる"
+command = "コマンドをコピー"

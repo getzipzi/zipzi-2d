@@ -1,4 +1,5 @@
 pub(crate) mod about;
+pub(crate) mod agent;
 pub(crate) mod animation_export;
 pub(crate) mod bone_icon_picker;
 mod branding;

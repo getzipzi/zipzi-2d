@@ -15,4 +15,4 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Di
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 zipzi-render = { workspace = true, features = ["test-support"] }
-zipzi-render-wgpu = { version = "=0.8.0-alpha.2", path = "../zipzi-render-wgpu" }
+zipzi-render-wgpu = { version = "=0.9.0-alpha.1", path = "../zipzi-render-wgpu" }

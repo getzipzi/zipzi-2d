@@ -18,13 +18,33 @@ Zipzi 2D 支持 Live2D Cubism 的参数建模和 Spine 的骨骼动画工作流�
 - **原生高性能** — 基于 Rust 和 GPUI 构建，内存占用低，面对复杂模型和密集网格，依然保持流畅响应。
 - **原生支持 AI Agent** — 从头创作、与 AI 协同建模，或导入现有模型继续精修。
 
-https://github.com/user-attachments/assets/79499c53-b226-409c-a18b-386d5fb619ec
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 
 ## 你的编辑器，你的 AI agent，同一个模型。
 
 向 AI 编程 agent 描述需求。它通过 Python SDK 检查模型、查看渲染图，并进行可在编辑器中检查和撤销的修改。你和 agent 操作同一份文档，共享撤销历史。
 
-使用你自己的、能够运行 Python 的 agent，并向它提供 [SDK 指南](crates/zipzi-python/client/python/zipzi/docs/guide.md)。
+### Python SDK 快速开始
+
+激活 **CPython 3.14** 虚拟环境后，按用途选择一条命令。创建环境和运行首个脚本的步骤见[安装与入门指南](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)。
+
+**独立运行（无头模式）**。用 `zipzi.local()` 创建或批量处理项目，无需安装编辑器。以下命令会同时安装匹配的 Python 客户端。
+
+```sh
+python -m pip install --pre zipzi-native
+```
+
+**连接编辑器**。用 `zipzi.connect()` 操作兼容编辑器中已打开的模型。只需安装 Python 客户端。
+
+```sh
+python -m pip install --pre zipzi
+```
+
+能运行 Python 的编程 agent 可以直接使用 SDK，无需配置 Zipzi MCP 服务或安装专用 Skill。独立运行时，可以这样告诉 agent：
+
+> 用 Zipzi Python SDK 创建一个项目，添加范围为 −30 到 30 的 Angle 参数。保存到新文件，重新打开并验证参数范围。
+
+安装包内附[工作流指南](crates/zipzi-python/client/python/zipzi/docs/guide.md)和[可运行的示例](crates/zipzi-python/client/python/zipzi/docs/recipes.py)。agent 还可以用 `zipzi.describe("Session.query").format()` 查询当前版本的 API。
 
 ### 第一段代码：让 AI 为每个网格起一个有意义的名字
 
@@ -32,7 +52,7 @@ https://github.com/user-attachments/assets/79499c53-b226-409c-a18b-386d5fb619ec
 
 告诉 agent：**「看看每个网格，给它起个有意义的名字。」**
 
-安装 [Python 客户端](crates/zipzi-python/README.md#installation)（需要 CPython 3.14），启动支持 GPU 观察功能的兼容编辑器，并打开一个模型。能够看图的编程 agent 可以完成以下两步。
+安装 [Python 客户端](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)（需要 CPython 3.14），启动支持 GPU 观察功能的兼容编辑器，并打开一个模型。能够看图的编程 agent 可以完成以下两步。
 
 **1. Agent 观察每个网格。**它生成的脚本为每个网格导出一张图片，在带纹理的模型上高亮该网格的线框，同时生成 JSON 命名清单。`observe` 提供图像依据，agent 负责理解语义。
 
@@ -42,7 +62,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import zipzi
-from zipzi import inspection, observation, spatial
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
 
 output = Path("mesh-review-" + uuid4().hex[:8]).resolve()
 output.mkdir()
@@ -51,55 +72,64 @@ with zipzi.connect() as runtime:
     sessions = runtime.sessions.list()
     if len(sessions) != 1:
         raise RuntimeError("Open exactly one model for this example.")
-    session = runtime.sessions.attach(sessions[0].id)
+    session = runtime.sessions.attach(sessions[0]["session"])
 
-    # 遍历所有分页：一次 list() 调用可能无法返回全部网格。
-    meshes, cursor, source = [], None, None
+    # Follow every page at one frozen source: a single query may not return all meshes.
+    version = session.version
+    source = v.QuerySourcePublished(value=version)
+    meshes, offset = [], 0
     while True:
-        page = session.meshes.list(cursor=cursor)
-        if source is None:
-            source = page.source
-        if page.source != source:
-            raise RuntimeError("Model changed; restart the inspection.")
-        meshes.extend(page.items)
-        cursor = page.next_cursor
-        if cursor is None:
+        page = session.query(
+            v.QueryMeshSummaries(offset=offset, limit=32),
+            source=source,
+        )
+        meshes.extend((record["value"]["id"], record["value"]["name"])
+                      for record in page.value["records"])
+        offset = page.value["next_offset"]
+        if offset is None:
             break
 
+    pose = v.SampleInputParameters(values=({},))
     rows = []
-    for index, mesh in enumerate(meshes):
-        # 用当前网格的边界确定取景范围，包括隐藏的几何。
-        # {} 使用默认参数值求值，而非编辑器中的当前姿态。
-        query = spatial.Bounds(
-            targets=(spatial.MeshTarget(value=mesh.id),), include_hidden=True,
+    for index, (mesh_id, name) in enumerate(meshes):
+        # Use this mesh's bounds to frame it, including hidden geometry.
+        # {} evaluates default parameter values, not the editor's current pose.
+        query = v.SpatialQueryBounds(
+            targets=(v.ObjectTargetMesh(value=mesh_id),), include_hidden=True,
         )
-        bounds = session.modeling.spatial(
-            ({},), (query,), expected=source,
-        ).wait().value.frames[0].results[0].value.model_bounds
-        row = dict(id=mesh.id, old_name=mesh.name, new_name=mesh.name, image=None)
+        with session.samples(
+            v.SampleRequest(input=pose, queries=(query,)), source=source,
+        ) as job:
+            job.wait()
+            with job.blob() as blob:
+                bounds = json.loads(read_all(blob))["frames"][0]["spatial"][0]["value"]["model_bounds"]
+        row = dict(id=mesh_id, old_name=name, new_name=name, image=None)
         if bounds is not None:
             x0, y0, x1, y1 = bounds
             margin = max(x1 - x0, y1 - y0, 1.0) * 0.15
-            view = observation.View(
+            view = v.ObservationView(
                 width=768, height=768,
                 roi=(x0 - margin, y0 - margin, x1 + margin, y1 + margin),
-                topology=observation.Overlay(
-                    targets=(observation.MeshTarget(value=mesh.id),),
+                topology=v.TopologyOverlay(
+                    targets=(v.ObjectTargetMesh(value=mesh_id),),
                     wireframe=True, include_hidden=True,
                 ),
             )
-            # 所有观察都对应清单的同一数据版本。如果模型发生变化，
-            # SDK 会拒绝过期读取；应重新运行，避免混用不同版本。
-            images = session.modeling.observe(({},), view, expected=source).wait()
-            report = inspection.save(images, output / f"mesh-{index:04d}")
-            row["image"] = str(report.images[0])
+            # Freeze all observations to the inventory's source. If the model
+            # changes, the SDK refuses stale reads; rerun instead of mixing them.
+            with session.observe(pose, view, source=source) as job:
+                job.wait()
+                with job.blob() as blob:
+                    (_, png), = observation_packets(read_all(blob))
+            image_path = output / f"mesh-{index:04d}.png"
+            image_path.write_bytes(png)
+            row["image"] = str(image_path)
         rows.append(row)
 
-    # SessionId 是类型化句柄；保存字段，供第二段脚本重建。
     worksheet = output / "names.json"
     worksheet.write_text(json.dumps(
-        dict(session_id=dict(runtime=session.id.runtime, serial=session.id.serial),
-             meshes=rows), indent=2, ensure_ascii=False,
+        dict(session_id=session.id, version=version.to_wire(), meshes=rows),
+        indent=2, ensure_ascii=False,
     ), encoding="utf-8")
     print(worksheet)
 ```
@@ -114,6 +144,7 @@ import sys
 from pathlib import Path
 
 import zipzi
+from zipzi import values as v
 
 review = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 rows = review["meshes"]
@@ -124,23 +155,25 @@ if any(not isinstance(row["new_name"], str) or not row["new_name"].strip()
     raise ValueError("Every mesh needs a nonempty name.")
 
 with zipzi.connect() as runtime:
-    # 重建类型化句柄；编辑器重启后，需要重新观察。
-    session = runtime.sessions.attach(zipzi.SessionId(**review["session_id"]))
-    # 全部重命名一起提交，形成一次撤销操作。网格不存在或原名改变时，
-    # 整个编辑会中止，不会留下只改了一部分名称的模型。
-    with session.edit("AI: semantic mesh names") as edit:
-        for row in rows:
-            current = edit.meshes.get(row["id"]).value
-            if current.name != row["old_name"]:
-                raise RuntimeError("Mesh changed; inspect the model again.")
-            if row["new_name"] != row["old_name"]:
-                edit.meshes.rename(
-                    row["id"], row["new_name"], expected_name=row["old_name"],
-                )
+    session = runtime.sessions.attach(review["session_id"])
+    expected = v.Version.from_wire(review["version"])
+    commands = [
+        v.CommandRename(
+            target=v.ObjectAddress(kind=v.ObjectKind.MESH, id=row["id"]),
+            name=row["new_name"],
+        )
+        for row in rows
+        if row["new_name"] != row["old_name"]
+    ]
+    # All renames commit together as one undo step. Passing expected= rejects
+    # the Draft if the model changed since inspection.
+    with session.draft("AI: semantic mesh names", expected=expected) as draft:
+        for start in range(0, len(commands), 64):
+            draft.apply(*commands[start : start + 64])
     print("Review the names in the editor. Undo to revert, or save to keep them.")
 ```
 
-脚本不会自动保存项目。名称检查可以发现网格被重命名或删除，但无法检测所有几何或纹理变化；模型有变化时，应重新观察。更多工作流见[能力指南](crates/zipzi-python/CAPABILITIES.md)。
+脚本不会自动保存项目。如果观察后模型发生变化，传给 `expected=` 的版本将不再匹配，SDK 会返回 `STALE_SOURCE`。请从第一步重新观察。更多工作流见[能力指南](crates/zipzi-python/CAPABILITIES.md)。
 
 ## 也适合亲手创作
 
@@ -151,7 +184,7 @@ Python 脚本也可通过本地 Runtime 独立运行，在编辑器之外完成�
 ## 试用 Zipzi 2D
 
 - **使用编辑器：**从 [GitHub Releases](https://github.com/getzipzi/zipzi-2d/releases) 下载 Alpha 版本，查看发行说明中的平台构建和运行要求。
-- **用 Python 自动化：**参考[安装与连接指南](crates/zipzi-python/README.md)。SDK 目前需要 CPython 3.14。
+- **用 Python 自动化：**参考[安装与连接指南](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)。SDK 目前需要 CPython 3.14。
 - **构建自己的工具：**通过 [Rust SDK](crates/zipzi-sdk/README.md) 以编程方式编辑模型。
 
 ### 当前能力
