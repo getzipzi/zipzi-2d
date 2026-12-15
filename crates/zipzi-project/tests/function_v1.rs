@@ -346,7 +346,7 @@ fn bad_domains_and_dangling_connections_are_rejected_before_sampling() {
     let FunctionDef::Curve(curve) = doc.function_graph.functions.get_mut("unused").unwrap() else {
         unreachable!()
     };
-    curve.segments[0].end.time = curve.initial.time;
+    std::sync::Arc::make_mut(&mut curve.segments)[0].end.time = curve.initial.time;
     assert_eq!(error(&doc), "INVALID_MOTION_POINT");
     // Every user of a shared curve must admit its last key.
     let mut doc = original.clone();
@@ -611,7 +611,7 @@ fn v48_motion_entries_reopen_with_the_same_time_domain_and_registration_links() 
     assert_eq!(source.fps(), 24.);
     assert!(source.looping());
     assert_eq!(source.fade_out, Some(0.2));
-    assert_eq!(source.tracks, original.tracks);
+    assert_eq!(source.curves, original.curves);
     assert_eq!(Some(source), edited.motion_source(clip_id));
     assert_eq!(reopened.motion(clip_id), Some(&clip));
     for registration in reopened.motion_registrations() {
@@ -620,4 +620,40 @@ fn v48_motion_entries_reopen_with_the_same_time_domain_and_registration_links() 
             edited.registered_motion_source(&registration.id)
         );
     }
+}
+
+#[test]
+fn motion_targets_distinguish_unresolved_imports_from_broken_internal_links() {
+    use zipzi_core::document::MotionTrackTarget;
+    let mut doc = example();
+    let set_channel = |doc: &mut Document, channel| {
+        doc.function_graph
+            .instances
+            .get_mut(IDLE)
+            .unwrap()
+            .applications[0]
+            .target = Target::Motion { channel };
+    };
+    set_channel(
+        &mut doc,
+        MotionTrackTarget::Unresolved {
+            category: "PartOpacity".into(),
+            runtime_id: "PartEyelid".into(),
+        },
+    );
+    let mut doc = doc.roundtrip();
+    set_channel(
+        &mut doc,
+        MotionTrackTarget::PartOpacity {
+            part_id: "missing".into(),
+        },
+    );
+    assert_eq!(error(&doc), "MISSING_PART");
+    set_channel(
+        &mut doc,
+        MotionTrackTarget::Model {
+            runtime_id: "".into(),
+        },
+    );
+    assert_eq!(error(&doc), "INVALID_MOTION_TARGET");
 }

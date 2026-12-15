@@ -20,6 +20,9 @@ record at a time from the source pair.
 driver and instance fades. `motion_order()` and all registrations address the
 same stable instance IDs. The animation host owns individual activations.
 Multiple registrations can override fades independently for one instance.
+[Continuous tracks](src/state/motion_curves.rs) bind a curve to a channel.
+The curve owns the original keys and interpolation data. Changing a fade
+retains the shared curve block, and preview compiles from the definitions.
 
 [BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
 weight constraints and typed delta rows. Each delta call connects to one table

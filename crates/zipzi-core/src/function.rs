@@ -10,6 +10,8 @@ pub use zipzi_contract::function::*;
 mod weights;
 pub use weights::BoundWeights;
 
+pub const CHARACTER_INSTANCE: &str = "character";
+
 /// A single source can have several uses, each with its own target and inputs.
 pub enum BoundOutput<'a> {
     Curve {
@@ -592,15 +594,33 @@ impl<'a> FunctionPlan<'a> {
                 let output = match (&graph.functions[route.source_id], &app.target) {
                     (
                         FunctionDef::Curve(curve),
-                        Target::Control {
-                            instance_id,
-                            input_id,
-                        },
+                        target @ (Target::Control { .. } | Target::Motion { .. }),
                     ) => {
-                        if instance_id != character
-                            || !matches!(actor.drivers.get(input_id), Some(Driver::Control { .. }))
-                        {
-                            return Err(Status::error("MISSING_CONTROL", input_id));
+                        match target {
+                            Target::Control {
+                                instance_id,
+                                input_id,
+                            } => {
+                                if instance_id != character
+                                    || !matches!(
+                                        actor.drivers.get(input_id),
+                                        Some(Driver::Control { .. })
+                                    )
+                                {
+                                    return Err(Status::error("MISSING_CONTROL", input_id));
+                                }
+                            }
+                            Target::Motion { channel } => {
+                                // Resolved parameters must be connected to a character input.
+                                if let Some(code) = motions::channel_error(
+                                    channel,
+                                    |_| false,
+                                    |id| part_ids.contains(id),
+                                ) {
+                                    return Err(Status::error(code, &app.id));
+                                }
+                            }
+                            _ => unreachable!(),
                         }
                         let Domain::Seconds {
                             fps,

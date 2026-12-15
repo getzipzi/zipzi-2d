@@ -126,39 +126,12 @@ impl Model<'_> {
                     format!("{}.tracks[{index}]", clip.id),
                 );
             }
-            match &track.target {
-                MotionTrackTarget::Parameter { parameter_id }
-                    if self.get_parameter(parameter_id).is_none() =>
-                {
-                    return Status::error(
-                        "MISSING_PARAMETER",
-                        format!("{}.tracks[{index}]", clip.id),
-                    );
-                }
-                MotionTrackTarget::PartOpacity { part_id } if self.get_part(part_id).is_none() => {
-                    return Status::error("MISSING_PART", format!("{}.tracks[{index}]", clip.id));
-                }
-                MotionTrackTarget::Model { runtime_id }
-                    if runtime_id.is_empty() || runtime_id.contains('\0') =>
-                {
-                    return Status::error(
-                        "INVALID_MOTION_TARGET",
-                        format!("{}.tracks[{index}]", clip.id),
-                    );
-                }
-                MotionTrackTarget::Unresolved {
-                    category,
-                    runtime_id,
-                } if !matches!(category.as_str(), "Parameter" | "PartOpacity")
-                    || runtime_id.is_empty()
-                    || runtime_id.contains('\0') =>
-                {
-                    return Status::error(
-                        "INVALID_MOTION_TARGET",
-                        format!("{}.tracks[{index}]", clip.id),
-                    );
-                }
-                _ => {}
+            if let Some(code) = channel_error(
+                &track.target,
+                |id| self.get_parameter(id).is_some(),
+                |id| self.get_part(id).is_some(),
+            ) {
+                return Status::error(code, format!("{}.tracks[{index}]", clip.id));
             }
             if !track.initial.time.is_finite()
                 || !track.initial.value.is_finite()
@@ -394,4 +367,30 @@ pub(crate) fn time_range(clip: &MotionClip, duration: f32) -> Result<(f32, f32),
         source_range.map_or(0., |r| r.start),
         source_range.map_or(duration, |r| r.end.max(duration)),
     ))
+}
+
+pub(crate) fn channel_error(
+    target: &MotionTrackTarget,
+    parameter_exists: impl Fn(&str) -> bool,
+    part_exists: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
+    let invalid_id = |id: &str| id.is_empty() || id.contains('\0');
+    match target {
+        MotionTrackTarget::Parameter { parameter_id } if !parameter_exists(parameter_id) => {
+            Some("MISSING_PARAMETER")
+        }
+        MotionTrackTarget::PartOpacity { part_id } if !part_exists(part_id) => Some("MISSING_PART"),
+        MotionTrackTarget::Model { runtime_id } if invalid_id(runtime_id) => {
+            Some("INVALID_MOTION_TARGET")
+        }
+        MotionTrackTarget::Unresolved {
+            category,
+            runtime_id,
+        } if !matches!(category.as_str(), "Parameter" | "PartOpacity")
+            || invalid_id(runtime_id) =>
+        {
+            Some("INVALID_MOTION_TARGET")
+        }
+        _ => None,
+    }
 }

@@ -55,6 +55,8 @@ mod mesh_functions;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
 pub use shape_functions::{SceneFunction, ShapeFunction};
+mod motion_curves;
+pub use motion_curves::{MotionCurveUse, MotionCurves};
 mod motion_source;
 mod motions;
 pub use motion_source::MotionSource;
@@ -558,7 +560,7 @@ impl DocumentBuilder {
         );
         self.publish_mesh_functions();
         self.finish_domains(&mut writes);
-        self.content.publish_functions(&writes);
+        self.content.publish_functions(&writes, &self.base);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,
             &self.base.content.parameter_runtime_ids,

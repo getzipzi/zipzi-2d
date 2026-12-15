@@ -102,7 +102,7 @@ impl<T: FunctionPayload, Cache: Default> Records<FunctionRecord<T>, Cache> {
 }
 
 impl Content {
-    pub(super) fn publish_functions(&mut self, writes: &WriteSet) {
+    pub(super) fn publish_functions(&mut self, writes: &WriteSet, base: &DocumentState) {
         for write in writes.records() {
             if write.change == RecordChange::Deleted {
                 continue;
@@ -112,7 +112,10 @@ impl Content {
                 RecordDomain::BlendKeyTable => self.blend_key_tables.publish(&write.id, ()),
                 RecordDomain::BlendConstraint => self.blend_constraints.publish(&write.id, ()),
                 RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
-                RecordDomain::Motion => self.motions.publish(&write.id, ()),
+                RecordDomain::Motion => self.motions.publish(
+                    &write.id,
+                    base.motion_source(&write.id).map(|m| m.curves.clone()),
+                ),
                 RecordDomain::Glue => self.glues.publish(&write.id, ()),
                 RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
                 _ => {}

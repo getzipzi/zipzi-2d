@@ -1,6 +1,6 @@
 //! Persistent Function records. Local IDs belong to their definition or instance.
 //! These records are independent of sessions, evaluation caches and the SDK wire.
-use crate::document::{MotionKey, MotionSegment};
+use crate::document::{MotionKey, MotionSegment, MotionTrackTarget};
 use crate::model::{
     BindingSample, BlendShapeTargetKind, BoneKeyform, ConstraintSample, DeltaKeyforms, GlueKeyform,
     MeshKeyform, OffscreenKeyform, Parameter, ParameterKind, PartKeyform, RotationKeyform,
@@ -207,7 +207,7 @@ pub struct Curve {
     pub input_id: String,
     pub output_id: String,
     pub initial: MotionKey,
-    pub segments: Vec<MotionSegment>,
+    pub segments: std::sync::Arc<Vec<MotionSegment>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -272,6 +272,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Motion {
+        channel: MotionTrackTarget,
+    },
     Delta {
         target_id: String,
         target_kind: BlendShapeTargetKind,

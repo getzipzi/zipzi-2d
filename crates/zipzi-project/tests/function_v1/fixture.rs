@@ -135,28 +135,15 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
         .insert(CHARACTER.into(), FunctionDef::Composite(character));
     graph.instances.insert(ACTOR.into(), actor);
 
-    let clip = baseline.motion(&baseline.motion_order()[0]).unwrap();
-    let track = &clip.tracks[0];
-    let curve = FunctionDef::Curve(Curve {
-        input_id: "t".into(),
-        output_id: "value".into(),
-        initial: track.initial.clone(),
-        segments: track.segments.to_vec(),
-    });
+    let clip = baseline.motion_source(&baseline.motion_order()[0]).unwrap();
+    let track = clip.curves.iter().next().unwrap();
+    let curve = FunctionDef::Curve((*track.definition).clone());
     graph.functions.insert("blink".into(), curve.clone());
     graph.functions.insert("unused".into(), curve);
     let mut motion_instances = Vec::new();
     for name in ["idle", "happy", "empty"] {
         let mut motion = Composite {
-            inputs: vec![Input {
-                id: "time".into(),
-                name: "Time".into(),
-                domain: Domain::Seconds {
-                    duration: clip.duration,
-                    fps: clip.fps,
-                    restricted_beziers: clip.restricted_beziers,
-                },
-            }],
+            inputs: vec![clip.time.clone()],
             ..Default::default()
         };
         let mut applications = Vec::new();
@@ -173,7 +160,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
                 output_id: "value".into(),
             });
             applications.push(Application {
-                id: track.id.clone(),
+                id: track.application.id.clone(),
                 output_id: "eye".into(),
                 target: Target::Control {
                     instance_id: ACTOR.into(),
@@ -189,12 +176,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
             id.clone(),
             Instance {
                 function_id: name.into(),
-                drivers: BTreeMap::from([(
-                    "time".into(),
-                    Driver::Clock {
-                        looping: clip.looping,
-                    },
-                )]),
+                drivers: BTreeMap::from([("time".into(), clip.driver.clone())]),
                 applications,
             },
         );

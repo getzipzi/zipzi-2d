@@ -1200,9 +1200,56 @@ fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations(
     );
     assert_eq!(after.state.motion(&id(30)), Some(&changed));
     assert_eq!(first.fps, 30.);
+    assert!(Arc::ptr_eq(&source.curves, &current.curves));
+    let curve = source.curves.get(&id(31)).unwrap();
     assert!(Arc::ptr_eq(
-        &source.tracks[0].segments,
-        &current.tracks[0].segments
+        &curve.definition.segments,
+        &first.tracks[0].segments
     ));
+    assert_eq!(
+        curve.application.target,
+        crate::function::Target::Control {
+            instance_id: crate::function::CHARACTER_INSTANCE.into(),
+            input_id: id(4),
+        }
+    );
     assert!(std::ptr::eq(&source.events[0], &current.events[0]));
+}
+
+#[test]
+fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_keys() {
+    let mut input = owned();
+    let clip = &mut input.motions[0];
+    let mut second = clip.tracks[0].clone();
+    second.id = id(71);
+    second.initial.id = id(72);
+    Arc::make_mut(&mut second.segments)[0].end.id = id(73);
+    second.target = MotionTrackTarget::PartOpacity { part_id: id(2) };
+    clip.push_curve_track(second);
+    let state = DocumentState::from_owned(input).unwrap();
+    let before = &state.motion_source(&id(30)).unwrap().curves;
+    let first = before.get(&id(31)).unwrap();
+    let second = before.get(&id(71)).unwrap();
+    assert_ne!(first.call.function_id, second.call.function_id);
+    let mut edited = state.motion(&id(30)).unwrap().clone();
+    Arc::make_mut(&mut edited.tracks[0].segments)[0].end.value = 0.25;
+    edited.tracks[1].fade_out = Some(0.7);
+    edited.track_order = vec![id(71), id(31)];
+    let mut draft = state.builder();
+    draft.replace_motion(edited.clone()).unwrap();
+    let after = draft.freeze().unwrap().state;
+    let current = &after.motion_source(&id(30)).unwrap().curves;
+    assert_eq!(current.iter().next().unwrap().call, first.call);
+    assert_eq!(
+        current.get(&id(31)).unwrap().definition.segments[0]
+            .end
+            .value,
+        0.25
+    );
+    assert_eq!(first.definition.segments[0].end.value, 1.0);
+    assert!(Arc::ptr_eq(
+        &current.get(&id(71)).unwrap().definition,
+        &second.definition
+    ));
+    assert_eq!(after.motion(&id(30)), Some(&edited));
 }

@@ -263,8 +263,11 @@ fields! {
     MotionTrack => [id, target, initial, segments, extensions];
     MotionEvent => [id, value, extensions, skeletal];
     crate::function::Input => [id, name];
+    crate::function::Curve => [input_id,output_id,initial,segments];
+    MotionCurveUse => [call,application,definition,extensions];
+    MotionCurves => [uses];
     MotionSource => [
-        id, function_id, time, name, track_order, tracks, events, extensions, meta_extensions,
+        id, function_id, time, name, track_order, curves, events, extensions, meta_extensions,
         opaque_source_ids, opaque_source_content_hash, skeletal,
     ];
     MotionClip => [
@@ -1067,6 +1070,7 @@ impl Retained for crate::function::Target {
     fn retained(&self, cost: &mut Footprint) {
         use crate::function::Target;
         match self {
+            Target::Motion { channel } => channel.retained(cost),
             Target::Control {
                 instance_id,
                 input_id,

@@ -262,7 +262,16 @@ fn blink_separates_shape_edits_from_motion_keys() -> anyhow::Result<()> {
             [0., 0.5, 1.]
         );
         let key = track.keys().nth(1).unwrap();
-        (track.id.clone(), key.id.clone(), key.value)
+        let state = editor.document().unwrap().skeletal_document();
+        let source = state.motion_source(&clip).unwrap();
+        let usage = source.curves.get(&track.id).unwrap();
+        assert_eq!(&usage.definition.segments[0].end, key);
+        (
+            track.id.clone(),
+            key.id.clone(),
+            key.value,
+            usage.call.function_id.clone(),
+        )
     };
     let inserted = middle(&editor);
     assert_eq!(inserted.2, 0.5);
@@ -280,7 +289,12 @@ fn blink_separates_shape_edits_from_motion_keys() -> anyhow::Result<()> {
         (&changed.0, &changed.1, changed.2),
         (&inserted.0, &inserted.1, 1.)
     );
+    assert_eq!(changed.3, inserted.3);
     assert_eq!(at_head(&mut editor)?, (1., [0., 0.]));
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(middle(&editor), inserted);
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(middle(&editor), changed);
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(middle(&editor), inserted);
     assert_eq!(at_head(&mut editor)?, (0.5, [0.2, 0.5]));

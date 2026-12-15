@@ -105,7 +105,7 @@ Document
 
 第五批已迁入 [BlendShape 采样函数、约束和差分](../../crates/zipzi-core/src/state/weight_sources.rs)。差分调用按局部调用 ID 引用共享表和有序约束。预处理按目标保存顺序，合并相同的权重计算，逐帧借用各自的增量。[共享表编辑](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/shared_tables.rs)核对了单独编辑、中性点变更、插点及全部使用者。联合建网再次运行，检查保留共享域、变更对应的 Mesh 输出和 Glue 端点以及撤销和重开。
 
-阶段 4 已迁入[动作入口](../../crates/zipzi-core/src/state/motion_source.rs)。时长、帧率和 Bezier 限制随时间端口保存，循环由时钟驱动持有。动作实例保留默认淡化和原 ID，分组与根注册可以指向同一个实例并覆盖淡化。预览使用源帧率编译，调度从实例读取淡化。轨道、事件和骨骼数据暂时沿用原共享块。
+阶段 4 已迁入[动作入口](../../crates/zipzi-core/src/state/motion_source.rs)。时长、帧率和 Bezier 限制随时间端口保存，循环由时钟驱动持有。动作实例保留默认淡化和原 ID，分组与根注册可以指向同一个实例并覆盖淡化。预览使用源帧率编译，调度从实例读取淡化。[连续曲线](../../crates/zipzi-core/src/state/motion_curves.rs)持有原始键和插值段。动作调用保留轨道身份，应用项连接角色端口或部件、模型及未解析的导入目标，轨道淡化独立于键值。眨眼用例从面板打键，再从时间轴改键，核对源定义、撤销、重做和重开。
 
 ### 上次哪里断了
 

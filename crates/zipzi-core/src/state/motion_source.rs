@@ -15,8 +15,7 @@ pub struct MotionSource {
     pub fade_out: Option<f32>,
     pub name: String,
     pub track_order: Vec<String>,
-    // Retain the existing shared channel blocks during the entry migration.
-    pub tracks: SharedVec<MotionTrack>,
+    pub curves: Arc<MotionCurves>,
     pub events: SharedVec<MotionEvent>,
     pub skeletal: Option<crate::skeleton::SkeletalMotion>,
     pub extensions: BTreeMap<String, serde_json::Value>,
@@ -45,9 +44,9 @@ impl MotionSource {
 
 impl FunctionPayload for MotionClip {
     type Source = MotionSource;
-    type Layout = ();
+    type Layout = Option<Arc<MotionCurves>>;
 
-    fn into_source(self, _: ()) -> Self::Source {
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
         MotionSource {
             function_id: format!("motion/{}", self.id),
             id: self.id,
@@ -67,7 +66,7 @@ impl FunctionPayload for MotionClip {
             fade_out: self.fade_out,
             name: self.name,
             track_order: self.track_order,
-            tracks: self.tracks,
+            curves: MotionCurves::from_tracks(self.tracks, previous),
             events: self.events,
             skeletal: self.skeletal,
             extensions: self.extensions,
@@ -96,7 +95,7 @@ impl FunctionPayload for MotionClip {
             fade_out: source.fade_out,
             name: source.name.clone(),
             track_order: source.track_order.clone(),
-            tracks: source.tracks.clone(),
+            tracks: source.curves.project(),
             events: source.events.clone(),
             skeletal: source.skeletal.clone(),
             extensions: source.extensions.clone(),
