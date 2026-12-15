@@ -24,7 +24,27 @@ https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
 
 AI コーディングエージェントに、やりたいことを伝えてください。エージェントは Python SDK でモデルを調べ、レンダリング画像を見て編集します。変更はエディターで確認でき、取り消すこともできます。同じドキュメントと取り消し履歴を共有して作業できます。
 
-Python を実行できるエージェントを用意し、[SDK ガイド](crates/zipzi-python/client/python/zipzi/docs/guide.md)を渡してください。
+### Python SDK クイックスタート
+
+**CPython 3.14** の仮想環境を有効にし、用途に応じてどちらかのコマンドを実行してください。環境の作成方法と最初のスクリプトは[入門ガイド](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)で確認できます。
+
+**エディターなしで実行する場合**は、`zipzi.local()` でプロジェクトを作成・処理できます。対応する Python クライアントも一緒にインストールされます。
+
+```sh
+python -m pip install --pre zipzi-native
+```
+
+**エディターに接続する場合**は、`zipzi.connect()` で互換性のあるエディターで開いたモデルを操作できます。必要なのは Python クライアントだけです。
+
+```sh
+python -m pip install --pre zipzi
+```
+
+Python を実行できるコーディングエージェントなら、Zipzi 専用の MCP サーバーやスキルを追加せずに SDK を使えます。エディターなしで試す場合は、次のように依頼できます。
+
+> Zipzi Python SDK でプロジェクトを作り、範囲が −30 から 30 の Angle パラメーターを追加してください。新しいファイルに保存し、開き直して範囲を確認してください。
+
+パッケージには[ワークフローガイド](crates/zipzi-python/client/python/zipzi/docs/guide.md)と[実行可能なレシピ](crates/zipzi-python/client/python/zipzi/docs/recipes.py)が含まれています。`zipzi.describe("Session.query").format()` でインストール済みの API を確認できます。
 
 ### 最初のコード：AI にすべてのメッシュをわかりやすく命名してもらう
 
@@ -32,7 +52,7 @@ Python を実行できるエージェントを用意し、[SDK ガイド](crates
 
 エージェントへの依頼：**「各メッシュを見て、わかりやすい名前を付けて。」**
 
-[Python クライアント](crates/zipzi-python/README.md#installation)をインストールし（CPython 3.14 が必要）、GPU 観察機能に対応したエディターを起動してモデルをひとつ開きます。画像を読み取れるコーディングエージェントが、次の 2 段階を実行できます。
+[Python クライアント](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)をインストールし（CPython 3.14 が必要）、GPU 観察機能に対応したエディターを起動してモデルをひとつ開きます。画像を読み取れるコーディングエージェントが、次の 2 段階を実行できます。
 
 **1. エージェントが各メッシュを観察します。**生成したスクリプトが、テクスチャ付きモデル上で対象メッシュのワイヤーフレームを強調した画像と、命名用の JSON 一覧を出力します。`observe` が画像を提供し、エージェントが意味を読み取ります。
 
@@ -42,7 +62,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import zipzi
-from zipzi import inspection, observation, spatial
+from zipzi import values as v
+from zipzi.docs.recipes import observation_packets, read_all
 
 output = Path("mesh-review-" + uuid4().hex[:8]).resolve()
 output.mkdir()
@@ -51,55 +72,64 @@ with zipzi.connect() as runtime:
     sessions = runtime.sessions.list()
     if len(sessions) != 1:
         raise RuntimeError("Open exactly one model for this example.")
-    session = runtime.sessions.attach(sessions[0].id)
+    session = runtime.sessions.attach(sessions[0]["session"])
 
-    # すべてのページを取得。list() の 1 回の呼び出しでは全件を取得できない場合がある。
-    meshes, cursor, source = [], None, None
+    # Follow every page at one frozen source: a single query may not return all meshes.
+    version = session.version
+    source = v.QuerySourcePublished(value=version)
+    meshes, offset = [], 0
     while True:
-        page = session.meshes.list(cursor=cursor)
-        if source is None:
-            source = page.source
-        if page.source != source:
-            raise RuntimeError("Model changed; restart the inspection.")
-        meshes.extend(page.items)
-        cursor = page.next_cursor
-        if cursor is None:
+        page = session.query(
+            v.QueryMeshSummaries(offset=offset, limit=32),
+            source=source,
+        )
+        meshes.extend((record["value"]["id"], record["value"]["name"])
+                      for record in page.value["records"])
+        offset = page.value["next_offset"]
+        if offset is None:
             break
 
+    pose = v.SampleInputParameters(values=({},))
     rows = []
-    for index, mesh in enumerate(meshes):
-        # 非表示の形状も含め、このメッシュの境界から表示範囲を決める。
-        # {} はエディターの現在のポーズではなく、既定のパラメーター値で評価する。
-        query = spatial.Bounds(
-            targets=(spatial.MeshTarget(value=mesh.id),), include_hidden=True,
+    for index, (mesh_id, name) in enumerate(meshes):
+        # Use this mesh's bounds to frame it, including hidden geometry.
+        # {} evaluates default parameter values, not the editor's current pose.
+        query = v.SpatialQueryBounds(
+            targets=(v.ObjectTargetMesh(value=mesh_id),), include_hidden=True,
         )
-        bounds = session.modeling.spatial(
-            ({},), (query,), expected=source,
-        ).wait().value.frames[0].results[0].value.model_bounds
-        row = dict(id=mesh.id, old_name=mesh.name, new_name=mesh.name, image=None)
+        with session.samples(
+            v.SampleRequest(input=pose, queries=(query,)), source=source,
+        ) as job:
+            job.wait()
+            with job.blob() as blob:
+                bounds = json.loads(read_all(blob))["frames"][0]["spatial"][0]["value"]["model_bounds"]
+        row = dict(id=mesh_id, old_name=name, new_name=name, image=None)
         if bounds is not None:
             x0, y0, x1, y1 = bounds
             margin = max(x1 - x0, y1 - y0, 1.0) * 0.15
-            view = observation.View(
+            view = v.ObservationView(
                 width=768, height=768,
                 roi=(x0 - margin, y0 - margin, x1 + margin, y1 + margin),
-                topology=observation.Overlay(
-                    targets=(observation.MeshTarget(value=mesh.id),),
+                topology=v.TopologyOverlay(
+                    targets=(v.ObjectTargetMesh(value=mesh_id),),
                     wireframe=True, include_hidden=True,
                 ),
             )
-            # すべての観察を一覧取得時のデータに固定する。モデルが変わると
-            # SDK は古いデータの読み取りを拒否するため、混在させず再実行する。
-            images = session.modeling.observe(({},), view, expected=source).wait()
-            report = inspection.save(images, output / f"mesh-{index:04d}")
-            row["image"] = str(report.images[0])
+            # Freeze all observations to the inventory's source. If the model
+            # changes, the SDK refuses stale reads; rerun instead of mixing them.
+            with session.observe(pose, view, source=source) as job:
+                job.wait()
+                with job.blob() as blob:
+                    (_, png), = observation_packets(read_all(blob))
+            image_path = output / f"mesh-{index:04d}.png"
+            image_path.write_bytes(png)
+            row["image"] = str(image_path)
         rows.append(row)
 
-    # SessionId は型付きハンドル。次のスクリプト用にフィールドを保存する。
     worksheet = output / "names.json"
     worksheet.write_text(json.dumps(
-        dict(session_id=dict(runtime=session.id.runtime, serial=session.id.serial),
-             meshes=rows), indent=2, ensure_ascii=False,
+        dict(session_id=session.id, version=version.to_wire(), meshes=rows),
+        indent=2, ensure_ascii=False,
     ), encoding="utf-8")
     print(worksheet)
 ```
@@ -114,6 +144,7 @@ import sys
 from pathlib import Path
 
 import zipzi
+from zipzi import values as v
 
 review = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 rows = review["meshes"]
@@ -124,23 +155,25 @@ if any(not isinstance(row["new_name"], str) or not row["new_name"].strip()
     raise ValueError("Every mesh needs a nonempty name.")
 
 with zipzi.connect() as runtime:
-    # 型付きハンドルを復元する。エディターを再起動した場合は再観察が必要。
-    session = runtime.sessions.attach(zipzi.SessionId(**review["session_id"]))
-    # 改名はまとめて確定し、1 回で取り消せる。メッシュの消失や元の名前の変更は
-    # 編集全体を中止させ、一部だけが改名された状態を残さない。
-    with session.edit("AI: semantic mesh names") as edit:
-        for row in rows:
-            current = edit.meshes.get(row["id"]).value
-            if current.name != row["old_name"]:
-                raise RuntimeError("Mesh changed; inspect the model again.")
-            if row["new_name"] != row["old_name"]:
-                edit.meshes.rename(
-                    row["id"], row["new_name"], expected_name=row["old_name"],
-                )
+    session = runtime.sessions.attach(review["session_id"])
+    expected = v.Version.from_wire(review["version"])
+    commands = [
+        v.CommandRename(
+            target=v.ObjectAddress(kind=v.ObjectKind.MESH, id=row["id"]),
+            name=row["new_name"],
+        )
+        for row in rows
+        if row["new_name"] != row["old_name"]
+    ]
+    # All renames commit together as one undo step. Passing expected= rejects
+    # the Draft if the model changed since inspection.
+    with session.draft("AI: semantic mesh names", expected=expected) as draft:
+        for start in range(0, len(commands), 64):
+            draft.apply(*commands[start : start + 64])
     print("Review the names in the editor. Undo to revert, or save to keep them.")
 ```
 
-プロジェクトは自動保存されません。名前のチェックでは、メッシュの改名や削除は検出できますが、形状やテクスチャの変更をすべて検出できるわけではありません。モデルを変更した場合は観察をやり直してください。その他のワークフローは[機能ガイド](crates/zipzi-python/CAPABILITIES.md)を参照してください。
+プロジェクトは自動保存されません。観察後にモデルが変更されると、`expected=` に渡したバージョンが一致せず、SDK は `STALE_SOURCE` を返します。手順 1 からやり直してください。その他のワークフローは[機能ガイド](crates/zipzi-python/CAPABILITIES.md)を参照してください。
 
 ## 手作業での制作にも
 
@@ -151,7 +184,7 @@ Python スクリプトはローカル Runtime でも単独実行でき、エデ�
 ## Zipzi 2D を試す
 
 - **エディターを使う：**[GitHub Releases](https://github.com/getzipzi/zipzi-2d/releases) から Alpha 版をダウンロードできます。提供プラットフォームと動作要件はリリースノートを確認してください。
-- **Python で自動化する：**[インストール・接続ガイド](crates/zipzi-python/README.md)を参照してください。SDK は現在 CPython 3.14 を必要とします。
+- **Python で自動化する：**[インストール・接続ガイド](crates/zipzi-python/client/python/zipzi/docs/getting-started.md)を参照してください。SDK は現在 CPython 3.14 を必要とします。
 - **独自のツールを作る：**[Rust SDK](crates/zipzi-sdk/README.md) でモデルをプログラムから編集できます。
 
 ### 現在の機能

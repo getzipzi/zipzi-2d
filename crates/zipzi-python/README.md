@@ -1,5 +1,34 @@
 # Python authoring client and native adapter
 
+## Installation
+
+Use a **CPython 3.14** virtual environment. Choose one command for the published alpha.
+
+**Run without the Editor** using `zipzi.local()`. This installs the matching Python client too.
+
+```sh
+python -m pip install --pre zipzi-native
+```
+
+**Work on a model open in a compatible Editor** using `zipzi.connect()`. Only the Python client is required.
+
+```sh
+python -m pip install --pre zipzi
+```
+
+Check the installed API without starting an Editor:
+
+```sh
+python -c "import zipzi; print(zipzi.describe('Session.query').format())"
+```
+
+The [installation guide](client/python/zipzi/docs/getting-started.md) covers environment
+setup, platform requirements, and first scripts for both modes. The client bundles
+the [workflow guide](client/python/zipzi/docs/guide.md) and
+[executable recipes](client/python/zipzi/docs/recipes.py) for offline use.
+
+## Local example
+
 The current v4 entrypoint uses the immutable authoring kernel. Both Local and
 Connected send the same generated `Operation` and `Command` values. The native
 adapter copies owned Python values into the contract before releasing the GIL;
@@ -28,6 +57,13 @@ with zipzi.local() as runtime:
 `zipzi.connect(endpoint=...)` uses the same API against a compatible private local
 endpoint. The wire major is `zipzi-runtime-v4`; older hosts are rejected before
 client registration. There is no `Edit`/field-address compatibility layer.
+
+**Function sessions (development builds)**
+
+Function sessions require a matching client and host with `function_v1` support.
+The PyPI client `0.9.0a1` lacks `FunctionCommandCreateTimeEntry`. Use the
+[matching wheels](client/python/zipzi/docs/getting-started.md) from a build
+that includes these commands.
 
 A Draft carries its full `DraftSource`. Ordinary accepted command failures end it;
 `Draft.preview` independently prepares a gesture update and preserves the last

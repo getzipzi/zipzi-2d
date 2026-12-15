@@ -35,8 +35,31 @@ Describe what you want to your AI coding agent. It uses the Python SDK to inspec
 models, view rendered images and make edits you can review and undo in the editor.
 You and your agent work on the same document, with shared undo history.
 
-Bring your own Python-capable agent and point it to the
-[SDK guide](crates/zipzi-python/client/python/zipzi/docs/guide.md).
+### Python SDK quickstart
+
+Activate a **CPython 3.14** virtual environment and choose one command.
+See [setup and first scripts](crates/zipzi-python/client/python/zipzi/docs/getting-started.md) for step-by-step instructions.
+
+**Run without the Editor** using `zipzi.local()`. This installs the matching Python client too.
+
+```sh
+python -m pip install --pre zipzi-native
+```
+
+**Work on a model open in a compatible Editor** using `zipzi.connect()`. Only the Python client is required.
+
+```sh
+python -m pip install --pre zipzi
+```
+
+A coding agent that can run Python can use the SDK directly, without a Zipzi MCP server or skill.
+Try this prompt in Local mode:
+
+> Use the Zipzi Python SDK to create a project with an Angle parameter from −30 to 30.
+> Save it to a new file, reopen it, and verify the range.
+
+The installed package includes a [workflow guide](crates/zipzi-python/client/python/zipzi/docs/guide.md),
+runnable [recipes](crates/zipzi-python/client/python/zipzi/docs/recipes.py), and API help such as `zipzi.describe("Session.query").format()`.
 
 ### First code: let AI give every mesh a meaningful name
 
