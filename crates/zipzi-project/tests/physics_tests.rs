@@ -1,3 +1,5 @@
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 mod support;
 use support::*;
 use zipzi_core::state::DocumentState;
@@ -72,7 +74,7 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
     let first = &original.data.settings[0];
     let second = &original.data.settings[1];
     let native = native_bytes(&doc);
-    let mut json = project_json(&native);
+    let mut json = legacy_wire::v48(&native);
     let group_path = "/document/physics/data/settings/1";
     assert!(json.pointer(&format!("{group_path}/enabled")).is_none());
 

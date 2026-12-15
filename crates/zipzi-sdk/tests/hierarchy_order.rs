@@ -1,3 +1,5 @@
+#[path = "../../zipzi-project/tests/support/legacy_wire.rs"]
+mod legacy_wire;
 use crate::support::archive;
 use zipzi_core::document::{OrganizationCollection, OrganizationDeletePolicy, OrganizationEdit};
 use zipzi_core::{document::HierarchyOrder, Canvas, Part, Vec2};
@@ -229,7 +231,7 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
     // v43 could rank some scene objects but could not include bones in those ranks.
     owned.hierarchy_order.organization = vec![a.clone()];
     let bytes = archive::native_bytes(&DocumentState::from_owned(owned)?);
-    let mut legacy = archive::project_json(&bytes);
+    let mut legacy = legacy_wire::v48(&bytes);
     legacy["format_version"] = 43.into();
     let state = archive::load_native(&archive::replace_project_json(&bytes, &legacy))?;
     let rows = |state: &DocumentState| {
@@ -260,7 +262,7 @@ fn mixed_sibling_order_survives_legacy_moves_save_and_undo(
     assert_eq!(rows(session.snapshot().document()), swapped);
     let bytes = archive::native_bytes(session.snapshot().document());
     assert_eq!(rows(&archive::load_native(&bytes)?), swapped);
-    let mut invalid = archive::project_json(&bytes);
+    let mut invalid = legacy_wire::v48(&bytes);
     invalid["format_version"] = 43.into();
     assert!(archive::load_native(&archive::replace_project_json(&bytes, &invalid)).is_err());
     session.undo(session.version())?;

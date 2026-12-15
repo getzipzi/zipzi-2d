@@ -1,3 +1,5 @@
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 mod support;
 
 use serde_json::{json, Value};
@@ -13,7 +15,7 @@ const MOTION: &str = "00000000-0000-4000-8000-000000000c03";
 const LEGACY_TRACK: &str = "/document/animation_assets/motions/0/tracks/0";
 
 fn v42_project_json(bytes: &[u8]) -> Value {
-    let mut wire = project_json(bytes);
+    let mut wire = legacy_wire::v48(bytes);
     support::legacy_layout::split_motion_tracks(&mut wire);
     wire["format_version"] = 42.into();
     wire
@@ -127,9 +129,9 @@ fn historical_v22_projects_upgrade_in_place_with_identical_resources() {
         .unwrap();
         let mut expected = project_json(&original);
         assert_eq!(expected["format_version"], 22);
-        expected["format_version"] = zipzi_project::codec::CURRENT_DOCUMENT_VERSION.into();
+        expected["format_version"] = 48.into();
         let saved = fs::read(&path).unwrap();
-        let mut actual = project_json(&saved);
+        let mut actual = legacy_wire::v48(&saved);
         move_geometry_parents_to_legacy(&mut actual);
         assert_eq!(actual, expected, "{name}");
         let reopened = io.load(&path, || true).unwrap();
@@ -155,9 +157,9 @@ fn legacy_transform_hierarchy_roundtrips_as_typed_geometry_parents() {
         old["format_version"] = version.into();
         let loaded = load_native_with_resources(&replace_project_json(archive, &old)).unwrap();
         let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-        let wire = project_json(&saved);
+        let wire = legacy_wire::v48(&saved);
         assert_eq!(
-            wire["format_version"],
+            project_json(&saved)["format_version"],
             zipzi_project::codec::CURRENT_DOCUMENT_VERSION
         );
         let transforms = wire["document"]["transforms"].as_array().unwrap();
@@ -187,7 +189,7 @@ fn geometry_parent_fields_must_match_the_document_version() {
     let archive =
         include_bytes!("../../../fixtures/observe_inspection/projects/rotated-warp.zipzi");
     let loaded = load_native_with_resources(archive).unwrap();
-    let current = project_json(&native_bytes_with_resources(
+    let current = legacy_wire::v48(&native_bytes_with_resources(
         &loaded.document,
         &loaded.resources,
     ));
@@ -258,7 +260,7 @@ fn geometry_parent_fields_must_match_the_document_version() {
 #[test]
 fn each_native_version_enforces_its_own_segment_schema() {
     let original = project_json(V22);
-    let current = project_json(&native_bytes(&load_native(V22).unwrap()));
+    let current = legacy_wire::v48(&native_bytes(&load_native(V22).unwrap()));
     let segment_path = format!("{LEGACY_TRACK}/segments/0");
     let old_segment = original.pointer(&segment_path).unwrap();
     let current_path = "/document/motions/0/tracks/0/segments/0";
@@ -403,7 +405,7 @@ fn v24_document_opens_saves_as_current_and_reopens() {
 fn v26_bone_parents_roundtrip_as_explicit_geometry() {
     let imported = actor_without_slot_members("neutral-tint.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut wire = project_json(&archive);
+    let mut wire = legacy_wire::v48(&archive);
     move_channels_to_legacy_rig(&mut wire);
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("legacy.zipzi");
@@ -423,12 +425,12 @@ fn v26_bone_parents_roundtrip_as_explicit_geometry() {
     builder.create_mesh(mesh.clone()).unwrap();
     let updated = builder.freeze().unwrap().state;
     let bytes = native_bytes_with_resources(&updated, &loaded.resources);
-    let current = project_json(&bytes);
+    let current = legacy_wire::v48(&bytes);
     let meshes = current["document"]["meshes"].as_array().unwrap();
     let i = meshes.iter().position(|m| m["id"] == mesh.id).unwrap();
     let properties = format!("/document/meshes/{i}");
     assert_eq!(
-        current["format_version"],
+        project_json(&bytes)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert_eq!(
@@ -448,7 +450,7 @@ fn v26_bone_parents_roundtrip_as_explicit_geometry() {
     v35["format_version"] = 35.into();
     let previous = load_native_with_resources(&replace_project_json(&bytes, &v35)).unwrap();
     let saved = native_bytes_with_resources(&previous.document, &previous.resources);
-    assert_eq!(project_json(&saved), current);
+    assert_eq!(legacy_wire::v48(&saved), current);
     assert_eq!(load_native(&saved).unwrap().mesh(&mesh.id), Some(&mesh));
     let mut v26 = current.clone();
     v26["format_version"] = 26.into();
@@ -685,7 +687,7 @@ fn flatten_timed_tracks(channels: &mut Value) {
 fn v27_skeletal_channels_move_to_existing_and_unregistered_motions() {
     let imported = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut wire = project_json(&bytes);
+    let mut wire = legacy_wire::v48(&bytes);
     let id = &imported.document.motion_order()[0];
     let original = imported.document.motion(id).unwrap();
     let skeletal = original.skeletal.as_ref().unwrap();
@@ -857,9 +859,9 @@ fn v28_skeletal_track_and_key_ids_are_assigned_and_persisted() {
     let io = ProjectIo::new(temp.path(), ResourceStore::default());
     let loaded = io.load(&path, || true).unwrap();
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    let mut upgraded = project_json(&saved);
+    let mut upgraded = legacy_wire::v48(&saved);
     assert_eq!(
-        upgraded["format_version"],
+        project_json(&saved)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     let reopened = load_native(&saved).unwrap();
@@ -920,9 +922,9 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
     let io = ProjectIo::new(temp.path(), ResourceStore::default());
     let loaded = io.load(&file, || true).unwrap();
     let upgraded = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    let mut wire = project_json(&upgraded);
+    let mut wire = legacy_wire::v48(&upgraded);
     assert_eq!(
-        wire["format_version"],
+        project_json(&upgraded)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     let reopened = load_native(&upgraded).unwrap();
@@ -971,7 +973,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
     assert_eq!(wire, historical);
 
     for version in [30, 31, 32] {
-        let mut older = project_json(&archive);
+        let mut older = legacy_wire::v48(&archive);
         move_records_to_legacy_rig(&mut older);
         older["format_version"] = version.into();
         let file = temp.path().join(format!("timed-tracks-v{version}.zipzi"));
@@ -990,7 +992,7 @@ fn v29_timed_tracks_gain_ids_without_changing_existing_keys_or_samples() {
 fn legacy_direct_only_events_do_not_consume_the_motion_queues_loop_budget() {
     let actor = actor_without_slot_members("neutral-tint.json");
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
-    let mut wire = project_json(&bytes);
+    let mut wire = legacy_wire::v48(&bytes);
     move_channels_to_legacy_rig(&mut wire);
     wire["format_version"] = 27.into();
     let motion = &mut wire["document"]["animation_assets"]["motions"][0];
@@ -1020,7 +1022,7 @@ fn migrated_legacy_events_block_loss_and_preserve_the_opaque_baseline_after_remo
     };
     let before = export(&imported);
     let bytes = native_bytes_with_resources(&imported, &actor.resources);
-    let mut wire = project_json(&bytes);
+    let mut wire = legacy_wire::v48(&bytes);
     move_channels_to_legacy_rig(&mut wire);
     wire["format_version"] = 27.into();
     wire["document"]["rig"]["clips"]["opaque"] = json!({
@@ -1373,7 +1375,7 @@ fn v34_skeletal_records_and_object_locks_roundtrip_without_a_rig_identity() {
     use zipzi_core::document::ObjectEditorState;
     let imported = actor_without_slot_members("timed-tracks.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let current = project_json(&archive);
+    let current = legacy_wire::v48(&archive);
     let mut old = current.clone();
     move_records_to_legacy_rig(&mut old);
     old["format_version"] = 34.into();
@@ -1508,7 +1510,7 @@ fn slot_editor_state_opens_from_v43_and_survives_current_save() {
             .code,
         "INVALID_EDITOR_STATE"
     );
-    let mut v43 = project_json(&archive);
+    let mut v43 = legacy_wire::v48(&archive);
     v43["format_version"] = 43.into();
     v43["document"]["editor_state"] = flags;
     let loaded = load_native_with_resources(&replace_project_json(&archive, &v43)).unwrap();
@@ -1542,7 +1544,7 @@ fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
         })
         .unwrap();
     let archive = native_bytes_with_resources(&actor.document, &actor.resources);
-    let mut old = project_json(&archive);
+    let mut old = legacy_wire::v48(&archive);
     old["format_version"] = 46.into();
     old["document"]["bones"][0]["display"] = json!({"color": 0x2176a280u32});
     let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
@@ -1591,7 +1593,7 @@ fn object_display_colors_save_in_v47_and_legacy_bone_color_survives() {
         Some(0x2176a280),
     );
 
-    let mut mislabeled = project_json(&saved);
+    let mut mislabeled = legacy_wire::v48(&saved);
     assert_eq!(mislabeled["format_version"], 48);
     mislabeled["format_version"] = 46.into();
     assert_eq!(
@@ -1625,7 +1627,7 @@ fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
             let dark = sample.channels.dark_colors[slot_id];
             assert!((dark[0] - 0x6a as f32 / 255.).abs() < 1e-4);
 
-            let mut wire = project_json(&saved);
+            let mut wire = legacy_wire::v48(&saved);
             let doc = &mut wire["document"];
             let scene = doc["motions"].as_array_mut().unwrap().pop().unwrap();
             doc["motion_roots"] = json!([]);
@@ -1647,7 +1649,7 @@ fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
             assert!(error.message.contains("v48"));
         }
 
-        let mut mislabeled = project_json(&saved);
+        let mut mislabeled = legacy_wire::v48(&saved);
         assert_eq!(mislabeled["format_version"], 48);
         mislabeled["format_version"] = 47.into();
         assert_eq!(
@@ -1665,7 +1667,7 @@ fn legacy_skeletal_attachment_tables_are_rejected_while_empty_tables_roundtrip()
     let actor = actor_without_slot_members("neutral-tint.json");
     let archive = native_bytes_with_resources(&actor.document, &actor.resources);
     for version in 25..=38 {
-        let mut wire = project_json(&archive);
+        let mut wire = legacy_wire::v48(&archive);
         wire["format_version"] = version.into();
         match version {
             25..=27 => move_channels_to_legacy_rig(&mut wire),
@@ -1724,7 +1726,7 @@ fn legacy_skeletal_attachment_tables_are_rejected_while_empty_tables_roundtrip()
 fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     let imported = actor_without_slot_members("timed-tracks.json");
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
-    let mut old = project_json(&archive);
+    let mut old = legacy_wire::v48(&archive);
     support::legacy_layout::group_v38_fields(&mut old);
     old["format_version"] = 36.into();
     let slots = old
@@ -1749,9 +1751,9 @@ fn v36_slot_ranks_and_permutations_reopen_as_numeric_priorities() {
     );
     let loaded = load_native_with_resources(&replace_project_json(&archive, &old)).unwrap();
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    let current = project_json(&saved);
+    let current = legacy_wire::v48(&saved);
     assert_eq!(
-        current["format_version"],
+        project_json(&saved)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     let key = &stored_track(&current, "draw_order")["keys"][0];
@@ -1800,7 +1802,7 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
         .unwrap();
     let motion_id = actor.document.motion_order()[0].clone();
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
-    let current = project_json(&bytes);
+    let current = legacy_wire::v48(&bytes);
     let pointer = "/document/motions/0/tracks/0/curve/segments/0";
     let controls = json!([{"time":2.,"value":0.},{"time":-1.,"value":10.}]);
     assert_eq!(current.pointer(pointer).unwrap()["spine_bezier"], controls);
@@ -1908,9 +1910,9 @@ fn v41_slot_keys_and_v42_mixed_keys_roundtrip_with_sparse_resets() {
     wire["format_version"] = 41.into();
     let old = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
     let saved = native_bytes_with_resources(&old.document, &old.resources);
-    let current = project_json(&saved);
+    let current = legacy_wire::v48(&saved);
     assert_eq!(
-        current["format_version"],
+        project_json(&saved)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert_eq!(
@@ -1962,7 +1964,7 @@ fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
         .import_spine(&path)
         .unwrap();
     let bytes = native_bytes_with_resources(&actor.document, &actor.resources);
-    let mut legacy = project_json(&bytes);
+    let mut legacy = legacy_wire::v48(&bytes);
     legacy["format_version"] = 42.into();
     let motion_id = &actor.document.motion_order()[0];
     // The SDK's typed authoring record still serializes to the v42 layout.
@@ -1995,10 +1997,10 @@ fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
     let loaded = load_native_with_resources(&replace_project_json(&bytes, &legacy)).unwrap();
     let before = loaded.document.motion(motion_id).unwrap();
     let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-    let current = project_json(&saved);
+    let current = legacy_wire::v48(&saved);
     let motion = &current["document"]["motions"][0];
     assert_eq!(
-        current["format_version"],
+        project_json(&saved)["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert!(motion.get("skeletal").is_none());
@@ -2036,7 +2038,7 @@ fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
     let reopened = load_native_with_resources(&saved).unwrap();
     assert_eq!(reopened.document.motion(motion_id), Some(before));
     assert_eq!(
-        project_json(&native_bytes_with_resources(
+        legacy_wire::v48(&native_bytes_with_resources(
             &reopened.document,
             &reopened.resources
         )),
@@ -2078,7 +2080,7 @@ fn v42_mixed_tracks_save_in_one_v43_collection_and_reopen_with_stable_ids() {
         empty["document"]["motions"][0]["track_order"] = json!([]);
         let loaded = load_native_with_resources(&replace_project_json(&bytes, &empty)).unwrap();
         let saved = native_bytes_with_resources(&loaded.document, &loaded.resources);
-        assert_eq!(project_json(&saved), empty);
+        assert_eq!(legacy_wire::v48(&saved), empty);
     }
     let mut invalid = legacy;
     invalid["format_version"] = 43.into();

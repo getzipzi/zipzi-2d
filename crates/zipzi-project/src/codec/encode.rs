@@ -304,7 +304,7 @@ pub(super) fn encode_wire(document: &impl super::view::EncodeModel) -> Result<Pr
 
     let project = ProjectWire {
         format: "zipzi-project".into(),
-        format_version: super::CURRENT_DOCUMENT_VERSION,
+        format_version: super::LAST_LEGACY_DOCUMENT_VERSION,
         document: DocumentWire {
             rig: Present::Absent,
             skeletal: document.skeletal(),

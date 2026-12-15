@@ -1,3 +1,5 @@
+#[path = "support/legacy_wire.rs"]
+mod legacy_wire;
 mod support;
 use serde_json::Value;
 use support::*;
@@ -147,7 +149,7 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         builder.replace_expression(expression)
     }));
     let bytes = native_bytes(&state);
-    let wire = project_json(&bytes);
+    let wire = legacy_wire::v48(&bytes);
     let scene_path = "/document/expressions/0/extensions/ZipziSourceScene";
     assert_eq!(
         wire.pointer(scene_path).unwrap()["tracks"][0]["kind"],
