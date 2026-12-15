@@ -1,0 +1,172 @@
+//! Function-native document. The ZIP container, resources and publication path
+//! remain shared. This decoder has no dependency on legacy track/binding layouts.
+use super::{
+    view::{EncodeModel, StateProjection},
+    DecodedState, FUNCTION_DOCUMENT_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::Arc};
+use zipzi_core::{
+    document::{
+        DisplayInfo, EditorState, HierarchyOrder, Model3Settings, MotionGroup, MotionRegistration,
+        PackageAttachment, PhysicsAsset, PoseAsset,
+    },
+    draw_order::DrawOrderGroup,
+    function::FunctionGraph,
+    skeleton::SkeletalRecords,
+    state::{
+        function_data::{Expression, MotionProperties, StaticGlue, StaticOffscreen},
+        DocumentState, FunctionData, OwnedDocument,
+    },
+    ImageAsset, Mesh, ModelSetup, Part, Status, Transform,
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    format: String,
+    format_version: u64,
+    document: Document,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    id: String,
+    setup: ModelSetup,
+    assets: Vec<ImageAsset>,
+    scene: Scene,
+    function_graph: FunctionGraph,
+    character_instance: String,
+    motion_instances: Vec<String>,
+    motion_properties: BTreeMap<String, MotionProperties>,
+    expressions: Vec<Expression>,
+    motion_groups: Vec<MotionGroup>,
+    motion_roots: Vec<MotionRegistration>,
+    pose: Option<Arc<PoseAsset>>,
+    physics: Option<Arc<PhysicsAsset>>,
+    display_info: DisplayInfo,
+    hierarchy_order: HierarchyOrder,
+    editor_state: EditorState,
+    missing_attachments: Vec<String>,
+    model3_settings: Model3Settings,
+    package_attachments: Vec<PackageAttachment>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Scene {
+    parts: Vec<Part>,
+    transforms: Vec<Transform>,
+    meshes: Vec<Mesh>,
+    skeletal: SkeletalRecords,
+    draw_order_groups: Option<Vec<DrawOrderGroup>>,
+    glues: Vec<StaticGlue>,
+    offscreens: Vec<StaticOffscreen>,
+}
+
+fn invalid(error: serde_json::Error) -> Status {
+    Status::error("INVALID_PROJECT", error.to_string())
+}
+
+pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
+    let data = state.function_data()?;
+    let scene = Scene {
+        parts: state
+            .part_order()
+            .iter()
+            .map(|id| state.part(id).unwrap().clone())
+            .collect(),
+        transforms: state
+            .transform_order()
+            .iter()
+            .map(|id| state.transform(id).unwrap().clone())
+            .collect(),
+        meshes: state
+            .mesh_order()
+            .iter()
+            .map(|id| state.mesh(id).unwrap().clone())
+            .collect(),
+        skeletal: StateProjection {
+            state,
+            images: Default::default(),
+        }
+        .skeletal(),
+        draw_order_groups: state.draw_order_groups().clone(),
+        glues: data.glues,
+        offscreens: data.offscreens,
+    };
+    let document = Document {
+        id: state.id().into(),
+        setup: state.setup(),
+        assets,
+        scene,
+        function_graph: data.function_graph,
+        character_instance: data.character_instance,
+        motion_instances: data.motion_instances,
+        motion_properties: data.motion_properties,
+        expressions: data.expressions,
+        motion_groups: state.motion_groups().clone(),
+        motion_roots: state.motion_roots().clone(),
+        pose: state.pose().clone(),
+        physics: state.physics().clone(),
+        display_info: state.display_info().clone(),
+        hierarchy_order: state.hierarchy_order().clone(),
+        editor_state: state.editor_state().clone(),
+        missing_attachments: state.missing_attachments().clone(),
+        model3_settings: state.model3_settings().clone(),
+        package_attachments: state.package_attachments().clone(),
+    };
+    let mut bytes = serde_json::to_vec(&Project {
+        format: "zipzi-project".into(),
+        format_version: FUNCTION_DOCUMENT_VERSION,
+        document,
+    })
+    .map_err(invalid)?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// The common header parser checked syntax, duplicate keys, format and version.
+pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
+    let doc = serde_json::from_str::<Project>(text)
+        .map_err(invalid)?
+        .document;
+    let functions = FunctionData {
+        function_graph: doc.function_graph,
+        character_instance: doc.character_instance,
+        motion_instances: doc.motion_instances,
+        motion_properties: doc.motion_properties,
+        expressions: doc.expressions,
+        glues: doc.scene.glues,
+        offscreens: doc.scene.offscreens,
+    };
+    let model = OwnedDocument {
+        id: doc.id,
+        setup: doc.setup,
+        assets: super::state_decode::asset_records(&doc.assets)?,
+        parts: doc.scene.parts,
+        transforms: doc.scene.transforms,
+        meshes: doc.scene.meshes,
+        skeletal: doc.scene.skeletal,
+        draw_order_groups: doc.scene.draw_order_groups,
+        motion_groups: doc.motion_groups,
+        motion_roots: doc.motion_roots,
+        pose: doc.pose,
+        physics: doc.physics,
+        display_info: doc.display_info,
+        hierarchy_order: doc.hierarchy_order,
+        editor_state: doc.editor_state,
+        missing_attachments: doc.missing_attachments,
+        model3_settings: doc.model3_settings,
+        package_attachments: doc.package_attachments,
+        ..Default::default()
+    };
+    Ok(DecodedState {
+        model,
+        images: doc.assets,
+        migration: None,
+        functions: Some(functions),
+        version: FUNCTION_DOCUMENT_VERSION,
+    })
+}

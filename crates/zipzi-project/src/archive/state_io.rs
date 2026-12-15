@@ -11,6 +11,7 @@ pub struct ProjectMetadata {
 
 #[derive(Debug, Clone)]
 pub struct LoadedProject {
+    pub document_version: u64,
     pub document: DocumentState,
     pub resources: ResourceView,
     pub metadata: ProjectMetadata,
@@ -29,13 +30,28 @@ pub struct ProjectLoadStats {
 #[derive(Clone)]
 pub struct ProjectIo {
     pub(super) archive: ProjectArchiveStore,
+    write_functions: bool,
     resources: ResourceStore,
 }
 impl ProjectIo {
     pub fn new(workspace_parent: impl Into<PathBuf>, resources: ResourceStore) -> Self {
         Self {
             archive: ProjectArchiveStore::new(workspace_parent),
+            write_functions: false,
             resources,
+        }
+    }
+    /// Opt in to the new format during the reader-first release. Files opened
+    /// with an independent definition library always keep that format.
+    pub fn with_function_format(mut self) -> Self {
+        self.write_functions = true;
+        self
+    }
+    pub fn target_version(&self, state: &DocumentState) -> u64 {
+        if self.write_functions || state.has_function_library() {
+            crate::codec::FUNCTION_DOCUMENT_VERSION
+        } else {
+            crate::codec::CURRENT_DOCUMENT_VERSION
         }
     }
     pub fn with_filesystem(mut self, filesystem: Arc<dyn ArchiveFileSystem>) -> Self {
@@ -104,7 +120,10 @@ impl ProjectIo {
         }
         let resources = ResourceView::default().with_images(loaded.images.into_values());
         let mut diagnostics = loaded.diagnostics;
-        let document = DocumentState::from_owned(decoded.model)?;
+        let document = match decoded.functions {
+            Some(data) => DocumentState::from_function_data(decoded.model, data)?,
+            None => DocumentState::from_owned(decoded.model)?,
+        };
         if let Some(migration) = decoded.migration {
             if document.contains_id(&migration.retired_rig_id) {
                 return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
@@ -114,6 +133,7 @@ impl ProjectIo {
         let resources = resources.for_state(&document)?;
         check(&mut keep_going)?;
         Ok(LoadedProject {
+            document_version: decoded.version,
             document,
             resources,
             metadata: ProjectMetadata {
@@ -145,8 +165,13 @@ impl ProjectIo {
             fs::create_dir_all(parent)?;
         }
         check_archive_target(&target, expected, &mut keep_going)?;
-        let prepared =
-            writer::prepare_state(state, resources, self.archive.limits, &mut keep_going)?;
+        let prepared = writer::prepare_for_version(
+            state,
+            resources,
+            self.archive.limits,
+            self.target_version(state),
+            &mut keep_going,
+        )?;
         self.archive
             .publish_prepared(prepared, &target, expected, keep_going)
     }

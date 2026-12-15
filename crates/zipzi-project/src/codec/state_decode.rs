@@ -18,6 +18,8 @@ use super::{
 
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
+    pub version: u64,
+    pub functions: Option<zipzi_core::state::FunctionData>,
     pub model: OwnedDocument,
     pub images: Vec<zipzi_core::ImageAsset>,
     pub migration: Option<LegacyMigration>,
@@ -25,6 +27,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     match version {
+        super::FUNCTION_DOCUMENT_VERSION => super::functions::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23..=38 => super::legacy_layout::decode::<MotionClip>(text),
         39 | 41..=42 => decode_wire(
@@ -400,35 +403,7 @@ pub(super) fn decode_wire<
             ));
         }
     }
-    for asset in &doc.assets {
-        if let Some(content) = &asset.content {
-            if !is_valid_asset_path(&content.source)
-                || content.sha256.len() != 64
-                || !content
-                    .sha256
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                || !content.is_valid()
-            {
-                return Err(Status::error("INVALID_PROJECT", "Invalid image descriptor"));
-            }
-        }
-        input.assets.push(AssetRecord {
-            id: asset.id.clone(),
-            name: asset.name.clone(),
-            content: match asset
-                .content
-                .as_ref()
-                .map(|c| &c.source)
-                .or(asset.unresolved_source.as_ref())
-            {
-                Some(source) => AssetContent::Unresolved {
-                    source: source.clone(),
-                },
-                None => AssetContent::Empty,
-            },
-        });
-    }
+    input.assets = asset_records(&doc.assets)?;
     for b in doc.bindings {
         let axes = b.axes.into_iter().map(BindingAxis::from).collect();
         let keyforms = b
@@ -734,6 +709,8 @@ pub(super) fn decode_wire<
         .map(|rig| legacy_skeleton::migrate(rig, &mut input))
         .transpose()?;
     Ok(DecodedState {
+        version,
+        functions: None,
         model: input,
         images: doc.assets,
         migration,
@@ -780,4 +757,38 @@ fn contains_spine_bezier(input: &OwnedDocument, rig: Option<&LegacyRig>) -> bool
             .iter()
             .filter_map(|expression| expression.source_scene())
             .any(|scene| scene.skeletal.as_ref().is_some_and(has_motion_controls))
+}
+
+pub(super) fn asset_records(images: &[zipzi_core::ImageAsset]) -> Result<Vec<AssetRecord>, Status> {
+    let mut records = Vec::with_capacity(images.len());
+    for asset in images {
+        if let Some(content) = &asset.content {
+            if !is_valid_asset_path(&content.source)
+                || content.sha256.len() != 64
+                || !content
+                    .sha256
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                || !content.is_valid()
+            {
+                return Err(Status::error("INVALID_PROJECT", "Invalid image descriptor"));
+            }
+        }
+        records.push(AssetRecord {
+            id: asset.id.clone(),
+            name: asset.name.clone(),
+            content: match asset
+                .content
+                .as_ref()
+                .map(|c| &c.source)
+                .or(asset.unresolved_source.as_ref())
+            {
+                Some(source) => AssetContent::Unresolved {
+                    source: source.clone(),
+                },
+                None => AssetContent::Empty,
+            },
+        });
+    }
+    Ok(records)
 }

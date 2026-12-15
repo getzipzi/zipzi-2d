@@ -1302,3 +1302,69 @@ fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits(
     assert_ne!(source.events()[0].value, after.events()[0].value);
     assert_eq!(edited.motion(&id(30)), Some(&clip));
 }
+
+#[test]
+fn complete_function_data_uses_stable_inputs_and_no_domain_cache() {
+    let state = complete();
+    let data = state.function_data().unwrap();
+    let bytes = serde_json::to_vec(&data).unwrap();
+    let parsed: FunctionData = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(data, parsed);
+    let actor = &data.function_graph.instances[&data.character_instance];
+    for id in state.parameter_order() {
+        assert_eq!(
+            Some(&actor.drivers[id]),
+            state.character_input(id).map(|p| p.1)
+        );
+    }
+    assert_eq!(data.motion_instances, state.motion_order());
+    let source = state.motion_source(&id(30)).unwrap();
+    let motion = &data.function_graph.instances[&source.id];
+    assert_eq!(motion.applications.len(), source.curves.iter().len() + 1);
+    assert_eq!(
+        motion.applications.last(),
+        Some(&source.event_stream.as_ref().unwrap().application)
+    );
+}
+
+fn static_scene() -> OwnedDocument {
+    let mut scene = owned();
+    scene.parameters.clear();
+    scene.bindings.clear();
+    scene.scene_bindings.clear();
+    scene.blend_key_tables.clear();
+    scene.blend_constraints.clear();
+    scene.blend_bindings.clear();
+    scene.glues.clear();
+    scene.offscreens.clear();
+    scene.motions.clear();
+    scene.expressions.clear();
+    scene
+}
+
+#[test]
+fn restoring_functions_keeps_detached_definitions_through_a_normal_edit() {
+    let state = complete();
+    let mut data = state.function_data().unwrap();
+    let curve = state
+        .motion_source(&id(30))
+        .unwrap()
+        .curves
+        .get(&id(31))
+        .unwrap();
+    data.function_graph.functions.insert(
+        "unused".into(),
+        crate::function::FunctionDef::Curve((*curve.definition).clone()),
+    );
+    let restored = DocumentState::from_function_data(static_scene(), data.clone()).unwrap();
+    assert_eq!(restored.function_data().unwrap(), data);
+    assert_eq!(restored.motion(&id(30)), state.motion(&id(30)));
+    let mut edited = restored.motion(&id(30)).unwrap().clone();
+    edited.name = "different".into();
+    let mut draft = restored.builder();
+    draft.replace_motion(edited).unwrap();
+    let next = draft.freeze().unwrap().state;
+    data.motion_properties.get_mut(&id(30)).unwrap().name = "different".into();
+    assert_eq!(next.function_data().unwrap(), data);
+    assert!(DocumentState::from_function_data(owned(), data).is_err());
+}

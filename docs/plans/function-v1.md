@@ -111,6 +111,8 @@ Document
 
 阶段 4 的[表情源](../../crates/zipzi-core/src/state/expression_source.rs)使用私有动作实例。它不进入动作库。修改表情名称或贡献项时继续复用源曲线，复制整个表情才分配新的轨道和键。v42 源场景迁移用例还比较了重开前后的 CAN3 导出。
 
+阶段 5 已接入 [Core 的整图收集与恢复](../../crates/zipzi-core/src/state/function_data.rs)和 [Project 的 v53 读写](../../crates/zipzi-project/src/codec/functions.rs)。默认写出暂时仍为 v48。通过 `ProjectIo::with_function_format()` 可以在副本中测试升级，普通打开再保存会保留 v53。独立解码器检查图的引用、时间域和目标，直接安装类型化记录。没有使用者的定义也会保留。[版本矩阵](../../crates/zipzi-project/tests/function_native.rs)使用冻结的旧文件和相应的历史布局，验证 26 个受支持版本的另存和两次重开。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。

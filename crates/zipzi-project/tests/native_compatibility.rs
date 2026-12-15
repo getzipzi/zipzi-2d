@@ -1106,6 +1106,7 @@ fn current_weighted_mesh_roundtrips_with_imported_and_native_deforms() {
     let path = temp.path().join("actor.json");
     fs::write(&path, source.to_string()).unwrap();
     let imported = importer.import_spine(&path).unwrap();
+    verify_function_archive(&imported.document, &imported.resources);
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let loaded = load_native_with_resources(&archive).unwrap();
     let binding = loaded
@@ -1322,6 +1323,7 @@ fn current_weighted_path_roundtrips_with_packed_deform() {
     let imported = zipzi_project::ProjectImporter::default()
         .import_spine(&path)
         .unwrap();
+    verify_function_archive(&imported.document, &imported.resources);
     let archive = native_bytes_with_resources(&imported.document, &imported.resources);
     let reopened = load_native(&archive).unwrap();
     let id = imported
@@ -1612,6 +1614,7 @@ fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
         let imported = zipzi_project::ProjectImporter::default()
             .import_spine(&path)
             .unwrap();
+        verify_function_archive(&imported.document, &imported.resources);
         let saved = native_bytes_with_resources(&imported.document, &imported.resources);
         let reopened = load_native(&saved).unwrap();
         assert_eq!(reopened.rig().unwrap().slots[0].dark_color, expect_setup_dark);

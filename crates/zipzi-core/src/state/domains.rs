@@ -35,7 +35,21 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
-        let mut builder = Self::new(input.id, input.setup)?.builder();
+        Self::build(input, None)
+    }
+
+    pub fn from_function_data(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
+        Self::build(scene, Some(data))
+    }
+
+    fn build(mut input: OwnedDocument, functions: Option<FunctionData>) -> Result<Self, Status> {
+        let mut builder = Self::new(std::mem::take(&mut input.id), input.setup)?.builder();
+        let spare = if let Some(data) = functions {
+            builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;
+            Some(data.install(&mut builder, &input)?)
+        } else {
+            None
+        };
         for value in input.assets {
             builder.create_asset(value)?;
         }
@@ -84,13 +98,19 @@ impl DocumentState {
         builder.set_editor_state(input.editor_state)?;
         builder.set_motion_groups(input.motion_groups)?;
         builder.set_motion_roots(input.motion_roots)?;
-        builder.admit_skeletal_records(input.skeletal)?;
+        if spare.is_none() {
+            builder.admit_skeletal_records(input.skeletal)?;
+        }
         builder.set_pose(input.pose)?;
         builder.set_physics(input.physics)?;
         builder.set_missing_attachments(input.missing_attachments)?;
         builder.set_model3_settings(input.model3_settings)?;
         builder.set_package_attachments(input.package_attachments)?;
-        Ok(builder.freeze()?.state)
+        let mut state = builder.freeze()?.state;
+        if let Some(definitions) = spare {
+            Arc::make_mut(&mut state.content).function_library = Some(Arc::new(definitions));
+        }
+        Ok(state)
     }
     pub fn part(&self, id: &str) -> Option<&Part> {
         self.content.parts.get(id)

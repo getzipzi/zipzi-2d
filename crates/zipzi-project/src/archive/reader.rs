@@ -138,13 +138,15 @@ pub(super) fn open_content(
     if content_sha256(&bytes) != format.document_sha256 {
         return Err(invalid("Document hash mismatch"));
     }
-    if let Some(memory) = memory {
-        memory.ensure_at_least(
-            index_workspace
-                .checked_add(document_decode_workspace(&bytes, &mut keep_going)?)
-                .ok_or(ArchiveError::Limit("document workspace overflow"))?,
-        )?;
-    }
+    let decode_workspace = if let Some(memory) = memory {
+        let workspace = index_workspace
+            .checked_add(document_decode_workspace(&bytes, &mut keep_going)?)
+            .ok_or(ArchiveError::Limit("document workspace overflow"))?;
+        memory.ensure_at_least(workspace)?;
+        workspace
+    } else {
+        0
+    };
     let document = crate::codec::decode_state(
         std::str::from_utf8(&bytes).map_err(|_| invalid("Invalid UTF-8 document"))?,
     )?;
@@ -154,7 +156,13 @@ pub(super) fn open_content(
     // of the budget for image decoding and captured pixels.
     let model_workspace = match memory {
         Some(memory) => {
-            let workspace = index_workspace.saturating_add(document_freeze_workspace(&document));
+            let mut workspace =
+                index_workspace.saturating_add(document_freeze_workspace(&document));
+            // Function leaves stay outside the static scene until freeze. Keep
+            // their generic JSON allowance through validation and publication.
+            if document.functions.is_some() {
+                workspace = workspace.max(decode_workspace);
+            }
             memory.ensure_at_least(workspace)?;
             memory.shrink_to(workspace.max(reservation_floor));
             workspace

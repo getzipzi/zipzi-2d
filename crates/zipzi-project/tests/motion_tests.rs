@@ -161,6 +161,7 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         upgraded.expression(EXPRESSION).unwrap().source_scene(),
         Some(&scene)
     );
+    support::verify_function_archive(&upgraded, &Default::default());
     let source = upgraded.expression_motion_source(EXPRESSION).unwrap();
     assert_eq!(source.id, EXPRESSION);
     assert!(upgraded.motion_source(EXPRESSION).is_none());

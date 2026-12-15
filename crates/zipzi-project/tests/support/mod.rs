@@ -87,3 +87,43 @@ pub fn replace_project_text(bytes: &[u8], document: &str) -> Vec<u8> {
     }
     output.finish().unwrap().into_inner()
 }
+
+/// Exercise the reader-first format independently of the default save policy.
+pub fn verify_function_archive(state: &DocumentState, resources: &ResourceView) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("functions.zipzi");
+    let reader = ProjectIo::new(root.path(), ResourceStore::default());
+    reader
+        .clone()
+        .with_function_format()
+        .save(state, resources, &path, None, || true)
+        .unwrap();
+    let expected = state.function_data().unwrap();
+    for pass in 0..2 {
+        let opened = reader.load(&path, || true).unwrap();
+        assert_eq!(
+            opened.document_version,
+            zipzi_project::codec::FUNCTION_DOCUMENT_VERSION
+        );
+        let doc = &opened.document;
+        assert_eq!(doc.function_data().unwrap(), expected);
+        assert_eq!(doc.rig(), state.rig());
+        for id in state.motion_order() {
+            assert_eq!(doc.motion(id), state.motion(id));
+        }
+        for id in state.expression_order() {
+            assert_eq!(doc.expression(id), state.expression(id));
+        }
+        if pass == 0 {
+            reader
+                .save(
+                    doc,
+                    &opened.resources,
+                    &path,
+                    Some(&opened.metadata.fingerprint),
+                    || true,
+                )
+                .unwrap();
+        }
+    }
+}

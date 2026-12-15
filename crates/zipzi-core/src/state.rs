@@ -48,7 +48,9 @@ mod domains;
 mod expression_source;
 mod expressions;
 mod frame_payload;
+pub mod function_data;
 mod functions;
+pub use function_data::FunctionData;
 mod weight_sources;
 pub use weight_sources::WeightFunction;
 mod glue_functions;
@@ -97,6 +99,7 @@ struct Content {
     id: String,
     setup: ModelSetup,
     assets: Records<AssetRecord>,
+    function_library: Option<Arc<BTreeMap<String, crate::function::FunctionDef>>>,
     character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
     transforms: Records<Transform>,
@@ -177,6 +180,7 @@ impl DocumentState {
                 id,
                 setup,
                 assets: Records::default(),
+                function_library: None,
                 character_inputs: Records::default(),
                 parameter_runtime_ids: Arc::default(),
                 parts: Records::default(),

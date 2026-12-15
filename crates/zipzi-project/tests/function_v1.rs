@@ -436,9 +436,9 @@ fn legacy_decoder_stops_at_v48_even_for_an_otherwise_valid_legacy_payload() {
 }
 
 #[test]
-fn production_reader_does_not_publish_experimental_graphs() {
+fn production_reader_rejects_partial_graphs_as_malformed_v53() {
     let err = support::load_native(&example().archive()).unwrap_err();
-    assert_eq!(err.code, "UNSUPPORTED_VERSION");
+    assert_eq!(err.code, "INVALID_PROJECT");
 }
 
 #[test]

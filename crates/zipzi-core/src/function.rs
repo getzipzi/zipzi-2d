@@ -1,6 +1,6 @@
 //! Validate the source graph and bind its outputs to one frozen scene.
 //! This layer has no clock, session, history or native-format policy.
-use crate::document::{maximum_motion_curve_end_time, validate_parameter_range};
+use crate::document::{maximum_motion_curve_end_time, validate_parameter_range, MotionSourceRange};
 use crate::evaluation::function_grid::{validate_cells, validate_grid};
 pub use crate::evaluation::function_grid::{GridPoint, MeshSample, PreparedMeshGrid};
 use crate::model_validation::{bindings, motions, Model};
@@ -90,10 +90,7 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
         std::iter::once(curve.initial.id.as_str())
             .chain(curve.segments.iter().map(|s| s.end.id.as_str())),
     )?;
-    if !curve.initial.time.is_finite()
-        || curve.initial.time < 0.
-        || !curve.initial.value.is_finite()
-    {
+    if !curve.initial.time.is_finite() || !curve.initial.value.is_finite() {
         return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
     }
     check(motions::validate_curve_segments(
@@ -122,7 +119,10 @@ fn validate_ordinary_grid<K>(
 
 /// Process every definition, even without an instance. The dependency order
 /// detects cycles without recursively expanding shared subgraphs.
-fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
+fn routes<'a>(
+    graph: &'a FunctionGraph,
+    ranges: &HashMap<&str, MotionSourceRange>,
+) -> Result<Routes<'a>, Status> {
     let mut pending = HashMap::new();
     let mut callers: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut curves = BTreeMap::new();
@@ -275,7 +275,14 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
     let mut routes = Routes::new();
     while let Some(id) = ready.pop() {
         if let FunctionDef::Composite(c) = &graph.functions[id] {
-            link(graph, id, c, &mut routes, &mut curves)?;
+            link(
+                graph,
+                id,
+                c,
+                &mut routes,
+                &mut curves,
+                ranges.get(id).copied(),
+            )?;
         }
         for &caller in callers.get(id).into_iter().flatten() {
             let count = pending.get_mut(caller).unwrap();
@@ -302,6 +309,7 @@ fn link<'a>(
     c: &'a Composite,
     routes: &mut Routes<'a>,
     curves: &mut BTreeMap<&str, (&Curve, CurveLimits)>,
+    range: Option<MotionSourceRange>,
 ) -> Result<(), Status> {
     let inputs: HashMap<_, _> = c.inputs.iter().map(|p| (p.id.as_str(), p)).collect();
     let calls: HashMap<_, _> = c
@@ -367,11 +375,13 @@ fn link<'a>(
                 else {
                     return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
                 };
-                if curve.initial.time > duration {
+                let start = range.map_or(0., |r| r.start);
+                let end = range.map_or(duration, |r| duration.max(r.end));
+                if curve.initial.time < start || curve.initial.time > end {
                     return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
                 }
                 let (_, limits) = curves.get_mut(call.function_id.as_str()).unwrap();
-                limits.end = limits.end.min(maximum_motion_curve_end_time(duration, fps));
+                limits.end = limits.end.min(maximum_motion_curve_end_time(end, fps));
                 limits.restricted |= restricted_beziers;
                 1
             }
@@ -517,6 +527,18 @@ impl<'a> FunctionPlan<'a> {
         motions: &[String],
         targets: SceneTargets<'a>,
     ) -> Result<Self, Status> {
+        Self::compile_with_ranges(graph, character, motions, targets, &HashMap::new())
+    }
+
+    /// Imported sources may retain keys outside the playback interval. The
+    /// constraint belongs to each caller, including every use of a shared curve.
+    pub(crate) fn compile_with_ranges(
+        graph: &'a FunctionGraph,
+        character: &str,
+        motions: &[String],
+        targets: SceneTargets<'a>,
+        ranges: &HashMap<&str, MotionSourceRange>,
+    ) -> Result<Self, Status> {
         let SceneTargets {
             meshes,
             parts,
@@ -525,7 +547,7 @@ impl<'a> FunctionPlan<'a> {
             transforms,
             rig,
         } = targets;
-        let routes = routes(graph)?;
+        let routes = routes(graph, ranges)?;
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut scene_uses = HashSet::new();
