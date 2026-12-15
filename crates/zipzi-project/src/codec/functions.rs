@@ -36,6 +36,8 @@ struct Document {
     assets: Vec<ImageAsset>,
     scene: Scene,
     function_graph: FunctionGraph,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    function_catalog: Option<zipzi_core::state::function_data::FunctionCatalog>,
     character_instance: String,
     motion_instances: Vec<String>,
     motion_properties: BTreeMap<String, MotionProperties>,
@@ -70,6 +72,7 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let data = state.function_data()?;
+    let version = super::save_version(state);
     let parts: Vec<_> = state
         .part_order()
         .iter()
@@ -85,7 +88,9 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         .iter()
         .map(|id| state.mesh(id).unwrap().clone())
         .collect();
-    if data.function_graph.needs_typed_arguments() {
+    if version == FUNCTION_DOCUMENT_VERSION
+        && (data.function_graph.needs_typed_arguments() || !data.catalog.is_empty())
+    {
         return Err(Status::error(
             "PROJECT_VERSION_REQUIRED",
             "Typed calls require document v54",
@@ -108,6 +113,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         assets,
         scene,
         function_graph: data.function_graph,
+        function_catalog: (version == super::CALLABLE_DOCUMENT_VERSION).then_some(data.catalog),
         character_instance: data.character_instance,
         motion_instances: data.motion_instances,
         motion_properties: data.motion_properties,
@@ -126,7 +132,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
     let mut bytes = serde_json::to_vec(&Project {
         extra: Default::default(),
         format: "zipzi-project".into(),
-        format_version: FUNCTION_DOCUMENT_VERSION,
+        format_version: version,
         document,
     })
     .map_err(invalid)?;
@@ -138,7 +144,15 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
     let doc = root.document;
-    if doc.function_graph.needs_typed_arguments() {
+    if root.format_version == super::CALLABLE_DOCUMENT_VERSION && doc.function_catalog.is_none() {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Missing v54 function catalog",
+        ));
+    }
+    if root.format_version == FUNCTION_DOCUMENT_VERSION
+        && (doc.function_graph.needs_typed_arguments() || doc.function_catalog.is_some())
+    {
         return Err(Status::error(
             "INVALID_PROJECT",
             "Typed arguments in document v53",
@@ -177,6 +191,7 @@ pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     }
     let functions = FunctionData {
         function_graph: doc.function_graph,
+        catalog: doc.function_catalog.unwrap_or_default(),
         character_instance: doc.character_instance,
         motion_instances: doc.motion_instances,
         motion_properties: doc.motion_properties,
@@ -210,6 +225,6 @@ pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
         images: doc.assets,
         migration: None,
         functions: Some(functions),
-        version: FUNCTION_DOCUMENT_VERSION,
+        version: root.format_version,
     })
 }

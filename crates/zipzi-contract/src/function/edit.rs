@@ -1,0 +1,76 @@
+//! Commands use definition IDs for owners and locally stable IDs for calls.
+//! All coordinates are in the declared units. Only the UI converts frames.
+use super::{ControlDomain, Unit};
+use serde::{Deserialize, Serialize};
+use zipzi_api_derive::ApiShape;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FunctionValue {
+    Input { input: String },
+    Constant { unit: Unit, value: f32 },
+    Output { call: String, output: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(deny_unknown_fields)]
+pub struct FunctionArgument {
+    pub port: String,
+    pub value: FunctionValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ApiShape)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FunctionEdit {
+    /// Create a named, single-axis control function. The input ID is x.
+    Create {
+        id: String,
+        name: String,
+        domain: ControlDomain,
+        unit: Unit,
+    },
+    /// Insert a child call. Omit outputs to apply all stateless outputs.
+    /// An explicit empty list keeps the call internal for further wiring.
+    AddCall {
+        owner: String,
+        id: String,
+        function: String,
+        arguments: Vec<FunctionArgument>,
+        outputs: Option<Vec<String>>,
+    },
+    SetArgument {
+        owner: String,
+        call: String,
+        argument: FunctionArgument,
+    },
+    /// Make a new local curve only when explicitly requested. An existing
+    /// connection may be edited only by naming its actual source curve.
+    ArgumentKey {
+        owner: String,
+        call: String,
+        port: String,
+        axis: String,
+        curve: String,
+        create: bool,
+        coordinate: f32,
+        value: f32,
+    },
+    /// Create or update one independently sampled rotation channel.
+    RotationKey {
+        owner: String,
+        bone: String,
+        coordinate: f32,
+        value: f32,
+    },
+    /// Update a numeric key by stable identity, including a change of coordinate.
+    MoveKey {
+        definition: String,
+        key: String,
+        coordinate: f32,
+        value: f32,
+    },
+    RemoveCall {
+        owner: String,
+        call: String,
+    },
+}

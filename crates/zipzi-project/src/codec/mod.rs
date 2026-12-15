@@ -2,7 +2,16 @@
 /// Advancing the writer must not widen the legacy decoder's accepted range.
 pub(crate) const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
 pub const FUNCTION_DOCUMENT_VERSION: u64 = 53;
+pub const CALLABLE_DOCUMENT_VERSION: u64 = 54;
 pub const CURRENT_DOCUMENT_VERSION: u64 = FUNCTION_DOCUMENT_VERSION;
+
+pub fn save_version(state: &zipzi_core::state::DocumentState) -> u64 {
+    if state.callable_functions_enabled() {
+        CALLABLE_DOCUMENT_VERSION
+    } else {
+        CURRENT_DOCUMENT_VERSION
+    }
+}
 
 mod decode;
 mod functions;

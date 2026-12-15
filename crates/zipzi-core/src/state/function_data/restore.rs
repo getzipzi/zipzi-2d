@@ -175,7 +175,19 @@ impl FunctionData {
         builder: &mut DocumentBuilder,
         scene: &OwnedDocument,
     ) -> Result<BTreeMap<String, FunctionDef>, Status> {
+        if !builder.content.function_wiring.enabled
+            && (!self.catalog.is_empty() || self.function_graph.needs_typed_arguments())
+        {
+            return Err(Status::error(
+                "PROJECT_VERSION_REQUIRED",
+                "Typed calls require v54",
+            ));
+        }
         self.validate(scene, builder.content.rig())?;
+        if builder.content.function_wiring.enabled {
+            let wiring = FunctionWiring::split(&mut self)?;
+            builder.content.function_wiring = Arc::new(wiring);
+        }
         self.install_character(builder)?;
         let mut definitions = BTreeMap::new();
         for id in std::mem::take(&mut self.motion_instances) {

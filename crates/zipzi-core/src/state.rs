@@ -101,6 +101,9 @@ struct Content {
     assets: Records<AssetRecord>,
     // Conservative fast path. Plain projects never scan other motions on a key edit.
     has_linked_curves: bool,
+    function_wiring: Arc<function_data::FunctionWiring>,
+    // Derived from this snapshot only. No mutable playback state is cached.
+    program: Option<Arc<crate::function::FunctionProgram>>,
     function_library: Arc<BTreeMap<String, Arc<crate::function::FunctionDef>>>,
     character_inputs: Records<CharacterInput>,
     parts: Records<Part>,
@@ -184,6 +187,8 @@ impl DocumentState {
                 assets: Records::default(),
                 function_library: Default::default(),
                 has_linked_curves: false,
+                function_wiring: Default::default(),
+                program: None,
                 character_inputs: Records::default(),
                 parameter_runtime_ids: Arc::default(),
                 parts: Records::default(),
@@ -585,9 +590,13 @@ impl DocumentBuilder {
         }
         let frame_changed = self.frame_inputs_changed(&writes);
         writes.animation_inputs_changed = frame_changed || self.animation_inputs_changed(&writes);
-        let state = if writes.is_empty() {
-            self.base
-        } else {
+        if writes.is_empty() {
+            return Ok(FrozenDocument {
+                state: self.base,
+                writes,
+            });
+        }
+        let mut state = {
             let content_id = ContentId::new();
             let scene_lock_layout_changed = self.scene_lock_layout_changed(&writes);
             let shared_layout_canvas = matches!(
@@ -646,6 +655,12 @@ impl DocumentBuilder {
                 content: Arc::new(self.content),
             }
         };
+        if state.content.function_wiring.enabled
+            && (writes.root_changed(RootDomain::Functions) || !writes.records().is_empty())
+        {
+            state.prepare_functions()?;
+            state.check_function_writes(&self.base)?;
+        }
         Ok(FrozenDocument { state, writes })
     }
 
@@ -677,6 +692,7 @@ impl DocumentBuilder {
                 .orders
                 .iter()
                 .any(|domain| !matches!(domain, Expression | Motion))
+            || writes.root_changed(RootDomain::Functions)
             || writes.root_changed(RootDomain::SkinSettings)
             || writes.root_changed(RootDomain::DrawOrderGroups)
             || writes.records.iter().any(|record| match record.domain {

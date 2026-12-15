@@ -155,7 +155,9 @@ impl MotionEditingPreview {
             return Err(AnimationError::InvalidTime);
         }
         let document = &self.document;
-        if let Some(motion) = clip.filter(|motion| motion.skeletal.is_some()) {
+        if let Some(motion) = clip.filter(|motion| {
+            motion.skeletal.is_some() || crate::skeletal::has_rig_calls(document, &motion.id)
+        }) {
             if self
                 .skeletal
                 .as_mut()
@@ -230,6 +232,7 @@ impl MotionEditingPreview {
                 |_| 1.,
                 snapshot,
             );
+            crate::motion_tracks::apply_call_controls(document, clip, time, 1., snapshot)?;
             snapshot.active_motions.push(id.into());
             snapshot.motion_positions.push(MotionPlaybackPosition {
                 motion_id: id.into(),

@@ -43,7 +43,7 @@ impl FunctionSample {
 pub struct FunctionProgram {
     graph: Arc<FunctionGraph>,
     schedules: HashMap<String, Schedule>,
-    curves: HashMap<String, HashMap<u32, CompiledCurve>>,
+    curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>>,
     units: HashMap<String, Unit>,
 }
 
@@ -94,18 +94,19 @@ struct Trace<'a> {
 
 impl FunctionProgram {
     pub fn compile(graph: Arc<FunctionGraph>) -> Result<Self, Status> {
-        Self::compile_with_ranges(graph, &HashMap::new())
+        Self::compile_with_ranges(graph, &HashMap::new(), None)
     }
     pub(crate) fn compile_with_ranges(
         graph: Arc<FunctionGraph>,
         ranges: &HashMap<&str, MotionSourceRange>,
+        previous: Option<&Self>,
     ) -> Result<Self, Status> {
         let (_, schedules) = routes(&graph, ranges)?;
         let units = schedule::legacy_units(&graph)
             .into_iter()
             .map(|(k, v)| (k.to_owned(), v))
             .collect();
-        let mut curves: HashMap<String, HashMap<u32, CompiledCurve>> = HashMap::new();
+        let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
         for def in graph.functions.values() {
             let FunctionDef::Composite(c) = def else {
                 continue;
@@ -118,7 +119,26 @@ impl FunctionProgram {
                         .or_default()
                         .entry(fps.to_bits())
                         .or_insert_with(|| {
-                            CompiledCurve::compile(curve.initial.point(), &curve.segments, fps)
+                            let id = &call.function_id;
+                            if let Some(old) = previous {
+                                if let Some(FunctionDef::Curve(prior)) = old.graph.functions.get(id)
+                                {
+                                    if prior.initial == curve.initial
+                                        && Arc::ptr_eq(&prior.segments, &curve.segments)
+                                    {
+                                        if let Some(cached) =
+                                            old.curves.get(id).and_then(|v| v.get(&fps.to_bits()))
+                                        {
+                                            return cached.clone();
+                                        }
+                                    }
+                                }
+                            }
+                            Arc::new(CompiledCurve::compile(
+                                curve.initial.point(),
+                                &curve.segments,
+                                fps,
+                            ))
                         });
                 }
             }
@@ -413,5 +433,110 @@ impl FunctionProgram {
             }
             _ => Ok(SampleValue::Shape),
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FunctionLocation {
+    pub instance: String,
+    pub path: Vec<String>,
+}
+
+impl FunctionProgram {
+    /// Preserve occurrences, including repeated references within one instance.
+    pub fn locations(&self, definition: &str) -> Vec<FunctionLocation> {
+        let mut result = Vec::new();
+        for (instance, root) in &self.graph.instances {
+            let mut pending = vec![(&root.function_id, Vec::new())];
+            while let Some((id, path)) = pending.pop() {
+                if id == definition {
+                    result.push(FunctionLocation {
+                        instance: instance.clone(),
+                        path,
+                    });
+                } else if let FunctionDef::Composite(c) = &self.graph.functions[id] {
+                    for call in c.calls.iter().rev() {
+                        let mut child = path.clone();
+                        child.push(call.id.clone());
+                        pending.push((&call.function_id, child));
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    /// Trace export forwarding only. Input producers remain distinct from
+    /// the leaf that actually owns the requested channel.
+    pub fn output_path(&self, root: &str, output: &str) -> Result<Vec<String>, Status> {
+        let mut result = Vec::new();
+        let (mut id, mut port) = (root, output);
+        while let Some(FunctionDef::Composite(c)) = self.graph.functions.get(id) {
+            let s = &self.schedules[id];
+            let i = *s
+                .outputs
+                .get(port)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
+            let e = &c.outputs[i];
+            let call = &c.calls[s.calls[&e.call_id]];
+            result.push(call.id.clone());
+            id = &call.function_id;
+            port = &e.output_id;
+        }
+        if result.is_empty() {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        }
+        Ok(result)
+    }
+}
+
+impl FunctionProgram {
+    /// Compare exactly the branches that can affect one output, including its
+    /// argument producers. Shared definitions are visited once per output.
+    pub(crate) fn same_output(&self, other: &Self, owner: &str, output: &str) -> bool {
+        let mut pending = vec![(owner, output)];
+        let mut seen = HashSet::new();
+        while let Some((id, port)) = pending.pop() {
+            if !seen.insert((id, port)) {
+                continue;
+            }
+            let Some(b) = other.graph.functions.get(id) else {
+                return false;
+            };
+            let a = &self.graph.functions[id];
+            let (FunctionDef::Composite(a), FunctionDef::Composite(b)) = (a, b) else {
+                if a != b {
+                    return false;
+                }
+                continue;
+            };
+            if a.inputs != b.inputs {
+                return false;
+            }
+            let sa = &self.schedules[id];
+            let sb = &other.schedules[id];
+            let e = &a.outputs[sa.outputs[port]];
+            if sb.outputs.get(port).is_none_or(|&i| b.outputs[i] != *e) {
+                return false;
+            }
+            let mut edges = vec![(&e.call_id, &e.output_id)];
+            let mut expanded = HashSet::new();
+            while let Some((key, output)) = edges.pop() {
+                let call = &a.calls[sa.calls[key]];
+                pending.push((&call.function_id, output));
+                if !expanded.insert(key) {
+                    continue;
+                }
+                if sb.calls.get(key).is_none_or(|&i| b.calls[i] != *call) {
+                    return false;
+                }
+                for v in call.arguments.values() {
+                    if let Argument::Output { call_id, output_id } = v {
+                        edges.push((call_id, output_id));
+                    }
+                }
+            }
+        }
+        true
     }
 }

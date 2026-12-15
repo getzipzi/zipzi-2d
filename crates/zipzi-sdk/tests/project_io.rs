@@ -680,3 +680,6 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
         .functions
         .contains_key(&format!("motion/{idle}")));
 }
+
+#[path = "function_v2.rs"]
+mod function_v2;

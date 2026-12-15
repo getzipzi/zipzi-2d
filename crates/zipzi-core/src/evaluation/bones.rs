@@ -58,7 +58,7 @@ fn bone_worlds_at<'a>(
 ) -> Result<Cow<'a, [BoneWorld]>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
     let rig = prepared.rig.as_ref().expect("prepared bone parent");
-    if prepared.layout.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
         return Ok(Cow::Borrowed(rig.setup_worlds()));
     }
     let locals = sample_bone_base(doc, |id| values.get(id).copied())?;
@@ -75,7 +75,7 @@ pub(crate) fn world_parameters(
     bone: usize,
 ) -> Result<Vec<String>, Status> {
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
         return Ok(vec![]);
     }
     let inputs = prepared
@@ -93,6 +93,10 @@ pub(crate) fn world_parameters(
             );
         }
     }
+    // A remap may read any of the character inputs through intermediate calls.
+    if doc.character_calls().is_some() {
+        parameters.extend_from_slice(doc.parameter_order());
+    }
     parameters.sort();
     parameters.dedup();
     Ok(parameters)
@@ -106,11 +110,13 @@ pub fn sample_bone_base(
 ) -> Result<Vec<BoneLocal>, Status> {
     let mut locals = Vec::new();
     setup(doc, &mut locals);
-    if locals.is_empty() || doc.scene_binding_order().is_empty() {
+    if locals.is_empty()
+        || (doc.scene_binding_order().is_empty() && doc.character_calls().is_none())
+    {
         return Ok(locals);
     }
     let prepared = doc.prepared_evaluation().map_err(Clone::clone)?;
-    if prepared.layout.bone_selections.is_empty() {
+    if prepared.layout.bone_selections.is_empty() && doc.character_calls().is_none() {
         return Ok(locals);
     }
     let parameters = doc
@@ -138,7 +144,48 @@ pub fn sample_bone_base(
         });
         apply(doc, target, selection, &mut locals[*bone]);
     }
+    apply_calls(doc, parameters.into_iter(), &mut locals)?;
     Ok(locals)
+}
+
+/// Parameter-driven bone channels are offsets on the authored local pose.
+/// A call samples no solver state; constraints run once after composition.
+pub(super) fn apply_calls(
+    doc: &impl EvaluationModel,
+    values: impl Iterator<Item = f32>,
+    locals: &mut [BoneLocal],
+) -> Result<(), Status> {
+    use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
+    use crate::skeleton::Channel;
+    let Some(state) = doc.character_calls() else {
+        return Ok(());
+    };
+    let Some(rig) = doc.rig() else { return Ok(()) };
+    let inputs = doc.parameter_order().iter().cloned().zip(values).collect();
+    let mut bases = std::collections::HashMap::new();
+    for (application, sample) in state.sample_calls(CHARACTER_INSTANCE, &inputs)? {
+        let (
+            Target::Timeline {
+                channel:
+                    TimelineTarget::Scalar {
+                        target,
+                        channel: Channel::Bone(channel),
+                    },
+            },
+            Some(value),
+        ) = (&application.target, sample.scalar())
+        else {
+            continue;
+        };
+        let i = rig
+            .bones
+            .iter()
+            .position(|b| b.id == *target)
+            .ok_or_else(|| Status::error("MISSING_BONE", target))?;
+        let base = *bases.entry(i).or_insert(locals[i]);
+        channel.set(&mut locals[i], channel.compose(channel.value(base), value));
+    }
+    Ok(())
 }
 
 pub(super) fn apply_prepared(

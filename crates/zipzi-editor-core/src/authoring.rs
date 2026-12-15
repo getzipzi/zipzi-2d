@@ -3,6 +3,8 @@
 use super::*;
 #[path = "authoring/grid_cell.rs"]
 mod grid_cell;
+#[path = "authoring/functions.rs"]
+mod functions;
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};

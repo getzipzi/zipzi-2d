@@ -9,14 +9,20 @@ use serde_json::Value;
 use zipzi_contract::document::ExpressionAsset as ExpressionFields;
 
 mod collect;
+mod edit;
 mod library;
 pub use library::FunctionReference;
 mod restore;
+mod wiring;
+pub use wiring::{FunctionCatalog, FunctionTemplate};
+pub(super) use wiring::{FunctionWiring, RootWiring};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FunctionData {
     pub function_graph: FunctionGraph,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub catalog: FunctionCatalog,
     pub character_instance: String,
     pub motion_instances: Vec<String>,
     pub motion_properties: BTreeMap<String, MotionProperties>,

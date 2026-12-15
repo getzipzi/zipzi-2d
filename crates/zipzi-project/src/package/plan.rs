@@ -239,6 +239,7 @@ pub fn build_export_plan(
 }
 
 pub(crate) fn check_runtime_export(doc: &DocumentState) -> Result<usize, Status> {
+    doc.check_flat_export(None)?;
     let clips = crate::preflight_motion_exports(doc, &MotionExportLimits::default())
         .map_err(|e| Status::error(e.code, format!("{}: {}", e.path, e.message)));
     let model = zipzi_moc3::check_native_model(doc);

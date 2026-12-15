@@ -69,6 +69,10 @@ pub struct SceneLayout<'a> {
 
 /// Geometry and availability input. Evaluation never mutates authoring content.
 pub trait EvaluationModel {
+    /// Runtime function applications belong to a published scene snapshot.
+    fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+        None
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         None
     }
@@ -397,6 +401,11 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn character_calls(&self) -> Option<&crate::state::DocumentState> {
+        self.function_applications(crate::function::CHARACTER_INSTANCE)
+            .next()
+            .map(|_| self)
+    }
     fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
         let delta = self.delta_function(id)?;
         let crate::function::Target::Delta { target_id, .. } = &delta.application.target else {

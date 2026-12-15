@@ -1,0 +1,468 @@
+//! Ordinary authoring records remain the sole owners of direct tracks and
+//! bindings. The rest of each root lives here, with positions for interleaving.
+//! Reassembly restores one ordinary FunctionGraph, including dormant bodies.
+use super::*;
+use crate::document::MotionTrackTarget;
+use std::collections::HashSet;
+
+pub type FunctionCatalog = BTreeMap<String, FunctionTemplate>;
+
+/// Display metadata and the explicit target choices to offer on a new call.
+/// Existing calls keep their own instance applications.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FunctionTemplate {
+    pub name: String,
+    pub applications: Vec<Application>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::state) struct FunctionWiring {
+    pub enabled: bool,
+    pub roots: BTreeMap<String, RootWiring>,
+    pub catalog: FunctionCatalog,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(in crate::state) struct RootWiring {
+    pub calls: BTreeMap<usize, Call>,
+    pub outputs: BTreeMap<usize, Export>,
+    pub applications: BTreeMap<usize, Application>,
+}
+
+fn extract<T>(all: &mut Vec<T>, is_extra: impl Fn(&T) -> bool) -> BTreeMap<usize, T> {
+    let mut extra = BTreeMap::new();
+    for (i, v) in std::mem::take(all).into_iter().enumerate() {
+        if is_extra(&v) {
+            extra.insert(i, v);
+        } else {
+            all.push(v);
+        }
+    }
+    extra
+}
+
+fn combine<T: Clone>(direct: &mut Vec<T>, extra: &BTreeMap<usize, T>) {
+    if extra.is_empty() {
+        return;
+    }
+    let mut native = std::mem::take(direct).into_iter();
+    direct.reserve(native.len() + extra.len());
+    for (&index, v) in extra {
+        direct.extend(native.by_ref().take(index.saturating_sub(direct.len())));
+        direct.push(v.clone());
+    }
+    direct.extend(native);
+}
+
+impl FunctionWiring {
+    pub(super) fn split(data: &mut FunctionData) -> Result<Self, Status> {
+        let mut result = Self {
+            enabled: true,
+            catalog: std::mem::take(&mut data.catalog),
+            ..Default::default()
+        };
+        let graph = &mut data.function_graph;
+        for id in std::iter::once(&data.character_instance).chain(&data.motion_instances) {
+            let Some(instance) = graph.instances.get_mut(id) else {
+                return Err(Status::error("MISSING_INSTANCE", id));
+            };
+            let owner = &instance.function_id;
+            let Some(FunctionDef::Composite(c)) = graph.functions.get(owner) else {
+                return Err(Status::error("MISSING_COMPOSITE", owner));
+            };
+            let props = data.motion_properties.get(id);
+            let ids: HashSet<_> = c
+                .calls
+                .iter()
+                .filter(|call| {
+                    let body = graph.functions.get(&call.function_id);
+                    if id == &data.character_instance {
+                        matches!(
+                            body,
+                            Some(
+                                FunctionDef::Composite(_)
+                                    | FunctionDef::Curve(_)
+                                    | FunctionDef::Timeline(_)
+                            )
+                        )
+                    } else {
+                        !props.is_some_and(|p| p.curve_properties.contains_key(&call.id))
+                            && !matches!(body, Some(FunctionDef::Timeline(_)))
+                    }
+                })
+                .map(|call| call.id.clone())
+                .collect();
+            let Some(FunctionDef::Composite(c)) = graph.functions.get_mut(owner) else {
+                unreachable!()
+            };
+            let calls = extract(&mut c.calls, |call| ids.contains(&call.id));
+            let outputs = extract(&mut c.outputs, |e| {
+                ids.contains(&e.call_id) || e.id != e.call_id
+            });
+            let exported: HashSet<_> = outputs.values().map(|e| &e.id).collect();
+            let applications = extract(&mut instance.applications, |a| {
+                exported.contains(&a.output_id)
+            });
+            if !calls.is_empty() || !outputs.is_empty() || !applications.is_empty() {
+                result.roots.insert(
+                    id.clone(),
+                    RootWiring {
+                        calls,
+                        outputs,
+                        applications,
+                    },
+                );
+            }
+            // The projection below may only read direct control connections.
+            if c.calls
+                .iter()
+                .flat_map(|call| call.arguments.values())
+                .any(|arg| arg.input().is_none())
+            {
+                return Err(Status::error("FUNCTION_SOURCE_REQUIRED", owner));
+            }
+        }
+        Ok(result)
+    }
+
+    pub(super) fn merge(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        for (id, wiring) in &self.roots {
+            let instance = graph
+                .instances
+                .get_mut(id)
+                .ok_or_else(|| Status::error("FUNCTION_IN_USE", id))?;
+            let Some(FunctionDef::Composite(root)) = graph.functions.get_mut(&instance.function_id)
+            else {
+                return Err(Status::error("MISSING_COMPOSITE", &instance.function_id));
+            };
+            combine(&mut root.calls, &wiring.calls);
+            combine(&mut root.outputs, &wiring.outputs);
+            combine(&mut instance.applications, &wiring.applications);
+        }
+        Ok(())
+    }
+}
+
+impl DocumentState {
+    /// Explicit opt-in on a copy during the reader-first period. Does not
+    /// mutate a running host, runtime identity or the source file.
+    pub fn callable_copy(&self) -> Self {
+        let mut copy = self.clone();
+        Arc::make_mut(&mut Arc::make_mut(&mut copy.content).function_wiring).enabled = true;
+        copy
+    }
+
+    pub fn callable_functions_enabled(&self) -> bool {
+        self.content.function_wiring.enabled
+    }
+    pub fn function_catalog(&self) -> &FunctionCatalog {
+        &self.content.function_wiring.catalog
+    }
+    pub fn function_program(&self) -> Option<&FunctionProgram> {
+        self.content.program.as_deref()
+    }
+    pub fn function_definition(&self, id: &str) -> Option<&FunctionDef> {
+        self.content.function_library.get(id).map(AsRef::as_ref)
+    }
+    pub fn function_applications(&self, instance: &str) -> impl Iterator<Item = &Application> {
+        self.content
+            .function_wiring
+            .roots
+            .get(instance)
+            .into_iter()
+            .flat_map(|s| s.applications.values())
+    }
+    pub fn function_calls(&self, instance: &str) -> impl Iterator<Item = &Call> {
+        self.content
+            .function_wiring
+            .roots
+            .get(instance)
+            .into_iter()
+            .flat_map(|s| s.calls.values())
+    }
+
+    pub(in crate::state) fn prepare_functions(&mut self) -> Result<(), Status> {
+        if self.content.function_wiring.roots.is_empty()
+            && self.content.function_wiring.catalog.is_empty()
+            && !self.content.function_library.values().any(|d| {
+                matches!(
+                    &**d,
+                    FunctionDef::Composite(_)
+                        | FunctionDef::Curve(Curve {
+                            signature: Some(_),
+                            ..
+                        })
+                )
+            })
+        {
+            Arc::make_mut(&mut self.content).program = None;
+            return Ok(());
+        }
+        let data = self.function_data()?;
+        let meshes = self
+            .mesh_order()
+            .iter()
+            .map(|id| self.mesh(id).unwrap().clone())
+            .collect::<Vec<_>>();
+        let parts = self
+            .part_order()
+            .iter()
+            .map(|id| self.part(id).unwrap().clone())
+            .collect::<Vec<_>>();
+        let transforms = self
+            .transform_order()
+            .iter()
+            .map(|id| self.transform(id).unwrap().clone())
+            .collect::<Vec<_>>();
+        data.validate_scene(&meshes, &parts, &transforms, self.rig())?;
+        for (id, t) in &data.catalog {
+            let Some(FunctionDef::Composite(def)) = data.function_graph.functions.get(id) else {
+                return Err(Status::error("MISSING_COMPOSITE", id));
+            };
+            if t.name.trim().is_empty()
+                || t.name.contains('\0')
+                || t.applications
+                    .iter()
+                    .any(|app| !def.outputs.iter().any(|e| e.id == app.output_id))
+            {
+                return Err(Status::error("INVALID_FUNCTION_TEMPLATE", id));
+            }
+        }
+        let ranges = data
+            .motion_properties
+            .iter()
+            .filter_map(|(id, props)| {
+                let instance = data.function_graph.instances.get(id)?;
+                Some((
+                    instance.function_id.clone(),
+                    props.meta_extensions.source_key_range()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let program = FunctionProgram::compile_with_ranges(
+            Arc::new(data.function_graph),
+            &ranges.iter().map(|(k, v)| (k.as_str(), *v)).collect(),
+            self.function_program(),
+        )?;
+        Arc::make_mut(&mut self.content).program = Some(Arc::new(program));
+        Ok(())
+    }
+}
+
+impl DocumentBuilder {
+    /// Replace only free definitions, calls, and applications. A generic edit
+    /// cannot bypass ordinary track/key alias, shape or parameter invariants.
+    pub fn edit_functions(
+        &mut self,
+        edit: impl FnOnce(&mut FunctionGraph, &mut FunctionCatalog) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        self.write(|this| {
+            if !this.content.function_wiring.enabled {
+                return Err(Status::error(
+                    "PROJECT_VERSION_REQUIRED",
+                    "Save a v54 copy before creating calls",
+                ));
+            }
+            let doc = this.preview()?;
+            let mut data = doc.function_data()?;
+            let mut before = data.clone();
+            edit(&mut data.function_graph, &mut data.catalog)?;
+            if data == before {
+                return Ok(());
+            }
+            // Check orphan definitions too. An invalid free body must not
+            // first be discovered by Save.
+            let wiring = FunctionWiring::split(&mut data)?;
+            FunctionWiring::split(&mut before)?;
+            let mut native = before.function_graph;
+            native
+                .functions
+                .retain(|id, _| !doc.content.function_library.contains_key(id));
+            let mut graph = data.function_graph;
+            if native.instances != graph.instances {
+                return Err(Status::error(
+                    "FUNCTION_SOURCE_REQUIRED",
+                    "Use the owning instance command",
+                ));
+            }
+            for (id, expected) in native.functions {
+                if graph.functions.remove(&id).as_ref() != Some(&expected) {
+                    return Err(Status::error("FUNCTION_SOURCE_REQUIRED", id));
+                }
+            }
+            if wiring.roots.is_empty()
+                && wiring.catalog.is_empty()
+                && !graph.functions.is_empty()
+                && graph
+                    .functions
+                    .values()
+                    .all(|f| !matches!(f, FunctionDef::Composite(_)))
+            {
+                FunctionProgram::compile(Arc::new(graph.clone()))?;
+            }
+            let library = graph
+                .functions
+                .into_iter()
+                .map(|(id, def)| {
+                    let body = doc
+                        .content
+                        .function_library
+                        .get(&id)
+                        .filter(|d| ***d == def)
+                        .cloned()
+                        .unwrap_or_else(|| Arc::new(def));
+                    (id, body)
+                })
+                .collect();
+            this.content.function_library = Arc::new(library);
+            this.content.function_wiring = Arc::new(wiring);
+            this.roots_touched.insert(RootDomain::Functions);
+            Ok(())
+        })
+    }
+}
+
+impl DocumentState {
+    /// Sample only the wired outputs of this instance. Direct authored tracks
+    /// still use the host's native blend, loop seam and fade implementation.
+    pub fn sample_calls(
+        &self,
+        instance: &str,
+        inputs: &Arguments,
+    ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
+        let Some(wiring) = self.content.function_wiring.roots.get(instance) else {
+            return Ok(Vec::new());
+        };
+        let program = self
+            .function_program()
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", instance))?;
+        let root = &program.graph().instances[instance].function_id;
+        let outputs = wiring
+            .applications
+            .values()
+            .map(|a| a.output_id.as_str())
+            .collect::<Vec<_>>();
+        let samples = program.sample_outputs(root, inputs, &outputs)?;
+        Ok(wiring
+            .applications
+            .values()
+            .map(|a| (a, samples[&a.output_id].clone()))
+            .collect())
+    }
+
+    pub fn sample_motion_calls(
+        &self,
+        motion: &str,
+        seconds: f32,
+    ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
+        if !self.content.function_wiring.roots.contains_key(motion) {
+            return Ok(Vec::new());
+        }
+        let source = self
+            .motion_source(motion)
+            .ok_or_else(|| Status::error("MISSING_MOTION", motion))?;
+        self.sample_calls(
+            motion,
+            &Arguments::from([(source.time.id.clone(), seconds.clamp(0., source.duration()))]),
+        )
+    }
+}
+
+impl DocumentState {
+    /// Native archives preserve calls. Track-only formats cannot silently
+    /// serialize just the parent's direct tracks, even with "allow loss".
+    pub fn check_flat_export(&self, motion: Option<&str>) -> Result<(), Status> {
+        let Some(program) = self.function_program() else {
+            return Ok(());
+        };
+        let mut conflicts = Vec::new();
+        for (id, w) in &self.content.function_wiring.roots {
+            if motion.is_some_and(|m| m != id) {
+                continue;
+            }
+            let root = &program.graph().instances[id].function_id;
+            for app in w.applications.values() {
+                let path = program.output_path(root, &app.output_id)?;
+                conflicts.push(format!(
+                    "{id} / {} → {:?} (sampled output would be lost)",
+                    path.join(" / "),
+                    app.target
+                ));
+            }
+        }
+        if conflicts.is_empty() {
+            Ok(())
+        } else {
+            Err(Status::error(
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                conflicts.join("\n"),
+            ))
+        }
+    }
+}
+
+fn target_id(target: &Target) -> Option<&str> {
+    use TimelineTarget as T;
+    Some(match target {
+        Target::Control { input_id, .. } => input_id,
+        Target::Motion {
+            channel: MotionTrackTarget::PartOpacity { part_id },
+        } => part_id,
+        Target::Timeline { channel } => match channel {
+            T::Scalar { target, .. } => target,
+            T::Attachment { slot } => slot,
+            T::Sequence { attachment } | T::SourceDeform { attachment } => attachment,
+            T::MeshDeform { mesh } => mesh,
+            T::PhysicsReset { constraint } => constraint,
+            _ => return None,
+        },
+        Target::Mesh { mesh_id } => mesh_id,
+        Target::Part { part_id } => part_id,
+        Target::Glue { glue_id } => glue_id,
+        Target::Bone { bone_id } => bone_id,
+        Target::Warp { transform_id } | Target::Rotation { transform_id } => transform_id,
+        Target::Offscreen { offscreen_id, .. } => offscreen_id,
+        Target::Delta { target_id, .. } => target_id,
+        _ => return None,
+    })
+}
+
+impl DocumentState {
+    pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {
+        // An archive is admitted as a whole, including its locks. On edits
+        // compare both endpoints so removal and retargeting also check locks.
+        if !prior.callable_functions_enabled()
+            || !self.editor_state().objects.values().any(|f| f.locked)
+        {
+            return Ok(());
+        }
+        let model = self.content.model();
+        for (a, b) in [(prior, self), (self, prior)] {
+            let Some(program) = a.function_program() else {
+                continue;
+            };
+            for (id, root) in &a.content.function_wiring.roots {
+                let owner = &program.graph().instances[id].function_id;
+                for (&pos, app) in &root.applications {
+                    if b.content
+                        .function_wiring
+                        .roots
+                        .get(id)
+                        .and_then(|w| w.applications.get(&pos))
+                        == Some(app)
+                        && b.function_program()
+                            .is_some_and(|other| program.same_output(other, owner, &app.output_id))
+                    {
+                        continue;
+                    }
+                    model.authoring_unlocked(id)?;
+                    if let Some(target) = target_id(&app.target) {
+                        model.authoring_unlocked(target)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

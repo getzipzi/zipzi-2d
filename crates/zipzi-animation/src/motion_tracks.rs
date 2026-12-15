@@ -136,3 +136,38 @@ fn apply_part_opacity(
         set_value(&mut snapshot.part_opacity_channels, part_id, value);
     }
 }
+
+/// A call samples values. Only this root host applies them or advances clocks.
+pub(crate) fn apply_call_controls(
+    document: &DocumentState,
+    clip: &MotionClip,
+    time: f32,
+    weight: f32,
+    snapshot: &mut MotionSnapshot,
+) -> Result<(), crate::AnimationError> {
+    use zipzi_core::function::Target;
+    for (application, sample) in document
+        .sample_motion_calls(&clip.id, time)
+        .map_err(|s| crate::AnimationError::Evaluation(s.message))?
+    {
+        let Some(value) = sample.scalar() else {
+            continue;
+        };
+        match &application.target {
+            Target::Control { input_id, .. } => {
+                let parameter = document
+                    .parameter(input_id)
+                    .expect("validated function target");
+                apply_value(snapshot, parameter, value, weight, true);
+            }
+            Target::Motion {
+                channel: MotionTrackTarget::PartOpacity { part_id },
+            } => apply_part_opacity(document, part_id, value, snapshot),
+            Target::Motion {
+                channel: MotionTrackTarget::Model { runtime_id },
+            } if runtime_id == "Opacity" => snapshot.model_opacity = value,
+            _ => {}
+        }
+    }
+    Ok(())
+}

@@ -4,6 +4,8 @@ mod edits;
 mod support;
 #[path = "function_native/v53.rs"]
 mod v53;
+#[path = "function_native/v54.rs"]
+mod v54;
 use serde_json::json;
 use support::*;
 use zipzi_core::state::DocumentState;

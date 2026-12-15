@@ -35,16 +35,28 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
-        Self::build(input, None)
+        Self::build(input, None, false)
     }
 
     pub fn from_function_data(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
-        Self::build(scene, Some(data))
+        Self::build(scene, Some(data), false)
     }
 
-    fn build(mut input: OwnedDocument, functions: Option<FunctionData>) -> Result<Self, Status> {
+    pub fn from_callable_functions(
+        scene: OwnedDocument,
+        data: FunctionData,
+    ) -> Result<Self, Status> {
+        Self::build(scene, Some(data), true)
+    }
+
+    fn build(
+        mut input: OwnedDocument,
+        functions: Option<FunctionData>,
+        callable: bool,
+    ) -> Result<Self, Status> {
         let mut builder = Self::new(std::mem::take(&mut input.id), input.setup)?.builder();
         let spare = if let Some(data) = functions {
+            Arc::make_mut(&mut builder.content.function_wiring).enabled = callable;
             builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;
             Some(data.install(&mut builder, &input)?)
         } else {
@@ -106,15 +118,17 @@ impl DocumentState {
         builder.set_missing_attachments(input.missing_attachments)?;
         builder.set_model3_settings(input.model3_settings)?;
         builder.set_package_attachments(input.package_attachments)?;
-        let mut state = builder.freeze()?.state;
+        // The library must be present while validating the first frozen graph.
         if let Some(definitions) = spare {
-            Arc::make_mut(&mut state.content).function_library = Arc::new(
+            builder.content.function_library = Arc::new(
                 definitions
                     .into_iter()
                     .map(|(id, def)| (id, Arc::new(def)))
                     .collect(),
             );
+            builder.roots_touched.insert(RootDomain::Functions);
         }
+        let state = builder.freeze()?.state;
         Ok(state)
     }
     pub fn part(&self, id: &str) -> Option<&Part> {
@@ -551,6 +565,8 @@ impl DocumentBuilder {
                 }
             };
         }
+        finish_root!(function_wiring, Functions);
+        finish_root!(function_library, Functions);
         finish_root!(skin_settings, SkinSettings);
         finish_root!(display_info, DisplayInfo);
         finish_root!(hierarchy_order, HierarchyOrder);

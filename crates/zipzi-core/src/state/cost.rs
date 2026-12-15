@@ -126,6 +126,7 @@ impl Retained for Value {
 }
 macro_rules! no_extra {($($ty:ty),*$(,)?)=>{$(impl Retained for $ty{const HEAP_FREE:bool=true;fn retained(&self,_:&mut Footprint){}})*};}
 no_extra!(
+    usize,
     crate::skeleton::MeshVertexOffset,
     crate::skeleton::MeshInfluenceOffset,
     f32,
@@ -706,6 +707,7 @@ pub(super) fn estimate(base: &Content, after: &Content, writes: &WriteSet) -> us
             }};
         }
         match root {
+            RootDomain::Functions => charge_root!(function_wiring),
             RootDomain::SkinSettings => charge_root!(skin_settings),
             RootDomain::DisplayInfo => charge_root!(display_info),
             RootDomain::HierarchyOrder => charge_root!(hierarchy_order),
@@ -1079,6 +1081,9 @@ where
 }
 
 fields! {
+    function_data::FunctionWiring => [roots,catalog];
+    function_data::RootWiring => [calls,outputs,applications];
+    function_data::FunctionTemplate => [name,applications];
     crate::function::Composite => [inputs, calls, outputs];
     crate::function::Export => [id, call_id, output_id];
     crate::function::Call => [id, function_id, arguments, weights];

@@ -287,7 +287,15 @@ fn each_native_version_enforces_its_own_segment_schema() {
             "INVALID_PROJECT"
         );
     }
-    for version in [21, 40, zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1] {
+    for version in [
+        21,
+        40,
+        49,
+        50,
+        51,
+        52,
+        zipzi_project::codec::CALLABLE_DOCUMENT_VERSION + 1,
+    ] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();
         assert_eq!(

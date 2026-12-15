@@ -406,8 +406,17 @@ fn evaluate_into(
     record_stage!(selections);
     super::parts::evaluate(doc, layout, &mut state);
     record_stage!(parts);
-    let pose = if pose.locals.is_none() && !layout.bone_selections.is_empty() {
+    let pose = if pose.locals.is_none()
+        && (!layout.bone_selections.is_empty() || doc.character_calls().is_some())
+    {
         super::bones::apply_prepared(doc, layout, state.selections, bone_locals);
+        if let Err(status) = super::bones::apply_calls(
+            doc,
+            state.frame.parameters.iter().map(|p| p.value),
+            bone_locals,
+        ) {
+            return status;
+        }
         RigPoseInput {
             locals: Some(bone_locals),
             ..pose

@@ -135,6 +135,7 @@ impl FunctionData {
 impl DocumentState {
     pub fn function_data(&self) -> Result<FunctionData, Status> {
         let mut data = FunctionData {
+            catalog: self.content.function_wiring.catalog.clone(),
             character_instance: CHARACTER_INSTANCE.into(),
             function_graph: FunctionGraph {
                 functions: self
@@ -244,6 +245,9 @@ impl DocumentState {
                 source_instance: source.map(|s| s.id.clone()),
             });
         }
+        self.content
+            .function_wiring
+            .merge(&mut data.function_graph)?;
         Ok(data)
     }
 }

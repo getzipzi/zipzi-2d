@@ -106,6 +106,9 @@ impl ProjectIo {
         let resources = ResourceView::default().with_images(loaded.images.into_values());
         let mut diagnostics = loaded.diagnostics;
         let document = match decoded.functions {
+            Some(data) if decoded.version == crate::codec::CALLABLE_DOCUMENT_VERSION => {
+                DocumentState::from_callable_functions(decoded.model, data)?
+            }
             Some(data) => DocumentState::from_function_data(decoded.model, data)?,
             None => DocumentState::from_owned(decoded.model)?,
         };

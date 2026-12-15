@@ -167,6 +167,7 @@ impl TransferSnapshot {
         budget: &crate::ImageMemoryBudget,
         keep_running: impl Fn() -> bool,
     ) -> Result<(), Status> {
+        self.document.check_flat_export(None)?;
         if self.spine_lease.is_some() {
             return Ok(());
         }
@@ -208,6 +209,7 @@ impl TransferSnapshot {
     }
     pub fn inspect_cubism(&self) -> Result<zipzi_cmo3::Cmo3Report, Status> {
         let doc = &self.document;
+        doc.check_flat_export(None)?;
         if doc.motion_order().is_empty() && doc.expression_order().is_empty() {
             zipzi_cmo3::inspect_export(doc)
         } else {
@@ -246,6 +248,9 @@ impl TransferSnapshot {
     /// Inspect conversion losses before choosing a destination.
     pub fn check_export(&self, format: TransferFormat, allow_loss: bool) -> Result<usize, Status> {
         let doc = &self.document;
+        if format != TransferFormat::Psd {
+            doc.check_flat_export(None)?;
+        }
         match format {
             TransferFormat::Runtime => crate::package::check_runtime_export(doc),
             TransferFormat::Cubism => {
@@ -275,6 +280,9 @@ impl TransferSnapshot {
         destination: &Path,
         publish_options: &TransferPublishOptions,
     ) -> Result<Publication, Status> {
+        if format != TransferFormat::Psd {
+            self.document.check_flat_export(None)?;
+        }
         let parent = destination
             .parent()
             .ok_or_else(|| Status::error("INVALID_DESTINATION", "Missing output parent"))?;

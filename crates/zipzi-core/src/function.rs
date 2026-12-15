@@ -693,6 +693,23 @@ impl<'a> FunctionPlan<'a> {
             }
             unique(instance.applications.iter().map(|a| a.id.as_str()))?;
             let mut bound = Vec::new();
+            let nested: HashSet<_> = def
+                .calls
+                .iter()
+                .filter(|c| {
+                    matches!(
+                        graph.functions.get(&c.function_id),
+                        Some(FunctionDef::Composite(_))
+                    )
+                })
+                .map(|c| &c.id)
+                .collect();
+            let nested_outputs: HashSet<_> = def
+                .outputs
+                .iter()
+                .filter(|e| nested.contains(&e.call_id))
+                .map(|e| &e.id)
+                .collect();
             let mut channels = None;
             let mut events = false;
             for app in &instance.applications {
@@ -705,7 +722,9 @@ impl<'a> FunctionPlan<'a> {
                     }
                     let mut seen = HashSet::new();
                     for input in &route.inputs {
-                        if controls[input.id.as_str()].kind != crate::ParameterKind::Normal
+                        if controls
+                            .get(input.id.as_str())
+                            .is_none_or(|p| p.kind != crate::ParameterKind::Normal)
                             || !seen.insert(&input.id)
                         {
                             return Err(Status::error("INVALID_GRID_INPUT", &input.id));
@@ -751,12 +770,16 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Timeline(body)
                     }
                     (FunctionDef::Timeline(body), Target::Timeline { channel }) => {
-                        crate::state::apply_timeline(
-                            channels.get_or_insert_with(Default::default),
-                            &app.id,
-                            channel,
-                            body,
-                        )?;
+                        // Independent calls may intentionally write the same target.
+                        // Validate each such application separately. The host applies
+                        // them in declaration order after the direct tracks.
+                        let target = if nested_outputs.contains(&app.output_id) {
+                            timelines.push(Default::default());
+                            timelines.last_mut().unwrap()
+                        } else {
+                            channels.get_or_insert_with(Default::default)
+                        };
+                        crate::state::apply_timeline(target, &app.id, channel, body)?;
                         BoundOutput::Timeline(body)
                     }
                     (
@@ -815,8 +838,9 @@ impl<'a> FunctionPlan<'a> {
                     ) if id == character => {
                         let weights = route.weights.as_ref().expect("linked delta");
                         if weights.table.is_some_and(|t| t.input_id.is_some())
-                            && controls[route.inputs[0].id.as_str()].kind
-                                != crate::ParameterKind::BlendShape
+                            && controls
+                                .get(route.inputs[0].id.as_str())
+                                .is_none_or(|p| p.kind != crate::ParameterKind::BlendShape)
                         {
                             return Err(Status::error(
                                 "INVALID_PARAMETER_KIND",
@@ -906,7 +930,7 @@ impl<'a> FunctionPlan<'a> {
                         mappings.push((part_id.as_str(), offscreen_id, mapping));
                         BoundOutput::Offscreen(mapping)
                     }
-                    (FunctionDef::MeshGrid(grid), Target::Mesh { mesh_id }) => {
+                    (FunctionDef::MeshGrid(grid), Target::Mesh { mesh_id }) if id == character => {
                         let &(index, mesh) = scene
                             .get(mesh_id.as_str())
                             .ok_or_else(|| Status::error("MISSING_MESH", mesh_id))?;

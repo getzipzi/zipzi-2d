@@ -8,6 +8,8 @@ use crate::model::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod edit;
+pub use edit::*;
 mod timeline;
 pub use timeline::{Timeline, TimelineTarget};
 
@@ -71,6 +73,7 @@ pub enum Domain {
 /// Numerical inputs to selection and evaluation, independent of host metadata.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(zipzi_api_derive::ApiShape)]
 pub struct ControlDomain {
     pub minimum: f32,
     pub maximum: f32,
@@ -95,6 +98,7 @@ impl From<&Parameter> for ControlDomain {
 /// a single normalized scalar, distinct from a sparse vector of sample weights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(zipzi_api_derive::ApiShape)]
 pub enum Unit {
     Seconds,
     Control,

@@ -608,6 +608,9 @@ fn export_estimate(
     clip: &MotionClip,
     limits: &MotionExportLimits,
 ) -> Result<bake::Estimate, MotionProjectError> {
+    document
+        .check_flat_export(Some(&clip.id))
+        .map_err(|e| error(e.code, format!("motion/{}/calls", clip.id), e.message))?;
     if let Some(problem) = opaque_export_problems(document, clip).first() {
         return Err(error(
             problem.code(),

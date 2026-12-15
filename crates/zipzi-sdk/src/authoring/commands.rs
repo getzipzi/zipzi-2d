@@ -49,6 +49,21 @@ pub struct Commands<'a> {
     mesh_transfer_inputs_ready: bool,
 }
 impl<'a> Commands<'a> {
+    pub fn edit_function(&mut self, edit: zipzi_core::function::FunctionEdit) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_function(edit))
+    }
+
+    /// Edit composite wiring and standalone function bodies in this Draft.
+    pub fn edit_functions(
+        &mut self,
+        edit: impl FnOnce(
+            &mut zipzi_core::function::FunctionGraph,
+            &mut zipzi_core::state::function_data::FunctionCatalog,
+        ) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        self.run(|this| this.builder.edit_functions(edit))
+    }
+
     /// Freeze the current candidate for dependent reads within this batch.
     pub fn read_document(&self) -> Result<zipzi_core::state::DocumentState, Status> {
         self.builder.preview()

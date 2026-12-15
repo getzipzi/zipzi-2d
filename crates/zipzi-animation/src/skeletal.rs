@@ -5,6 +5,7 @@ pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
     document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
+    function::{FunctionDef, SampleValue, Target, Timeline, TimelineTarget},
     skeleton::{
         BoneLocal, Channel, RigPoseChannels, RigPoseInput, SkeletalChannels, Skeleton,
         SlotSelection,
@@ -103,6 +104,7 @@ pub struct SkeletalClip {
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
     targets: Vec<usize>,
+    call_targets: std::collections::HashMap<String, usize>,
     deforms: std::collections::HashMap<String, BoundDeform>,
     sequence_lengths: std::collections::HashMap<String, usize>,
     source_point_counts: std::collections::HashMap<String, usize>,
@@ -195,6 +197,12 @@ fn track_targets(motion: &MotionClip) -> impl Iterator<Item = (&str, TrackTarget
     })
 }
 
+pub(crate) fn has_rig_calls(document: &DocumentState, motion: &str) -> bool {
+    document
+        .function_applications(motion)
+        .any(|a| matches!(a.target, Target::Timeline { .. }))
+}
+
 impl SkeletalClip {
     /// Resolve authoring IDs on a validated snapshot, including one reopened from disk.
     pub fn bind(document: &DocumentState, name: &str) -> Result<Self, Status> {
@@ -213,11 +221,12 @@ impl SkeletalClip {
 
     pub(crate) fn bind_clip(document: &DocumentState, motion: &MotionClip) -> Result<Self, Status> {
         let rig = document.rig();
-        let clip = &motion
-            .skeletal
-            .as_ref()
-            .ok_or_else(|| Status::error("MISSING_CLIP", &motion.id))?
-            .channels;
+        let calls = has_rig_calls(document, &motion.id);
+        let clip = match &motion.skeletal {
+            Some(m) => m.channels.clone(),
+            None if calls => Default::default(),
+            None => return Err(Status::error("MISSING_CLIP", &motion.id)),
+        };
         let bones: std::collections::HashMap<_, _> = rig
             .into_iter()
             .flat_map(|rig| &rig.bones)
@@ -236,23 +245,44 @@ impl SkeletalClip {
             .enumerate()
             .map(|(i, c)| (&c.id, i))
             .collect();
+        let index = |channel, target: &String| {
+            match channel {
+                Channel::Bone(_) => bones.get(target),
+                Channel::Constraint(_) => constraints.get(target),
+                _ => slots.get(target),
+            }
+            .copied()
+            .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", target))
+        };
         let targets = clip
             .scalars
             .iter()
-            .map(|t| {
-                match t.channel {
-                    Channel::Bone(_) => bones.get(&t.target),
-                    Channel::Constraint(_) => constraints.get(&t.target),
-                    _ => slots.get(&t.target),
-                }
-                .copied()
-                .ok_or_else(|| Status::error("INVALID_SKELETAL_CLIP", &t.target))
-            })
+            .map(|t| index(t.channel, &t.target))
             .collect::<Result<_, _>>()?;
+        let mut call_targets = std::collections::HashMap::new();
+        let mut sources: std::collections::HashSet<_> = clip.source_deforms.keys().collect();
+        let mut meshes: std::collections::HashSet<_> = clip.deforms.keys().collect();
+        for a in document.function_applications(&motion.id) {
+            let Target::Timeline { channel } = &a.target else {
+                continue;
+            };
+            match channel {
+                TimelineTarget::Scalar { target, channel } => {
+                    call_targets.insert(a.id.clone(), index(*channel, target)?);
+                }
+                TimelineTarget::MeshDeform { mesh } => {
+                    meshes.insert(mesh);
+                }
+                TimelineTarget::SourceDeform { attachment } => {
+                    sources.insert(attachment);
+                }
+                _ => {}
+            }
+        }
         let members: std::collections::HashMap<_, _> = rig
             .into_iter()
             .flat_map(Skeleton::members)
-            .filter(|member| clip.source_deforms.contains_key(member.target_id()))
+            .filter(|member| sources.iter().any(|id| id.as_str() == member.target_id()))
             .map(|m| (m.target_id(), m))
             .collect();
         let sequence_lengths = rig
@@ -260,9 +290,8 @@ impl SkeletalClip {
             .flat_map(Skeleton::members)
             .filter_map(|m| Some((m.target_id().to_owned(), m.sequence()?.frames.len())))
             .collect();
-        let deforms = clip
-            .deforms
-            .keys()
+        let deforms = meshes
+            .into_iter()
             .map(|id| {
                 let mesh = document
                     .mesh(id)
@@ -270,9 +299,8 @@ impl SkeletalClip {
                 Ok((id.clone(), BoundDeform::bind(mesh)))
             })
             .collect::<Result<_, Status>>()?;
-        let source_point_counts = clip
-            .source_deforms
-            .keys()
+        let source_point_counts = sources
+            .into_iter()
             .map(|id| {
                 let a = members
                     .get(id.as_str())
@@ -294,7 +322,12 @@ impl SkeletalClip {
             .filter(|event| event.skeletal.is_some())
             .map(|event| event.time)
             .fold(0., f32::max);
-        let duration = clip.duration().max(last_event_time);
+        let duration = if calls {
+            motion.duration
+        } else {
+            clip.duration()
+        }
+        .max(last_event_time);
         let physics = rig
             .into_iter()
             .flat_map(|rig| &rig.constraints)
@@ -303,7 +336,8 @@ impl SkeletalClip {
             physics,
             document: document.clone(),
             motion_id: motion.id.clone(),
-            channels: clip.clone(),
+            channels: clip,
+            call_targets,
             source_events: motion.events.clone(),
             targets,
             deforms,
@@ -317,15 +351,19 @@ impl SkeletalClip {
     /// Adopt new curve data if the cached rig indices, deform layouts and events
     /// still describe this clip. On a mismatch the caller binds it from scratch.
     pub(crate) fn update_clip(&mut self, document: &DocumentState, motion: &MotionClip) -> bool {
-        let Some(skeletal) = &motion.skeletal else {
-            return false;
-        };
         if document.content_id() != self.document.content_id()
             || motion.id != self.motion_id
             || !std::ptr::eq(motion.events.as_slice(), self.source_events.as_slice())
         {
             return false;
         }
+        let Some(skeletal) = &motion.skeletal else {
+            return self
+                .document
+                .motion(&motion.id)
+                .is_some_and(|m| m.skeletal.is_none())
+                && has_rig_calls(document, &motion.id);
+        };
         let next = &skeletal.channels;
         if std::sync::Arc::ptr_eq(next, &self.channels) {
             return true;
@@ -346,7 +384,12 @@ impl SkeletalClip {
         {
             return false;
         }
-        self.duration = next.duration().max(self.last_event_time);
+        self.duration = if has_rig_calls(document, &motion.id) {
+            motion.duration
+        } else {
+            next.duration()
+        }
+        .max(self.last_event_time);
         self.channels = next.clone();
         true
     }
@@ -424,23 +467,19 @@ impl SkeletalClip {
         let data = &self.channels;
         let mut locals = base.to_vec();
         let mut channels = RigPoseChannels::default();
-        for (t, &index) in data.scalars.iter().zip(&self.targets) {
-            if time < t.curve.initial.time {
-                continue;
-            }
-            let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
-            match t.channel {
-                Channel::Bone(c) => c.apply(&mut locals[index], v),
+        let mut apply_scalar =
+            |channel: Channel, target: &String, index: usize, v: f32| match channel {
+                Channel::Bone(c) => c.set(&mut locals[index], c.compose(c.value(base[index]), v)),
                 Channel::Constraint(p) => {
                     channels
                         .constraints
-                        .entry(t.target.clone())
+                        .entry(target.clone())
                         .or_default()
                         .insert(p, v);
                 }
                 Channel::SlotDarkRed | Channel::SlotDarkGreen | Channel::SlotDarkBlue => {
                     let slot = &rig.expect("validated slot channel").slots[index];
-                    let component = match t.channel {
+                    let component = match channel {
                         Channel::SlotDarkRed => 0,
                         Channel::SlotDarkGreen => 1,
                         Channel::SlotDarkBlue => 2,
@@ -462,9 +501,31 @@ impl SkeletalClip {
                     channels.colors.entry(slot.id.clone()).or_insert(slot.color)[component] =
                         v.clamp(0., 1.);
                 }
+            };
+        for (t, &index) in data.scalars.iter().zip(&self.targets) {
+            if time < t.curve.initial.time {
+                continue;
+            }
+            let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
+            apply_scalar(t.channel, &t.target, index, v);
+        }
+        let calls = if has_rig_calls(&self.document, &self.motion_id) {
+            self.document.sample_motion_calls(&self.motion_id, time)?
+        } else {
+            Vec::new()
+        };
+        for (a, s) in &calls {
+            if let (
+                Target::Timeline {
+                    channel: TimelineTarget::Scalar { target, channel },
+                },
+                Some(v),
+            ) = (&a.target, s.scalar())
+            {
+                apply_scalar(*channel, target, self.call_targets[&a.id], v);
             }
         }
-        let slots = data
+        let mut slots: Vec<_> = data
             .attachments
             .iter()
             .filter_map(|t| {
@@ -499,6 +560,59 @@ impl SkeletalClip {
         for (id, track) in &data.deforms {
             if let Some(offsets) = self.deforms[id].sample(&track.keys, time) {
                 channels.deforms.insert(id.clone(), offsets);
+            }
+        }
+        for (a, sample) in calls {
+            let (Target::Timeline { channel }, SampleValue::Timeline { seconds: t }) =
+                (&a.target, sample.value)
+            else {
+                continue;
+            };
+            let graph = self
+                .document
+                .function_program()
+                .expect("bound application")
+                .graph();
+            let FunctionDef::Timeline(body) = &graph.functions[&sample.definition] else {
+                unreachable!()
+            };
+            use TimelineTarget as T;
+            match (channel, body) {
+                (T::Attachment { slot }, Timeline::Attachment(keys)) => {
+                    if let Some(i) = at(keys, t, |k| k.time) {
+                        slots.retain(|v| v.slot_id != slot);
+                        slots.push(SlotSelection {
+                            slot_id: slot,
+                            placeholder_id: keys[i].placeholder_id.as_deref(),
+                        });
+                    }
+                }
+                (T::DrawOrder, Timeline::DrawOrder(keys)) => {
+                    if let Some(i) = at(keys, t, |k| k.time) {
+                        channels.draw_order.clone_from(&keys[i].values);
+                        channels.mesh_draw_order.clone_from(&keys[i].mesh_values);
+                    }
+                }
+                (T::Sequence { attachment: id }, Timeline::Sequence(keys)) => {
+                    if let Some(index) =
+                        sequence_frame(self.sequence_lengths.get(id).copied().unwrap_or(1), keys, t)
+                    {
+                        channels.sequences.insert(id.clone(), index);
+                    }
+                }
+                (T::SourceDeform { attachment: id }, Timeline::SourceDeform(keys)) => {
+                    if let Some(offsets) =
+                        sample_packed_deform(keys, t, self.source_point_counts[id])?
+                    {
+                        channels.source_deforms.insert(id.clone(), offsets);
+                    }
+                }
+                (T::MeshDeform { mesh: id }, Timeline::MeshDeform(keys)) => {
+                    if let Some(offsets) = self.deforms[id].sample(keys, t) {
+                        channels.deforms.insert(id.clone(), offsets);
+                    }
+                }
+                _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &a.id)),
             }
         }
         Ok(SkeletalSample {
@@ -772,7 +886,7 @@ impl SkeletalLibrary {
             if !self.clips.contains_key(id) {
                 if document
                     .motion(id)
-                    .is_none_or(|clip| clip.skeletal.is_none())
+                    .is_none_or(|clip| clip.skeletal.is_none() && !has_rig_calls(document, id))
                 {
                     continue;
                 }

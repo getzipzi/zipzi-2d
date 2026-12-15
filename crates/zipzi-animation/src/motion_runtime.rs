@@ -3,8 +3,8 @@ use crate::eye_blink::AutoEyeBlink;
 use crate::motion_tracks::apply_motion_tracks;
 use crate::parameter_values::{copy_values, set_value};
 use crate::{
-    AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition, MotionSnapshot,
-    sample_motion_curve,
+    sample_motion_curve, AnimationError, CompiledCurve, MotionEventFired, MotionPlaybackPosition,
+    MotionSnapshot,
 };
 use std::collections::BTreeMap;
 pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
@@ -313,7 +313,11 @@ impl MotionRuntime {
             let offset = if clip.looping && elapsed > cycle {
                 let remainder = elapsed % cycle;
                 // Framework samples the end of a cycle at exact multiples.
-                if remainder == 0.0 { cycle } else { remainder }
+                if remainder == 0.0 {
+                    cycle
+                } else {
+                    remainder
+                }
             } else {
                 elapsed
             };
@@ -363,6 +367,7 @@ impl MotionRuntime {
                 },
                 snapshot,
             );
+            crate::motion_tracks::apply_call_controls(document, clip, offset, weight, snapshot)?;
             let source = document
                 .motion_source(&playing.id)
                 .expect("scheduled motion");

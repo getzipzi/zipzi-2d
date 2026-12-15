@@ -131,3 +131,53 @@ fn drag_capture_expires_when_axis_or_selection_changes() -> anyhow::Result<()> {
     assert_eq!(doc.history_lengths(), (0, 0));
     Ok(())
 }
+
+#[test]
+fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<()> {
+    use zipzi_core::function::FunctionEdit;
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("trial.zipzi");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/function_v2/blink-v54.zipzi"),
+        &path,
+    )?;
+    let mut doc = Document::open(&path)?;
+    let key = FunctionEdit::ArgumentKey {
+        owner: format!("motion/{HAPPY}"),
+        call: "blink".into(),
+        port: "time".into(),
+        axis: "time".into(),
+        curve: format!("pace/{HAPPY}"),
+        create: false,
+        coordinate: 48. / 30.,
+        value: 5. / 30.,
+    };
+    let value = |doc: &Document| {
+        doc.skeletal_document()
+            .sample_motion_calls(HAPPY, 48. / 30.)
+            .unwrap()[1]
+            .1
+            .scalar()
+            .unwrap()
+    };
+    assert_eq!(value(&doc), 18.);
+    let plan = doc.plan_function(key.clone())?;
+    assert_eq!(doc.history_lengths(), (0, 0));
+    assert_eq!(value(&doc), 18.);
+    doc.execute_function(&plan)?;
+    assert_eq!(value(&doc), 9.);
+    assert!(doc.execute_function(&plan).is_err());
+    doc.undo()?;
+    assert_eq!(value(&doc), 18.);
+    doc.redo()?;
+    assert_eq!(value(&doc), 9.);
+    let saved = doc.save(&dir.path().join("edited.zipzi"))?;
+    let mut next = Document::open(&saved.path)?;
+    assert_eq!(value(&next), 9.);
+    assert!(next.plan_function(key)?.is_noop());
+    let second = next.save(&dir.path().join("second.zipzi"))?;
+    assert_eq!(value(&Document::open(&second.path)?), 9.);
+    Ok(())
+}
