@@ -1,4 +1,4 @@
-//! Character input persistence in v48 and isolated tests of Function composition.
+//! Character input migration from v48 and isolated tests of Function composition.
 #[path = "function_v1/fixture.rs"]
 mod fixture;
 mod support;

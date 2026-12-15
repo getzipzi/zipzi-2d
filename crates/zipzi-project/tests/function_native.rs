@@ -188,19 +188,9 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
 
 #[test]
 fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save() {
-    use zipzi_core::document::{MotionContainer, MotionEdit};
     let base = load_native_with_resources(BLINK).unwrap();
     let idle = &base.document.motion_order()[0];
-    let happy = "30000000-0000-4000-8000-000000000099";
-    let state = prepare(&base.document, |b| {
-        b.edit_motion(MotionEdit::DuplicateClip {
-            source: idle.clone(),
-            id: happy.into(),
-            name: "Happy".into(),
-            registration_id: "30000000-0000-4000-8000-000000000098".into(),
-            destination: MotionContainer::Root,
-        })
-    });
+    let (state, happy) = duplicate_blink(&base.document);
     let a = state
         .motion_source(idle)
         .unwrap()
@@ -278,5 +268,101 @@ fn reader_preserves_shared_keys_through_existing_motion_edits_and_rollback_save(
     assert_eq!(
         reloaded.function_data().unwrap(),
         edited.function_data().unwrap()
+    );
+}
+
+#[test]
+fn cubism_export_discloses_curve_copies_and_keeps_the_native_links() {
+    use zipzi_project::{TransferFormat, TransferPublishOptions, TransferSnapshot};
+    let base = load_native_with_resources(BLINK).unwrap();
+    let idle = &base.document.motion_order()[0];
+    let (state, happy) = duplicate_blink(&base.document);
+    let source = &state.motion(idle).unwrap().tracks[0].id;
+    let other = &state.motion(happy).unwrap().tracks[0].id;
+    let linked = prepare(&state, |b| b.link_motion_curve(happy, other, Some(source)));
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = TransferSnapshot::new(linked, base.resources, vec![]).unwrap();
+    let receipt = snapshot
+        .publish_with_options(
+            TransferFormat::Cubism,
+            &dir.path().join("export"),
+            &TransferPublishOptions { allow_loss: true },
+        )
+        .unwrap();
+    assert!(receipt
+        .notices
+        .iter()
+        .any(|note| note.contains("Shared curves")));
+    assert_eq!(
+        snapshot.document().motion_curve_users(other).unwrap(),
+        [source, other]
+    );
+}
+
+fn duplicate_blink(document: &DocumentState) -> (DocumentState, &'static str) {
+    use zipzi_core::document::{MotionContainer, MotionEdit};
+    let idle = &document.motion_order()[0];
+    let happy = "30000000-0000-4000-8000-000000000099";
+    let state = prepare(document, |b| {
+        b.edit_motion(MotionEdit::DuplicateClip {
+            source: idle.clone(),
+            id: happy.into(),
+            name: "Happy".into(),
+            registration_id: "30000000-0000-4000-8000-000000000098".into(),
+            destination: MotionContainer::Root,
+        })
+    });
+    (state, happy)
+}
+
+#[test]
+fn linking_rejects_a_curve_longer_than_the_destination_clip() {
+    let base = load_native(BLINK).unwrap();
+    let (state, happy) = duplicate_blink(&base);
+    let idle = &base.motion_order()[0];
+    let source = &state.motion(idle).unwrap().tracks[0].id;
+    let mut target = state.motion(happy).unwrap().clone();
+    target.duration = 0.5;
+    std::sync::Arc::make_mut(&mut target.tracks[0].segments)[0]
+        .end
+        .time = 0.5;
+    let shorter = prepare(&state, |b| b.replace_authored_motion(target));
+    let other = &shorter.motion(happy).unwrap().tracks[0].id;
+    let mut draft = shorter.builder();
+    let result = draft
+        .link_motion_curve(happy, other, Some(source))
+        .and_then(|_| draft.freeze().map(|_| ()));
+    assert_eq!(result.unwrap_err().code, "INVALID_MOTION_POINT");
+    assert_eq!(shorter.motion_curve_users(other).unwrap(), [other]);
+}
+
+#[test]
+fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
+    let base = load_native_with_resources(BLINK).unwrap();
+    let doc = &base.document;
+    let id = &doc.binding_order()[0];
+    let grid = doc.mesh_grid(id).unwrap();
+    let detached = prepare(doc, |b| b.remove_binding(id));
+    let detached = load_native_with_resources(&upgrade(&detached, &base.resources)).unwrap();
+    assert!(detached.document.binding(id).is_none());
+    let data = detached.document.function_data().unwrap();
+    let name = &grid.call.function_id;
+    assert!(data.function_references(name).is_empty());
+    assert_eq!(
+        data.function_graph.functions[name],
+        zipzi_core::function::FunctionDef::MeshGrid(grid.definition.clone())
+    );
+    let mut binding = doc.binding(id).unwrap().clone();
+    binding.keyforms[0].appearance.opacity = 0.25;
+    let reattached = prepare(&detached.document, |b| b.create_binding(binding.clone()));
+    let saved = load_native(&upgrade(&reattached, &detached.resources)).unwrap();
+    assert_eq!(saved.binding(id), Some(&binding));
+    assert_eq!(
+        saved
+            .function_data()
+            .unwrap()
+            .function_references(name)
+            .len(),
+        1
     );
 }

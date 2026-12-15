@@ -303,7 +303,7 @@ impl TransferSnapshot {
                 ));
             }
         }
-        match format {
+        let mut publication = match format {
             TransferFormat::Spine => {
                 let plan = crate::package::ExportPlan::from_spine(
                     &self.document,
@@ -397,7 +397,15 @@ impl TransferSnapshot {
                     crate::publish_cubism(&artifact, destination).map_err(codec)
                 }
             }
+        }?;
+        if matches!(format, TransferFormat::Spine | TransferFormat::Cubism)
+            && self.document.has_shared_motion_curves()
+        {
+            publication.notices.push(
+                "Shared curves become independent tracks in this export. The native project retains the shared definitions.".into()
+            );
         }
+        Ok(publication)
     }
 }
 
