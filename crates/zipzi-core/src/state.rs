@@ -45,6 +45,7 @@ mod bones;
 mod hierarchy;
 pub use hierarchy::HierarchyLayout;
 mod domains;
+mod expression_source;
 mod expressions;
 mod frame_payload;
 mod functions;
@@ -107,7 +108,7 @@ struct Content {
     blend_bindings: Records<FunctionRecord<BlendShapeBinding>>,
     glues: Records<FunctionRecord<Glue>>,
     offscreens: Records<FunctionRecord<Offscreen>>,
-    expressions: Records<ExpressionAsset>,
+    expressions: Records<FunctionRecord<ExpressionAsset>>,
     motions: Records<
         FunctionRecord<MotionClip>,
         Arc<std::sync::OnceLock<std::collections::HashSet<String>>>,

@@ -250,6 +250,8 @@ fields! {
         opaque_source_ids,
     ];
     ExpressionEntry => [id, target, extensions];
+    expression_source::ExpressionSource => [payload,scene];
+    zipzi_contract::document::ExpressionAsset => [id,name,file_type,entries,extensions,opaque_source_ids,opaque_source_content_hash];
     ExpressionAsset => [
         id,
         name,

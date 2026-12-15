@@ -40,6 +40,14 @@ impl<T: FunctionPayload> From<T> for FunctionRecord<T> {
 }
 
 impl<T: FunctionPayload> FunctionRecord<T> {
+    pub(super) fn publish(value: Arc<T>, layout: T::Layout) -> Self {
+        let source = Arc::unwrap_or_clone(value).into_source(layout);
+        Self::Published {
+            source: Arc::new(source),
+            view: OnceLock::new(),
+        }
+    }
+
     pub(crate) fn view(&self) -> &Arc<T> {
         match self {
             Self::Domain(value) => value,
@@ -96,11 +104,7 @@ impl<T: FunctionPayload, Cache: Default> Records<FunctionRecord<T>, Cache> {
             let FunctionRecord::Domain(value) = record else {
                 unreachable!()
             };
-            let source = Arc::unwrap_or_clone(value).into_source(layout);
-            FunctionRecord::Published {
-                source: Arc::new(source),
-                view: OnceLock::new(),
-            }
+            FunctionRecord::publish(value, layout)
         });
     }
 }
@@ -116,6 +120,14 @@ impl Content {
                 RecordDomain::BlendKeyTable => self.blend_key_tables.publish(&write.id, ()),
                 RecordDomain::BlendConstraint => self.blend_constraints.publish(&write.id, ()),
                 RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
+                RecordDomain::Expression => self.expressions.publish(
+                    &write.id,
+                    base.content
+                        .expressions
+                        .get(&write.id)
+                        .and_then(FunctionRecord::source)
+                        .and_then(|s| s.scene.clone()),
+                ),
                 RecordDomain::Motion => self.motions.publish(
                     &write.id,
                     base.content

@@ -165,7 +165,7 @@ impl DocumentState {
         self.content.offscreens.order()
     }
     pub fn expression(&self, id: &str) -> Option<&ExpressionAsset> {
-        self.content.expressions.get(id)
+        self.content.expressions.get(id).map(std::ops::Deref::deref)
     }
     pub fn expression_order(&self) -> &[String] {
         self.content.expressions.order()
@@ -339,7 +339,7 @@ impl DocumentBuilder {
     }
 
     pub fn expression(&self, id: &str) -> Option<&ExpressionAsset> {
-        self.content.expressions.get(id)
+        self.content.expressions.get(id).map(std::ops::Deref::deref)
     }
     pub fn expression_order(&self) -> &[String] {
         self.content.expressions.order()

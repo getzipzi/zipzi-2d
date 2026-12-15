@@ -158,7 +158,10 @@ impl DocumentBuilder {
             .entry(RecordDomain::Expression)
             .or_default()
             .insert(id.to_owned());
-        self.content.expressions.get_mut(id)
+        self.content
+            .expressions
+            .get_mut(id)
+            .map(FunctionRecord::edit)
     }
     pub(super) fn retain_expressions(
         &mut self,

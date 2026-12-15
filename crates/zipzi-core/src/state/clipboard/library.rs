@@ -329,7 +329,7 @@ impl ObjectClipboard {
                     id: id.clone(),
                     name: names.next("expressions", &asset.name),
                     entries: asset.entries.iter().map(copy).collect(),
-                    ..asset.clone()
+                    ..asset.view().as_ref().clone()
                 };
                 if let Some(scene) = next.source_scene_mut() {
                     renew_motion_ids(scene, id.clone(), scene.name.clone(), |_| false);

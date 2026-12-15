@@ -94,7 +94,7 @@ pub(crate) struct ModelContent<'a> {
     pub offscreens: RecordView<'a, Offscreen, crate::state::FunctionRecord<Offscreen>>,
     pub expression_order: &'a Vec<String>,
     pub draw_order_groups: &'a Option<Vec<crate::draw_order::DrawOrderGroup>>,
-    pub expressions: RecordView<'a, ExpressionAsset>,
+    pub expressions: RecordView<'a, ExpressionAsset, crate::state::FunctionRecord<ExpressionAsset>>,
     pub motion_order: &'a Vec<String>,
     pub motions: RecordView<'a, MotionClip, crate::state::FunctionRecord<MotionClip>>,
     pub motion_child_ids: Option<&'a OnceLock<HashSet<String>>>,

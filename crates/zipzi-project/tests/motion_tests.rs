@@ -161,6 +161,16 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
         upgraded.expression(EXPRESSION).unwrap().source_scene(),
         Some(&scene)
     );
+    let source = upgraded.expression_motion_source(EXPRESSION).unwrap();
+    assert_eq!(source.id, EXPRESSION);
+    assert!(upgraded.motion_source(EXPRESSION).is_none());
+    assert_eq!(source.curves.iter().len(), 2);
+    assert_eq!(Some(source), state.expression_motion_source(EXPRESSION));
+    assert!(!upgraded
+        .expression_payload(EXPRESSION)
+        .unwrap()
+        .extensions
+        .contains_key("ZipziSourceScene"));
     assert_eq!(
         upgraded.references_to(PART),
         [format!("expression {EXPRESSION} source scene track 1")]

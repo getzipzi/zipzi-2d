@@ -16,7 +16,7 @@ impl DocumentState {
                     .entries
                     .iter()
                     .find(|e| e.id == id)
-                    .map(|e| (asset.as_ref(), e))
+                    .map(|e| (asset.view().as_ref(), e))
             })
     }
     pub fn references_to(&self, id: &str) -> Vec<String> {
@@ -38,7 +38,7 @@ impl DocumentBuilder {
                     .entries
                     .iter()
                     .find(|e| e.id == id)
-                    .map(|e| (asset.as_ref(), e))
+                    .map(|e| (asset.view().as_ref(), e))
             })
     }
     pub fn references_to(&self, id: &str) -> Vec<String> {
@@ -50,7 +50,9 @@ impl DocumentBuilder {
             .entry(RecordDomain::Expression)
             .or_default()
             .insert(asset.id.clone());
-        self.content.expressions.insert(asset.id.clone(), asset);
+        self.content
+            .expressions
+            .insert(asset.id.clone(), asset.into());
     }
     pub(super) fn clear_owned_editor_objects(&mut self, removed: &[String]) {
         if !removed.is_empty()

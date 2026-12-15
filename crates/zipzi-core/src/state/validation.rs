@@ -49,7 +49,7 @@ impl Content {
             offscreens: RecordView::Projected(self.offscreens.shared_map(), FunctionRecord::view),
             expression_order: self.expressions.order_vec(),
             draw_order_groups: self.draw_order_groups(),
-            expressions: RecordView::Shared(self.expressions.shared_map()),
+            expressions: RecordView::Projected(self.expressions.shared_map(), FunctionRecord::view),
             motion_order: self.motions.order_vec(),
             motions: RecordView::Projected(self.motions.shared_map(), FunctionRecord::view),
             motion_child_ids: Some(&self.motions.cache),

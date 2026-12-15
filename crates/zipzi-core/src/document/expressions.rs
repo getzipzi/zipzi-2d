@@ -73,7 +73,11 @@ impl ExpressionAsset {
             .remove(Self::SOURCE_SCENE_KEY)
             .map(|value| decode_scene(&payload.id, value).map(Arc::new))
             .transpose()?;
-        Ok(Self {
+        Ok(Self::from_parts(payload, source_scene))
+    }
+
+    pub fn from_parts(payload: ExpressionPayload, source_scene: Option<Arc<MotionClip>>) -> Self {
+        Self {
             id: payload.id,
             name: payload.name,
             file_type: payload.file_type,
@@ -84,7 +88,7 @@ impl ExpressionAsset {
             extensions: payload.extensions,
             opaque_source_ids: payload.opaque_source_ids,
             opaque_source_content_hash: payload.opaque_source_content_hash,
-        })
+        }
     }
 
     /// Encode the scene at the file boundary using the current native track layout.

@@ -23,6 +23,10 @@ Multiple registrations can override fades independently for one instance.
 [Continuous tracks](src/state/motion_curves.rs) bind a curve to a channel.
 The curve owns the original keys and interpolation data. Changing a fade
 retains the shared curve block, and preview compiles from the definitions.
+[Timelines](src/state/motion_timelines.rs) preserve typed skeletal curves,
+discrete keys, sparse deforms and event payloads. The runtime owns event
+cursors per activation. An [expression source](src/state/expression_source.rs)
+uses a private instance outside the motion library.
 
 [BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
 weight constraints and typed delta rows. Each delta call connects to one table
