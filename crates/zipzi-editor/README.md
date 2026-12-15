@@ -175,6 +175,27 @@ Start the editor without a window using:
 cargo run --locked -p zipzi-editor -- --no-window
 ```
 
+Choose **Use an AI agent** on the welcome screen or in the application menu
+to copy a prompt for the current Editor, copy either installation command,
+or read the offline quickstart. The prompt targets Connected sessions.
+Use Local for independent scripts that do not need a running Editor.
+
+Run the Editor executable directly for read-only discovery without opening a
+window or connecting to the resident host. Use its full path if it is not on
+your PATH. On Windows, pipe output to `Out-String` in PowerShell.
+
+```sh
+zipzi-editor --help
+zipzi-editor --sdk-info
+zipzi-editor --sdk-info --json
+zipzi-editor --sdk-docs
+```
+
+The JSON includes the Editor version, protocol, required Python range, and
+matching package commands under `sdk.connected.install` and `sdk.local.install`.
+Discovery works offline. Installation requires a package index with matching
+releases or the corresponding wheels.
+
 The Python SDK can connect to the resident host and share its Runtime sessions,
 documents and history. When connected clients, pending jobs or an explicit
 `--no-window` launch keep the host resident, closing a window detaches its view;

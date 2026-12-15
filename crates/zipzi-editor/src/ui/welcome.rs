@@ -244,7 +244,14 @@ impl Render for WelcomePanel {
             .child(
                 div()
                     .flex()
-                    .justify_end()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        compact::button(Button::new("welcome-agent"))
+                            .ghost()
+                            .label(t!("agent.title"))
+                            .on_click(|_, window, cx| super::agent::show(window, cx)),
+                    )
                     .child(
                         div()
                             .id("welcome-github")

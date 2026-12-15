@@ -366,6 +366,7 @@ impl EditorView {
         cx.set_menus([
             Menu::new(t!("app.title")).items([
                 MenuItem::action(t!("app.about"), About),
+                MenuItem::action(t!("agent.title"), AgentSetup).disabled(modal),
                 item(CommandId::Settings),
                 MenuItem::action(t!("welcome.show"), ShowWelcome).disabled(modal),
                 MenuItem::action(t!("updates.check"), CheckUpdates).disabled(modal),

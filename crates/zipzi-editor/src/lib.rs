@@ -38,6 +38,7 @@ mod presentation;
 mod preview;
 mod project;
 mod properties;
+mod sdk_info;
 mod settings;
 mod status;
 #[cfg(any(test, feature = "test-support"))]
@@ -429,6 +430,22 @@ impl EditorView {
 }
 
 pub fn run() {
+    if let Some(result) = sdk_info::query(std::env::args_os().skip(1)) {
+        #[cfg(windows)]
+        // GUI executables do not inherit a console. Preserve redirected pipes.
+        unsafe {
+            use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+        match result {
+            Ok(text) => println!("{text}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     updates::bootstrap();
     let options = match launch::LaunchOptions::parse(std::env::args_os().skip(1)) {
         Ok(options) => options,

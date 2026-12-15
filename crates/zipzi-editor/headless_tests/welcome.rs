@@ -177,3 +177,49 @@ fn welcome_recent_button_opens_project(cx: &mut TestAppContext) {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
 }
+
+#[gpui_kit::test]
+fn sdk_discovery_from_welcome(cx: &mut TestAppContext) {
+    let harness = empty_start(cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("welcome-agent", cx);
+        window.render_frame(cx);
+        window.click("agent-prompt", cx);
+        let prompt = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert!(prompt.contains(crate::sdk_info::CONNECT));
+        assert!(prompt.contains("zipzi.connect()"));
+        for (id, command) in [
+            ("agent-connect", crate::sdk_info::CONNECT),
+            ("agent-local", crate::sdk_info::LOCAL),
+        ] {
+            window.render_frame(cx);
+            window.click(id, cx);
+            assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), command);
+        }
+        window.click("agent-guide", cx);
+        window.render_frame(cx);
+        assert!(window.find("agent-docs").visible());
+        window.close_dialog(cx);
+        window.render_frame(cx);
+        assert!(window.find("welcome-panel").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn sdk_discovery_from_menu(cx: &mut TestAppContext) {
+    let harness = setup(cx);
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        window.dispatch_action(Box::new(crate::actions::AgentSetup), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("agent-prompt").visible());
+        assert_eq!(harness.view.read(cx).editor.document_count(), 1);
+    })
+    .unwrap();
+}
