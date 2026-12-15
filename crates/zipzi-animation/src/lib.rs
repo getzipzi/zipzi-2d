@@ -9,20 +9,19 @@ pub use mesh_deform_sample::{
 };
 mod eye_blink;
 mod motion;
-mod motion_authoring;
 pub mod skeletal;
 pub use motion::{canonical_motion_seek_time, represented_timeline_frame};
-pub use motion_authoring::{
+pub use zipzi_core::curve::{
     compile_motion_auto_smooth, motion_easing_controls, motion_frame_step_boundary,
     motion_frame_step_time, MotionCurveError,
 };
 mod replay;
 mod seek_cache;
-pub use motion::{
+pub use seek_cache::SeekCacheStats;
+pub use zipzi_core::curve::{
     motion_bezier_parameter, motion_bezier_time_is_monotonic, sample_motion_curve,
     sample_motion_curve_base, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
-pub use seek_cache::SeekCacheStats;
 pub mod diagnostics;
 mod motion_preview;
 mod motion_runtime;

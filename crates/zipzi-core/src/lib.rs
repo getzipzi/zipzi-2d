@@ -5,6 +5,7 @@ pub use zipzi_contract::{api_shape, binary_wire, serde_maps, SharedVec};
 #[cfg(feature = "bench-instrumentation")]
 pub mod benchmark;
 pub mod cubism;
+pub mod curve;
 pub mod deformers;
 pub mod document;
 pub mod draw_order;

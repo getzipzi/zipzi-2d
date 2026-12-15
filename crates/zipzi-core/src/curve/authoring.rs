@@ -1,11 +1,11 @@
 //! Numerical building blocks for authored curves. Persistent modes and editing
 //! transactions belong to Contract/Core/SDK; these operations own no history.
 
+use crate::document::MotionPoint;
 use std::sync::Arc;
 use zipzi_contract::motion_curve::{MotionEasingPreset, MotionFrameStep};
-use zipzi_core::document::MotionPoint;
 
-use crate::{CompiledCurve, CompiledSegment};
+use super::{CompiledCurve, CompiledSegment};
 
 /// Invalid numerical input to curve compilation or frame-step sampling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

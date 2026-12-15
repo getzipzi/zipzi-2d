@@ -4,9 +4,9 @@ pub use deform::{sample_packed_deform, BoundDeform};
 pub use deform::{visit_mesh_deform_offsets, visit_mesh_influence_offsets};
 pub use zipzi_contract::skeleton::{AttachmentKey, BoneChannel, SkeletalEvent};
 use zipzi_core::{
-    document::{MotionClip, MotionEvent, MotionPoint, MotionTrackTarget, MotionTrackView},
+    document::{MotionClip, MotionEvent, MotionTrackTarget, MotionTrackView},
     skeleton::{
-        BoneLocal, Channel, RigPoseChannels, RigPoseInput, ScalarCurve, SkeletalChannels, Skeleton,
+        BoneLocal, Channel, RigPoseChannels, RigPoseInput, SkeletalChannels, Skeleton,
         SlotSelection,
     },
     state::DocumentState,
@@ -22,35 +22,7 @@ pub(crate) fn reset_in_range(
     keys.get(start).is_some_and(|key| key.time <= through)
 }
 
-/// Interpolate along one forward edge of the skeletal playback polyline.
-pub fn sample_scalar_edge(left: MotionPoint, right: MotionPoint, time: f32) -> f32 {
-    left.value + (right.value - left.value) * ((time - left.time) / (right.time - left.time))
-}
-
-/// Sample a stored skeletal scalar curve, using the caller's baseline before its first key.
-pub fn sample_scalar_curve(curve: &ScalarCurve, time: f32, before_first: f32) -> f32 {
-    if time < curve.initial.time {
-        return before_first;
-    }
-    let i = curve.segments.partition_point(|s| s.end.time <= time);
-    let start = i
-        .checked_sub(1)
-        .map_or(curve.initial, |n| curve.segments[n].end);
-    let Some(segment) = curve.segments.get(i) else {
-        return start.value;
-    };
-    if segment.stepped {
-        return start.value;
-    }
-    let mut left = start;
-    for right in segment.samples(start).chain(std::iter::once(segment.end)) {
-        if right.time >= time && right.time > left.time {
-            return sample_scalar_edge(left, right, time);
-        }
-        left = right;
-    }
-    segment.end.value
-}
+pub use zipzi_core::curve::{sample_scalar_curve, sample_scalar_edge};
 fn at<K>(keys: &[K], time: f32, key_time: impl Fn(&K) -> f32) -> Option<usize> {
     keys.partition_point(|k| key_time(k) <= time).checked_sub(1)
 }
@@ -475,10 +447,8 @@ impl SkeletalClip {
                         _ => unreachable!(),
                     };
                     let base = slot.dark_color.unwrap_or([0.; 3]);
-                    channels
-                        .dark_colors
-                        .entry(slot.id.clone())
-                        .or_insert(base)[component] = v.clamp(0., 1.);
+                    channels.dark_colors.entry(slot.id.clone()).or_insert(base)[component] =
+                        v.clamp(0., 1.);
                 }
                 c => {
                     let slot = &rig.expect("validated slot channel").slots[index];
