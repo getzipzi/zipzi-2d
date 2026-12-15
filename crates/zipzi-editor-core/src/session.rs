@@ -576,6 +576,7 @@ impl DocumentSession {
                 }
                 Ok(())
             }
+            EditorCommand::OpenParameterTimeline(id) => self.document.open_parameter_timeline(&id),
             EditorCommand::FocusParameter(id) => self.document.focus_parameter(&id),
             EditorCommand::OpenBinding(r) => self.document.open_binding(r),
             EditorCommand::Navigate(r) => {

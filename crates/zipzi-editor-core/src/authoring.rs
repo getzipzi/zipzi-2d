@@ -1,6 +1,8 @@
 //! UI-independent adaptation of SDK authoring results. Selection and location
 //! suggestions are transient; they never activate an expression or enter history.
 use super::*;
+#[path = "authoring/grid_cell.rs"]
+mod grid_cell;
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};

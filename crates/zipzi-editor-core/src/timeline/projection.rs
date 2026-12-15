@@ -308,6 +308,7 @@ impl std::ops::Index<usize> for TimelineChannels {
 
 #[derive(Debug, Clone)]
 pub struct TimelineProjection {
+    pub context: FunctionView,
     pub clip_id: String,
     pub duration: f64,
     pub display_end: f64,
@@ -400,7 +401,23 @@ impl TimelineProjection {
         #[cfg(feature = "bench-instrumentation")]
         let _benchmark_span = zipzi_core::benchmark::span("editor.timeline_full_projection");
         let model = view.model();
+        let source = model
+            .motion_source(&clip.id)
+            .expect("projected motion has a source");
+        let mut axis = source.time.clone();
+        axis.domain = zipzi_core::function::Domain::Seconds {
+            duration: clip.duration,
+            fps: clip.fps,
+            restricted_beziers: clip.restricted_beziers,
+        };
         let mut result = Self {
+            context: FunctionView {
+                instance: Some(source.id.clone()),
+                path: vec![],
+                definition: source.function_id.clone(),
+                axis,
+                fixed: Default::default(),
+            },
             clip_id: clip.id.clone(),
             duration: f64::from(clip.duration),
             display_end: f64::from(clip.duration),

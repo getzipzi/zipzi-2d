@@ -114,6 +114,7 @@ pub enum EditorCommand {
     Select(String),
     SelectObject(crate::ObjectRef),
     FocusParameter(String),
+    OpenParameterTimeline(String),
     OpenBinding(crate::ObjectRef),
     Navigate(crate::ObjectRef),
     NavigateBack,
@@ -286,10 +287,12 @@ impl EditorCommand {
                 effect: E::Selection,
                 ..MODELING
             },
-            FocusParameter(_) | ToggleParameterLink { .. } => CommandPolicy {
-                effect: E::Context,
-                ..MODELING
-            },
+            OpenParameterTimeline(_) | FocusParameter(_) | ToggleParameterLink { .. } => {
+                CommandPolicy {
+                    effect: E::Context,
+                    ..MODELING
+                }
+            }
             SetPreviewParameter { .. } | SetPreviewParameters { .. } => CommandPolicy {
                 effect: E::ParameterPreview,
                 ..MODELING

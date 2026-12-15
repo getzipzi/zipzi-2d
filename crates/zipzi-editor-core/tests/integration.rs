@@ -20,6 +20,8 @@ mod document;
 mod editor;
 #[path = "cases/function_v1.rs"]
 mod function_v1;
+#[path = "cases/function_v2.rs"]
+mod function_v2;
 #[path = "cases/keyboard.rs"]
 mod keyboard;
 #[path = "cases/locks.rs"]

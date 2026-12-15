@@ -1,0 +1,133 @@
+use super::support;
+use std::sync::Arc;
+use zipzi_editor_core::*;
+
+const X: &str = "54000000-0000-0000-0000-000000000001";
+const Y: &str = "54000000-0000-0000-0000-000000000002";
+
+fn open(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("original.zipzi");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../fixtures/function_v2/{name}-v53.zipzi")),
+        &path,
+    )?;
+    let doc = Document::open(&path)?;
+    assert_eq!(doc.history_lengths(), (0, 0));
+    Ok((doc, dir))
+}
+
+#[test]
+fn shared_time_sources_and_public_input_views_have_separate_identities() -> anyhow::Result<()> {
+    for name in ["single", "shared", "cat"] {
+        let (mut doc, _dir) = open(name)?;
+        let model = doc.skeletal_document();
+        for id in model.motion_order() {
+            let p = TimelineProjection::new(&doc, id)?;
+            let s = model.motion_source(id).unwrap();
+            assert_eq!(p.context.instance.as_ref(), Some(id));
+            assert_eq!(p.context.definition, s.function_id);
+            assert_eq!(p.context.axis, s.time);
+            assert!(p.context.path.is_empty());
+        }
+        let id = &model.parameter_order()[0];
+        doc.open_parameter_timeline(id)?;
+        let p = doc.parameter_timeline().unwrap();
+        assert_eq!(p.context.axis.id, *id);
+        assert!(p.rows.len() >= 2);
+        assert_ne!(p.rows[0].definition, p.rows[1].definition);
+        assert_eq!(doc.history_lengths(), (0, 0));
+    }
+    Ok(())
+}
+
+#[test]
+fn both_slices_share_one_cell_and_one_publication() -> anyhow::Result<()> {
+    let (mut doc, dir) = open("face")?;
+    let original = doc.skeletal_document();
+    let id = &original.binding_order()[0];
+    let before = original.mesh_grid(id).unwrap();
+    doc.open_parameter_timeline(X)?;
+    let x = doc.parameter_timeline().unwrap();
+    let target = x.rows[0].mesh.clone();
+    assert_eq!(x.value_at(0.25), -15.);
+    assert_eq!(x.value_at(0.751), 15.06);
+    assert!(!x.interpolated_slice(0));
+    doc.select_object(target.clone())?;
+    doc.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
+    assert_eq!(doc.property_scope(&target), PropertyScope::Interpolated);
+    let at = doc.parameter_timeline().unwrap();
+    assert!(Arc::ptr_eq(&x.rows, &at.rows));
+    assert_eq!(at.context.fixed[Y], 15.);
+    assert!(at.interpolated_slice(0));
+    let cancelled = at.cell(at.selected.unwrap()).unwrap();
+    assert_eq!((cancelled.row().size, cancelled.new_size()), (9, 16));
+    doc.open_parameter_timeline(Y)?;
+    doc.open_parameter_timeline(X)?;
+    assert!(doc.write_grid_cell(&cancelled, Some(0.25)).is_err());
+    assert_eq!(doc.skeletal_document().mesh_grid(id), Some(before));
+    let write = doc.parameter_timeline().unwrap().cell(0).unwrap();
+    assert!(doc.write_grid_cell(&write, Some(f32::NAN)).is_err());
+    assert_eq!(doc.history_lengths(), (0, 0));
+    doc.write_grid_cell(&write, Some(0.25))?;
+    assert!(doc.write_grid_cell(&write, Some(0.75)).is_err());
+    let edited = doc.skeletal_document();
+    let grid = edited.mesh_grid(id).unwrap();
+    assert_eq!(grid.call, before.call);
+    assert_eq!(grid.definition.keyforms.len(), 16);
+    for old in &before.definition.keyforms {
+        assert!(grid.definition.keyforms.contains(old));
+    }
+    doc.open_parameter_timeline(Y)?;
+    let y = doc.parameter_timeline().unwrap();
+    assert_eq!(y.context.fixed[X], 15.);
+    assert!(!y.interpolated_slice(0));
+    let same = y.cell(0).unwrap();
+    let samples = |p: &GridCellEdit| {
+        p.coordinates()
+            .iter()
+            .map(|c| c.sample.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(samples(&write), samples(&same));
+    assert_eq!(
+        doc.property_scope(&target),
+        PropertyScope::MeshKeyform {
+            binding: id.clone(),
+            samples: samples(&same)
+        }
+    );
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.25);
+    doc.write_grid_cell(&same, None)?;
+    assert_eq!(doc.history_lengths(), (1, 0));
+    doc.undo()?;
+    assert_eq!(doc.skeletal_document().mesh_grid(id), Some(before));
+    assert_eq!(doc.snapshot()?.runtime_frame.drawables[0].opacity, 0.75);
+    doc.redo()?;
+    let saved = doc.save(&dir.path().join("face-edited.zipzi"))?;
+    let mut reopened = Document::open(&saved.path)?;
+    assert_eq!(reopened.skeletal_document().mesh_grid(id), Some(grid));
+    reopened.set_preview_parameters(&[(X.into(), 15.), (Y.into(), 15.)])?;
+    assert_eq!(
+        reopened.snapshot()?.runtime_frame.drawables[0].opacity,
+        0.25
+    );
+    Ok(())
+}
+
+#[test]
+fn drag_capture_expires_when_axis_or_selection_changes() -> anyhow::Result<()> {
+    let (doc, _dir) = open("face")?;
+    let mut e = support::editor_from_document(doc);
+    e.execute(EditorCommand::OpenParameterTimeline(X.into()))?;
+    let mut capture = e.parameter_preview_input().unwrap();
+    assert!(e.apply_parameter_preview_input(&mut capture, vec![(X.into(), 15.)])?);
+    e.execute(EditorCommand::OpenParameterTimeline(Y.into()))?;
+    assert!(!e.apply_parameter_preview_input(&mut capture, vec![(X.into(), -12.)])?);
+    let doc = e.document().unwrap();
+    assert_eq!(doc.parameter_timeline().unwrap().context.fixed[X], 15.);
+    assert_eq!(doc.history_lengths(), (0, 0));
+    Ok(())
+}

@@ -22,6 +22,7 @@ pub struct ParameterPreviewInput {
     context: EditingContextToken,
     model_revision: u64,
     preview_revision: u64,
+    axis: Option<uuid::Uuid>,
     tool: crate::ToolId,
     selection: Vec<crate::ObjectRef>,
     focus: Option<crate::ObjectRef>,
@@ -37,7 +38,8 @@ impl ParameterPreviewInput {
             && editor.active_tool() == self.tool
             && editor.document().is_some_and(|doc| {
                 let context = doc.context();
-                doc.model_generation() == self.model_revision
+                doc.parameter_timeline_id() == self.axis
+                    && doc.model_generation() == self.model_revision
                     && doc.preview_revision() == self.preview_revision
                     && context.selections == self.selection
                     && context.parameter_focus == self.focus
@@ -60,6 +62,7 @@ impl Editor {
             context: self.editing_context_token()?,
             model_revision: document.model_generation(),
             preview_revision: document.preview_revision(),
+            axis: document.parameter_timeline_id(),
             tool: self.active_tool(),
             selection: context.selections.clone(),
             focus: context.parameter_focus.clone(),

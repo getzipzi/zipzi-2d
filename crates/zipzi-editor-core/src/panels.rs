@@ -38,7 +38,7 @@ panels! {
     (Pose, Some(C::Pose), Some(Modeling)),
     (Resources, Some(C::Resources), Some(Modeling)),
     (AnimationMotions, Some(C::Motions), Some(Animation)),
-    (AnimationTimeline, Some(C::AnimationTimeline), Some(Animation)),
+    (AnimationTimeline, Some(C::AnimationTimeline), None),
     (AnimationExpressions, Some(C::Expressions), Some(Animation)),
     (AnimationPhysics, Some(C::Physics), Some(Animation)),
     (AnimationPose, Some(C::Pose), Some(Animation)),

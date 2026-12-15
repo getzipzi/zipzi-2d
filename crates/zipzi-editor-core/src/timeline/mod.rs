@@ -1,4 +1,6 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
+mod function_view;
+pub use function_view::*;
 mod projection;
 pub use projection::*;
 mod editing;
