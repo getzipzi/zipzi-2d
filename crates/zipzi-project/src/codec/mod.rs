@@ -2,7 +2,7 @@
 /// Advancing the writer must not widen the legacy decoder's accepted range.
 pub(crate) const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
 pub const FUNCTION_DOCUMENT_VERSION: u64 = 53;
-pub const CURRENT_DOCUMENT_VERSION: u64 = LAST_LEGACY_DOCUMENT_VERSION;
+pub const CURRENT_DOCUMENT_VERSION: u64 = FUNCTION_DOCUMENT_VERSION;
 
 mod decode;
 mod encode;

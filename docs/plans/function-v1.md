@@ -1,6 +1,6 @@
 # Function v1 · 用同一套底层模型表达角色和动作
 
-分阶段实施中 · 基线 `main` 的 `996ed4ab`，原生文档 v48 · 新文档版本暂定 v53
+分阶段实施中 · 基线 `main` 的 `996ed4ab`，原生文档 v48 · 当前写入 v53
 
 **Function 统一持有输入声明、采样数据和函数之间的调用关系。** Parameter 是角色函数的公开输入，Motion 是以时间为输入的函数，Binding 描述函数如何被调用、结果应用到哪里。用户继续在参数面板、画布、动作库和时间轴工作，SDK 也可以沿用这些领域名称。
 
@@ -91,7 +91,7 @@ Document
 
 ## 分阶段迁移
 
-[迁移对照工程](../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../crates/zipzi-contract/src/function.rs) 和 [Core](../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../crates/zipzi-project/tests/function_v1.rs) 中使用，生产格式仍为 v48。下文的目标模型还包含待迁移的形态、动作通道和宿主数据。
+[迁移对照工程](../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../crates/zipzi-contract/src/function.rs) 和 [Core](../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../crates/zipzi-project/tests/function_v1.rs) 中使用，该阶段的生产格式仍为 v48。
 
 阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/src/codec/view.rs)从输入和驱动生成旧格式参数。
 
@@ -111,9 +111,11 @@ Document
 
 阶段 4 的[表情源](../../crates/zipzi-core/src/state/expression_source.rs)使用私有动作实例。它不进入动作库。修改表情名称或贡献项时继续复用源曲线，复制整个表情才分配新的轨道和键。v42 源场景迁移用例还比较了重开前后的 CAN3 导出。
 
-阶段 5 已接入 [Core 的整图收集与恢复](../../crates/zipzi-core/src/state/function_data.rs)和 [Project 的 v53 读写](../../crates/zipzi-project/src/codec/functions.rs)。默认写出暂时仍为 v48。通过 `ProjectIo::with_function_format()` 可以在副本中测试升级，普通打开再保存会保留 v53。独立解码器检查图的引用、时间域和目标，直接安装类型化记录。没有使用者的定义也会保留。[版本矩阵](../../crates/zipzi-project/tests/function_native.rs)使用冻结的旧文件和相应的历史布局，验证 26 个受支持版本的另存和两次重开。
+阶段 5 已接入 [Core 的整图收集与恢复](../../crates/zipzi-core/src/state/function_data.rs)和 [Project 的 v53 读写](../../crates/zipzi-project/src/codec/functions.rs)。这一阶段默认写出仍为 v48。通过 `ProjectIo::with_function_format()` 可以在副本中测试升级，普通打开再保存会保留 v53。独立解码器检查图的引用、时间域和目标，直接安装类型化记录。没有使用者的定义也会保留。[版本矩阵](../../crates/zipzi-project/tests/function_native.rs)使用冻结的旧文件和相应的历史布局，验证 26 个受支持版本的另存和两次重开。
 
 [SDK 保存上下文](../../crates/zipzi-sdk/src/authoring/project.rs)和 Python 会话公开来源版本、保存版本与待升级状态。编辑器第一次覆盖原件前可以取消或另存副本。[故障注入](../../crates/zipzi-project/src/archive/publication_tests.rs)覆盖资源缺失、写入、同步和发布，验证原件与发布后的持久性警告。[内存预算测试](../../crates/zipzi-project/src/archive/decode_workspace/tests.rs)对 v53 曲线单独校准，含 8,193 段骨骼曲线的工程用 32 MiB 限额保存重开。
+
+阶段 6 切换了新建和历史工程的默认保存版本。回退点 `1f1758c1` 已经能直接读写 v53 及其跨动作共享曲线。恢复该版本时，新建工程和未升级的旧文件默认写 v48，已升级的文件保留 v53。默认写入切换前已跑通 SDK、Editor、Runtime、Python Local、Connected 和真实 Editor 宿主回归。发布配置的历史升级和重开覆盖 26 个版本。
 
 ### 上次哪里断了
 
@@ -153,7 +155,7 @@ Document
 
 ## 工程升级和回退
 
-沿用 `.zipzi` ZIP 容器 v1、资源路径、哈希、预览和原子发布机制。只升级文档版本。**暂定 v53**，避开旧实验分支涉及的 v49–52，实施前核对版本占用。下面描述切换后的行为。
+沿用 `.zipzi` ZIP 容器 v1、资源路径、哈希、预览和原子发布机制。只升级文档版本。**v53**，避开旧实验分支涉及的 v49–52。下面描述切换后的行为。
 
 | 输入 | 打开 | 保存与另存 |
 | --- | --- | --- |

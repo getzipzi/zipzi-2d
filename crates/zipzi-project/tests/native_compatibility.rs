@@ -42,8 +42,10 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     let before = original.pointer(LEGACY_TRACK).unwrap();
-    let after = upgraded.pointer("/document/motions/0/tracks/0").unwrap();
-    assert_eq!(before["id"], after["id"]);
+    let defs = &upgraded["document"]["function_graph"]["functions"];
+    let call = &defs[format!("motion/{MOTION}")]["calls"][0];
+    let after = &defs[call["function_id"].as_str().unwrap()];
+    assert_eq!(before["id"], call["id"]);
     assert_eq!(before["initial"], after["initial"]);
     let old_segments = before["segments"].as_array().unwrap();
     let new_segments = after["segments"].as_array().unwrap();
@@ -88,17 +90,10 @@ fn v22_motion_keeps_key_identity_playback_and_export_through_current_save() {
     let exported: Value =
         serde_json::from_str(&export_motion3(&reopened, MOTION).unwrap()).unwrap();
     assert_eq!(exported, serde_json::from_str::<Value>(MOTION3).unwrap());
-    for path in [
-        "/document/animation_assets/motion_roots",
-        "/document/animation_assets/motions/0/events",
-    ] {
-        assert_eq!(
-            upgraded
-                .pointer(&path.replace("/animation_assets", ""))
-                .unwrap(),
-            original.pointer(path).unwrap()
-        );
-    }
+    let assets = &original["document"]["animation_assets"];
+    assert_eq!(upgraded["document"]["motion_roots"], assets["motion_roots"]);
+    let events = &defs[format!("events/{MOTION}")]["events"];
+    assert_eq!(events, &assets["motions"][0]["events"]);
     assert_eq!(project_json(&native_bytes(&reopened)), upgraded);
 }
 
@@ -1149,10 +1144,10 @@ fn current_weighted_mesh_roundtrips_with_imported_and_native_deforms() {
     assert!(wire["document"].get("rig").is_none());
     assert!(wire["document"].get("attachments").is_none());
     assert_eq!(
-        wire["document"]["slots"][0]["members"][0]["Mesh"]["mesh_id"],
+        wire["document"]["scene"]["skeletal"]["slots"][0]["members"][0]["Mesh"]["mesh_id"],
         mesh
     );
-    assert!(wire["document"]["meshes"][0]["skinning"].is_object());
+    assert!(wire["document"]["scene"]["meshes"][0]["skinning"].is_object());
 
     let reopened_project = load_native_with_resources(&current).unwrap();
     let reopened = reopened_project.document;
@@ -1288,7 +1283,7 @@ fn current_weighted_mesh_roundtrips_with_imported_and_native_deforms() {
     let with_other = edit.freeze().unwrap().state;
     let bytes = native_bytes_with_resources(&with_other, &reopened_project.resources);
     let mut wire = project_json(&bytes);
-    wire["document"]["slots"][0]["members"]
+    wire["document"]["scene"]["skeletal"]["slots"][0]["members"]
         .as_array_mut()
         .unwrap()
         .push(linked);
@@ -1619,7 +1614,10 @@ fn slot_dark_tint_saves_in_v48_and_rejects_mislabeled_v47() {
         verify_function_archive(&imported.document, &imported.resources);
         let saved = native_bytes_with_resources(&imported.document, &imported.resources);
         let reopened = load_native(&saved).unwrap();
-        assert_eq!(reopened.rig().unwrap().slots[0].dark_color, expect_setup_dark);
+        assert_eq!(
+            reopened.rig().unwrap().slots[0].dark_color,
+            expect_setup_dark
+        );
         if fixture == "animated-dark.json" {
             let clip = zipzi_animation::skeletal::SkeletalClip::bind(&reopened, "tint").unwrap();
             let sample = clip.sample(0.0).unwrap();

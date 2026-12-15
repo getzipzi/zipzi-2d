@@ -49,7 +49,7 @@ fn manual_mesh_json_preserves_structure_and_exact_faces() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    wire["document"]["meshes"][0]["meshing"]["constraints"][0]["endpoints"] =
+    wire["document"]["scene"]["meshes"][0]["meshing"]["constraints"][0]["endpoints"] =
         serde_json::json!([2, 12]);
     assert!(load_native(&replace_project_json(&text, &wire)).is_err());
     wire["format_version"] = 20.into();

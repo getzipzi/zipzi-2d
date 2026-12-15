@@ -305,12 +305,12 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
     assert_eq!(
-        payload["document"]["transforms"][0]["geometry_parent"],
-        serde_json::json!({"kind": "bone", "id": forearm.id})
+        payload["document"]["scene"]["transforms"][0]["parent_id"],
+        serde_json::json!({"kind": "bone", "value": forearm.id})
     );
     assert_eq!(
-        payload["document"]["meshes"][0]["geometry_parent"],
-        serde_json::json!({"kind": "transform", "id": id(102)})
+        payload["document"]["scene"]["meshes"][0]["parent_id"],
+        serde_json::json!({"kind": "transform", "value": id(102)})
     );
 
     let reopened = Document::open(&path)?;

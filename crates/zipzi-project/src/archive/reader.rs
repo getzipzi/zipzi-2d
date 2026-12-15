@@ -138,12 +138,13 @@ pub(super) fn open_content(
     if content_sha256(&bytes) != format.document_sha256 {
         return Err(invalid("Document hash mismatch"));
     }
-    let decode_workspace = if let Some(memory) = memory {
+    let retained_workspace = if let Some(memory) = memory {
         let workspace = index_workspace
             .checked_add(document_decode_workspace(&bytes, &mut keep_going)?)
             .ok_or(ArchiveError::Limit("document workspace overflow"))?;
         memory.ensure_at_least(workspace)?;
-        workspace
+        // The input buffer is released after decoding, including any JSON padding.
+        workspace.saturating_sub(bytes.len())
     } else {
         0
     };
@@ -161,7 +162,7 @@ pub(super) fn open_content(
             // Function leaves stay outside the static scene until freeze. Keep
             // their generic JSON allowance through validation and publication.
             if document.functions.is_some() {
-                workspace = workspace.max(decode_workspace);
+                workspace = workspace.max(retained_workspace);
             }
             memory.ensure_at_least(workspace)?;
             memory.shrink_to(workspace.max(reservation_floor));

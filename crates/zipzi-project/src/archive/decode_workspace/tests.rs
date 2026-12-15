@@ -160,7 +160,7 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
         let decoded = result.unwrap();
         let mut freeze_estimate = document_freeze_workspace(&decoded);
         if decoded.functions.is_some() {
-            freeze_estimate = freeze_estimate.max(estimate);
+            freeze_estimate = freeze_estimate.max(estimate.saturating_sub(input.len()));
         }
         assert!(decoded_usage.live >= 0);
         let (frozen, freeze_usage) =

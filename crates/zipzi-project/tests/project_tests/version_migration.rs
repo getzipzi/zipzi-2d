@@ -207,14 +207,13 @@ fn test_project_v2_blendshape_and_glue_roundtrip() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    for field in [
-        "blend_key_tables",
-        "blend_constraints",
-        "blend_bindings",
-        "glues",
-    ] {
-        assert!(wire["document"].get(field).is_some(), "missing {field}");
+    let defs = wire["document"]["function_graph"]["functions"]
+        .as_object()
+        .unwrap();
+    for kind in ["sample_weights", "weight_constraint", "delta", "glue_grid"] {
+        assert!(defs.values().any(|d| d["kind"] == kind), "missing {kind}");
     }
+    assert!(wire["document"]["scene"]["glues"].is_array());
 
     let decoded = load_native(&encoded).expect("decode_project failed");
     assert_eq!(
@@ -261,7 +260,7 @@ fn test_v6_reader_rejects_current_format() {
 fn test_project_v4_rejects_unimplemented_collections() {
     let doc = fixture_doc();
     // Inject non-empty deformers collection (unsupported prototype relationships)
-    let mut wire: serde_json::Value = project_json(&fixture_bytes(&doc));
+    let mut wire = crate::legacy_wire::v48(&fixture_bytes(&doc));
     wire["document"]["deformers"] = serde_json::json!([{ "id": "def1" }]);
     let bad_project = replace_project_json(&fixture_bytes(&doc), &wire);
     let err = load_native(&bad_project).expect_err("Non-empty deformers must be rejected");
@@ -299,10 +298,13 @@ fn test_project_v4_preserves_offscreen() {
     let encoded = fixture_bytes(&doc);
     let wire: serde_json::Value = project_json(&encoded);
     assert_eq!(
-        wire["document"]["offscreens"][0]["runtime_id"],
+        wire["document"]["scene"]["offscreens"][0]["runtime_id"],
         "Offscreen0"
     );
-    assert_eq!(wire["document"]["meshes"][0]["raw_blend_mode"], 262);
+    assert_eq!(
+        wire["document"]["scene"]["meshes"][0]["raw_blend_mode"],
+        262
+    );
 
     let decoded = load_native(&encoded).expect("decode_project failed");
     assert_eq!(decoded.offscreen_order().len(), 1);
@@ -339,7 +341,16 @@ fn disabled_offscreen_roundtrips_and_legacy_defaults_to_enabled() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    assert!(wire["document"]["offscreens"][0].get("enabled").is_none());
+    assert_eq!(wire["document"]["scene"]["offscreens"][0]["enabled"], true);
+    let legacy = crate::legacy_wire::v48(&encoded);
+    assert!(legacy["document"]["offscreens"][0].get("enabled").is_none());
+    assert!(
+        load_native(&replace_project_json(&encoded, &legacy))
+            .unwrap()
+            .offscreen(&id(10))
+            .unwrap()
+            .enabled
+    );
     assert!(
         load_native(&encoded)
             .unwrap()
@@ -356,7 +367,7 @@ fn disabled_offscreen_roundtrips_and_legacy_defaults_to_enabled() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    assert_eq!(wire["document"]["offscreens"][0]["enabled"], false);
+    assert_eq!(wire["document"]["scene"]["offscreens"][0]["enabled"], false);
     assert_eq!(
         load_native(&encoded).unwrap().offscreen(&id(10)),
         Some(&offscreen)
@@ -385,7 +396,11 @@ fn test_project_v4_preserves_repeat_parameter() {
         wire["format_version"],
         zipzi_project::codec::CURRENT_DOCUMENT_VERSION
     );
-    assert_eq!(wire["document"]["parameters"][0]["repeat"], true);
+    assert_eq!(
+        wire["document"]["function_graph"]["functions"]["character"]["inputs"][0]["domain"]
+            ["repeat"],
+        true
+    );
 
     let decoded = load_native(&encoded).expect("decode_project failed");
     let decoded_param = decoded.parameter(&param_id).unwrap();
@@ -493,12 +508,13 @@ fn test_project_v4_blendshape_glue_roundtrip() {
     // Encode to project JSON
     let encoded = fixture_bytes(&doc);
     let wire: serde_json::Value = project_json(&encoded);
+    let legacy = crate::legacy_wire::v48(&encoded);
     assert_eq!(
-        wire["document"]["blend_bindings"][0]["keyforms"][1]["intensity"],
+        legacy["document"]["blend_bindings"][0]["keyforms"][1]["intensity"],
         0.5
     );
 
-    let mut v38 = wire.clone();
+    let mut v38 = legacy.clone();
     crate::support::legacy_layout::group_v38_fields(&mut v38);
     v38["format_version"] = 38.into();
     v38["document"]["meshes"][0]["ignored_extension"] = true.into();
@@ -518,7 +534,7 @@ fn test_project_v4_blendshape_glue_roundtrip() {
         ("/document/meshes/0", "properties"),
         ("/document/blend_bindings/0", "keyforms"),
     ] {
-        let mut mixed = wire.clone();
+        let mut mixed = legacy.clone();
         mixed.pointer_mut(parent).unwrap()[field] = v38.pointer(parent).unwrap()[field].clone();
         assert!(
             load_native(&replace_project_json(&encoded, &mixed)).is_err(),

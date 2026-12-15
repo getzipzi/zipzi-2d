@@ -97,7 +97,7 @@ fn legacy_source_key_range_survives_native_upgrade_and_crops_motion3() {
     });
     let expected = state(clip.clone());
     let bytes = native_bytes(&expected);
-    let mut old = project_json(&bytes);
+    let mut old = crate::legacy_wire::v48(&bytes);
     support::legacy_layout::split_motion_tracks(&mut old);
     old["format_version"] = 42.into();
     let legacy = load_native(&replace_project_json(&bytes, &old)).unwrap();

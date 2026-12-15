@@ -22,16 +22,18 @@ use zipzi_core::{
 };
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(flatten, skip_serializing)]
+    extra: BTreeMap<String, serde::de::IgnoredAny>,
     format: String,
     format_version: u64,
     document: Document,
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Document {
+    #[serde(flatten, skip_serializing)]
+    extra: BTreeMap<String, serde::de::IgnoredAny>,
     id: String,
     setup: ModelSetup,
     assets: Vec<ImageAsset>,
@@ -97,6 +99,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         offscreens: data.offscreens,
     };
     let document = Document {
+        extra: Default::default(),
         id: state.id().into(),
         setup: state.setup(),
         assets,
@@ -118,6 +121,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         package_attachments: state.package_attachments().clone(),
     };
     let mut bytes = serde_json::to_vec(&Project {
+        extra: Default::default(),
         format: "zipzi-project".into(),
         format_version: FUNCTION_DOCUMENT_VERSION,
         document,
@@ -129,9 +133,39 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 
 /// The common header parser checked syntax, duplicate keys, format and version.
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
-    let doc = serde_json::from_str::<Project>(text)
-        .map_err(invalid)?
-        .document;
+    let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
+    let doc = root.document;
+    if doc.extra.keys().any(|field| {
+        matches!(
+            field.as_str(),
+            "parameters"
+                | "bindings"
+                | "scene_bindings"
+                | "blend_bindings"
+                | "blend_key_tables"
+                | "blend_constraints"
+                | "offscreens"
+                | "glues"
+                | "motions"
+                | "animation_assets"
+                | "rig"
+                | "attachments"
+                | "meshes"
+                | "parts"
+                | "transforms"
+        )
+    }) {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Legacy records are not allowed in a Function document",
+        ));
+    }
+    if !root.extra.is_empty() || !doc.extra.is_empty() {
+        return Err(Status::error(
+            "UNSUPPORTED_VERSION",
+            "Unrecognized project fields",
+        ));
+    }
     let functions = FunctionData {
         function_graph: doc.function_graph,
         character_instance: doc.character_instance,

@@ -19,7 +19,7 @@ fn error(doc: &Document) -> String {
 }
 
 #[test]
-fn editing_character_input_keeps_the_v48_wire_and_old_references() {
+fn editing_character_input_upgrades_the_v48_wire_and_keeps_old_references() {
     let loaded = support::load_native_with_resources(BLINK).unwrap();
     let old = &loaded.document;
     let id = &old.parameter_order()[0];
@@ -31,12 +31,18 @@ fn editing_character_input_keeps_the_v48_wire_and_old_references() {
     let edited = support::prepare(old, |b| b.replace_parameter(parameter.clone()));
     let bytes = support::native_bytes_with_resources(&edited, &loaded.resources);
     let wire = support::project_json(&bytes);
-    assert_eq!(wire["format_version"], 48);
-    assert!(wire["document"].get("function_graph").is_none());
+    assert_eq!(wire["format_version"], 53);
+    assert!(wire["document"].get("parameters").is_none());
     assert!(wire["document"].get("character_inputs").is_none());
+    let graph = &wire["document"]["function_graph"];
+    let (input, driver) = edited.character_input(id).unwrap();
     assert_eq!(
-        wire["document"]["parameters"],
-        serde_json::json!([parameter])
+        graph["functions"]["character"]["inputs"],
+        serde_json::json!([input])
+    );
+    assert_eq!(
+        graph["instances"]["character"]["drivers"][id],
+        serde_json::json!(driver)
     );
 
     let reopened = support::load_native(&bytes).unwrap();

@@ -91,12 +91,28 @@ fn published_format_preserves_cpp_transform_tags_and_omits_legacy_fields() {
     });
     let text = fixture_bytes(&doc);
     let wire: serde_json::Value = project_json(&text);
-    let tags = wire["document"]["transforms"].as_array().unwrap();
-    assert_eq!(tags.iter().find(|t| t["id"] == sid(2)).unwrap()["kind"], 1);
-    assert_eq!(tags.iter().find(|t| t["id"] == sid(3)).unwrap()["kind"], 0);
+    let tags = wire["document"]["scene"]["transforms"].as_array().unwrap();
+    assert_eq!(
+        tags.iter().find(|t| t["id"] == sid(2)).unwrap()["data"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap(),
+        "Rotation"
+    );
+    assert_eq!(
+        tags.iter().find(|t| t["id"] == sid(3)).unwrap()["data"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap(),
+        "Warp"
+    );
     let decoded = load_native(&text).unwrap();
-    for t in wire["document"]["transforms"].as_array().unwrap() {
-        let expected = if t["kind"] == 0 {
+    for t in wire["document"]["scene"]["transforms"].as_array().unwrap() {
+        let expected = if t["data"].get("Warp").is_some() {
             TransformKind::Warp
         } else {
             TransformKind::Rotation
@@ -109,11 +125,22 @@ fn published_format_preserves_cpp_transform_tags_and_omits_legacy_fields() {
     let encoded = fixture_bytes(&doc);
     let output: serde_json::Value = project_json(&encoded);
     let tags = |value: &serde_json::Value| {
-        value["document"]["transforms"]
+        value["document"]["scene"]["transforms"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|t| (t["id"].clone(), t["kind"].clone()))
+            .map(|t| {
+                (
+                    t["id"].clone(),
+                    t["data"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .next()
+                        .unwrap()
+                        .clone(),
+                )
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(tags(&wire), tags(&output));
