@@ -101,6 +101,8 @@ Document
 
 第三批已迁入 [Mesh 普通网格](../../crates/zipzi-core/src/state/mesh_functions.rs)。定义保留顶点顺序，未分配轴保留样本且不参与寻址。[联合建网](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)在差分和 Glue 仍由旧记录持有时，先验证失败没有历史，再核对成功后的顶点布局、普通形态、差分、共享表和 Glue。
 
+第四批已迁入 [Glue 强度网格](../../crates/zipzi-core/src/state/glue_functions.rs)。静态顶点对和基础强度仍由场景持有。可区分尚未创建的绑定和已创建的空网格。删除最后一根轴时，按选定的切片或重新采样结果更新基础强度。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。

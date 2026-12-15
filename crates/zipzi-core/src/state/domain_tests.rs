@@ -981,3 +981,72 @@ fn typed_collection_queries_validate_roles_and_inherit_locks() {
         C::Available
     ));
 }
+
+#[test]
+fn glue_grid_links_only_to_its_declared_scene_target() {
+    use crate::function::*;
+    let mut input = owned();
+    let axis = BindingAxis::new(id(4), vec![0., 1.]);
+    input.glues[0].binding = Some(GlueBinding {
+        keyforms: axis
+            .samples
+            .iter()
+            .map(|s| GlueKeyform {
+                samples: vec![s.id.clone()],
+                intensity: s.value,
+            })
+            .collect(),
+        axes: vec![axis],
+    });
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.glue_grid(&id(13)).unwrap();
+    let (input, driver) = state.character_input(&id(4)).unwrap();
+    let mut graph = FunctionGraph::default();
+    graph.functions.insert(
+        source.call.function_id.clone(),
+        FunctionDef::GlueGrid(source.definition.clone()),
+    );
+    graph.functions.insert(
+        "character".into(),
+        FunctionDef::Composite(Composite {
+            inputs: vec![input.clone()],
+            calls: vec![source.call.clone()],
+            outputs: vec![source.export()],
+        }),
+    );
+    graph.instances.insert(
+        "actor".into(),
+        Instance {
+            function_id: "character".into(),
+            drivers: BTreeMap::from([(input.id.clone(), driver.clone())]),
+            applications: vec![source.application.clone()],
+        },
+    );
+    let targets = SceneTargets {
+        glues: std::slice::from_ref(state.glue(&id(13)).unwrap()),
+        ..Default::default()
+    };
+    let plan = FunctionPlan::compile_scene(&graph, "actor", &[], targets).unwrap();
+    assert!(
+        matches!(&plan.applications("actor").unwrap()[0].output, BoundOutput::Glue {grid, inputs} if *grid == &source.definition && inputs == &[input])
+    );
+    assert_eq!(
+        FunctionPlan::compile_scene(&graph, "actor", &[], Default::default())
+            .err()
+            .unwrap()
+            .code,
+        "MISSING_GLUE"
+    );
+    let FunctionDef::GlueGrid(grid) = graph.functions.get_mut(&source.call.function_id).unwrap()
+    else {
+        unreachable!()
+    };
+    grid.keyforms[0].intensity = f32::NAN;
+    assert_eq!(
+        FunctionPlan::compile_scene(&graph, "actor", &[], targets)
+            .err()
+            .unwrap()
+            .code,
+        "INVALID_GLUE"
+    );
+}

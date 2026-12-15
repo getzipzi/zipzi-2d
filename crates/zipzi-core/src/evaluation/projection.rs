@@ -109,18 +109,18 @@ pub(crate) fn build_scene_projection(doc: &impl super::EvaluationModel) -> Scene
         .cloned()
         .collect();
     for id in doc.glue_order() {
-        let g = doc.get_glue(id).unwrap();
-        for pair in &g.pairs {
+        let g = doc.glue_view(id).unwrap();
+        for pair in g.pairs {
             if pair.vertex_a.is_none() || pair.vertex_b.is_none() {
                 out.disabled.push(DisabledSceneItem {
                     id: pair.id.clone(),
                     usage: SceneUse::GluePair,
                     reason: SceneDisabledReason::UnspecifiedReference,
-                    chain: vec![g.id.clone(), pair.id.clone()],
+                    chain: vec![g.id.to_owned(), pair.id.clone()],
                 });
             }
         }
-        let reason = [&g.mesh_a_id, &g.mesh_b_id]
+        let reason = [g.mesh_a_id, g.mesh_b_id]
             .iter()
             .find_map(|target| match target {
                 crate::SceneReference::Unspecified => {

@@ -48,6 +48,7 @@ mod domains;
 mod expressions;
 mod frame_payload;
 mod functions;
+mod glue_functions;
 mod mesh_functions;
 mod shape_functions;
 pub(crate) use functions::{FunctionPayload, FunctionRecord};
@@ -95,7 +96,7 @@ struct Content {
     blend_key_tables: Records<BlendShapeKeyTable>,
     blend_constraints: Records<BlendShapeConstraint>,
     blend_bindings: Records<BlendShapeBinding>,
-    glues: Records<Glue>,
+    glues: Records<FunctionRecord<Glue>>,
     offscreens: Records<FunctionRecord<Offscreen>>,
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,

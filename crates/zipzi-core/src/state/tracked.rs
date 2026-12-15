@@ -132,7 +132,7 @@ impl DocumentBuilder {
             .entry(RecordDomain::Glue)
             .or_default()
             .insert(id.to_owned());
-        self.content.glues.get_mut(id)
+        self.content.glues.get_mut(id).map(FunctionRecord::edit)
     }
     pub(super) fn offscreens_mut(&mut self, id: &str) -> Option<&mut Offscreen> {
         if self.content.offscreens.get(id).is_none() {

@@ -35,7 +35,7 @@ impl Content {
             blend_constraints: RecordView::Shared(self.blend_constraints.shared_map()),
             blend_constraint_order: self.blend_constraints.order_vec(),
             blend_bindings: RecordView::Shared(self.blend_bindings.shared_map()),
-            glues: RecordView::Shared(self.glues.shared_map()),
+            glues: RecordView::Projected(self.glues.shared_map(), FunctionRecord::view),
             glue_order: self.glues.order_vec(),
             offscreens: RecordView::Projected(self.offscreens.shared_map(), FunctionRecord::view),
             expression_order: self.expressions.order_vec(),
@@ -569,7 +569,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.glues.get(id) {
+                    if let Some(old) = self.glue(id) {
                         let mut value = old.clone();
                         if let Some(binding) = &mut value.binding {
                             model.normalize_owner_axes(&value.id, &mut binding.axes)?;
@@ -582,7 +582,7 @@ impl DocumentBuilder {
                 }
             }
             for value in normalized {
-                self.content.glues.insert(value.id.clone(), value);
+                self.content.glues.insert(value.id.clone(), value.into());
             }
         }
         if let Some(ids) = self.touched.get(&RecordDomain::BlendBinding) {

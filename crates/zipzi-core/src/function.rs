@@ -20,6 +20,10 @@ pub enum BoundOutput<'a> {
         samples: SceneSamples<'a>,
         inputs: Vec<&'a Input>,
     },
+    Glue {
+        grid: &'a OrdinaryGrid<crate::GlueKeyform>,
+        inputs: Vec<&'a Input>,
+    },
     Offscreen(&'a MappedAppearance),
 }
 
@@ -165,6 +169,18 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
                 );
             }
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
+            FunctionDef::GlueGrid(grid) => validate_ordinary_grid(
+                id,
+                grid,
+                |f| (&[], &f.samples),
+                |f| {
+                    if f.intensity.is_finite() {
+                        Status::ok()
+                    } else {
+                        Status::error("INVALID_GLUE", id)
+                    }
+                },
+            )?,
             FunctionDef::PartGrid(grid) => validate_ordinary_grid(
                 id,
                 grid,
@@ -282,6 +298,7 @@ fn link<'a>(
             | FunctionDef::WarpGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::RotationGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::BoneGrid(OrdinaryGrid { axes, .. })
+            | FunctionDef::GlueGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::PartGrid(OrdinaryGrid { axes, .. }) => {
                 for axis in axes.iter().filter(|a| !a.unassigned) {
                     let input = argument(call, &axis.id)?;
@@ -341,6 +358,9 @@ fn link<'a>(
             | FunctionDef::BoneGrid(OrdinaryGrid {
                 axes, output_id, ..
             })
+            | FunctionDef::GlueGrid(OrdinaryGrid {
+                axes, output_id, ..
+            })
             | FunctionDef::PartGrid(OrdinaryGrid {
                 axes, output_id, ..
             }) if output == output_id => Route {
@@ -374,6 +394,7 @@ fn link<'a>(
 pub struct SceneTargets<'a> {
     pub meshes: &'a [Mesh],
     pub parts: &'a [crate::Part],
+    pub glues: &'a [crate::Glue],
     pub offscreens: &'a [crate::Offscreen],
     pub transforms: &'a [crate::Transform],
     pub rig: Option<&'a crate::skeleton::Skeleton>,
@@ -406,6 +427,7 @@ impl<'a> FunctionPlan<'a> {
         let SceneTargets {
             meshes,
             parts,
+            glues,
             offscreens,
             transforms,
             rig,
@@ -414,6 +436,8 @@ impl<'a> FunctionPlan<'a> {
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut scene_uses = HashSet::new();
+        unique(glues.iter().map(|g| g.id.as_str()))?;
+        let glues: HashSet<_> = glues.iter().map(|g| g.id.as_str()).collect();
         unique(parts.iter().map(|p| p.id.as_str()))?;
         unique(offscreens.iter().map(|o| o.id.as_str()))?;
         let part_ids: HashSet<_> = parts.iter().map(|p| p.id.as_str()).collect();
@@ -482,7 +506,7 @@ impl<'a> FunctionPlan<'a> {
                 let route = routes
                     .get(&(instance.function_id.as_str(), app.output_id.as_str()))
                     .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
-                let mut bind_scene = |target: &'a str, samples: SceneSamples<'a>| {
+                let mut bind_inputs = |target: &'a str| {
                     if !scene_uses.insert(target) {
                         return Err(Status::error("BINDING_CONFLICT", target));
                     }
@@ -494,10 +518,7 @@ impl<'a> FunctionPlan<'a> {
                             return Err(Status::error("INVALID_GRID_INPUT", &input.id));
                         }
                     }
-                    Ok(BoundOutput::Scene {
-                        samples,
-                        inputs: route.inputs.clone(),
-                    })
+                    Ok(route.inputs.clone())
                 };
                 let output = match (&graph.functions[route.source_id], &app.target) {
                     (
@@ -526,12 +547,24 @@ impl<'a> FunctionPlan<'a> {
                             restricted_beziers,
                         }
                     }
+                    (FunctionDef::GlueGrid(grid), Target::Glue { glue_id }) if id == character => {
+                        if !glues.contains(glue_id.as_str()) {
+                            return Err(Status::error("MISSING_GLUE", glue_id));
+                        }
+                        BoundOutput::Glue {
+                            grid,
+                            inputs: bind_inputs(glue_id)?,
+                        }
+                    }
                     (FunctionDef::PartGrid(grid), Target::Part { part_id }) if id == character => {
                         if !part_ids.contains(part_id.as_str()) {
                             return Err(Status::error("MISSING_PART", part_id));
                         }
                         part_counts.insert(part_id.as_str(), grid.keyforms.len().max(1));
-                        bind_scene(part_id, SceneSamples::Part(&grid.keyforms))?
+                        BoundOutput::Scene {
+                            samples: SceneSamples::Part(&grid.keyforms),
+                            inputs: bind_inputs(part_id)?,
+                        }
                     }
                     (FunctionDef::WarpGrid(grid), Target::Warp { transform_id })
                         if id == character =>
@@ -547,7 +580,10 @@ impl<'a> FunctionPlan<'a> {
                                 form,
                             ))?;
                         }
-                        bind_scene(transform_id, SceneSamples::Warp(&grid.keyforms))?
+                        BoundOutput::Scene {
+                            samples: SceneSamples::Warp(&grid.keyforms),
+                            inputs: bind_inputs(transform_id)?,
+                        }
                     }
                     (FunctionDef::RotationGrid(grid), Target::Rotation { transform_id })
                         if id == character =>
@@ -558,13 +594,19 @@ impl<'a> FunctionPlan<'a> {
                         {
                             return Err(Status::error("INVALID_BINDING_TARGET", transform_id));
                         }
-                        bind_scene(transform_id, SceneSamples::Rotation(&grid.keyforms))?
+                        BoundOutput::Scene {
+                            samples: SceneSamples::Rotation(&grid.keyforms),
+                            inputs: bind_inputs(transform_id)?,
+                        }
                     }
                     (FunctionDef::BoneGrid(grid), Target::Bone { bone_id }) if id == character => {
                         if rig.and_then(|r| r.bone(bone_id)).is_none() {
                             return Err(Status::error("INVALID_BINDING_TARGET", bone_id));
                         }
-                        bind_scene(bone_id, SceneSamples::Bone(&grid.keyforms))?
+                        BoundOutput::Scene {
+                            samples: SceneSamples::Bone(&grid.keyforms),
+                            inputs: bind_inputs(bone_id)?,
+                        }
                     }
                     (
                         FunctionDef::MappedAppearance(mapping),

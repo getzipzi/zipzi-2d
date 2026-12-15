@@ -2,8 +2,8 @@
 //! These records are independent of sessions, evaluation caches and the SDK wire.
 use crate::document::{MotionKey, MotionSegment};
 use crate::model::{
-    BindingSample, BoneKeyform, MeshKeyform, OffscreenKeyform, Parameter, ParameterKind,
-    PartKeyform, RotationKeyform, VertexId, WarpKeyform,
+    BindingSample, BoneKeyform, GlueKeyform, MeshKeyform, OffscreenKeyform, Parameter,
+    ParameterKind, PartKeyform, RotationKeyform, VertexId, WarpKeyform,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -24,6 +24,7 @@ pub enum FunctionDef {
     Curve(Curve),
     MeshGrid(MeshGrid),
     PartGrid(OrdinaryGrid<PartKeyform>),
+    GlueGrid(OrdinaryGrid<GlueKeyform>),
     WarpGrid(OrdinaryGrid<WarpKeyform>),
     RotationGrid(OrdinaryGrid<RotationKeyform>),
     BoneGrid(OrdinaryGrid<BoneKeyform>),
@@ -246,6 +247,9 @@ pub enum Target {
     },
     Part {
         part_id: String,
+    },
+    Glue {
+        glue_id: String,
     },
     Offscreen {
         offscreen_id: String,

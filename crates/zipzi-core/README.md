@@ -16,6 +16,10 @@ uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
 borrow a lazily cached `Parameter` projection. The v48 encoder projects one
 record at a time from the source pair.
 
+[Glue functions](src/state/glue_functions.rs) store the optional intensity
+grid separately from the static endpoints, pairs and base strength. A Glue
+without a binding is distinct from a binding waiting for its first active axis.
+
 [Mesh functions](src/state/mesh_functions.rs) keep the target vertex order
 alongside the control grid. A change of vertex identities updates the grid and
 its write set even if the vertex count and numeric poses stay the same.

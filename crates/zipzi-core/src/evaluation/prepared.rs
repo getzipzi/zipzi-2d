@@ -279,11 +279,10 @@ impl PreparedEvaluation {
         }
         for id in doc.glue_order() {
             if let Some(slot) = doc
-                .get_glue(id)
+                .glue_view(id)
                 .unwrap()
                 .binding
-                .as_ref()
-                .and_then(|b| intern(GridAxes::Binding(&b.axes)))
+                .and_then(|(axes, _)| intern(axes))
             {
                 scene_selections.insert(id.clone(), slot);
             }
@@ -332,13 +331,13 @@ impl PreparedEvaluation {
                 .glue_order()
                 .iter()
                 .map(|id| {
-                    let glue = doc.get_glue(id).unwrap();
+                    let glue = doc.glue_view(id).unwrap();
                     glue.pairs
                         .iter()
                         .map(|pair| {
                             Some(GlueVertexSlots {
-                                a: doc.vertex_slot(&glue.mesh_a_id, pair.vertex_a?)?,
-                                b: doc.vertex_slot(&glue.mesh_b_id, pair.vertex_b?)?,
+                                a: doc.vertex_slot(glue.mesh_a_id, pair.vertex_a?)?,
+                                b: doc.vertex_slot(glue.mesh_b_id, pair.vertex_b?)?,
                             })
                         })
                         .collect()

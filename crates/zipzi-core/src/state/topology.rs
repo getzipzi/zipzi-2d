@@ -48,6 +48,7 @@ impl Content {
                 .glues
                 .ordered()
                 .filter(|g| g.mesh_a_id == id || g.mesh_b_id == id)
+                .map(std::ops::Deref::deref)
                 .collect(),
             skeletal: self.mesh_has_skeletal_topology(id),
             non_affine_parent,

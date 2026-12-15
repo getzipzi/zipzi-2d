@@ -394,6 +394,7 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
             })
     }
     .unwrap();
+    assert!(s.snapshot().document().glue_grid(&g).is_none());
     apply(
         &mut s,
         E::Grid(G::Create {
@@ -401,6 +402,10 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
             target: T::Glue(g.clone()),
         }),
     );
+    let created = roundtrip(&s);
+    let empty = created.glue_grid(&g).unwrap();
+    assert!(empty.definition.axes.is_empty());
+    assert!(empty.definition.keyforms.is_empty());
     op(
         &mut s,
         &g,
@@ -440,6 +445,13 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
             value: 0.5,
         },
     );
+    let sampled = s.snapshot().document().clone();
+    let grid = sampled.glue_grid(&g).unwrap();
+    assert_eq!(grid.call.function_id, empty.call.function_id);
+    assert_eq!(grid.call.arguments[&a], PARAMETER_ID);
+    assert_eq!(grid.definition.keyforms[1].samples, [id(1641)]);
+    assert!((grid.definition.keyforms[1].intensity - 0.75).abs() < 1e-6);
+    assert_eq!(roundtrip(&s).glue_grid(&g), Some(grid));
     assert!(
         (s.snapshot()
             .document()
@@ -464,7 +476,12 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
         },
     );
     assert!((s.snapshot().document().glue(&g).unwrap().intensity - 0.75).abs() < 1e-6);
-    roundtrip(&s);
+    let reduced = roundtrip(&s);
+    assert_eq!(reduced.glue_grid(&g), Some(empty));
+    s.undo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().glue_grid(&g), Some(grid));
+    s.redo(s.version()).unwrap();
+    assert_eq!(s.snapshot().document().glue_grid(&g), Some(empty));
     s.undo(s.version()).unwrap();
     assert_eq!(
         s.snapshot()

@@ -144,7 +144,7 @@ impl DocumentState {
         self.content.blend_bindings.order()
     }
     pub fn glue(&self, id: &str) -> Option<&Glue> {
-        self.content.glues.get(id)
+        self.content.glues.get(id).map(std::ops::Deref::deref)
     }
     pub fn glue_order(&self) -> &[String] {
         self.content.glues.order()
@@ -307,7 +307,7 @@ impl DocumentBuilder {
     }
 
     pub fn glue(&self, id: &str) -> Option<&Glue> {
-        self.content.glues.get(id)
+        self.content.glues.get(id).map(std::ops::Deref::deref)
     }
     pub fn glue_order(&self) -> &[String] {
         self.content.glues.order()

@@ -1048,6 +1048,7 @@ fields! {
     crate::function::Call => [id, function_id, arguments];
     crate::function::Application => [id, output_id, target];
     crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
+    glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     crate::function::GridAxis => [id, samples];
     crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
@@ -1065,6 +1066,7 @@ impl Retained for crate::function::Target {
                 input_id.retained(cost);
             }
             Target::Mesh { mesh_id } => mesh_id.retained(cost),
+            Target::Glue { glue_id } => glue_id.retained(cost),
             Target::Warp { transform_id } | Target::Rotation { transform_id } => {
                 transform_id.retained(cost)
             }

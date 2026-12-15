@@ -41,6 +41,15 @@ impl GridAxes<'_> {
     }
 }
 
+pub struct GlueView<'a> {
+    pub id: &'a str,
+    pub mesh_a_id: &'a SceneReference,
+    pub mesh_b_id: &'a SceneReference,
+    pub pairs: &'a [GlueVertexPair],
+    pub intensity: f32,
+    pub binding: Option<(GridAxes<'a>, &'a [GlueKeyform])>,
+}
+
 pub struct SceneLayout<'a> {
     pub target: &'a str,
     pub bone: bool,
@@ -91,6 +100,20 @@ pub trait EvaluationModel {
     fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable>;
     fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint>;
     fn get_glue(&self, id: &str) -> Option<&Glue>;
+    fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+        let glue = self.get_glue(id)?;
+        Some(GlueView {
+            id: &glue.id,
+            mesh_a_id: &glue.mesh_a_id,
+            mesh_b_id: &glue.mesh_b_id,
+            pairs: &glue.pairs,
+            intensity: glue.intensity,
+            binding: glue
+                .binding
+                .as_ref()
+                .map(|b| (GridAxes::Binding(&b.axes), b.keyforms.as_slice())),
+        })
+    }
     fn get_offscreen(&self, id: &str) -> Option<&Offscreen>;
     fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
         self.get_offscreen(id).map(OffscreenView::from)
@@ -354,6 +377,9 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+        self.glue_view(id)
+    }
     fn mesh_rows(&self, mesh: &str) -> Option<MeshRows<'_>> {
         let source = self.mesh_grid_for_target(mesh)?;
         (!source.definition.keyforms.is_empty()).then_some(MeshRows {
@@ -528,6 +554,9 @@ macro_rules! forward_evaluation_model {
         }
         fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
             self.as_ref().get_blend_constraint(id)
+        }
+        fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
+            self.as_ref().glue_view(id)
         }
         fn get_glue(&self, id: &str) -> Option<&Glue> {
             self.as_ref().get_glue(id)

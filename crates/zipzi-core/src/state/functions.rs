@@ -109,6 +109,7 @@ impl Content {
             }
             match write.domain {
                 RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id, ()),
+                RecordDomain::Glue => self.glues.publish(&write.id, ()),
                 RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
                 _ => {}
             }

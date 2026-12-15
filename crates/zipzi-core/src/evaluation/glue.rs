@@ -21,22 +21,19 @@ pub(super) fn evaluate(
             if !prepared.scene.glue_slots.contains_key(gid) {
                 continue;
             }
-            if let Some(glue) = doc.get_glue(gid) {
-                let mut intensity = if let Some(binding) = glue
-                    .binding
-                    .as_ref()
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
-                    let selection = &state.selections[prepared.scene_selections[gid]];
-                    selection
-                        .indices
-                        .iter()
-                        .zip(&selection.weights)
-                        .map(|(&i, &w)| binding.keyforms[i].intensity * w)
-                        .sum()
-                } else {
-                    glue.intensity
-                };
+            if let Some(glue) = doc.glue_view(gid) {
+                let mut intensity =
+                    if let Some((_, forms)) = glue.binding.filter(|(_, forms)| !forms.is_empty()) {
+                        let selection = &state.selections[prepared.scene_selections[gid]];
+                        selection
+                            .indices
+                            .iter()
+                            .zip(&selection.weights)
+                            .map(|(&i, &w)| forms[i].intensity * w)
+                            .sum()
+                    } else {
+                        glue.intensity
+                    };
 
                 let mut bs_list = doc.iter_active_blend_bindings_for_target(gid).peekable();
                 if bs_list.peek().is_some() {
@@ -113,8 +110,8 @@ pub(super) fn evaluate(
                     }
                     if let Some(t) = state.vertex_trace.as_deref_mut() {
                         for (mesh, vertex, amount, slot, index) in [
-                            (&glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),
-                            (&glue.mesh_b_id, pair.vertex_b, pair.weight_b, slot_b, idx_b),
+                            (glue.mesh_a_id, pair.vertex_a, pair.weight_a, slot_a, idx_a),
+                            (glue.mesh_b_id, pair.vertex_b, pair.weight_b, slot_b, idx_b),
                         ] {
                             if let Some(vertex) = vertex.filter(|_| mesh.as_str() == t.mesh_id) {
                                 if let Err(e) = t.glue_step(
