@@ -20,6 +20,13 @@ resources, attachments, document fields and EditorState. Motion curve commands
 retain the existing interpolation, Bezier split/handle and time-scaling rules;
 command failures abort the entire Draft.
 
+`MotionCurveEdit::Share` replaces a continuous track's keys with a reference
+to another track's definition. Targets, track IDs and fades stay local.
+Check `snapshot.document().motion_curve_users(track)` before a shared edit.
+To change only one track, send `MotionCurveEdit::MakeIndependent` followed
+by the key edit in one call to `edit_motion_curves`. A single Undo restores
+the link and the previous values. See the [save and undo test](tests/project_io.rs).
+
 Editor modeling and scripts use the same Draft operations for sparse bone
 weights, posed vertex displacements, Glue, texture padding and ordinary
 parameter keyforms. `MeshBindingEdit::Auto` takes stable vertex IDs.
@@ -45,7 +52,7 @@ geometry. Publish its result through a Draft to put the mesh in history.
 `MotionCurveEdit::PasteKeys` accepts captured key values, new destination IDs
 and optional incoming segments. Draft queries compare Warp grids, animation
 deletions and export diagnostics against the candidate's publication baseline.
-[Cross-client operations and examples](../../docs/plans/editor-sdk-authoring.md)
+[Cross-client operations and examples](../../docs/archive/plans/editor-sdk-authoring.md)
 
 Motion intervals persist Linear/Auto Smooth/Bezier/Step/Inverse Step, optional
 Bezier preset sources and independent Frame Step. Curve commands apply presets,
@@ -105,6 +112,12 @@ report the blocking object. Reparenting preserves bind and setup poses. Animatio
 at other times can change under the new parent.
 
 ## History and project I/O
+
+`session.project().map(|p| p.document_version())` gives the source version.
+`session.save_document_version()` reports the target version, currently 53.
+`session.upgrade_pending()` can be true on a clean document. Successful
+publication updates that state. A failed or cancelled save keeps the original
+format and fingerprint for retry.
 
 Undo/Redo restore snapshots and always advance the publication revision. A stale
 query cannot become valid again after Undo restores an older ContentId. No-op and

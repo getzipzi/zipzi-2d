@@ -13,8 +13,8 @@ Character controls are persisted in memory as ordered, individually shared
 the parameter ID used by bindings, motions, groups and undo history.
 `DocumentState::character_input` borrows the source pair. Frame evaluation
 uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
-borrow a lazily cached `Parameter` projection. The v48 encoder projects one
-record at a time from the source pair.
+borrow a lazily cached `Parameter` projection. Native saves collect the input
+and driver separately into the character definition and its instance.
 
 [Motion sources](src/state/motion_source.rs) keep a seconds input, a clock
 driver and instance fades. `motion_order()` and all registrations address the
@@ -27,6 +27,14 @@ retains the shared curve block, and preview compiles from the definitions.
 discrete keys, sparse deforms and event payloads. The runtime owns event
 cursors per activation. An [expression source](src/state/expression_source.rs)
 uses a private instance outside the motion library.
+
+[FunctionData](src/state/function_data.rs) collects persistent definitions and
+instances for transport. Builders edit the typed records in each snapshot.
+Each shared curve has one definition and a local mapping of key IDs per call.
+`motion_curve_users` lists affected track IDs in execution order. An orphaned
+definition stays in the library. `FunctionData::function_references` includes
+calls from dormant composites, and `remove_unreferenced_function` rejects
+removal while any calls or instances remain.
 
 [BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
 weight constraints and typed delta rows. Each delta call connects to one table
@@ -49,7 +57,7 @@ connections in a character call and its scene target in an application.
 Evaluation prepares the interpolation layout from axis samples and call
 arguments alone. The renderer borrows the source rows directly. The [record
 adapter](src/state/functions.rs) normalizes draft inputs before publishing
-only changed sources. Existing authoring and v48 readers can borrow a cached
+only changed sources. Existing authoring and external format adapters can borrow a cached
 view with numeric coordinates derived in canonical grid order.
 
 Directories, records, orders and metadata roots share independently. Geometry and

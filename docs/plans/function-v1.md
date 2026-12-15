@@ -1,6 +1,6 @@
 # Function v1 · 用同一套底层模型表达角色和动作
 
-分阶段实施中 · 基线 `main` 的 `996ed4ab`，原生文档 v48 · 当前写入 v53
+阶段 0–7 已落地 · 基线 `main` 的 `996ed4ab`，原生文档 v48 · 当前写入 v53
 
 **Function 统一持有输入声明、采样数据和函数之间的调用关系。** Parameter 是角色函数的公开输入，Motion 是以时间为输入的函数，Binding 描述函数如何被调用、结果应用到哪里。用户继续在参数面板、画布、动作库和时间轴工作，SDK 也可以沿用这些领域名称。
 
@@ -49,7 +49,7 @@ Document
 | 记录 | 持有的数据 | 眨眼例子 |
 | --- | --- | --- |
 | `FunctionDef` | 独立、持久的 `FunctionId`，有序且有类型的输入、输出和函数体 | Blink 持有原始键和插值段。Character 的输入声明持有 EyeOpen 的范围、默认值、精度和循环规则 |
-| `Call` | 组合函数中的局部 ID、被调定义 ID、实参来源和输出连线。实参可取自输入、常量或其他调用的输出 | Idle 和 Happy 各有一个调用，都指向同一个 Blink。Character 将同一输入传给 Lid、Lash |
+| `Call` | 组合函数中的局部 ID、被调定义 ID 和实参来源。`arguments` 按端口 ID 转发上层输入，`weights` 引用采样表和约束调用的输出 | Idle 和 Happy 各有一个调用，都指向同一个 Blink。Character 将同一输入传给 Lid、Lash |
 | `Instance` | 持久的实例 ID、定义引用、输入驱动、输出目标、应用顺序、空间和混合配置 | 角色实例把控件接到 EyeOpen，把 Lid 的结果应用到具体 Mesh。动作实例把本地时钟接到时间输入，输出指向角色输入 |
 | 播放状态 | 每次激活的局部时间、混合权重、事件游标及有状态模拟数据。只存在于运行时 | 两次 Idle 可处在不同帧，共用一份定义 |
 
@@ -93,7 +93,7 @@ Document
 
 [迁移对照工程](../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../crates/zipzi-contract/src/function.rs) 和 [Core](../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../crates/zipzi-project/tests/function_v1.rs) 中使用，该阶段的生产格式仍为 v48。
 
-阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/src/codec/view.rs)从输入和驱动生成旧格式参数。
+阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/tests/support/v48/view.rs)从输入和驱动生成旧格式参数。
 
 阶段 3 的第一批已迁入 [Part 普通网格和 Offscreen 映射](../../crates/zipzi-core/src/state/shape_functions.rs)。网格保存稳定的轴和样本，角色调用传入参数，应用项指向目标。逐帧求值直接借用源行。旧接口需要的数值坐标从样本派生。[SDK 插点、换轴与撤销](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)和 [Editor 近邻编辑](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)会在保存重开后核对源记录。
 
@@ -111,11 +111,19 @@ Document
 
 阶段 4 的[表情源](../../crates/zipzi-core/src/state/expression_source.rs)使用私有动作实例。它不进入动作库。修改表情名称或贡献项时继续复用源曲线，复制整个表情才分配新的轨道和键。v42 源场景迁移用例还比较了重开前后的 CAN3 导出。
 
-阶段 5 已接入 [Core 的整图收集与恢复](../../crates/zipzi-core/src/state/function_data.rs)和 [Project 的 v53 读写](../../crates/zipzi-project/src/codec/functions.rs)。这一阶段默认写出仍为 v48。通过 `ProjectIo::with_function_format()` 可以在副本中测试升级，普通打开再保存会保留 v53。独立解码器检查图的引用、时间域和目标，直接安装类型化记录。没有使用者的定义也会保留。[版本矩阵](../../crates/zipzi-project/tests/function_native.rs)使用冻结的旧文件和相应的历史布局，验证 26 个受支持版本的另存和两次重开。
+阶段 5 已接入 [Core 的整图收集与恢复](../../crates/zipzi-core/src/state/function_data.rs)和 [Project 的 v53 读写](../../crates/zipzi-project/src/codec/functions.rs)。这一阶段默认写出仍为 v48。阶段 5 使用临时开关在副本中测试升级，普通打开再保存会保留 v53。独立解码器检查图的引用、时间域和目标，直接安装类型化记录。没有使用者的定义也会保留。[版本矩阵](../../crates/zipzi-project/tests/function_native.rs)使用冻结的旧文件和相应的历史布局，验证 26 个受支持版本的另存和两次重开。
 
 [SDK 保存上下文](../../crates/zipzi-sdk/src/authoring/project.rs)和 Python 会话公开来源版本、保存版本与待升级状态。编辑器第一次覆盖原件前可以取消或另存副本。[故障注入](../../crates/zipzi-project/src/archive/publication_tests.rs)覆盖资源缺失、写入、同步和发布，验证原件与发布后的持久性警告。[内存预算测试](../../crates/zipzi-project/src/archive/decode_workspace/tests.rs)对 v53 曲线单独校准，含 8,193 段骨骼曲线的工程用 32 MiB 限额保存重开。
 
 阶段 6 切换了新建和历史工程的默认保存版本。回退点 `1f1758c1` 已经能直接读写 v53 及其跨动作共享曲线。恢复该版本时，新建工程和未升级的旧文件默认写 v48，已升级的文件保留 v53。默认写入切换前已跑通 SDK、Editor、Runtime、Python Local、Connected 和真实 Editor 宿主回归。发布配置的历史升级和重开覆盖 26 个版本。
+
+[共享曲线](../../crates/zipzi-core/src/state/motion_curves.rs)使用一次定义和每条轨道自己的键 ID。选中一个连续轨道的键，在[关键帧属性](../../crates/zipzi-editor/src/properties/timeline.rs)中选择“共享关键帧”。“值”修改所有使用者，“独立复制并改值”只改当前轨道。拖动时实时预览，取消恢复原状，提交后一次撤销恢复原值和共享。还可以只选“独立曲线”保留当前各键的值。[SDK](../../crates/zipzi-sdk/tests/project_io.rs) 和 [Python](../../crates/zipzi-python/tests/test_kernel.py) 使用同一批命令。删除最后一个使用者会把定义留在[函数库](../../crates/zipzi-core/src/state/function_data/library.rs)。
+
+回退演练用当前版本从冻结的眨眼工程创建两个共享曲线的动作。用 `1f1758c1` 打开、修改首键到 0.375、保存，再用当前版本打开。两条轨道都读到 0.375，仍然共享，文档仍为 v53。同一回退版本另存未升级工程得到 v48。
+
+阶段 7 在 `2eab8b90` 移除生产写入开关和旧格式写出路径。v48 编码只用于构造历史布局测试输入。生产读入保留历史版本分派。旧格式的参数、绑定和动作字段不会混入 v53。
+
+**v1 可编辑的范围。** 原生工程按现有工具的角色、动作及私有表情入口组织调用。角色的形态可以共用控制输入和 BlendShape 采样表，各自保留完整的网格形态。动作可以显式共用连续曲线。编译器另有嵌套调用的独立用例。初稿设想的通用常量实参和任意输出接线尚未开放，编辑器通过现有面板创建上述连接。
 
 ### 上次哪里断了
 
@@ -145,11 +153,11 @@ Document
 | 6　切换默认保存 | 单独切换新建和历史工程的保存策略，再开放 v48 无法表达的共享定义与独立复制命令。使用现有会话和编辑入口 | 用发布配置从旧工程完成首次升级，从新工程修改共享曲线再重开。确认 Editor、Python Local、Connected 和 SDK 都能继续读写。演练回退 |
 | 7　清理 | 移除临时 v48 写出投影、失去调用者的转换和重复算法。历史读取留在 Project。保留 SDK 所需的领域视图和外部格式适配 | 正常测试入口保持可编译且行为覆盖未减少。旧工程升级测试和新格式独立往返测试仍通过。清理可单独撤回 |
 
-### 过渡期怎么保存
+### 阶段 2 到 4 的临时保存策略
 
 阶段 2 到 4 的生产命令维持 v48 语义。以阶段 3 中途的一次建网为例，普通形态已迁入函数，差分和 Glue 仍由旧记录持有。一次 Draft 同时改场景顶点、函数里的形态、原差分行和 Glue 端点。任何一步失败都丢弃这次候选，成功后一次撤销就能恢复四处数据。
 
-保存时由 [Project 编码器](../../crates/zipzi-project/src/codec/encode.rs)按需生成 v48 的 MeshBinding，差分和 Glue 继续写原字段。重开时从 MeshBinding 恢复网格函数、调用和应用项。过渡期新生成的内部 ID 由原记录种类、所属 ID 和局部 ID 稳定派生。每帧播放、拖动和撤销直接使用当前快照。
+保存时由 [Project 编码器](../../crates/zipzi-project/tests/support/v48/encode.rs)按需生成 v48 的 MeshBinding，差分和 Glue 继续写原字段。重开时从 MeshBinding 恢复网格函数、调用和应用项。过渡期新生成的内部 ID 由原记录种类、所属 ID 和局部 ID 稳定派生。每帧播放、拖动和撤销直接使用当前快照。
 
 **v48 只能写出可无损往返的内容。** 过渡期间解除绑定沿用原删除语义。保留脱离绑定的独立定义、跨动作共享曲线等新能力先用 v53 测试。若写出检查发现无法表示的关系，必须在替换文件前报错。该批改动缩小范围或留到新格式就绪后合入，不能静默复制共享数据、丢弃定义或写出混合格式。
 
@@ -164,7 +172,7 @@ Document
 | v53 | 直接解码图、实例和场景，拒绝重复存放的旧采样字段 | v53 |
 | v40、未支持的实验版本和未知版本 | 明确报告不支持。已识别版本的损坏数据按该版本报错 | 不尝试其他布局 |
 
-[版本分派](../../crates/zipzi-project/src/codec/state_decode.rs)和[解码预算](../../crates/zipzi-project/src/archive/decode_workspace.rs)当前都存在以 `CURRENT_DOCUMENT_VERSION` 为上界的区间。先固定历史上界为 48，给新版本明确分支，避免直接修改常量导致中间版本被误接收。用冻结的旧文件测试历史读取，避免从新格式改个版本号来模拟旧工程。
+[版本分派](../../crates/zipzi-project/src/codec/state_decode.rs)和[解码预算](../../crates/zipzi-project/src/archive/decode_workspace.rs)把历史上界固定为 48，给 v53 单独分支，避免将中间版本误判为可读。用冻结的旧文件测试历史读取，避免从新格式改个版本号来模拟旧工程。
 
 - **打开。** 只在内存中迁移，原件不变，无 Undo 步。沿用 [SDK 的保存基线](../../crates/zipzi-sdk/src/authoring/project.rs)，单独记录来源版本和是否待升级。单纯打开再关闭无需保存，用户显式保存时即使未编辑也完成升级。
 - **首次写入。** 编辑器说明升级后旧版无法读取，提供另存副本。SDK 和脚本可获知目标版本。沿用资源快照、目标指纹、取消和原子替换，发布成功才更新路径、已保存标记和格式状态。发布前取消、资源失败、外部改写或磁盘错误均保留原件和重试能力。发布后的持久性警告沿用已有语义。
@@ -181,6 +189,17 @@ Document
 
 切换前按基线清单复查纹理替换、手工和自动建网、权重画笔、Glue、Pose、物理、层级、复制粘贴、动作库、播放与观察。检查菜单、快捷键、面板、画布的可用性和实际结果。连续输入按 [UI 性能参考](../references/ui-performance.md)检查开始、连续移动、释放、取消和撤销。每次移动都要更新候选、呈现结果和相关控件，避免重建无关投影或通知整个编辑器。记录基线和迁移后的工作量，缺少实机或资产的项目单列为未验证。
 
+### 本次迁移的验证结果
+
+在 macOS 上完成 SDK 和 Editor 全目标编译检查，Editor 启用 `test-support`。回归测试中 SDK 通过 1,847 项，Editor 通过 1,924 项。以下专项检查与回归组有重叠。
+
+- 发布配置的 [v53 工程测试](../../crates/zipzi-project/tests/function_native.rs)通过 8 项，覆盖 26 个历史版本、共享曲线、未引用定义和自定义端口身份。另用 `1f1758c1` 实际执行了跨版本回退。
+- [动作预览](../../crates/zipzi-animation/tests/motion_preview/pose_and_tracks.rs)验证同一动作错开 0.125 秒激活两次，事件分别在两个播放进度经过 0.75 秒时触发。重置后整张图保持原样。
+- UI 性能组通过 95 项，另两项 GPU 导出用例单独通过。[独立复制并改值](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs)覆盖连续移动、局部刷新、取消、提交和撤销。原生窗口与 Editor 验收通过 45 项，另测了 heijiao 的 PSD 导入、保存重开和 Metal 裁剪。
+- [Mao 往返对照](../../crates/zipzi-editor-core/tests/cases/transfer_roundtrip/mod.rs)从工程版和运行时包分别开始，每条路径最多两轮。8 次实际执行的原生保存重开均保留完整图、采样行为和顶点，源文件哈希未变。两项 Mao 网格属性选中和重访测试也通过。
+- 外部格式转换有损。混合路径相对初始工程的最大顶点偏移为 0.00098416 px。原始运行时包包含 14 条未解析参数引用和 2 条未解析部件引用，3 条路径在向 Cubism 写出时因不支持的目标等诊断中止。对照测试保留每次导入的诊断，严格检查每个原生步骤。
+- Runtime、Python Local、Connected、安装版客户端连接真实 Editor、类型及生成一致性检查通过。未在 Windows 上运行本轮验收。
+
 ### 验证入口
 
 日常按改动选择最小一组，新增测试放回原测试入口。下面是实施时的起点，结果随对应改动记录。
@@ -195,6 +214,13 @@ cargo test --locked -p zipzi-project --test function_v1
 ./tools/test-editor.sh fast timeline::
 ./tools/test-editor.sh ui headless_tests::ui_performance
 cargo test --locked -p zipzi-project --test native_compatibility
+cargo test --release --locked -p zipzi-project --test function_native
+cargo test --locked -p zipzi-sdk --test authoring sharing_is_explicit
+cargo test --locked -p zipzi-animation --test motion_preview overlapping_activations
+./tools/test-editor.sh ui -- properties::timeline_tests independent_curve_drag
+
+# 需要本地 Mao 素材。报告写入 target/mao-roundtrip-<时间戳>。
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_ROUNDTRIP_ROUNDS=2 cargo test --release --locked -p zipzi-editor-core --test acceptance transfer_roundtrip:: -- --include-ignored --nocapture
 ```
 
 切换默认格式前，按[仓库测试说明](../../tools/README.md#test-coverage)验证两域的全部编译目标，包括 Editor 的 `test-support`，再跑 SDK 和 Editor 回归、Runtime、Python Local 与 Connected、真实 Editor 宿主及原生窗口验收。涉及协议的改动同步验证 Contract、Runtime 分派、客户端生成和类型检查。任何一个原有工具在新数据上缺少入口，或正常测试目标因迁移无法编译，都应先修复再切换。
