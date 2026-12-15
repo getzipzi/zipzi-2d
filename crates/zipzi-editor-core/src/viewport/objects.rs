@@ -234,7 +234,16 @@ impl Editor {
     }
 
     pub fn animation_object_overlay(&self, identity: AnimationViewportIdentity) -> OverlaySnapshot {
+        self.animation_object_overlay_with_onion_skin(identity, std::sync::Arc::from([]))
+    }
+
+    pub fn animation_object_overlay_with_onion_skin(
+        &self,
+        identity: AnimationViewportIdentity,
+        onion_skin: std::sync::Arc<[crate::OverlayOnionEdge]>,
+    ) -> OverlaySnapshot {
         let mut out = OverlaySnapshot::default();
+        out.onion_skin = onion_skin.clone();
         if !self.can_display_animation_viewport(identity) {
             return out;
         }
@@ -255,6 +264,7 @@ impl Editor {
                     None,
                     &geometry.model,
                 );
+                out.onion_skin = onion_skin;
                 out.origin_crosshair = Some(transform.to_viewport(ModelPoint::default()));
             }
             return out;

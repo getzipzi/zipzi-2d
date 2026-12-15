@@ -70,6 +70,7 @@ pub struct AnimationIdentity {
 pub struct AnimationRequest {
     pub capture_pose: bool,
     pub capture_meshes: bool,
+    pub onion_skin: bool,
     pub physics: crate::PhysicsPreviewSettings,
     pub motion_fades: bool,
     pub eye_blink_seed: Option<u32>,

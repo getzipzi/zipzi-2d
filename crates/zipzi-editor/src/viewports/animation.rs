@@ -54,7 +54,10 @@ impl AnimationViewport {
         );
         content.hand_tool = false;
         if let Some(frame) = frame {
-            content.overlay = owner.editor.animation_object_overlay(frame.state.viewport);
+            content.overlay = owner.editor.animation_object_overlay_with_onion_skin(
+                frame.state.viewport,
+                frame.state.onion_skin.clone(),
+            );
         }
         if owner.editor.cursor_physics_active() {
             content.controls = Some(Self::cursor_preview_hint);

@@ -26,6 +26,8 @@ pub(crate) struct HeaderState {
     percentage: i32,
     zoom_enabled: [bool; 3],
     show_transparency_grid: bool,
+    show_onion_skin: bool,
+    onion_skin_enabled: bool,
     show_warp_deformers: bool,
     show_bone_controls: bool,
     deformers_enabled: bool,
@@ -66,6 +68,11 @@ pub(super) fn state(
                 ))
         }),
         show_transparency_grid: display.transparency_grid,
+        show_onion_skin: display.onion_skin,
+        onion_skin_enabled: !modal
+            && canvas.binding(&owner.editor).is_some_and(|binding| {
+                binding.kind == ViewportKind::Animation && !owner.editor.is_busy()
+            }),
         show_warp_deformers: canvas
             .binding(&owner.editor)
             .is_some_and(|b| owner.editor.regular_deformers_visible(b, ControlKind::Warp)),
@@ -213,11 +220,18 @@ fn deformer_toggle(
         })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DisplayToggle {
+    TransparencyGrid,
+    OriginCrosshair,
+    OnionSkin,
+}
+
 fn toggle_display(
     canvas: &Entity<super::ViewportSurface>,
     window: &mut Window,
     cx: &mut App,
-    crosshair: bool,
+    option: DisplayToggle,
 ) {
     if window.has_active_dialog(cx) {
         return;
@@ -227,22 +241,31 @@ fn toggle_display(
         return;
     };
     let state = owner.read(cx);
-    if state.modal || (crosshair && !surface.origin_crosshair_available(state)) {
+    if state.modal
+        || (option == DisplayToggle::OriginCrosshair && !surface.origin_crosshair_available(state))
+        || (option == DisplayToggle::OnionSkin
+            && !surface.binding(&state.editor).is_some_and(|binding| {
+                binding.kind == ViewportKind::Animation && !state.editor.is_busy()
+            }))
+    {
         return;
     }
     let Some(binding) = surface.binding(&state.editor) else {
         return;
     };
     let mut display = surface.display_options(&state.editor);
-    if crosshair {
-        display.origin_crosshair = !display.origin_crosshair;
-    } else {
-        display.transparency_grid = !display.transparency_grid;
+    match option {
+        DisplayToggle::OriginCrosshair => display.origin_crosshair = !display.origin_crosshair,
+        DisplayToggle::TransparencyGrid => display.transparency_grid = !display.transparency_grid,
+        DisplayToggle::OnionSkin => display.onion_skin = !display.onion_skin,
     }
     let focus = surface.focus.clone();
     window.focus(&focus, cx);
-    owner.update(cx, |owner, _| {
-        owner.editor.set_viewport_display(binding, display)
+    owner.update(cx, |owner, _cx| {
+        owner.editor.set_viewport_display(binding, display);
+        if option == DisplayToggle::OnionSkin {
+            owner.request_preview();
+        }
     });
     canvas.update(cx, |_, cx| cx.notify());
 }
@@ -267,6 +290,7 @@ impl RenderOnce for CanvasZoomBar {
             .map(|preview| cursor_preview::controls(self.owner.downgrade(), preview));
         let background_canvas = self.canvas.clone();
         let origin_canvas = self.canvas.clone();
+        let onion_canvas = self.canvas.clone();
         let warp_toggle = deformer_toggle(
             self.canvas.clone(),
             ControlKind::Warp,
@@ -338,7 +362,23 @@ impl RenderOnce for CanvasZoomBar {
                     .tooltip(t!("dock.transparency_grid"))
                     .disabled(!header.background_enabled)
                     .on_click(move |_, window, cx| {
-                        toggle_display(&background_canvas, window, cx, false);
+                        toggle_display(
+                            &background_canvas,
+                            window,
+                            cx,
+                            DisplayToggle::TransparencyGrid,
+                        );
+                    }),
+                    compact::header_button(compact::toggle(
+                        Button::new("btn_onion_skin"),
+                        header.show_onion_skin,
+                    ))
+                    .icon(IconName::Layers)
+                    .accessibility_label(t!("dock.frame_ghosts").into_owned())
+                    .tooltip(t!("dock.frame_ghosts"))
+                    .disabled(!header.onion_skin_enabled)
+                    .on_click(move |_, window, cx| {
+                        toggle_display(&onion_canvas, window, cx, DisplayToggle::OnionSkin);
                     }),
                     compact::header_button(compact::toggle(
                         Button::new("btn_origin_crosshair"),
@@ -352,7 +392,7 @@ impl RenderOnce for CanvasZoomBar {
                     .tooltip(t!("dock.origin_crosshair"))
                     .disabled(!header.origin_crosshair_enabled)
                     .on_click(move |_, window, cx| {
-                        toggle_display(&origin_canvas, window, cx, true);
+                        toggle_display(&origin_canvas, window, cx, DisplayToggle::OriginCrosshair);
                     }),
                 ],
             )))

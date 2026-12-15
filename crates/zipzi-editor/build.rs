@@ -16,6 +16,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ZIPZI_UPDATE_PUBLIC_KEY");
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // UI layout walks nested elements recursively and can use more than
+        // the PE linker's 1 MiB default during the initial window draw.
+        println!("cargo:rustc-link-arg-bin=zipzi-editor=/STACK:8388608");
         println!("cargo:rerun-if-changed=assets/windows/editor.rc");
         println!("cargo:rerun-if-changed=assets/windows/editor.manifest");
         println!("cargo:rerun-if-changed=assets/app-icons/zipzi-editor.ico");

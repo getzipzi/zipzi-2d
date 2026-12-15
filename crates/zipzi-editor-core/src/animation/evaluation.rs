@@ -133,6 +133,13 @@ pub struct AnimationEvaluated {
     pub model: zipzi_core::state::DocumentState,
     pub snapshot: Arc<MotionSnapshot>,
     pub geometry: Option<Arc<AnimationCanvasGeometry>>,
+    pub onion_skins: Arc<[AnimationOnionSkin]>,
+}
+
+#[derive(Clone)]
+pub struct AnimationOnionSkin {
+    pub time: f32,
+    pub geometry: Arc<AnimationCanvasGeometry>,
 }
 
 /// Model-space controls shared by every projection of an editing frame.
@@ -155,6 +162,56 @@ impl AnimationCanvasGeometry {
         } else {
             None
         }
+    }
+
+    pub fn onion_skin_edges(
+        &self,
+        current: &Self,
+        transform: crate::ViewportTransform,
+        color: [u8; 3],
+        opacity: f32,
+        limit: usize,
+    ) -> Vec<crate::OverlayOnionEdge> {
+        let Some(scene) = self.meshes.as_ref() else {
+            return Vec::new();
+        };
+        let mut edges = Vec::with_capacity(limit.min(16_384));
+        for mesh in scene.meshes.iter().filter(|mesh| {
+            scene.mesh_visible(&mesh.id)
+                && scene
+                    .in_isolation_scope(&crate::ObjectRef::new(crate::ObjectKind::Mesh, &mesh.id))
+        }) {
+            let Some(current_vertices) = current.mesh_vertices(&mesh.id) else {
+                continue;
+            };
+            let moved = mesh.vertices.len() == current_vertices.len()
+                && mesh.vertices.iter().zip(current_vertices).any(
+                    |((sample_id, sample_point), (current_id, current_point))| {
+                        if sample_id != current_id {
+                            return false;
+                        }
+                        let sample = transform.to_viewport(*sample_point);
+                        let current = transform.to_viewport(*current_point);
+                        let dx = sample.x - current.x;
+                        let dy = sample.y - current.y;
+                        dx * dx + dy * dy >= 0.25
+                    },
+                );
+            if !moved {
+                continue;
+            }
+            for (a, b) in mesh.boundary() {
+                if edges.len() >= limit {
+                    return edges;
+                }
+                edges.push(crate::OverlayOnionEdge {
+                    points: [a, b].map(|point| transform.to_viewport(point)),
+                    color,
+                    opacity,
+                });
+            }
+        }
+        edges
     }
 }
 
@@ -311,6 +368,7 @@ impl AnimationEvaluator {
                 model: request.source.document().clone(),
                 snapshot,
                 geometry,
+                onion_skins: Arc::from([]),
             });
         }
         // Runtime/manual evaluation updates the shared source identity. Any
@@ -464,6 +522,7 @@ impl AnimationEvaluator {
             model: request.source.evaluation_snapshot().document().clone(),
             snapshot,
             geometry,
+            onion_skins: Arc::from([]),
         })
     }
 }
