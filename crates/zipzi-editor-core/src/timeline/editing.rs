@@ -15,6 +15,11 @@ pub struct TimelineCandidateIdentity {
 pub enum TimelineCommand {
     /// Absolute field values and vertex positions evaluated against one gesture baseline.
     WriteSelection(Vec<TimelineCommand>),
+    /// Reuse another track's definition, or detach this call for local editing.
+    CurveSource {
+        track: String,
+        source_track: Option<String>,
+    },
     WriteValue {
         channel: TimelineChannelId,
         track_id: Option<String>,
@@ -110,6 +115,7 @@ pub enum TimelineCommand {
 #[derive(PartialEq)]
 enum TimelineEditTarget<'a> {
     Selection,
+    CurveSource(&'a str),
     Write(
         &'a TimelineChannelId,
         Option<&'a str>,
@@ -144,6 +150,7 @@ impl TimelineCommand {
         use TimelineEditTarget as T;
         match self {
             Self::WriteSelection(_) => T::Selection,
+            Self::CurveSource { track, .. } => T::CurveSource(track),
             Self::WriteValue {
                 channel,
                 track_id,
@@ -231,6 +238,11 @@ impl TimelineEdit {
                     matches!(
                         write,
                         TimelineCommand::WriteValue { .. }
+                            | TimelineCommand::SetKey { .. }
+                            | TimelineCommand::CurveSource {
+                                source_track: None,
+                                ..
+                            }
                             | TimelineCommand::InsertKey { .. }
                             | TimelineCommand::WriteMeshDeform { .. }
                     ),
@@ -331,6 +343,20 @@ impl TimelineEdit {
             Ok(settings.keys.iter().map(TimelineKeyRef::sdk).collect())
         };
         match command {
+            TimelineCommand::CurveSource {
+                track,
+                source_track,
+            } => {
+                curves.push(match source_track {
+                    Some(source_track) => MotionCurveEdit::Share {
+                        track: track.clone(),
+                        source_track: source_track.clone(),
+                    },
+                    None => MotionCurveEdit::MakeIndependent {
+                        track: track.clone(),
+                    },
+                });
+            }
             TimelineCommand::WriteSelection(_) => {
                 unreachable!("selection is expanded before preparation")
             }

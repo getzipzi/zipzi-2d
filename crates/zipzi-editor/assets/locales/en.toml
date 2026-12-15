@@ -752,6 +752,9 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+independent_value = "Copy and edit value"
+curve_source = "Share keys with"
+independent_curve = "Independent curve"
 object_no_keys = "No keyframes"
 key_first = "Create the first key at the playhead"
 key_between = "Add a key at the playhead"

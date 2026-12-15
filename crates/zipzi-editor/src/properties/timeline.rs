@@ -45,6 +45,10 @@ pub(crate) const MESH_X: PropertySpec =
     field("mesh_local_x", PropertyType::Float).timeline_preview();
 pub(crate) const MESH_Y: PropertySpec =
     field("mesh_local_y", PropertyType::Float).timeline_preview();
+pub(crate) const LOCAL_VALUE: PropertySpec =
+    field("independent_value", PropertyType::Float).timeline_preview();
+pub(crate) const CURVE_SOURCE: PropertySpec = field("curve_source", PropertyType::Text);
+const INDEPENDENT: &str = "independent";
 pub(crate) const INTERPOLATION: PropertySpec = field("interpolation", PropertyType::Text);
 pub(crate) const PRESET: PropertySpec = field("easing_preset", PropertyType::Text);
 pub(crate) const FRAME_STEP: PropertySpec = field("frame_step", PropertyType::Double)
@@ -146,6 +150,27 @@ fn presets<const RESTRICTED_ONLY: bool>(_: &Document) -> Vec<Choice> {
 
 impl TimelineTarget {
     pub(crate) fn choices(&self, document: &Document, id: PropertyKey) -> Option<Vec<Choice>> {
+        if id == CURVE_SOURCE.key {
+            let Self::Keys(keys) = self else { return None };
+            let [key] = keys.as_slice() else { return None };
+            let state = document.skeletal_document();
+            let mut choices = vec![Choice {
+                value: INDEPENDENT.to_owned(),
+                label: t!("timeline.independent_curve").into(),
+            }];
+            for id in state.motion_order() {
+                let motion = state.motion_source(id)?;
+                for (index, usage) in motion.curves.iter().enumerate() {
+                    if usage.call.id != key.track_id {
+                        choices.push(Choice {
+                            value: usage.call.id.clone(),
+                            label: format!("{} · #{}", motion.name, index + 1).into(),
+                        });
+                    }
+                }
+            }
+            return Some(choices);
+        }
         let Self::MeshDeform { mesh, vertex, .. } = self else {
             return None;
         };
@@ -256,6 +281,14 @@ impl TimelineTarget {
                     time.readonly = !key.time_editable;
                     fields.push(FieldSpec::new(time, "timeline.time", FieldEditor::Number));
                     let track = &projection.tracks[&key.reference.track_id];
+                    if track.curve().is_some() {
+                        let mut source = CURVE_SOURCE;
+                        source.readonly = !track.editable;
+                        let mut field =
+                            FieldSpec::new(source, "timeline.curve_source", FieldEditor::Select);
+                        field.searchable = true;
+                        fields.push(field);
+                    }
                     let skeletal = track.bone_curve().is_some();
                     if track.curve().is_some() || skeletal {
                         let mut value = VALUE;
@@ -267,6 +300,28 @@ impl TimelineTarget {
                             value = value.range(min.into(), max.into(), 0.001);
                         }
                         fields.push(FieldSpec::new(value, "timeline.value", FieldEditor::Number));
+                        if track.curve().is_some()
+                            && editor
+                                .document()
+                                .unwrap()
+                                .skeletal_document()
+                                .motion_curve_peer(&key.reference.track_id)
+                                .is_some()
+                        {
+                            let mut local = LOCAL_VALUE;
+                            local.readonly = value.readonly;
+                            if let Some((min, max)) = projection
+                                .channel(&track.channel)
+                                .and_then(|c| c.input_range())
+                            {
+                                local = local.range(min.into(), max.into(), 0.001);
+                            }
+                            fields.push(FieldSpec::new(
+                                local,
+                                "timeline.independent_value",
+                                FieldEditor::Number,
+                            ));
+                        }
                     }
                 }
                 let settings = projection.curve_settings(keys, false);
@@ -457,6 +512,18 @@ impl TimelineTarget {
                 );
                 if keys.len() == 1 {
                     let key = projection.key(&keys[0]).unwrap();
+                    let track = &key.reference.track_id;
+                    if projection.tracks[track].curve().is_some() {
+                        let state = editor.document().unwrap().skeletal_document();
+                        let source = state.motion_curve_peer(track).unwrap_or(INDEPENDENT);
+                        values.insert(CURVE_SOURCE.key, PropertyValue::Text(source.into()));
+                        if source != INDEPENDENT {
+                            values.insert(
+                                LOCAL_VALUE.key,
+                                PropertyValue::Float(projection.key_input_value(key)?),
+                            );
+                        }
+                    }
                     values.insert(TIME.key, PropertyValue::Float(key.time as f32));
                     values.insert(
                         VALUE.key,
@@ -597,6 +664,29 @@ impl TimelineTarget {
                     .and_then(PropertyValue::number)
                     .map(|v| v as f32),
             )?,
+            Self::Keys(keys) if id == LOCAL_VALUE.key => {
+                let key = &keys[0];
+                TimelineCommand::WriteSelection(vec![
+                    TimelineCommand::CurveSource {
+                        track: key.track_id.clone(),
+                        source_track: None,
+                    },
+                    TimelineCommand::SetKey {
+                        key: key.clone(),
+                        time: projection.key(key).unwrap().time,
+                        value: value.number().unwrap() as f32,
+                    },
+                ])
+            }
+            Self::Keys(keys) if id == CURVE_SOURCE.key => {
+                let PropertyValue::Text(source) = value else {
+                    anyhow::bail!("Choose a curve source")
+                };
+                TimelineCommand::CurveSource {
+                    track: keys[0].track_id.clone(),
+                    source_track: (source != INDEPENDENT).then(|| source.clone()),
+                }
+            }
             Self::Keys(keys) if id == INTERPOLATION.key => {
                 let PropertyValue::Text(kind) = value else {
                     anyhow::bail!("Invalid interpolation")

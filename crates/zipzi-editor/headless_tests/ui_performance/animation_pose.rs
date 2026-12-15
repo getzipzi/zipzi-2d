@@ -1657,3 +1657,174 @@ fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
         .unwrap();
     }
 }
+
+#[gpui_kit::test]
+fn independent_curve_drag_previews_one_call_and_undo_restores_sharing(cx: &mut TestAppContext) {
+    use super::super::slide_number_input::{press, release, slide};
+    use gpui_kit::RelativeMouseMoveEvent;
+    use zipzi_editor_core::{EditorCommand, TimelineCommand};
+    let (doc, assets) = document_fixture::animation_document().unwrap();
+    let parameter = doc.parameters()[0].id.clone();
+    let model = doc.skeletal_document();
+    let source = model.motion(&model.motion_order()[1]).unwrap().tracks[0]
+        .id
+        .clone();
+    let h = setup_with_document(cx, doc, assets);
+    let mut evaluator = AnimationEvaluator::default();
+    let (key, history) = cx
+        .update_window(h.window, |_, window, cx| {
+            window.activate_window();
+            window.click("workspace-animation", cx);
+            window.click(("animation-motion", 0usize), cx);
+            h.view.update(cx, |view, cx| {
+                let editor = &mut view.editor;
+                let id = editor.active_id().unwrap();
+                let track = model.motion(&model.motion_order()[0]).unwrap().tracks[0]
+                    .id
+                    .clone();
+                editor
+                    .execute_timeline(
+                        id,
+                        TimelineCommand::CurveSource {
+                            track: track.clone(),
+                            source_track: Some(source.clone()),
+                        },
+                    )
+                    .unwrap();
+                let key = editor.timeline_projection().unwrap().tracks[&track].keys[0]
+                    .reference
+                    .clone();
+                editor
+                    .reveal_timeline_keys(id, std::slice::from_ref(&key))
+                    .unwrap();
+                let history = editor.document().unwrap().history_lengths();
+                present_motion(view, cx, &mut evaluator);
+                view.redraw(cx);
+                (key, history)
+            })
+        })
+        .unwrap();
+    for commit in [false, true] {
+        cx.run_until_parked();
+        let origin = cx
+            .update_window(h.window, |_, window, cx| {
+                window.render_frame(cx);
+                let input = "property-input-independent_value";
+                super::super::properties::reveal(window, input, cx);
+                let origin = window
+                    .within(input)
+                    .find("slide-number-input")
+                    .bounds()
+                    .center();
+                press(window, origin, cx);
+                assert!(h.view.read(cx).editor.timeline_edit().is_none());
+                origin
+            })
+            .unwrap();
+        let mut previous = 0.;
+        let mut rows = None;
+        for dx in [16., 32.] {
+            cx.update_window(h.window, |_, window, cx| {
+                if dx == 16. {
+                    slide(window, origin + point(px(dx), px(0.)), false, cx);
+                } else {
+                    window.dispatch_event(
+                        RelativeMouseMoveEvent {
+                            delta: point(px(16.), px(0.)),
+                            pressed_button: Some(MouseButton::Left),
+                            modifiers: Default::default(),
+                        }
+                        .to_platform_input(),
+                        cx,
+                    );
+                }
+            })
+            .unwrap();
+            cx.run_until_parked();
+            previous = h.view.update(cx, |view, cx| {
+                let projection = view.editor.timeline_projection().unwrap();
+                if let Some(rows) = &rows {
+                    assert!(std::sync::Arc::ptr_eq(rows, &projection.rows));
+                }
+                rows = Some(projection.rows.clone());
+                let value = projection.key(&key).unwrap().value;
+                assert!(
+                    value > previous,
+                    "value {value} after {previous}, error {:?}",
+                    view.feedback.error
+                );
+                let candidate = view.editor.timeline_edit().unwrap().identity;
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+                present_motion(view, cx, &mut evaluator);
+                assert_eq!(
+                    view.animation_frame()
+                        .unwrap()
+                        .state
+                        .viewport
+                        .content
+                        .candidate,
+                    Some(candidate)
+                );
+                assert!(
+                    (view.displayed_animation().unwrap().parameters[&parameter] - value).abs()
+                        < 0.001
+                );
+                let properties = view.dock.as_ref().unwrap().properties.read(cx);
+                let field = properties.field_input(crate::properties::timeline::LOCAL_VALUE.key);
+                assert!((field.read(cx).value().parse::<f32>().unwrap() - value).abs() < 0.001);
+                value
+            });
+        }
+        cx.update_window(h.window, |_, window, cx| {
+            if !commit {
+                window.press("escape", cx);
+            }
+            release(window, origin + point(px(16.), px(0.)), cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        h.view.update(cx, |view, cx| {
+            assert!(view.editor.timeline_edit().is_none());
+            if commit {
+                let doc = view.editor.document().unwrap();
+                assert_eq!(doc.history_lengths().0, history.0 + 1);
+                let state = doc.skeletal_document();
+                assert_eq!(state.motion_curve_peer(&key.track_id), None);
+                assert_eq!(
+                    state.motion(&model.motion_order()[1]).unwrap().tracks[0]
+                        .initial
+                        .value,
+                    0.
+                );
+                assert_eq!(
+                    view.editor
+                        .timeline_projection()
+                        .unwrap()
+                        .key(&key)
+                        .unwrap()
+                        .value,
+                    previous
+                );
+                view.editor.execute(EditorCommand::Undo).unwrap();
+                view.redraw(cx);
+            } else {
+                assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+            }
+            let state = view.editor.document().unwrap().skeletal_document();
+            assert_eq!(
+                state.motion_curve_peer(&key.track_id),
+                Some(source.as_str())
+            );
+            assert_eq!(
+                view.editor
+                    .timeline_projection()
+                    .unwrap()
+                    .key(&key)
+                    .unwrap()
+                    .value,
+                0.
+            );
+        });
+    }
+}

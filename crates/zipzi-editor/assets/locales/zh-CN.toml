@@ -751,6 +751,9 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+independent_value = "独立复制并改值"
+curve_source = "共享关键帧"
+independent_curve = "独立曲线"
 object_no_keys = "无关键帧"
 key_first = "在播放头处创建首键"
 key_between = "在播放头处添加键"
