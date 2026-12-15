@@ -1094,6 +1094,19 @@ fields! {
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
 }
 
+impl Retained for crate::function::Argument {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Input(id) => id.retained(cost),
+            Self::Output { call_id, output_id } => {
+                call_id.retained(cost);
+                output_id.retained(cost);
+            }
+            Self::Constant { .. } => {}
+        }
+    }
+}
+
 impl Retained for crate::function::FunctionDef {
     fn retained(&self, cost: &mut Footprint) {
         match self {

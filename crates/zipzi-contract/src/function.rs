@@ -59,6 +59,8 @@ pub struct Input {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Domain {
     Control(ControlDomain),
+    Degrees(ControlDomain),
+    Weight,
     Seconds {
         duration: f32,
         fps: f32,
@@ -86,6 +88,38 @@ impl From<&Parameter> for ControlDomain {
             decimal_places: parameter.decimal_places,
             repeat: parameter.repeat,
         }
+    }
+}
+
+/// The unit travels with a value, including constants. A sampled weight is
+/// a single normalized scalar, distinct from a sparse vector of sample weights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    Seconds,
+    Control,
+    Degrees,
+    Weight,
+    Distance,
+    Ratio,
+}
+
+impl Domain {
+    pub fn unit(self) -> Unit {
+        match self {
+            Self::Seconds { .. } => Unit::Seconds,
+            Self::Degrees(_) => Unit::Degrees,
+            Self::Weight => Unit::Weight,
+            Self::Control(_) => Unit::Control,
+        }
+    }
+    pub fn contains(self, value: f32) -> bool {
+        value.is_finite()
+            && match self {
+                Self::Seconds { duration, .. } => (0.0..=duration).contains(&value),
+                Self::Control(d) | Self::Degrees(d) => (d.minimum..=d.maximum).contains(&value),
+                Self::Weight => (0.0..=1.0).contains(&value),
+            }
     }
 }
 
@@ -151,6 +185,60 @@ impl Input {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CurveSignature {
+    pub domain: Domain,
+    pub output: Unit,
+}
+
+/// String input references preserve the original v53 wire representation.
+/// Output references never cross a composite boundary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Argument {
+    Input(String),
+    Constant { unit: Unit, value: f32 },
+    Output { call_id: String, output_id: String },
+}
+
+impl Argument {
+    pub fn input(&self) -> Option<&str> {
+        if let Self::Input(id) = self {
+            Some(id)
+        } else {
+            None
+        }
+    }
+}
+impl From<String> for Argument {
+    fn from(id: String) -> Self {
+        Self::Input(id)
+    }
+}
+impl From<&str> for Argument {
+    fn from(id: &str) -> Self {
+        Self::Input(id.to_owned())
+    }
+}
+
+impl FunctionGraph {
+    pub fn needs_typed_arguments(&self) -> bool {
+        self.functions.values().any(|f| match f {
+            FunctionDef::Composite(c) => {
+                c.inputs
+                    .iter()
+                    .any(|p| matches!(p.domain, Domain::Degrees(_) | Domain::Weight))
+                    || c.calls
+                        .iter()
+                        .any(|call| call.arguments.values().any(|a| a.input().is_none()))
+            }
+            FunctionDef::Curve(c) => c.signature.is_some(),
+            _ => false,
+        })
+    }
+}
+
 /// Connections are local call IDs in the containing composite. The table
 /// produces sample weights and each constraint produces one scalar factor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -190,8 +278,9 @@ pub struct DeltaGrid {
 pub struct Call {
     pub id: String,
     pub function_id: String,
-    /// Callee input ID to enclosing input ID. A grid's axes are its formal inputs.
-    pub arguments: BTreeMap<String, String>,
+    /// A grid's axes are its formal inputs. Names in arguments are local to
+    /// this call's enclosing composite.
+    pub arguments: BTreeMap<String, Argument>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weights: Option<WeightLinks>,
 }
@@ -207,6 +296,10 @@ pub struct Export {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Curve {
+    /// Host-authored motion tracks derive timing from the containing motion.
+    /// Standalone mappings own their input domain and output unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<CurveSignature>,
     pub input_id: String,
     pub output_id: String,
     pub initial: MotionKey,

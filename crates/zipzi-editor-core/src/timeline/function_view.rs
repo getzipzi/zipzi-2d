@@ -177,7 +177,7 @@ impl Document {
                         .call
                         .arguments
                         .values()
-                        .any(|p| p == &session.parameter)
+                        .any(|p| p.input() == Some(&session.parameter))
                     {
                         return None;
                     }

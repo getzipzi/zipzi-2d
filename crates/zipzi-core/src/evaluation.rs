@@ -19,7 +19,7 @@ mod glue_controls;
 mod meshes;
 mod vertex_trace;
 pub use vertex_trace::VertexTrace;
-mod parameters;
+pub(crate) mod parameters;
 mod parts;
 mod prepared;
 mod render;

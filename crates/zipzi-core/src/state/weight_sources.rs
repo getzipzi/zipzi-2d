@@ -22,7 +22,7 @@ fn weight_call<F>(
             .and_then(|f| f.call.arguments.keys().next())
             .cloned()
             .unwrap_or_else(|| "control".into());
-        arguments.insert(port, parameter);
+        arguments.insert(port, parameter.into());
     }
     Call {
         function_id: previous
@@ -57,7 +57,12 @@ impl FunctionPayload for BlendShapeKeyTable {
             parameter_id: domain
                 .input_id
                 .as_ref()
-                .map(|id| source.call.arguments[id].clone())
+                .map(|id| {
+                    source.call.arguments[id]
+                        .input()
+                        .expect("weight input")
+                        .to_owned()
+                })
                 .unwrap_or_default(),
             samples: domain.samples.clone(),
             keys: domain.samples.iter().map(|s| s.value).collect(),
@@ -99,7 +104,12 @@ impl FunctionPayload for BlendShapeConstraint {
             parameter_id: domain
                 .input_id
                 .as_ref()
-                .map(|id| source.call.arguments[id].clone())
+                .map(|id| {
+                    source.call.arguments[id]
+                        .input()
+                        .expect("weight input")
+                        .to_owned()
+                })
                 .unwrap_or_default(),
             samples: domain.samples.clone(),
             keys: domain.samples.iter().map(|s| s.value).collect(),

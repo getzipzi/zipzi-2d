@@ -61,7 +61,8 @@ pub(super) fn argument(
     let input = call
         .arguments
         .get(formal)
-        .and_then(|actual| inputs.get(actual.as_str()))
+        .and_then(Argument::input)
+        .and_then(|actual| inputs.get(actual))
         .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", formal))?;
     let Domain::Control(domain) = input.domain else {
         return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
@@ -100,7 +101,8 @@ pub(super) fn link<'a>(
             let input = call
                 .arguments
                 .get(formal)
-                .and_then(|actual| inputs.get(actual.as_str()))
+                .and_then(Argument::input)
+                .and_then(|actual| inputs.get(actual))
                 .copied()
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", formal))?;
             ports.push(input);
@@ -130,6 +132,7 @@ pub(super) fn link<'a>(
         constraints.push(c);
     }
     Ok(Route {
+        computed: false,
         source_id: &delta.function_id,
         inputs: ports,
         weights: Some(BoundWeights { table, constraints }),

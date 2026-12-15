@@ -274,7 +274,9 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         panic!("expected a local bone pose function");
     };
     assert_eq!(
-        source.call.arguments[&source.definition.axes[0].id],
+        source.call.arguments[&source.definition.axes[0].id]
+            .input()
+            .unwrap(),
         id(100)
     );
     assert_eq!(

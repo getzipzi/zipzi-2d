@@ -1520,7 +1520,12 @@ fn mesh_function_tracks_same_size_vertex_replacements_and_skips_unrelated_rows()
     let base = fixture(true);
     let grid = base.mesh_grid_for_target(&id(6)).unwrap();
     assert_eq!(grid.definition.vertex_ids, [0, 1, 2]);
-    assert_eq!(grid.call.arguments[&grid.definition.axes[0].id], id(3));
+    assert_eq!(
+        grid.call.arguments[&grid.definition.axes[0].id]
+            .input()
+            .unwrap(),
+        id(3)
+    );
     assert!(grid.definition.keyforms.iter().all(|f| f.keys.is_empty()));
     let FunctionRecord::Published { view, .. } = base.content.bindings.get(&id(7)).unwrap() else {
         panic!("missing mesh function");

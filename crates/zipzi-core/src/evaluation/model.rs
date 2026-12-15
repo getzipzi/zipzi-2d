@@ -34,7 +34,11 @@ impl GridAxes<'_> {
             }
             Self::Function(axes, call) => {
                 for axis in axes.iter().filter(|a| !a.unassigned) {
-                    visit(&call.arguments[&axis.id]);
+                    visit(
+                        call.arguments[&axis.id]
+                            .input()
+                            .expect("projected binding input"),
+                    );
                 }
             }
         }

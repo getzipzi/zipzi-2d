@@ -79,6 +79,7 @@ impl MotionCurveUse {
                 p.definition.clone()
             }
             _ => Arc::new(Curve {
+                signature: previous.and_then(|u| u.definition.signature),
                 input_id: previous.map_or_else(|| "t".into(), |u| u.definition.input_id.clone()),
                 output_id: previous
                     .map_or_else(|| "value".into(), |u| u.definition.output_id.clone()),
@@ -504,6 +505,7 @@ impl DocumentBuilder {
                 // Materialize the local identity space without changing any selection.
                 target.call.function_id = format!("curve/{}", uuid::Uuid::new_v4());
                 target.definition = Arc::new(Curve {
+                    signature: target.definition.signature,
                     input_id: target.definition.input_id.clone(),
                     output_id: target.definition.output_id.clone(),
                     initial: local.initial,

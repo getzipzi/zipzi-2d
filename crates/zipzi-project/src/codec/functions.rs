@@ -85,6 +85,12 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         .iter()
         .map(|id| state.mesh(id).unwrap().clone())
         .collect();
+    if data.function_graph.needs_typed_arguments() {
+        return Err(Status::error(
+            "PROJECT_VERSION_REQUIRED",
+            "Typed calls require document v54",
+        ));
+    }
     data.validate_scene(&meshes, &parts, &transforms, state.rig())?;
     let scene = Scene {
         meshes,
@@ -132,6 +138,12 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
     let doc = root.document;
+    if doc.function_graph.needs_typed_arguments() {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Typed arguments in document v53",
+        ));
+    }
     if doc.extra.keys().any(|field| {
         matches!(
             field.as_str(),

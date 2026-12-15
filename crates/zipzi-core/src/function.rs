@@ -7,13 +7,21 @@ use crate::model_validation::{bindings, motions, Model};
 use crate::{Mesh, SceneSamples, Status};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
+mod program;
+mod schedule;
+pub use program::*;
 mod weights;
+use schedule::Schedule;
+pub use schedule::{MAX_CALL_DEPTH, MAX_EXPANDED_CALLS};
 pub use weights::BoundWeights;
 
 pub const CHARACTER_INSTANCE: &str = "character";
 
 /// A single source can have several uses, each with its own target and inputs.
 pub enum BoundOutput<'a> {
+    /// Sample through the enclosing program. A source alone does not identify
+    /// its coordinates when any edge on the route is computed.
+    Computed,
     Timeline(&'a Timeline),
     Curve {
         curve: &'a Curve,
@@ -52,6 +60,7 @@ pub struct FunctionPlan<'a> {
 
 #[derive(Clone)]
 struct Route<'a> {
+    computed: bool,
     weights: Option<BoundWeights<'a>>,
     source_id: &'a str,
     inputs: Vec<&'a Input>,
@@ -122,7 +131,9 @@ fn validate_ordinary_grid<K>(
 fn routes<'a>(
     graph: &'a FunctionGraph,
     ranges: &HashMap<&str, MotionSourceRange>,
-) -> Result<Routes<'a>, Status> {
+) -> Result<(Routes<'a>, HashMap<String, Schedule>), Status> {
+    let units = schedule::legacy_units(graph);
+    let mut schedules = HashMap::new();
     // Playback limits come from instances. An uninstantiated composite keeps
     // its signature and calls, but has no playback interval or import metadata.
     // Follow nested calls as well, without recursing through unvalidated input.
@@ -153,30 +164,14 @@ fn routes<'a>(
                 unique(c.calls.iter().map(|c| c.id.as_str()))?;
                 unique(c.outputs.iter().map(|o| o.id.as_str()))?;
                 for input in &c.inputs {
-                    match input.domain {
-                        Domain::Seconds { duration, fps, .. } => {
-                            check(motions::validate_properties(
-                                &input.id, duration, fps, None, None,
-                            ))?;
-                        }
-                        Domain::Control(ControlDomain {
-                            minimum,
-                            maximum,
-                            default_value,
-                            decimal_places,
-                            ..
-                        }) => {
-                            if validate_parameter_range(minimum, maximum, default_value).is_err()
-                                || !(0..=9).contains(&decimal_places)
-                            {
-                                return Err(Status::error("INVALID_PARAMETER", &input.id));
-                            }
-                        }
-                    }
+                    schedule::validate_domain(&input.id, input.domain)?;
                 }
                 for call in &c.calls {
                     if !graph.functions.contains_key(&call.function_id) {
-                        return Err(Status::error("MISSING_FUNCTION", &call.function_id));
+                        return Err(Status::error(
+                            "MISSING_FUNCTION",
+                            format!("{id}/{} → {}", call.id, call.function_id),
+                        ));
                     }
                     callers.entry(&call.function_id).or_default().push(id);
                 }
@@ -186,16 +181,7 @@ fn routes<'a>(
                 }
             }
             FunctionDef::Curve(curve) => {
-                curves.insert(
-                    id.as_str(),
-                    (
-                        curve,
-                        CurveLimits {
-                            end: f32::MAX,
-                            restricted: false,
-                        },
-                    ),
-                );
+                curves.insert(id.as_str(), (curve, schedule::curve_limits(id, curve)?));
             }
             FunctionDef::Timeline(body) => validate_timeline(body)?,
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
@@ -291,15 +277,19 @@ fn routes<'a>(
     let mut routes = Routes::new();
     while let Some(id) = ready.pop() {
         if let FunctionDef::Composite(c) = &graph.functions[id] {
+            let schedule = Schedule::build(id, c, &schedules)?;
             link(
                 graph,
                 id,
                 c,
+                &units,
                 &mut routes,
                 &mut curves,
                 ranges.get(id).copied(),
                 active.contains(id),
-            )?;
+            )
+            .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
+            schedules.insert(id.to_owned(), schedule);
         }
         for &caller in callers.get(id).into_iter().flatten() {
             let count = pending.get_mut(caller).unwrap();
@@ -311,19 +301,20 @@ fn routes<'a>(
         }
     }
     if let Some(id) = pending.keys().min() {
-        return Err(Status::error("FUNCTION_CYCLE", *id));
+        return Err(schedule::cycle(graph, &pending, id));
     }
     // Check all keys once per source, including curves without a caller.
     for (id, (curve, limits)) in curves {
         validate_curve(id, curve, limits.end, limits.restricted)?;
     }
-    Ok(routes)
+    Ok((routes, schedules))
 }
 
 fn link<'a>(
     graph: &'a FunctionGraph,
     id: &'a str,
     c: &'a Composite,
+    units: &HashMap<&str, Unit>,
     routes: &mut Routes<'a>,
     curves: &mut BTreeMap<&str, (&Curve, CurveLimits)>,
     range: Option<MotionSourceRange>,
@@ -335,13 +326,44 @@ fn link<'a>(
         .iter()
         .map(|call| (call.id.as_str(), call))
         .collect();
-    let argument = |call: &Call, formal: &str| {
+    let direct = |call: &Call, formal: &str| {
         call.arguments
             .get(formal)
-            .and_then(|actual| inputs.get(actual.as_str()))
+            .and_then(Argument::input)
+            .and_then(|id| inputs.get(id))
             .copied()
-            .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", formal))
     };
+    let check_argument =
+        |call: &Call, formal: &str, unit: Unit, domain: Option<Domain>| -> Result<(), Status> {
+            let path = || format!("{}/{}", call.id, formal);
+            let missing = || Status::error("MISSING_FUNCTION_INPUT", path());
+            let actual = match call.arguments.get(formal).ok_or_else(missing)? {
+                Argument::Input(id) => inputs.get(id.as_str()).ok_or_else(missing)?.domain.unit(),
+                Argument::Constant { unit, value } => {
+                    if !value.is_finite()
+                        || domain.is_some_and(|d| !d.contains(*value))
+                        || (*unit == Unit::Seconds && *value < 0.)
+                    {
+                        return Err(Status::error("INVALID_FUNCTION_CONSTANT", path()));
+                    }
+                    *unit
+                }
+                Argument::Output { call_id, output_id } => {
+                    let producer = calls[call_id.as_str()];
+                    schedule::output_unit(graph, routes, units, &producer.function_id, output_id)
+                        .map_err(|e| {
+                            Status::error(&e.code, format!("{} ← {call_id}/{output_id}", path()))
+                        })?
+                }
+            };
+            if unit != actual {
+                return Err(Status::error(
+                    "INCOMPATIBLE_FUNCTION_INPUT",
+                    format!("{} ({actual:?} → {unit:?})", path()),
+                ));
+            }
+            Ok(())
+        };
     let mut deltas = HashMap::new();
     for call in &c.calls {
         let def = &graph.functions[&call.function_id];
@@ -369,14 +391,18 @@ fn link<'a>(
                 0
             }
             FunctionDef::Timeline(body) => {
-                let input = argument(call, Timeline::INPUT)?;
-                let Domain::Seconds { duration, .. } = input.domain else {
-                    return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
-                };
+                check_argument(call, Timeline::INPUT, Unit::Seconds, None)?;
                 if let Timeline::Events(events) = body {
+                    let Some(Input {
+                        domain: Domain::Seconds { duration, .. },
+                        ..
+                    }) = direct(call, Timeline::INPUT)
+                    else {
+                        return Err(Status::error("INVALID_EVENT_DRIVER", &call.id));
+                    };
                     if events
                         .iter()
-                        .any(|e| e.fires_in_motion_preview() && e.time > duration)
+                        .any(|e| e.fires_in_motion_preview() && e.time > *duration)
                     {
                         return Err(Status::error("INVALID_MOTION_EVENT_TIME", &call.id));
                     }
@@ -384,16 +410,24 @@ fn link<'a>(
                 1
             }
             FunctionDef::Curve(curve) => {
-                let input = argument(call, &curve.input_id)?;
-                let Domain::Seconds {
-                    duration,
-                    fps,
-                    restricted_beziers,
-                } = input.domain
-                else {
-                    return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
-                };
-                if active {
+                let domain = curve.signature.map(|s| s.domain);
+                check_argument(
+                    call,
+                    &curve.input_id,
+                    domain.map_or(Unit::Seconds, Domain::unit),
+                    domain,
+                )?;
+                if curve.signature.is_none() && active {
+                    let timing = direct(call, &curve.input_id)
+                        .or_else(|| c.inputs.iter().find(|p| p.domain.unit() == Unit::Seconds));
+                    let Some(Domain::Seconds {
+                        duration,
+                        fps,
+                        restricted_beziers,
+                    }) = timing.map(|p| p.domain)
+                    else {
+                        return Err(Status::error("MISSING_CURVE_DOMAIN", &call.id));
+                    };
                     let start = range.map_or(0., |r| r.start);
                     let end = range.map_or(duration, |r| duration.max(r.end));
                     if curve.initial.time < start || curve.initial.time > end {
@@ -412,7 +446,21 @@ fn link<'a>(
             | FunctionDef::GlueGrid(OrdinaryGrid { axes, .. })
             | FunctionDef::PartGrid(OrdinaryGrid { axes, .. }) => {
                 for axis in axes.iter().filter(|a| !a.unassigned) {
-                    let input = argument(call, &axis.id)?;
+                    check_argument(call, &axis.id, Unit::Control, None)?;
+                    let Some(input) = direct(call, &axis.id) else {
+                        if let Some(Argument::Constant { value, .. }) = call.arguments.get(&axis.id)
+                        {
+                            if *value < axis.samples[0].value
+                                || *value > axis.samples.last().unwrap().value
+                            {
+                                return Err(Status::error(
+                                    "INVALID_FUNCTION_CONSTANT",
+                                    format!("{}/{}", call.id, axis.id),
+                                ));
+                            }
+                        }
+                        continue;
+                    };
                     let Domain::Control(ControlDomain {
                         minimum, maximum, ..
                     }) = input.domain
@@ -430,9 +478,7 @@ fn link<'a>(
             FunctionDef::MappedAppearance(_) => 0,
             FunctionDef::Composite(child) => {
                 for port in &child.inputs {
-                    if argument(call, &port.id)?.domain != port.domain {
-                        return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &port.id));
-                    }
+                    check_argument(call, &port.id, port.domain.unit(), Some(port.domain))?;
                 }
                 child.inputs.len()
             }
@@ -448,21 +494,25 @@ fn link<'a>(
         let target = call.function_id.as_str();
         let output = export.output_id.as_str();
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
+        let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
             FunctionDef::Delta(grid) if output == grid.output_id => {
                 deltas[call.id.as_str()].clone()
             }
             FunctionDef::Timeline(_) if output == Timeline::OUTPUT => Route {
+                computed,
                 weights: None,
                 source_id: target,
-                inputs: vec![argument(call, Timeline::INPUT)?],
+                inputs: direct(call, Timeline::INPUT).into_iter().collect(),
             },
             FunctionDef::Curve(curve) if output == curve.output_id => Route {
+                computed,
                 weights: None,
                 source_id: target,
-                inputs: vec![argument(call, &curve.input_id)?],
+                inputs: direct(call, &curve.input_id).into_iter().collect(),
             },
             FunctionDef::MappedAppearance(mapping) if output == mapping.output_id => Route {
+                computed,
                 weights: None,
                 source_id: target,
                 inputs: Vec::new(),
@@ -485,24 +535,29 @@ fn link<'a>(
             | FunctionDef::PartGrid(OrdinaryGrid {
                 axes, output_id, ..
             }) if output == output_id => Route {
+                computed,
                 weights: None,
                 source_id: target,
                 inputs: axes
                     .iter()
                     .filter(|a| !a.unassigned)
-                    .map(|a| argument(call, &a.id))
-                    .collect::<Result<_, _>>()?,
+                    .filter_map(|a| direct(call, &a.id))
+                    .collect(),
             },
             FunctionDef::Composite(_) => {
                 let child = routes.get(&(target, output)).ok_or_else(missing)?;
+                if child.weights.is_some() && computed {
+                    return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &call.id));
+                }
                 Route {
+                    computed: child.computed || computed,
                     weights: child.weights.clone(),
                     source_id: child.source_id,
                     inputs: child
                         .inputs
                         .iter()
-                        .map(|p| argument(call, &p.id))
-                        .collect::<Result<_, _>>()?,
+                        .filter_map(|p| direct(call, &p.id))
+                        .collect(),
                 }
             }
             _ => return Err(missing()),
@@ -567,7 +622,7 @@ impl<'a> FunctionPlan<'a> {
             transforms,
             rig,
         } = targets;
-        let routes = routes(graph, ranges)?;
+        let (routes, _) = routes(graph, ranges)?;
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut scene_uses = HashSet::new();
@@ -658,7 +713,34 @@ impl<'a> FunctionPlan<'a> {
                     }
                     Ok(route.inputs.clone())
                 };
-                let output = match (&graph.functions[route.source_id], &app.target) {
+                let leaf = &graph.functions[route.source_id];
+                if let Some(expected) = schedule::target_unit(&app.target) {
+                    if let FunctionDef::Curve(Curve {
+                        signature: Some(signature),
+                        ..
+                    }) = leaf
+                    {
+                        if signature.output != expected {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+                        }
+                    }
+                }
+                let output = match (leaf, &app.target) {
+                    (
+                        FunctionDef::Curve(curve),
+                        Target::Timeline {
+                            channel:
+                                TimelineTarget::Scalar {
+                                    target,
+                                    channel: crate::skeleton::Channel::Bone(_),
+                                    ..
+                                },
+                        },
+                    ) if curve.signature.is_some()
+                        && rig.and_then(|r| r.bone(target)).is_some() =>
+                    {
+                        BoundOutput::Computed
+                    }
                     (
                         FunctionDef::Timeline(body @ Timeline::Events(_)),
                         Target::Timeline {
@@ -707,18 +789,21 @@ impl<'a> FunctionPlan<'a> {
                             }
                             _ => unreachable!(),
                         }
-                        let Domain::Seconds {
+                        if route.computed || curve.signature.is_some() {
+                            BoundOutput::Computed
+                        } else if let Domain::Seconds {
                             fps,
                             restricted_beziers,
                             ..
                         } = route.inputs[0].domain
-                        else {
-                            unreachable!()
-                        };
-                        BoundOutput::Curve {
-                            curve,
-                            fps,
-                            restricted_beziers,
+                        {
+                            BoundOutput::Curve {
+                                curve,
+                                fps,
+                                restricted_beziers,
+                            }
+                        } else {
+                            return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &app.id));
                         }
                     }
                     (
@@ -828,25 +913,33 @@ impl<'a> FunctionPlan<'a> {
                         if mesh.vertex_ids != grid.vertex_ids {
                             return Err(Status::error("INCOMPATIBLE_MESH_LAYOUT", mesh_id));
                         }
-                        let inputs = route
-                            .inputs
-                            .iter()
-                            .map(|p| controls[p.id.as_str()].clone())
-                            .collect();
-                        BoundOutput::Mesh(PreparedMeshGrid::bind(
-                            route.source_id,
-                            grid,
-                            inputs,
-                            mesh,
-                            mesh.draw_order.unwrap_or(index as f32),
-                        )?)
+                        if route.computed {
+                            BoundOutput::Computed
+                        } else {
+                            let inputs = route
+                                .inputs
+                                .iter()
+                                .map(|p| controls[p.id.as_str()].clone())
+                                .collect();
+                            BoundOutput::Mesh(PreparedMeshGrid::bind(
+                                route.source_id,
+                                grid,
+                                inputs,
+                                mesh,
+                                mesh.draw_order.unwrap_or(index as f32),
+                            )?)
+                        }
                     }
                     _ => return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id)),
                 };
                 bound.push(BoundApplication {
                     source_id: route.source_id,
                     application: app,
-                    output,
+                    output: if route.computed {
+                        BoundOutput::Computed
+                    } else {
+                        output
+                    },
                 });
             }
             timelines.extend(channels);
@@ -915,3 +1008,6 @@ fn validate_timeline(body: &Timeline) -> Result<(), Status> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod program_tests;

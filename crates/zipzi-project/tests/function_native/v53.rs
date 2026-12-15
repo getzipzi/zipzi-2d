@@ -74,3 +74,55 @@ fn v53_bilinear_face() {
         }
     }
 }
+
+#[test]
+fn pure_calls_preserve_every_v53_motion_key_and_subframe() {
+    use zipzi_animation::{sample_motion_curve, CompiledCurve};
+    use zipzi_core::function::{Arguments, FunctionProgram};
+    for bytes in [SINGLE, SHARED, CAT] {
+        let doc = load_native(bytes).unwrap();
+        let program =
+            FunctionProgram::compile(doc.function_data().unwrap().function_graph.into()).unwrap();
+        for id in doc.motion_order() {
+            let clip = doc.motion(id).unwrap();
+            let source = doc.motion_source(id).unwrap();
+            for half_frame in 0..=(clip.duration * clip.fps * 2.) as usize {
+                let seconds = half_frame as f32 / (clip.fps * 2.);
+                let outputs = program
+                    .sample_instance(id, &Arguments::from([(source.time.id.clone(), seconds)]))
+                    .unwrap();
+                assert_eq!(outputs.len(), clip.tracks.len());
+                for ((application, sample), track) in outputs.iter().zip(&clip.tracks) {
+                    assert_eq!(application.id, track.id);
+                    assert_eq!(sample.path, [track.id.clone()]);
+                    assert_eq!(
+                        sample.scalar(),
+                        Some(sample_motion_curve(
+                            &CompiledCurve::from_track(track, clip.fps),
+                            seconds,
+                            clip.restricted_beziers
+                        ))
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn v53_never_accepts_a_typed_argument() {
+    let mut wire = project_json(CAT);
+    let functions = wire["document"]["function_graph"]["functions"]
+        .as_object_mut()
+        .unwrap();
+    let call = &mut functions
+        .get_mut("motion/30000000-0000-4000-8000-000000000099")
+        .unwrap()["calls"][0];
+    call["arguments"]["t"] = json!({"unit":"seconds","value":0.25});
+    assert_eq!(
+        load_native(&replace_project_json(CAT, &wire))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT"
+    );
+}

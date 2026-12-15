@@ -61,7 +61,7 @@ pub(super) fn validate_preview(
 }
 
 /// Same scalar normalization for runtime slots and captured authoring inputs.
-pub(super) fn normalize(p: &crate::function::ControlDomain, requested: f32) -> (f32, bool) {
+pub(crate) fn normalize(p: &crate::function::ControlDomain, requested: f32) -> (f32, bool) {
     let range_length = p.maximum - p.minimum;
     if p.repeat {
         let normalized = (requested - p.minimum) / range_length;

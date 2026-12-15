@@ -248,7 +248,9 @@ impl PreparedEvaluation {
                     .filter(|a| !a.unassigned)
                     .map(|axis| {
                         (
-                            parameter_slots[call.arguments[&axis.id].as_str()],
+                            parameter_slots[call.arguments[&axis.id]
+                                .input()
+                                .expect("projected binding input")],
                             axis.samples.iter().map(|s| s.value.to_bits()).collect(),
                         )
                     })

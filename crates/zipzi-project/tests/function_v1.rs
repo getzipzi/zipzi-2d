@@ -203,7 +203,9 @@ fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
     y.id = id(200);
     y.name = "Y".into();
     actor.inputs.push(y.clone());
-    actor.calls[0].arguments.insert(id(201), y.id.clone());
+    actor.calls[0]
+        .arguments
+        .insert(id(201), y.id.clone().into());
     doc.function_graph
         .instances
         .get_mut(ACTOR)
@@ -296,7 +298,7 @@ fn nested_calls_route_by_port_identity_and_keep_unused_controls() {
         weights: None,
         id: "face-call".into(),
         function_id: "face".into(),
-        arguments: BTreeMap::from([("local-eye".into(), eye.clone())]),
+        arguments: BTreeMap::from([("local-eye".into(), eye.clone().into())]),
     }];
     for output in &mut actor.outputs {
         output.call_id = "face-call".into();

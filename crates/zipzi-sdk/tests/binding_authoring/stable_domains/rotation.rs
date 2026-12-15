@@ -81,7 +81,7 @@ fn pending_axis_activation_reads_current_rotation_base_and_keeps_identity() {
     };
     assert_eq!(source.call.function_id, pending.call.function_id);
     assert!(!source.definition.axes[0].unassigned);
-    assert_eq!(source.call.arguments[&axis], PARAMETER_ID);
+    assert_eq!(source.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
     assert_eq!(source.definition.keyforms[1].rotation.angle, 42.);
     assert_eq!(roundtrip(&s).scene_function(&binding), active);
     let mut f = match &b.track {

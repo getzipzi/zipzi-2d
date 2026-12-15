@@ -1,0 +1,276 @@
+//! Definition dependencies and intra-composite data dependencies are two
+//! different DAGs. A schedule is local; never expand a shared definition
+//! while checking untrusted input.
+use super::*;
+
+pub const MAX_CALL_DEPTH: usize = 64;
+pub const MAX_EXPANDED_CALLS: usize = 100_000;
+
+#[derive(Default, Debug)]
+pub(super) struct Schedule {
+    pub order: Vec<usize>,
+    pub calls: HashMap<String, usize>,
+    pub outputs: BTreeMap<String, usize>,
+    pub depth: usize,
+    pub cost: usize,
+}
+
+pub(super) fn validate_domain(id: &str, d: Domain) -> Result<(), Status> {
+    match d {
+        Domain::Seconds { duration, fps, .. } => {
+            check(motions::validate_properties(id, duration, fps, None, None))
+        }
+        Domain::Control(c) | Domain::Degrees(c) => {
+            if validate_parameter_range(c.minimum, c.maximum, c.default_value).is_err()
+                || !(0..=9).contains(&c.decimal_places)
+            {
+                return Err(Status::error("INVALID_PARAMETER", id));
+            }
+            Ok(())
+        }
+        Domain::Weight => Ok(()),
+    }
+}
+
+pub(super) fn curve_limits(id: &str, c: &Curve) -> Result<CurveLimits, Status> {
+    let Some(sig) = c.signature else {
+        return Ok(CurveLimits {
+            end: f32::MAX,
+            restricted: false,
+        });
+    };
+    validate_domain(id, sig.domain)?;
+    if !sig.domain.contains(c.initial.time) {
+        return Err(Status::error(
+            "INVALID_FUNCTION_COORDINATE",
+            format!("{id}/{}", c.initial.id),
+        ));
+    }
+    let valid = |v: f32| match sig.output {
+        Unit::Weight => (0.0..=1.).contains(&v),
+        Unit::Seconds => v >= 0.,
+        _ => true,
+    };
+    if !valid(c.initial.value) || c.segments.iter().any(|s| !valid(s.end.value)) {
+        return Err(Status::error("INVALID_FUNCTION_VALUE", id));
+    }
+    if !matches!(sig.domain, Domain::Seconds { .. })
+        && c.segments.iter().any(|s| {
+            !matches!(
+                s.frame_step,
+                zipzi_contract::motion_curve::MotionFrameStep::Off {}
+            )
+        })
+    {
+        return Err(Status::error("INVALID_MOTION_FRAME_STEP", id));
+    }
+    Ok(match sig.domain {
+        Domain::Seconds {
+            duration,
+            restricted_beziers,
+            ..
+        } => CurveLimits {
+            end: duration,
+            restricted: restricted_beziers,
+        },
+        Domain::Control(c) | Domain::Degrees(c) => CurveLimits {
+            end: c.maximum,
+            restricted: false,
+        },
+        Domain::Weight => CurveLimits {
+            end: 1.,
+            restricted: false,
+        },
+    })
+}
+
+pub(super) fn target_unit(t: &Target) -> Option<Unit> {
+    use crate::skeleton::{BoneChannel as B, Channel as C};
+    match t {
+        Target::Control { .. } => Some(Unit::Control),
+        Target::Motion { .. } => Some(Unit::Control),
+        Target::Timeline {
+            channel: TimelineTarget::Scalar { channel, .. },
+        } => Some(match channel {
+            C::Bone(B::Rotation | B::ShearX | B::ShearY) => Unit::Degrees,
+            C::Bone(B::X | B::Y) => Unit::Distance,
+            C::Bone(_) => Unit::Ratio,
+            C::Constraint(_) => Unit::Control,
+            _ => Unit::Weight,
+        }),
+        _ => None,
+    }
+}
+
+/// V53 skeletal scalar units were carried by the owning application.
+pub(super) fn legacy_units(graph: &FunctionGraph) -> HashMap<&str, Unit> {
+    let mut units = HashMap::new();
+    for instance in graph.instances.values() {
+        let Some(FunctionDef::Composite(c)) = graph.functions.get(&instance.function_id) else {
+            continue;
+        };
+        let exports: HashMap<_, _> = c.outputs.iter().map(|e| (&e.id, e)).collect();
+        let calls: HashMap<_, _> = c.calls.iter().map(|a| (&a.id, a)).collect();
+        for application in &instance.applications {
+            if let Some(unit) = target_unit(&application.target) {
+                if let Some(call) = exports
+                    .get(&application.output_id)
+                    .and_then(|e| calls.get(&e.call_id))
+                {
+                    if matches!(
+                        graph.functions.get(&call.function_id),
+                        Some(FunctionDef::Timeline(Timeline::Scalar { .. }))
+                    ) {
+                        units.insert(call.function_id.as_str(), unit);
+                    }
+                }
+            }
+        }
+    }
+    units
+}
+
+pub(super) fn output_unit(
+    graph: &FunctionGraph,
+    routes: &Routes<'_>,
+    units: &HashMap<&str, Unit>,
+    callee: &str,
+    output: &str,
+) -> Result<Unit, Status> {
+    let (source, leaf, exported) = match &graph.functions[callee] {
+        FunctionDef::Composite(_) => {
+            let route = routes
+                .get(&(callee, output))
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", output))?;
+            (route.source_id, &graph.functions[route.source_id], true)
+        }
+        leaf => (callee, leaf, false),
+    };
+    match leaf {
+        FunctionDef::Curve(curve) if exported || curve.output_id == output => {
+            Ok(curve.signature.map_or(Unit::Control, |s| s.output))
+        }
+        FunctionDef::Timeline(Timeline::Scalar { .. })
+            if exported || output == Timeline::OUTPUT =>
+        {
+            Ok(units.get(source).copied().unwrap_or(Unit::Control))
+        }
+        FunctionDef::Curve(_) | FunctionDef::Timeline(Timeline::Scalar { .. }) => {
+            Err(Status::error("MISSING_FUNCTION_OUTPUT", output))
+        }
+        _ => Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", output)),
+    }
+}
+
+impl Schedule {
+    pub(super) fn build(
+        id: &str,
+        c: &Composite,
+        children: &HashMap<String, Schedule>,
+    ) -> Result<Self, Status> {
+        let mut s = Self {
+            calls: c
+                .calls
+                .iter()
+                .enumerate()
+                .map(|(i, a)| (a.id.clone(), i))
+                .collect(),
+            outputs: c
+                .outputs
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.id.clone(), i))
+                .collect(),
+            ..Default::default()
+        };
+        let mut remaining = vec![0usize; c.calls.len()];
+        let mut readers = vec![vec![]; c.calls.len()];
+        let mut ready = std::collections::VecDeque::new();
+        for (i, call) in c.calls.iter().enumerate() {
+            let child = children.get(&call.function_id);
+            s.depth = s.depth.max(child.map_or(0, |n| n.depth) + 1);
+            s.cost = s.cost.saturating_add(child.map_or(0, |n| n.cost) + 1);
+            if s.depth > MAX_CALL_DEPTH || s.cost > MAX_EXPANDED_CALLS {
+                return Err(Status::error(
+                    "FUNCTION_BUDGET",
+                    format!("{id}/{} → {}", call.id, call.function_id),
+                ));
+            }
+            for arg in call.arguments.values() {
+                if let Argument::Output { call_id, .. } = arg {
+                    let producer = *s.calls.get(call_id).ok_or_else(|| {
+                        Status::error(
+                            "MISSING_FUNCTION_CALL",
+                            format!("{id}/{} ← {call_id}", call.id),
+                        )
+                    })?;
+                    readers[producer].push(i);
+                    remaining[i] += 1;
+                }
+            }
+            if remaining[i] == 0 {
+                ready.push_back(i)
+            }
+        }
+        while let Some(i) = ready.pop_front() {
+            s.order.push(i);
+            for &reader in &readers[i] {
+                remaining[reader] -= 1;
+                if remaining[reader] == 0 {
+                    ready.push_back(reader)
+                }
+            }
+        }
+        if s.order.len() != c.calls.len() {
+            let mut i = remaining.iter().position(|r| *r > 0).unwrap();
+            let mut chain = vec![];
+            let mut seen = HashMap::new();
+            loop {
+                if let Some(start) = seen.insert(i, chain.len()) {
+                    chain.push(c.calls[i].id.as_str());
+                    return Err(Status::error(
+                        "FUNCTION_OUTPUT_CYCLE",
+                        format!("{id}/{}", chain[start..].join(" ← ")),
+                    ));
+                }
+                chain.push(c.calls[i].id.as_str());
+                i = c.calls[i]
+                    .arguments
+                    .values()
+                    .find_map(|a| match a {
+                        Argument::Output { call_id, .. } if remaining[s.calls[call_id]] > 0 => {
+                            Some(s.calls[call_id])
+                        }
+                        _ => None,
+                    })
+                    .expect("blocked call has a blocked input");
+            }
+        }
+        Ok(s)
+    }
+}
+
+pub(super) fn cycle<'a>(
+    graph: &'a FunctionGraph,
+    pending: &HashMap<&'a str, usize>,
+    mut id: &'a str,
+) -> Status {
+    let mut seen = HashMap::new();
+    let mut chain = Vec::new();
+    loop {
+        if let Some(start) = seen.insert(id, chain.len()) {
+            chain.push(id.to_owned());
+            return Status::error("FUNCTION_CYCLE", chain[start..].join(" → "));
+        }
+        let FunctionDef::Composite(c) = &graph.functions[id] else {
+            unreachable!()
+        };
+        let call = c
+            .calls
+            .iter()
+            .find(|call| pending.contains_key(call.function_id.as_str()))
+            .unwrap();
+        chain.push(format!("{id}/{}", call.id));
+        id = &call.function_id;
+    }
+}

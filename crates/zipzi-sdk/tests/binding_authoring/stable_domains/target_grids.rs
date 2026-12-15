@@ -99,7 +99,7 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
     let Some(zipzi_core::state::SceneFunction::Warp(warp)) = inserted.scene_function(&b) else {
         panic!("expected a Warp source");
     };
-    assert_eq!(warp.call.arguments[&axis], PARAMETER_ID);
+    assert_eq!(warp.call.arguments[&axis].input().unwrap(), PARAMETER_ID);
     let row = &warp.definition.keyforms[1];
     assert!(row.keys.is_empty());
     assert_eq!(row.samples, [id(1622)]);
@@ -225,7 +225,10 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     let before = s.snapshot().document().clone();
     let original = before.part_grid(&b).unwrap();
     let primary = original.definition.axes[0].id.clone();
-    assert_eq!(original.call.arguments[&primary], PARAMETER_ID);
+    assert_eq!(
+        original.call.arguments[&primary].input().unwrap(),
+        PARAMETER_ID
+    );
     assert_eq!(
         original.application.target,
         zipzi_core::function::Target::Part { part_id: p.clone() }
@@ -448,7 +451,7 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
     let sampled = s.snapshot().document().clone();
     let grid = sampled.glue_grid(&g).unwrap();
     assert_eq!(grid.call.function_id, empty.call.function_id);
-    assert_eq!(grid.call.arguments[&a], PARAMETER_ID);
+    assert_eq!(grid.call.arguments[&a].input().unwrap(), PARAMETER_ID);
     assert_eq!(grid.definition.keyforms[1].samples, [id(1641)]);
     assert!((grid.definition.keyforms[1].intensity - 0.75).abs() < 1e-6);
     assert_eq!(roundtrip(&s).glue_grid(&g), Some(grid));

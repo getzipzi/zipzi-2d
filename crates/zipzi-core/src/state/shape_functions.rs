@@ -37,7 +37,10 @@ impl<F> ShapeFunction<F> {
                     || format!("{kind}/{id}"),
                     |old| old.call.function_id.clone(),
                 ),
-                arguments,
+                arguments: arguments
+                    .into_iter()
+                    .map(|(id, input)| (id, input.into()))
+                    .collect(),
             },
             application: Application {
                 id: id.clone(),
@@ -86,7 +89,10 @@ pub(super) fn project_axes(axes: &[GridAxis], call: &Call) -> Vec<BindingAxis> {
             parameter_id: if axis.unassigned {
                 String::new()
             } else {
-                call.arguments[&axis.id].clone()
+                call.arguments[&axis.id]
+                    .input()
+                    .expect("projected binding input")
+                    .to_owned()
             },
             keys: axis.samples.iter().map(|s| s.value).collect(),
             samples: axis.samples.clone(),
