@@ -178,7 +178,9 @@ pub enum SliderSource {
     Bone {
         /// Source bone identity in the containing skeleton.
         bone: String,
+        /// Transform component used to compute the motion time.
         property: TransformProperty,
+        /// Read local coordinates when true and world coordinates otherwise.
         local: bool,
         /// Origin in source property units.
         from: f64,
@@ -239,8 +241,11 @@ pub enum ConstraintKind {
     },
     /// Sample the motion identified by the constraint target exactly once.
     Slider {
+        /// Manual time channel or mapping from the current bone pose.
         source: SliderSource,
+        /// Wrap the sampled time at the source motion duration.
         looping: bool,
+        /// Add the difference from setup to the incoming bone pose.
         additive: bool,
     },
 }

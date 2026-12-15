@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8ef374c502b95631c3138a16f9c4fa56eadc571b9972f9bcd7fd12a8754bb5a9"
+      "sha256": "09a55c42514b75a40a9da6732d1f4fa8b95871d4a11bc2a4682a8a3dfc32e75c"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -54,7 +54,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-common.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "bdfdaa26a986d8eef5eb6a091de244eaa4022f6c44b201b7f8bbe9152968d1ff"
+      "sha256": "6f480fcbcf1394e2ec903160a46e8efaa512d1cb37611c6e5d2261ab8c737cac"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-deletion.md",
@@ -114,7 +114,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-rig.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "8bc4282f4cc7e40dd924032f16121d44fb5fb9e29f3de01def7e7f1e29397a9a"
+      "sha256": "7f6f01e4ce325d66e307a918a8ace5c03615b9c8b220b7a44787b6f4d7fd5be4"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-sampling.md",
@@ -159,7 +159,7 @@
     {
       "path": "client/python/zipzi/values/common.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "3cb243510c9fd7cd1a81c0e2c4f1b574492de526cec97ce5c2cf5eba7f3e6f13"
+      "sha256": "4edc9091548b7eda5b7292e842fb89a5a06b173c124bdcac19dfff958076d12c"
     },
     {
       "path": "client/python/zipzi/values/deletion.py",
@@ -219,7 +219,7 @@
     {
       "path": "client/python/zipzi/values/rig.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "b705beb049bdd7e75b06ea0ecf8ba61c35b3280639343d0831fbf31ded511a4f"
+      "sha256": "d8ce3f82f8e83326a93a6d28862e560673857165a0be0ef8493d148e793ffd5b"
     },
     {
       "path": "client/python/zipzi/values/sampling.py",
@@ -244,7 +244,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "81ff1540889261063513b6b0df67656a5b750625499557f92d1853572ea61550"
+      "sha256": "03c5052a545598d6d79fb8a3786768c12fed9761184f51f49f3276967180cf84"
     }
   ]
 }

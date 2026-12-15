@@ -5427,7 +5427,7 @@
           "doc": "Sample the motion identified by the constraint target exactly once.",
           "fields": [
             {
-              "doc": "",
+              "doc": "Manual time channel or mapping from the current bone pose.",
               "name": "source",
               "rust_name": "source",
               "shape": {
@@ -5437,7 +5437,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Wrap the sampled time at the source motion duration.",
               "name": "looping",
               "rust_name": "looping",
               "shape": {
@@ -5446,7 +5446,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Add the difference from setup to the incoming bone pose.",
               "name": "additive",
               "rust_name": "additive",
               "shape": {
@@ -30461,7 +30461,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Transform component used to compute the motion time.",
               "name": "property",
               "rust_name": "property",
               "shape": {
@@ -30471,7 +30471,7 @@
               "skip": false
             },
             {
-              "doc": "",
+              "doc": "Read local coordinates when true and world coordinates otherwise.",
               "name": "local",
               "rust_name": "local",
               "shape": {

@@ -215,6 +215,11 @@ class ConstraintKindTransform(ConstraintKind):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class ConstraintKindSlider(ConstraintKind):
     """Sample the motion identified by the constraint target exactly once.
+
+    Fields:
+    source: Manual time channel or mapping from the current bone pose.
+    looping: Wrap the sampled time at the source motion duration.
+    additive: Add the difference from setup to the incoming bone pose.
     """
     _variant = 'Slider'
     source: common.SliderSource

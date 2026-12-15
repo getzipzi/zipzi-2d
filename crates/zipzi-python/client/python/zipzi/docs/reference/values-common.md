@@ -813,8 +813,8 @@ Read the current pose after preceding constraints.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `bone` | `str` | Required | Source bone identity in the containing skeleton. |
-| `property` | `rig.TransformProperty` | Required |  |
-| `local` | `bool` | Required |  |
+| `property` | `rig.TransformProperty` | Required | Transform component used to compute the motion time. |
+| `local` | `bool` | Required | Read local coordinates when true and world coordinates otherwise. |
 | `from_` | `float` | Required | Origin in source property units. |
 | `to` | `float` | Required | Offset in target seconds. |
 | `scale` | `float` | Required | Seconds per unit of source property. |

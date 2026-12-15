@@ -430,6 +430,8 @@ class SliderSourceBone(SliderSource):
 
     Fields:
     bone: Source bone identity in the containing skeleton.
+    property: Transform component used to compute the motion time.
+    local: Read local coordinates when true and world coordinates otherwise.
     from: Origin in source property units.
     to: Offset in target seconds.
     scale: Seconds per unit of source property.

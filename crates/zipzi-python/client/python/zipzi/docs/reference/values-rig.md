@@ -337,9 +337,9 @@ Sample the motion identified by the constraint target exactly once.
 
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
-| `source` | `common.SliderSource` | Required |  |
-| `looping` | `bool` | Required |  |
-| `additive` | `bool` | Required |  |
+| `source` | `common.SliderSource` | Required | Manual time channel or mapping from the current bone pose. |
+| `looping` | `bool` | Required | Wrap the sampled time at the source motion duration. |
+| `additive` | `bool` | Required | Add the difference from setup to the incoming bone pose. |
 
 Related: [zipzi.values.ConstraintKind](values-rig.md#zipzi-values-constraintkind), [zipzi.values.SliderSource](values-common.md#zipzi-values-slidersource)
 
