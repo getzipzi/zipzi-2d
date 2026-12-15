@@ -216,13 +216,24 @@ fn model(
     ensure!(
         runtime
             .scene
-            .viewport_frame
+            .runtime_frame
             .drawables
             .iter()
             .find(|d| d.id == hidden)
             .unwrap()
             .visible,
         "editor hidden leaked into runtime"
+    );
+    ensure!(
+        !runtime
+            .scene
+            .viewport_frame
+            .drawables
+            .iter()
+            .find(|d| d.id == hidden)
+            .unwrap()
+            .visible,
+        "editor visibility was ignored in the animation viewport"
     );
     ensure!(
         runtime.snapshot.parameters[&parameter.id] == parameter.default_value,
