@@ -795,7 +795,7 @@ fn line(window: &mut Window, a: Point<Pixels>, b: Point<Pixels>, color: Hsla, wi
         window.paint_path(path, color);
     }
 }
-fn diamond(window: &mut Window, p: Point<Pixels>, r: f32, color: Hsla) {
+pub(super) fn diamond(window: &mut Window, p: Point<Pixels>, r: f32, color: Hsla) {
     let mut path = PathBuilder::fill();
     path.move_to(p + point(px(0.), px(-r)));
     path.line_to(p + point(px(r), px(0.)));

@@ -424,6 +424,7 @@ impl Timeline {
     }
 
     pub(crate) fn deactivate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.axis_drag = None;
         self.curve_popover = None;
         self.loop_range.reset();
         let cancellation = self.cancel_local(window, cx);

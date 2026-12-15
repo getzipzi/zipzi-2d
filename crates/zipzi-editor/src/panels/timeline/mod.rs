@@ -11,6 +11,7 @@ mod item_column;
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
+mod parameter_axis;
 mod playback_speed;
 mod values;
 use lifecycle::Target;
@@ -73,6 +74,7 @@ pub struct Timeline {
     graph: Rc<Cell<Bounds<Pixels>>>,
     item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
+    axis_drag: Option<parameter_axis::AxisDrag>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
     interaction: Option<TimelineInteraction>,
@@ -199,6 +201,7 @@ impl Timeline {
                     cx,
                 ),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
+                    this.cancel_axis_drag(window, cx);
                     if this
                         .interaction
                         .as_ref()
@@ -208,6 +211,9 @@ impl Timeline {
                     }
                 }),
                 _seek_activation: cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() {
+                        this.cancel_axis_drag(window, cx);
+                    }
                     if !window.is_window_active()
                         && this
                             .interaction
@@ -228,6 +234,7 @@ impl Timeline {
                 graph: Rc::new(Cell::new(Bounds::default())),
                 item_column: Default::default(),
                 ruler: Rc::new(Cell::new(Bounds::default())),
+                axis_drag: None,
                 loop_range: Default::default(),
                 body_height: 180.,
                 interaction: None,

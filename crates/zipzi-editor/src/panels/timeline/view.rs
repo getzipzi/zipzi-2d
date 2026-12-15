@@ -144,6 +144,9 @@ impl crate::docking::header::PanelHeader for Timeline {
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.modeling(cx) {
+            return self.axis_header(cx);
+        }
         self.sync(window, cx);
         let toolbar = self.toolbar(window, cx);
         self.interactive_frame(
@@ -175,6 +178,9 @@ impl Render for Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
+        if self.modeling(cx) {
+            return self.axis_body(cx);
+        }
         let projection = owner.read(cx).editor.timeline_projection();
         let mut state = owner
             .read(cx)

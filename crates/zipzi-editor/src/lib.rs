@@ -269,6 +269,11 @@ impl EditorView {
     ) {
         self.refresh_modeling_preview_for_input(result, input, cx);
         if let Some(dock) = &self.dock {
+            if dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx)
+                && self.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling
+            {
+                App::notify(cx, dock.timeline.entity_id());
+            }
             for kind in [
                 zipzi_editor_core::PanelKind::Keyforms,
                 zipzi_editor_core::PanelKind::DrawOrder,

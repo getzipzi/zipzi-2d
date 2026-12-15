@@ -74,8 +74,12 @@ impl Render for ParameterRowView {
         let focus_parameter_id = parameter_id.clone();
         let focus_panel = self.panel.clone();
         let tooltip = format!(
-            "{} {}\n{} – {}",
-            parameter.name, self.summary, parameter.minimum, parameter.maximum
+            "{} {}\n{} – {}\n{}",
+            parameter.name,
+            self.summary,
+            parameter.minimum,
+            parameter.maximum,
+            t!("timeline.open_axis")
         );
         div()
             .id(SharedString::from(format!("parameter-row-{parameter_id}")))
@@ -151,7 +155,18 @@ impl Render for ParameterRowView {
                     })
                     .test_support()
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |event, window, cx| {
+                        if event.click_count() == 2
+                            && let Some(id) = document_id
+                        {
+                            let owner = focus_panel.upgrade().map(|p| p.read(cx).owner.clone());
+                            if let Some(owner) = owner {
+                                let _ = owner.update(cx, |owner, cx| {
+                                    owner.show_parameter_axis(id, &focus_parameter_id, window, cx)
+                                });
+                            }
+                            return;
+                        }
                         let _ = focus_panel.update(cx, |panel, cx| {
                             if let Some(id) = document_id {
                                 panel.focus_parameter(id, &focus_parameter_id, window, cx);

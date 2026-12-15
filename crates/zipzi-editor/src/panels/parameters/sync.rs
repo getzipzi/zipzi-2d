@@ -5,7 +5,7 @@ use super::*;
 use crate::ui::keyframe_mark::KeyframeMark;
 
 impl ParametersPanel {
-    pub(super) fn sync_with_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn sync_with_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
