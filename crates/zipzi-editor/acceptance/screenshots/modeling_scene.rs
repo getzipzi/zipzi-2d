@@ -42,10 +42,20 @@ pub(crate) fn modeling_and_parameters_screenshots(
             window.try_find("animation-timeline").is_some(),
             "Animation transport is missing"
         );
-        anyhow::ensure!(
-            window.try_find("tool_select").is_none(),
-            "Animation must hide modeling tools"
-        );
+        for tool in ["tool_select", "tool_lasso"] {
+            anyhow::ensure!(window.find(tool).visible(), "Missing animation tool {tool}");
+        }
+        for tool in [
+            "tool_brush_select",
+            "tool_glue",
+            "tool_generate_mesh",
+            "tool_hand",
+        ] {
+            anyhow::ensure!(
+                window.try_find(tool).is_none(),
+                "Unexpected modeling tool {tool}"
+            );
+        }
         Ok::<_, anyhow::Error>(())
     })??;
     let animation = harness.capture()?;
