@@ -1,12 +1,66 @@
 # Function v2 · 在同一条 Timeline 编辑函数和嵌套调用
 
-实施中 · 2026-12-15 · 代码基线 `8f6d235a` · 当前原生文档 v53
+2026-12-15 · 代码基线 `8f6d235a` · 原生文档 v54 · [实现和验证记录](#实现和验证记录)
 
 **做一次眨眼，让每个动作自己决定什么时候眨、眨多快。** 动画师在主动作里调节奏，进入眨眼函数改眼皮运动，沿着眼睛开合参数编辑形态。三个地方都用现有 Timeline，始终能看见横轴是什么、改动保存在哪里、还会影响谁。
 
 这需要两项能力同时成立。**一个函数的输出可以作为另一个函数的输入**，调用可以继续嵌套。**Timeline 可以打开函数的一个输入维度**，把其他输入固定在当前值，显示由它控制的通道和可编辑的源数据。
 
-[眨眼工作流](#做一次眨眼) · [Parameter 的位置](#parameter-与-function) · [统一编辑](#timeline-怎样编辑函数) · [调用模型](#调用如何保存和求值) · [Slider](#spine-slider-怎样使用同一套调用) · [迁移顺序](#分阶段迁移) · [验收](#交付验收)
+[直接试用](#直接试用) · [眨眼工作流](#做一次眨眼) · [Parameter 的位置](#parameter-与-function) · [统一编辑](#timeline-怎样编辑函数) · [调用模型](#调用如何保存和求值) · [Slider](#spine-slider-怎样使用同一套调用) · [迁移顺序](#分阶段迁移) · [验收](#交付验收)
+
+## 直接试用
+
+打开 [小猫眨眼工程](../../fixtures/function_v2/blink-v54.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
+
+- **只改第二次眨眼**。停在第 48 帧，选中「Blink / 采样帧」行，按 `K`，把目标帧改成 5。小猫半闭眼，Idle 和第一次眨眼保持原样。撤销后再试下一项。
+- **改两处共用的姿势**。双击调用行进入 Blink。上方列出引用来源，「父级输出」可查看当前采样在父级对应的数值。修改 Lid 第 10 帧旋转后返回，Idle 和 Happy 共用新值。示例里的 Lid 是独立的验收骨，画面中的眼睛由 EyeOpen 驱动。
+- **只改当前分支**。例如回到 Happy 第 30 帧，通过调用行末尾菜单选择「仅此处独立并编辑」。确认后只沿选中路径复制。选中独立行可再次编辑该路径的独立键。撤销创建独立分支的那一步会恢复共享。
+- **按参数编辑**。打开 [二维转脸工程](../../fixtures/function_v2/face-v53.zipzi) 的副本，在建模工作区双击参数名。选网格行，沿一个输入轴移动，其他输入保留当前值。按 `K` 检查补点数量并改不透明度。切到另一个轴后仍可编辑同一个位置。在参数轴上按住 Shift 选多个网格，还可把联动提取为函数。
+- **试用 Slider**。从 [Diamond 导出目录](../../third_party/spine-runtimes/examples/diamond/export/) 导入 `diamond-pro.json` 或 `diamond-pro.skel`，保留相邻图集和纹理，播放 `idle-rotating`。在约束面板可以改目标动作和映射。在有骨骼动作的工程中，从「添加约束 → 滑块」选择目标动作可新建手动 Slider。选中一根骨骼时，菜单还提供用它的局部旋转驱动的选项，初始映射为一圈对应目标动作时长，属性面板可以修改。新建时 Mix 为 0，调高后才会影响姿势。
+
+### 复现眨眼截图
+
+在支持 Metal 的 macOS 上，从仓库根目录运行[原生窗口测试](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。它在编辑预览下读取已提交给画布的参数，双击进入源动作再返回，用 `K` 改第二次眨眼并撤销。原件保持不变。
+
+```sh
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2 \
+  ZIPZI_SCREENSHOT_DIR="$PWD/target/function-v2/preview" \
+  cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
+```
+
+| 输出文件 | 编辑位置 | EyeOpen |
+| --- | --- | --- |
+| `Happy-30.png`、`Happy-48.png` | 两次闭眼都采到 Blink 第 10 帧 | 0 |
+| `Happy-40.png` | 两次眨眼之间，采到 Blink 第 0 帧 | 1 |
+| `Blink-10.png` | 进入源动作，可同时看见 EyeOpen 和 Lid 的轨道 | 0 |
+| `Happy-48-half.png` | 只把 Happy 第 48 帧的采样帧改成 5 | 0.5 |
+
+### 用 SDK 查看调用路径
+
+把下面的代码保存到 `target/python/scratch/function-v2-read.py`，从仓库根目录运行 `./tools/dev-python target/python/scratch/function-v2-read.py`。它只读样例。对每个时刻，查看输出里的 `path` 和 `value`，可以区分路径相同但实参不同的调用结果。样例里的动作名唯一，实际工程请保留查询返回的定义 ID。
+
+```python
+from pathlib import Path
+import zipzi
+from zipzi import values as v
+
+with zipzi.local() as runtime:
+    session = runtime.sessions.create()
+    with session.open(Path("fixtures/function_v2/blink-v54.zipzi").resolve()) as job:
+        job.wait(timeout=15)
+    catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value
+    happy = next(r["definition"] for r in catalog["records"] if r["name"] == "Happy")
+    for frame in (30, 40, 48):
+        outputs = session.query(v.QueryFunctionSamples(
+            definition=happy, inputs={"time": frame / 30}, outputs=()
+        )).value
+        for sample in outputs.values():
+            value = sample["value"]
+            if value["kind"] == "scalar":
+                print(frame, sample["path"], value["unit"], value["value"])
+```
+
+三个时刻的开合值依次为 0、1、0，眼皮旋转为 18°、0°、18°。要核对采样帧写入，可参考[跨宿主用例](../../crates/zipzi-python/tests/test_kernel.py#L1440)。它在 Draft 中修改采样帧，检查撤销、重做和重新打开后的源定义。
 
 ## 做一次眨眼
 
@@ -15,7 +69,7 @@
 ### 动画师怎样做
 
 1. 在动作库里做好一个 `Blink`。按 30 FPS 显示，第 0 帧睁眼，第 10 帧闭眼。它有自己的时间输入，可以单独预览，能同时输出眼睛开合值和眼皮骨骼旋转。
-2. 在 `Happy` 的 Timeline 选择「添加调用 → Blink」。出现「Blink / 采样位置」行。把游标停在主动作第 20、30、40 帧，分别给这一行打上 0、10、0。播放时，眼睛先闭合再反向睁开。
+2. 在空动作 `Happy` 的 Timeline 选择「添加调用 → Blink」。确认后出现「Blink / 采样帧」行。把游标停在主动作第 20、30、40 帧，分别给这一行打上 0、10、0。播放时，眼睛先闭合再反向睁开。
 3. 在同一行第 44、48、52 帧再打上 0、10、0。第二次眨得更快。到 `Idle` 里也添加一次调用，只给它打一次慢眨的控制键。两个动作各有自己的控制曲线，共用同一个 `Blink`。
 4. 想让所有眨眼都更柔和，双击调用行进入 `Blink`，调整眼皮的旋转曲线。想让第二次眨眼只闭一半，回到 `Happy`，将第 48 帧的采样位置改到半闭眼对应的源帧。若源曲线是线性的，这里就是第 5 帧。
 
@@ -23,7 +77,7 @@
 
 ```text
 Happy 的时间轴       第 20 帧         第 30 帧         第 40 帧
-Blink / 采样位置       ◆ 0 ────────── ◆ 10 ────────── ◆ 0
+Blink / 采样帧       ◆ 0 ────────── ◆ 10 ────────── ◆ 0
                         │                │                │
 取 Blink 的姿势       睁眼  ────────→  闭眼  ────────→  睁眼
 
@@ -37,7 +91,7 @@ EyeOpen                ◆ 1 ─────────────────
 
 ### 数据怎样连接
 
-下图标出拟议的类型。实线是求值时传递的值，虚线表示两个调用引用同一份定义。每个调用由所在的组合函数持有。
+下图标出调用链的类型。实线是求值时传递的值，虚线表示两个调用引用同一份定义。每个调用由所在的组合函数持有。
 
 ```mermaid
 flowchart TD
@@ -84,11 +138,11 @@ Performance(t) = Happy(局部时间(t))
 | 可复用的眼睛联动 `Eyes(open)` | 带控制输入的组合函数，可同时输出左右眼形态和高光 | 打开其定义，沿 `open` 编辑。调用者可以传角色参数、常量或另一个函数的输出 |
 | 二维转脸 `Face(x, y)` | 一份联合采样网格，或包含这种网格的组合函数 | 选择 X 固定 Y，或选择 Y 固定 X。两种视图写入同一份形态 |
 
-建议让**控制域和时间域共用函数定义、调用和编辑机制**。已有参数可以没有任何绑定，已有多轴绑定也不必选某个参数作为唯一所有者。双击参数时直接从现有调用关系生成视图。需要复用整组联动时，提供「提取为函数」，将所选调用收进一个有名字的 `Composite`，外部依赖成为输入，沿用原输出目标。操作前列出新增端口和受影响的使用处，保持当前画面，允许一步撤销。
+**控制域和时间域共用函数定义、调用和编辑机制**。已有参数可以没有任何绑定，已有多轴绑定也不必选某个参数作为唯一所有者。双击参数时直接从现有调用关系生成视图。需要复用整组联动时，提供「提取为函数」，将所选调用收进一个有名字的 `Composite`，外部依赖成为输入，沿用原输出目标。操作前列出新增端口和受影响的使用处，保持当前画面，允许一步撤销。
 
 例如 `EyeOpen` 是公开滑块，`Eyes(open)` 是可调用的内容。可以让 `Eyes` 继续读取滑块，也可以在另一处调用时固定 `open = 0.5`。只有显式暴露为角色控制的端口才显示在参数面板。普通用户无需为每个参数管理一份函数资产。
 
-也可以直接新建控制域函数。选择「新建函数 → 参数」，建立 `Turn(x)`，横轴设为 −30° 到 +30°。给两只耳朵分别添加旋转轨，左耳在 −30°、0°、+30° 打键，右耳只在 −30°、+10° 打键。每条曲线独立插值。保存后从角色传入 `AngleX`，或由另一个函数传入角度。整个过程无需创建临时动作、设置帧率或将角度换算成秒。
+也可以直接新建控制域函数。双击范围为 −30° 到 +30° 的 `AngleX`，选择「新建参数函数」，命名为 `Turn`。横轴继承当前参数的范围。给两只耳朵分别添加旋转轨，左耳在 −30°、0°、+30° 打键，右耳只在 −30°、+10° 打键。每条曲线独立插值。创建时自动连上角色的 `AngleX`。整个过程无需创建临时动作、设置帧率或将角度换算成秒。
 
 ### 同一条 Timeline 上的两种键
 
@@ -115,11 +169,11 @@ Performance(t) = Happy(局部时间(t))
 
 Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览方式。行首显示对象及属性，选中后在属性区显示写入对象与影响范围。主动作里优先展示可调的调用参数，展开后能看到子函数产生的结果。
 
-添加调用时选择已有定义，预览输入来源和输出目标。实参行提供「跟随当前输入」「固定值」「编辑控制曲线」「引用其他输出」。同单位时间输入默认跟随父时间。首次在采样位置行打键时，显示即将创建的局部控制曲线，确认后把创建和改接一起提交。已有输出连接不能被自动打键静默替换。一个调用的不同输出可以分别接到父函数的其他调用，或导出供实例使用。
+添加调用时选择已有定义，预览输入来源和输出目标。时间实参行提供「跟随当前时间」「固定值」「引用输出」。选中行按 `K` 编辑采样曲线。同单位时间输入默认跟随父时间。首次在采样帧行打键时，显示即将创建的局部控制曲线，确认后把创建和改接一起提交。已有输出连接不能被自动打键静默替换。一个调用的不同输出可以分别接到父函数的其他调用，或导出供实例使用。
 
 | 当前选区 | 横轴 | 按 K 或改值写到哪里 |
 | --- | --- | --- |
-| `Happy › Blink / 采样位置` | Happy 时间 | Happy 自己的控制曲线。改动这一次调用的节奏 |
+| `Happy › Blink / 采样帧` | Happy 时间 | Happy 自己的控制曲线。改动这一次调用的节奏 |
 | `Happy › Blink › 眼皮旋转` | Blink 时间 | Blink 内的旋转键。列出 Idle、Happy 等使用处 |
 | `Happy › EyeOpen` 的普通参数轨 | Happy 时间 | 该动作的参数键。若值来自调用输出，显示调用来源，进入源函数或显式改接后再写 |
 | `角色 › EyeOpen › 左眼` | EyeOpen 参数值 | 左眼网格的关键形态。右眼读取同一参数，仍保留自己的数据 |
@@ -133,7 +187,7 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 
 ### 一条编辑命令如何找到源
 
-今天的 [TimelineProjection](../../crates/zipzi-editor-core/src/timeline/projection.rs#L310) 以动作 ID、时长和 FPS 为入口，[TimelineKeyRef](../../crates/zipzi-editor-core/src/timeline/mod.rs#L154) 依赖动作、轨道、键三个 ID。v2 保留现有 [Timeline 面板](../../crates/zipzi-editor/src/panels/timeline/mod.rs)，让投影显式携带编辑上下文。下列字段说明需要表达的信息，具体接口按实现阶段确定。
+原有 [TimelineProjection](../../crates/zipzi-editor-core/src/timeline/projection.rs#L311) 以动作 ID、时长和 FPS 为入口，[TimelineKeyRef](../../crates/zipzi-editor-core/src/timeline/mod.rs#L159) 依赖动作、轨道、键三个 ID。v2 保留现有 [Timeline 面板](../../crates/zipzi-editor/src/panels/timeline/mod.rs)，让投影显式携带编辑上下文。下列字段说明需要表达的信息，对应 [FunctionView](../../crates/zipzi-editor-core/src/timeline/function_view.rs) 和[调用路径](../../crates/zipzi-editor-core/src/timeline/calls.rs)。
 
 ```text
 视图    根实例或独立定义 + 调用路径 + 当前定义 + 横轴端口 + 其他输入的固定值
@@ -153,8 +207,8 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 
 | v1 现状 | v2 要验证的变化 |
 | --- | --- |
-| [Call.arguments](../../crates/zipzi-contract/src/function.rs#L190) 将被调端口映射到上层输入 ID，差分权重有专用连接 | 输入、常量、同一组合内其他调用的输出，都能成为有类型的实参 |
-| [编译器](../../crates/zipzi-core/src/function.rs#L323) 能沿嵌套组合转发输入，[已有用例](../../crates/zipzi-project/tests/function_v1.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
+| [Call.arguments](../../crates/zipzi-contract/src/function.rs#L287) 将被调端口映射到上层输入 ID，差分权重有专用连接 | 输入、常量、同一组合内其他调用的输出，都能成为有类型的实参 |
+| [编译器](../../crates/zipzi-core/src/function.rs#L313) 能沿嵌套组合转发输入，[已有用例](../../crates/zipzi-project/tests/function_v1.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
 | [正式工程收集](../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../crates/zipzi-core/src/state/function_data/restore.rs)按角色、动作、私有表情分别组织记录 | 完整保留中间调用、多输出和未使用定义。嵌套图经过正式打开、编辑、撤销和重开仍能定位原源键 |
 | [动作曲线](../../crates/zipzi-core/src/state/motion_curves.rs)可以共享定义，每条轨道保留自己的键身份 | 旧共享含义保持不变。新增「调用函数」独立拥有实参和输出连线。转换已有轨道需显式操作 |
 
@@ -198,11 +252,11 @@ Happy(time)
 | --- | --- | --- |
 | 主动作控制 | Frame 轨输出目标时间。手动固定位置可用带单位的常量 | 主动作的输出映射，或导入 Slider 所在的约束步骤 |
 | 骨骼属性 | 在约束执行处读取当前局部或世界属性，按映射换算为目标时间 | Slider 在当前姿势上按目标轨、Mix、Additive 和 Loop 规则应用 |
-| 原生参数 | 读取当前有效值，例如将 `AngleX` 映射到 `EarTurn` 的时间 | 普通函数调用或显式的原生约束，保留来源和阶段 |
+| 原生参数 | 读取当前有效值，例如将 `AngleX` 映射到 `EarTurn` 的时间 | 角色组合中的普通函数调用，求出骨骼分量后再进入约束阶段 |
 
 **函数嵌套与约束执行分开。** 纯函数内部允许继续调用函数。导入的 Slider 轮到它时，只取这一步需要的目标通道，更新相关骨骼和后代，供后续约束读取。不能为了求一个目标动作而重新执行整套骨架约束。依赖尚未产生的姿势、或需要回写本轮已消费输入的原生连接，应定位冲突并拒绝。
 
-原生调用可以先交付，Spine 文件兼容要单独验收。当前 [4.3 二进制读入](../../crates/zipzi-spine/src/binary/v43.rs)仍拒绝 Slider。沿用[历史方案的 Diamond 对照](spine-slider-constraint.md#spine-diamond-对照)，分别验证 JSON 和二进制原件的骨骼矩阵、槽颜色、附件序列和 Mix。负时间、循环边界、零时长和加法按固定运行时样例逐项对照。移除 Slider 后能打开的副本不能代替原件。
+[JSON](../../crates/zipzi-spine/src/constraints.rs) 和 [4.3 二进制](../../crates/zipzi-spine/src/binary/v43.rs) 都在导入时解析动作引用。[Slider 求解器](../../crates/zipzi-core/src/skeleton/constraints/slider.rs) 将引用绑定到同一个 FunctionProgram，在轮到它的求解步骤里计算目标时间，按输出逐项写入。主动作持有时钟与事件游标。负时间保留手动和骨骼两种来源的余数差异，零源时长选取有限的 0 秒。骨骼驱动在完成循环取余后才把时间转为单精度。
 
 ## 分阶段迁移
 
@@ -228,16 +282,16 @@ Happy(time)
 
 ### 工程升级和回退
 
-建议沿用 ZIP 容器 v1，文档新版本暂称 **v54**，实施前再确认占用情况。[当前版本](../../crates/zipzi-project/src/codec/mod.rs)仍为 v53。带类型的实参、输出连线和中间组合需要新的解码分支，不能伪装成旧编辑器能完整读取的 v53。
+沿用 ZIP 容器 v1，[当前原生文档版本](../../crates/zipzi-project/src/codec/mod.rs)为 **v54**。新增 `function_catalog` 保存独立组合的名称和应用模板。定义仍在 `function_graph.functions`，每个调用只保存局部身份、目标定义和实参。v53 的字符串实参继续表示上层输入，新版还支持带单位的数值和同层输出引用。
 
 - **打开旧工程。** [历史分派](../../crates/zipzi-project/src/codec/state_decode.rs)继续支持 v22–39、v41–48 及 v53，保留 v25–37 含旧式骨骼附件的拒绝规则。v40、v49–52 和未知布局继续拒绝。v53 的字符串实参转换为 `Input`，端口类型按已有函数体和目标恢复。保留参数、动作、轨道、键别名、轴、样本、应用顺序、未调用定义和既有共享关系。相同数值不能推断共享。打开不改原件，不产生历史。
-- **保存新能力。** 在默认切换前，只对明确选择的试用副本创建 v54 内容。新图不能无损表示为 v53 时，在写文件前拒绝降级。切换后首次覆盖旧件沿用升级提示、另存和取消。沿用指纹校验与原子发布，失败可重试。已升级文件始终按能完整表达其数据的版本保存。
+- **保存新能力。** `0e1c0e67` 先接入 v54 读写，默认保存仍为 v53。`682312fa` 单独切换默认版本，当前写入器只写 v54。打开旧文件不会改写原件，首次覆盖沿用升级提示、另存和取消。沿用指纹校验与原子发布。
 - **实际演练回退。** 新构建创建共享的嵌套眨眼，回退构建打开、改一个源键并保存，再用新构建重开，核对两条调用的结果与独立节奏。另证回退构建仍能把未升级的 v53 存为 v53。仅支持 v53 的旧程序使用未升级副本。
 - **外部导出。** 显示不能表达的调用路径、目标和损失。能保留数值但会展开共享时给出诊断。无法保留求值结果时阻止直接导出。若提供烘焙，明确选择动作、区间、采样率与允许误差，输出副本，保留原生定义。
 
 ## 交付验收
 
-以下是待执行的验收标准。每项同时核对画面和存储来源，避免只验证数值相等。
+以下是验收标准。每项同时核对画面和存储来源，避免只验证数值相等。
 
 | 场景 | 可重复的检查 |
 | --- | --- |
@@ -250,4 +304,24 @@ Happy(time)
 | Slider | 用手动 Frame 和骨骼属性分别取同一时刻。检查前后约束读到的姿势、Mix 为 0、部分混合、反向和循环。单帧重复采样不重复发事件。另跑 Diamond 两种输入 |
 | 工程及客户端 | 对每个支持版本执行打开、另存、重开、再次保存重开。SDK、Editor、Python Local 和连接真实 Editor 的客户端交叉编辑。覆盖资源缺失、外部改写、取消、坏引用与回退 |
 
-实施时把用例补到 [Core 图编译](../../crates/zipzi-core/src/function.rs)、[原生往返](../../crates/zipzi-project/tests/function_native.rs)、[SDK 编辑与历史](../../crates/zipzi-sdk/tests/project_io.rs)、[EditorCore 工作流](../../crates/zipzi-editor-core/tests/cases/function_v1.rs) 和 [UI 连续交互](../../crates/zipzi-editor/headless_tests/ui_performance/animation_pose.rs) 对应的测试组。每批记录实际通过项、未验证项和可回退提交。仅通过底层编译或共享曲线测试，不能视为统一编辑器已经交付。
+## 实现和验证记录
+
+| 阶段 | 实现检查点 | 验证入口和结果 |
+| --- | --- | --- |
+| 0 | `4029dbba` | [四份 v53 样本](../../fixtures/function_v2/README.md)保留原始身份、插值和共享关系 |
+| 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
+| 2 | `7f509e23`、`2b4a275f` | [纯采样](../../crates/zipzi-core/src/function/program_tests.rs)覆盖三层调用、同帧多个实参、反向、常量、类型、循环和预算 |
+| 3 | `0e1c0e67` | [原生往返](../../crates/zipzi-project/tests/function_native/v54.rs)覆盖新旧格式与坏引用。[回退演练](../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
+| 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../crates/zipzi-sdk/tests/function_v2.rs)验证来源、锁、复制、撤销与保存。[Python](../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
+| 5 | `682312fa` | [版本矩阵](../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../crates/zipzi-project/tests/function_native/v53.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
+| 6 | `ac88ab4c`、`17ce1cc2` | [Slider 小骨架](../../crates/zipzi-spine/tests/slider.rs)覆盖手动和骨骼时间、约束顺序、源键刷新、负缩放、Mix、皮肤和失败回滚。[属性面板](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)验证创建、连续拖动、取消和撤销 |
+
+后续在 `860bc0cf` 复用数值源的编译结果，`d4b36481` 让[属性面板](../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)读取调用值并保护来源，`55740864` 补上父级输出和独立键编辑。`ab726f82` 的 Metal 测试检查了闭眼、睁眼、半闭眼、返回及撤销。
+
+### 已验证的边界
+
+- **原生编辑**。时间调用行能跟随、固定、打键和引用同单位输出。参数视图支持 Mesh 网格、控制域旋转和映射到骨骼动作。映射键只在可唯一反求且未裁剪的线性映射上开放回写。其他映射可以进入源动作编辑。参数是角色的公开输入，调用不要求额外创建中转参数。可用 [SDK](../../crates/zipzi-sdk/src/authoring/commands.rs) 组合更多有类型的端口。编辑器按目标和输入类型提供菜单，未提供任意节点的自由连线画布。
+- **预览与写入**。进入已注册动作时画布显示源姿势，父级输出面板显示按当前路径重采样的数值。父动作里仅由调用驱动的数值字段显示采样结果，禁止在该位置误建普通轨道。独立分支保留为组合定义，可从原调用行编辑已存在的数值键。对普通动作现有数值轨的非结构性修改可复用调用顺序，只替换变化的数值源。改变端口、拓扑、共享关系或时间域会重新校验图。
+- **Spine 播放**。按[本地固定运行时探针](spine-slider-constraint.md#spine-diamond-对照)复算 Diamond 4.3.75-beta 原件。[生产导入测试](../../crates/zipzi-project/tests/function_native/slider.rs)对两份原件各核对 6 个时刻，包含倒序采样、动作切换和两次原生保存重开。骨骼矩阵分量、槽透明度与 Mix 的绝对误差不超过 0.0001，序列索引、纹理和 UV 对应正确。首帧 JSON 取 6，二进制取 0。此处验证的是求值后提交给渲染器的数据，未做 GPU 像素对比。
+- **目标轨与导出**。Slider 支持骨骼数值、槽颜色和附件序列。目标事件静默，其他未支持的目标写入在绑定阶段报错。手动骨骼小例已导出为 Spine JSON 并重新导入。Diamond 完整导出仍受 `SPINE_ATTACHMENT_SEQUENCE` 限制。无法表达嵌套调用的扁平格式会报告路径并拒绝导出，未提供自动烘焙。
+- **回退范围**。`0e1c0e67` 的回退验证覆盖嵌套眨眼和旧工程。后来增加的 Slider 约束需要包含阶段 6 的构建。只读写 v53 的旧编辑器请使用升级前副本。
