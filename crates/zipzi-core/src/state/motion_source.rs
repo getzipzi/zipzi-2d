@@ -16,8 +16,8 @@ pub struct MotionSource {
     pub name: String,
     pub track_order: Vec<String>,
     pub curves: Arc<MotionCurves>,
-    pub events: SharedVec<MotionEvent>,
-    pub skeletal: Option<crate::skeleton::SkeletalMotion>,
+    pub event_stream: Option<TimelineUse>,
+    pub skeletal: Option<SkeletalSource>,
     pub extensions: BTreeMap<String, serde_json::Value>,
     pub meta_extensions: MotionMetadata,
     pub opaque_source_ids: Option<BTreeMap<String, String>>,
@@ -25,6 +25,22 @@ pub struct MotionSource {
 }
 
 impl MotionSource {
+    fn event_keys(&self) -> Option<&SharedVec<MotionEvent>> {
+        self.event_stream.as_ref().map(|usage| {
+            let crate::function::Timeline::Events(events) = usage.definition.as_ref() else {
+                unreachable!("validated event stream")
+            };
+            events
+        })
+    }
+    pub fn events(&self) -> &[MotionEvent] {
+        self.event_keys().map_or(&[], |v| v.as_slice())
+    }
+    pub fn preview_events(&self) -> impl Iterator<Item = &MotionEvent> {
+        self.events()
+            .iter()
+            .filter(|event| event.fires_in_motion_preview())
+    }
     pub fn fps(&self) -> f32 {
         let Domain::Seconds { fps, .. } = self.time.domain else {
             unreachable!("motion time port")
@@ -44,11 +60,12 @@ impl MotionSource {
 
 impl FunctionPayload for MotionClip {
     type Source = MotionSource;
-    type Layout = Option<Arc<MotionCurves>>;
+    type Layout = Option<Arc<MotionSource>>;
 
     fn into_source(self, previous: Self::Layout) -> Self::Source {
         MotionSource {
             function_id: format!("motion/{}", self.id),
+            event_stream: TimelineUse::events(&self.id, self.events),
             id: self.id,
             time: Input {
                 id: "time".into(),
@@ -66,9 +83,13 @@ impl FunctionPayload for MotionClip {
             fade_out: self.fade_out,
             name: self.name,
             track_order: self.track_order,
-            curves: MotionCurves::from_tracks(self.tracks, previous),
-            events: self.events,
-            skeletal: self.skeletal,
+            curves: MotionCurves::from_tracks(
+                self.tracks,
+                previous.as_ref().map(|p| p.curves.clone()),
+            ),
+            skeletal: self.skeletal.map(|s| {
+                SkeletalSource::from_motion(s, previous.as_ref().and_then(|p| p.skeletal.as_ref()))
+            }),
             extensions: self.extensions,
             meta_extensions: self.meta_extensions,
             opaque_source_ids: self.opaque_source_ids,
@@ -96,8 +117,8 @@ impl FunctionPayload for MotionClip {
             name: source.name.clone(),
             track_order: source.track_order.clone(),
             tracks: source.curves.project(),
-            events: source.events.clone(),
-            skeletal: source.skeletal.clone(),
+            events: source.event_keys().cloned().unwrap_or_default(),
+            skeletal: source.skeletal.as_ref().map(SkeletalSource::project),
             extensions: source.extensions.clone(),
             meta_extensions: source.meta_extensions.clone(),
             opaque_source_ids: source.opaque_source_ids.clone(),

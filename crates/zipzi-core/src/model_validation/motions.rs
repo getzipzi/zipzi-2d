@@ -182,21 +182,11 @@ impl Model<'_> {
             {
                 return Status::error("DUPLICATE_ID", &event.id);
             }
-            if event.skeletal.as_ref().is_some_and(|payload| {
-                !payload.float.is_finite()
-                    || payload.volume.is_some_and(|v| !v.is_finite())
-                    || payload.balance.is_some_and(|v| !v.is_finite())
-            }) {
-                return Status::error("INVALID_MOTION_EVENT_PAYLOAD", &event.id);
-            }
-            if !event.time.is_finite()
-                || event.time < 0.0
-                || (event.fires_in_motion_preview() && event.time > clip.duration)
-            {
-                return Status::error(
-                    "INVALID_MOTION_EVENT_TIME",
-                    format!("{}.events[{index}]", clip.id),
-                );
+            let status = validate_event(event, clip.duration, || {
+                format!("{}.events[{index}]", clip.id)
+            });
+            if !status.is_ok() {
+                return status;
             }
         }
         if !identities_validated {
@@ -393,4 +383,25 @@ pub(crate) fn channel_error(
         }
         _ => None,
     }
+}
+
+pub(crate) fn validate_event(
+    event: &MotionEvent,
+    duration: f32,
+    label: impl FnOnce() -> String,
+) -> Status {
+    if event.skeletal.as_ref().is_some_and(|payload| {
+        !payload.float.is_finite()
+            || payload.volume.is_some_and(|v| !v.is_finite())
+            || payload.balance.is_some_and(|v| !v.is_finite())
+    }) {
+        return Status::error("INVALID_MOTION_EVENT_PAYLOAD", &event.id);
+    }
+    if !event.time.is_finite()
+        || event.time < 0.0
+        || (event.fires_in_motion_preview() && event.time > duration)
+    {
+        return Status::error("INVALID_MOTION_EVENT_TIME", label());
+    }
+    Status::ok()
 }

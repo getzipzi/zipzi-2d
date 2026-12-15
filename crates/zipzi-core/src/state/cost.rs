@@ -266,8 +266,11 @@ fields! {
     crate::function::Curve => [input_id,output_id,initial,segments];
     MotionCurveUse => [call,application,definition,extensions];
     MotionCurves => [uses];
+    TimelineUse => [call,application,definition];
+    MotionTimelines => [uses];
+    SkeletalSource => [binding_name,timelines];
     MotionSource => [
-        id, function_id, time, name, track_order, curves, events, extensions, meta_extensions,
+        id, function_id, time, name, track_order, curves, event_stream, extensions, meta_extensions,
         opaque_source_ids, opaque_source_content_hash, skeletal,
     ];
     MotionClip => [
@@ -1066,10 +1069,43 @@ fields! {
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
 }
 
+impl Retained for crate::function::Timeline {
+    fn retained(&self, cost: &mut Footprint) {
+        use crate::function::Timeline::*;
+        match self {
+            Scalar {
+                initial_key_id,
+                curve,
+            } => {
+                initial_key_id.retained(cost);
+                curve.retained(cost);
+            }
+            Attachment(keys) => keys.retained(cost),
+            DrawOrder(keys) => keys.retained(cost),
+            PhysicsReset(keys) => keys.retained(cost),
+            Sequence(keys) => keys.retained(cost),
+            MeshDeform(keys) | SourceDeform(keys) => keys.retained(cost),
+            Events(keys) => keys.retained(cost),
+        }
+    }
+}
 impl Retained for crate::function::Target {
     fn retained(&self, cost: &mut Footprint) {
         use crate::function::Target;
         match self {
+            Target::Timeline { channel } => {
+                use crate::function::TimelineTarget::*;
+                match channel {
+                    Scalar { target, .. } => target.retained(cost),
+                    Attachment { slot } => slot.retained(cost),
+                    DrawOrder | Events => (),
+                    PhysicsReset { constraint } => constraint.retained(cost),
+                    Sequence { attachment } | SourceDeform { attachment } => {
+                        attachment.retained(cost)
+                    }
+                    MeshDeform { mesh } => mesh.retained(cost),
+                }
+            }
             Target::Motion { channel } => channel.retained(cost),
             Target::Control {
                 instance_id,

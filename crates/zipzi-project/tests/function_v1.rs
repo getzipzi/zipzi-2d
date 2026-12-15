@@ -657,3 +657,40 @@ fn motion_targets_distinguish_unresolved_imports_from_broken_internal_links() {
     );
     assert_eq!(error(&doc), "INVALID_MOTION_TARGET");
 }
+
+#[test]
+fn typed_timelines_preserve_empty_tracks_and_reject_incompatible_targets() {
+    use zipzi_core::skeleton::DrawOrderKey;
+    let mut doc = example();
+    let set_channel = |doc: &mut Document, channel| {
+        doc.function_graph
+            .instances
+            .get_mut(IDLE)
+            .unwrap()
+            .applications[0]
+            .target = Target::Timeline { channel };
+    };
+    doc.function_graph.functions.insert(
+        "order".into(),
+        FunctionDef::Timeline(Timeline::DrawOrder(Default::default())),
+    );
+    doc.composite("idle").calls[0].function_id = "order".into();
+    set_channel(&mut doc, TimelineTarget::DrawOrder);
+    let mut doc = doc.roundtrip();
+    set_channel(&mut doc, TimelineTarget::Events);
+    assert_eq!(error(&doc), "INCOMPATIBLE_FUNCTION_TARGET");
+    set_channel(&mut doc, TimelineTarget::DrawOrder);
+    doc.function_graph.functions.insert(
+        "order".into(),
+        FunctionDef::Timeline(Timeline::DrawOrder(
+            vec![DrawOrderKey {
+                id: id(810),
+                time: 0.,
+                values: Default::default(),
+                mesh_values: BTreeMap::from([("missing".into(), 1)]),
+            }]
+            .into(),
+        )),
+    );
+    assert_eq!(error(&doc), "INVALID_SKELETAL_CLIP");
+}

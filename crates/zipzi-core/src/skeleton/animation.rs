@@ -6,7 +6,7 @@ fn invalid(detail: &str) -> Status {
     Status::error("INVALID_SKELETAL_CLIP", detail)
 }
 
-fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
+pub(crate) fn times(times: impl Iterator<Item = f32>) -> Result<f32, Status> {
     let mut last = 0.;
     for time in times {
         if !time.is_finite() || time < last {
@@ -53,6 +53,21 @@ pub(crate) fn validate_clips(
     doc: &impl EvaluationModel,
     rig: Option<&Skeleton>,
 ) -> Result<(), Status> {
+    let mut names = HashSet::new();
+    let clips = doc.skeletal_motions().map(|motion| {
+        if !names.insert(&motion.binding_name) {
+            return Err(invalid("Invalid motion binding identity"));
+        }
+        Ok(motion.channels.as_ref())
+    });
+    validate_timelines(clips, rig, |id| doc.get_mesh(id))
+}
+
+pub(crate) fn validate_timelines<'a, 'b>(
+    clips: impl Iterator<Item = Result<&'a SkeletalChannels, Status>>,
+    rig: Option<&Skeleton>,
+    get_mesh: impl Fn(&str) -> Option<&'b crate::Mesh>,
+) -> Result<(), Status> {
     let bones: HashSet<_> = rig
         .into_iter()
         .flat_map(|r| &r.bones)
@@ -68,12 +83,8 @@ pub(crate) fn validate_clips(
         .flat_map(Skeleton::members)
         .map(|m| (m.target_id(), m))
         .collect();
-    let mut names = HashSet::new();
-    for motion in doc.skeletal_motions() {
-        if !names.insert(&motion.binding_name) {
-            return Err(invalid("Invalid motion binding identity"));
-        }
-        let clip = &motion.channels;
+    for clip in clips {
+        let clip = clip?;
         if rig.is_none()
             && (!clip.scalars.is_empty()
                 || !clip.attachments.is_empty()
@@ -132,7 +143,7 @@ pub(crate) fn validate_clips(
             }
             if k.mesh_values
                 .keys()
-                .any(|id| doc.get_mesh(id).is_none() || attachments.contains_key(id.as_str()))
+                .any(|id| get_mesh(id).is_none() || attachments.contains_key(id.as_str()))
             {
                 return Err(invalid("Draw order target must be an independent Mesh"));
             }
@@ -152,9 +163,7 @@ pub(crate) fn validate_clips(
         }
         for (id, track) in &clip.deforms {
             let keys = &track.keys;
-            let mesh = doc
-                .get_mesh(id)
-                .ok_or_else(|| invalid("Unknown mesh deform target"))?;
+            let mesh = get_mesh(id).ok_or_else(|| invalid("Unknown mesh deform target"))?;
             validate_mesh_deform_keys(mesh, keys)?;
         }
         for (id, track) in &clip.source_deforms {
@@ -165,9 +174,7 @@ pub(crate) fn validate_clips(
             let points = if let Some(control) = a.control() {
                 control.deform_point_count()
             } else {
-                let mesh = doc
-                    .get_mesh(id)
-                    .ok_or_else(|| invalid("Missing deform target"))?;
+                let mesh = get_mesh(id).ok_or_else(|| invalid("Missing deform target"))?;
                 mesh.skinning
                     .as_ref()
                     .map_or(mesh.vertex_ids.len(), |s| s.influence_count())

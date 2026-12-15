@@ -11,7 +11,7 @@ pub(super) const MAX_FIRED_EVENTS: usize = 1_000_000;
 use zipzi_core::document::MotionCurve;
 use zipzi_core::{
     document::{MotionClip, MotionSegment, MotionTrack},
-    state::DocumentState,
+    state::{DocumentState, MotionSource},
 };
 #[derive(Clone)]
 struct Activation {
@@ -290,13 +290,13 @@ impl MotionRuntime {
                 );
             }
             let clip = document
-                .motion(&self.activations[self.next_activation].motion_id)
+                .motion_source(&self.activations[self.next_activation].motion_id)
                 .expect("scheduled motion");
             self.playing.push(Playing {
                 id: self.activations[self.next_activation].motion_id.clone(),
                 start_time: time,
                 fade_in_start: time,
-                end_time: (!clip.looping).then_some(time + clip.duration),
+                end_time: (!clip.looping()).then_some(time + clip.duration()),
                 previous_offset: 0.0,
                 preview_event_count: clip.preview_events().count(),
                 fades: self.activations[self.next_activation].fades,
@@ -363,6 +363,9 @@ impl MotionRuntime {
                 },
                 snapshot,
             );
+            let source = document
+                .motion_source(&playing.id)
+                .expect("scheduled motion");
             if playing.preview_event_count != 0 {
                 let mut before = playing.previous_offset;
                 let mut after = elapsed;
@@ -370,16 +373,16 @@ impl MotionRuntime {
                     // Use unwrapped elapsed time: comparing wrapped offsets loses
                     // events whenever one update spans a complete cycle or more.
                     while after > cycle {
-                        fire_events(clip, before, cycle, &mut snapshot.fired_events);
+                        fire_events(source, before, cycle, &mut snapshot.fired_events);
                         after -= cycle;
                         before = -f32::EPSILON;
                     }
                 }
-                fire_events(clip, before, after, &mut snapshot.fired_events);
+                fire_events(source, before, after, &mut snapshot.fired_events);
             }
-            if let Some(skeletal) = clip.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
+            if let Some(skeletal) = source.skeletal.as_ref().filter(|_| apply_skeletal_resets) {
                 let previous = (index < previously_playing).then_some(playing.previous_offset);
-                for (id, track) in &skeletal.channels.physics_resets {
+                for (id, track) in &skeletal.timelines.channels().physics_resets {
                     let keys = &track.keys;
                     // A wrap can cross both the previous loop's tail and the new loop's head.
                     let crossed = if completed == 0 {
@@ -423,7 +426,7 @@ impl MotionRuntime {
     }
 }
 
-fn fire_events(clip: &MotionClip, before: f32, after: f32, result: &mut Vec<MotionEventFired>) {
+fn fire_events(clip: &MotionSource, before: f32, after: f32, result: &mut Vec<MotionEventFired>) {
     for event in clip.preview_events() {
         if event.time > before && event.time <= after {
             result.push(MotionEventFired {

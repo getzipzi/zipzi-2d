@@ -48,6 +48,10 @@ impl<T: FunctionPayload> FunctionRecord<T> {
     }
 
     pub(super) fn source(&self) -> Option<&T::Source> {
+        self.source_handle().map(Arc::as_ref)
+    }
+
+    pub(super) fn source_handle(&self) -> Option<&Arc<T::Source>> {
         match self {
             Self::Domain(_) => None,
             Self::Published { source, .. } => Some(source),
@@ -114,7 +118,11 @@ impl Content {
                 RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
                 RecordDomain::Motion => self.motions.publish(
                     &write.id,
-                    base.motion_source(&write.id).map(|m| m.curves.clone()),
+                    base.content
+                        .motions
+                        .get(&write.id)
+                        .and_then(FunctionRecord::source_handle)
+                        .cloned(),
                 ),
                 RecordDomain::Glue => self.glues.publish(&write.id, ()),
                 RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),

@@ -1213,7 +1213,7 @@ fn motion_time_and_fades_belong_to_an_instance_shared_by_multiple_registrations(
             input_id: id(4),
         }
     );
-    assert!(std::ptr::eq(&source.events[0], &current.events[0]));
+    assert!(std::ptr::eq(&source.events()[0], &current.events()[0]));
 }
 
 #[test]
@@ -1252,4 +1252,53 @@ fn editing_one_curve_keeps_equal_legacy_tracks_independent_and_reuses_untouched_
         &second.definition
     ));
     assert_eq!(after.motion(&id(30)), Some(&edited));
+}
+
+#[test]
+fn allocated_empty_skeletal_tracks_and_out_of_order_events_survive_motion_edits() {
+    use crate::function::Timeline;
+    use crate::skeleton::{SkeletalChannels, SkeletalMotion};
+    let mut input = owned();
+    let clip = &mut input.motions[0];
+    let mut channels = SkeletalChannels::default();
+    channels.draw_order.id = id(74);
+    clip.skeletal = Some(SkeletalMotion {
+        binding_name: "original".into(),
+        channels: Arc::new(channels),
+    });
+    let mut earlier = clip.events[0].clone();
+    earlier.id = id(76);
+    earlier.time = 0.;
+    clip.events[0].time = 0.7;
+    clip.events.push(earlier);
+    let state = DocumentState::from_owned(input).unwrap();
+    let source = state.motion_source(&id(30)).unwrap();
+    let timelines = &source.skeletal.as_ref().unwrap().timelines;
+    assert!(
+        matches!(&*timelines.get(&id(74)).unwrap().definition,Timeline::DrawOrder(keys) if keys.is_empty())
+    );
+    assert_eq!(
+        source
+            .preview_events()
+            .map(|event| event.time)
+            .collect::<Vec<_>>(),
+        [0.7, 0.]
+    );
+    let mut clip = state.motion(&id(30)).unwrap().clone();
+    assert!(Arc::ptr_eq(
+        &clip.skeletal.as_ref().unwrap().channels,
+        timelines.channels()
+    ));
+    clip.events[0].value = "updated".into();
+    let mut draft = state.builder();
+    draft.replace_motion(clip.clone()).unwrap();
+    let edited = draft.freeze().unwrap().state;
+    let after = edited.motion_source(&id(30)).unwrap();
+    assert!(Arc::ptr_eq(
+        timelines,
+        &after.skeletal.as_ref().unwrap().timelines
+    ));
+    assert!(Arc::ptr_eq(&source.curves, &after.curves));
+    assert_ne!(source.events()[0].value, after.events()[0].value);
+    assert_eq!(edited.motion(&id(30)), Some(&clip));
 }

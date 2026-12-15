@@ -14,6 +14,7 @@ pub const CHARACTER_INSTANCE: &str = "character";
 
 /// A single source can have several uses, each with its own target and inputs.
 pub enum BoundOutput<'a> {
+    Timeline(&'a Timeline),
     Curve {
         curve: &'a Curve,
         fps: f32,
@@ -180,6 +181,7 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
                     ),
                 );
             }
+            FunctionDef::Timeline(body) => validate_timeline(body)?,
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
             FunctionDef::SampleWeights(t) => {
                 weights::validate_domain(
@@ -340,6 +342,21 @@ fn link<'a>(
                 );
                 0
             }
+            FunctionDef::Timeline(body) => {
+                let input = argument(call, Timeline::INPUT)?;
+                let Domain::Seconds { duration, .. } = input.domain else {
+                    return Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", &input.id));
+                };
+                if let Timeline::Events(events) = body {
+                    if events
+                        .iter()
+                        .any(|e| e.fires_in_motion_preview() && e.time > duration)
+                    {
+                        return Err(Status::error("INVALID_MOTION_EVENT_TIME", &call.id));
+                    }
+                }
+                1
+            }
             FunctionDef::Curve(curve) => {
                 let input = argument(call, &curve.input_id)?;
                 let Domain::Seconds {
@@ -405,6 +422,11 @@ fn link<'a>(
             FunctionDef::Delta(grid) if output == grid.output_id => {
                 deltas[call.id.as_str()].clone()
             }
+            FunctionDef::Timeline(_) if output == Timeline::OUTPUT => Route {
+                weights: None,
+                source_id: target,
+                inputs: vec![argument(call, Timeline::INPUT)?],
+            },
             FunctionDef::Curve(curve) if output == curve.output_id => Route {
                 weights: None,
                 source_id: target,
@@ -541,6 +563,7 @@ impl<'a> FunctionPlan<'a> {
             .map(|(i, m)| (m.id.as_str(), (i, m)))
             .collect();
         let mut instances = BTreeMap::new();
+        let mut timelines = Vec::new();
         for (id, instance) in &graph.instances {
             let Some(FunctionDef::Composite(def)) = graph.functions.get(&instance.function_id)
             else {
@@ -573,6 +596,8 @@ impl<'a> FunctionPlan<'a> {
             }
             unique(instance.applications.iter().map(|a| a.id.as_str()))?;
             let mut bound = Vec::new();
+            let mut channels = None;
+            let mut events = false;
             for app in &instance.applications {
                 let route = routes
                     .get(&(instance.function_id.as_str(), app.output_id.as_str()))
@@ -592,6 +617,24 @@ impl<'a> FunctionPlan<'a> {
                     Ok(route.inputs.clone())
                 };
                 let output = match (&graph.functions[route.source_id], &app.target) {
+                    (
+                        FunctionDef::Timeline(body @ Timeline::Events(_)),
+                        Target::Timeline {
+                            channel: TimelineTarget::Events,
+                        },
+                    ) if !events => {
+                        events = true;
+                        BoundOutput::Timeline(body)
+                    }
+                    (FunctionDef::Timeline(body), Target::Timeline { channel }) => {
+                        crate::state::apply_timeline(
+                            channels.get_or_insert_with(Default::default),
+                            &app.id,
+                            channel,
+                            body,
+                        )?;
+                        BoundOutput::Timeline(body)
+                    }
                     (
                         FunctionDef::Curve(curve),
                         target @ (Target::Control { .. } | Target::Motion { .. }),
@@ -764,7 +807,13 @@ impl<'a> FunctionPlan<'a> {
                     output,
                 });
             }
+            timelines.extend(channels);
             instances.insert(id.as_str(), bound);
+        }
+        if !timelines.is_empty() {
+            crate::skeleton::animation::validate_timelines(timelines.iter().map(Ok), rig, |id| {
+                scene.get(id).map(|(_, m)| *m)
+            })?;
         }
         let mut mapped = HashSet::new();
         for (part_id, id, mapping) in mappings {
@@ -788,4 +837,39 @@ impl<'a> FunctionPlan<'a> {
             .map(Vec::as_slice)
             .ok_or_else(|| Status::error("MISSING_INSTANCE", instance))
     }
+}
+
+fn validate_timeline(body: &Timeline) -> Result<(), Status> {
+    macro_rules! check_keys {
+        ($keys:expr) => {{
+            unique($keys.iter().map(|k| k.id.as_str()))?;
+            crate::skeleton::animation::times($keys.iter().map(|k| k.time))?;
+        }};
+    }
+    match body {
+        Timeline::Scalar {
+            initial_key_id,
+            curve,
+        } => {
+            unique(
+                std::iter::once(initial_key_id.as_str())
+                    .chain(curve.segments.iter().map(|s| s.key_id.as_str())),
+            )?;
+            crate::skeleton::animation::curve_duration(curve)?;
+        }
+        Timeline::Attachment(keys) => check_keys!(keys),
+        Timeline::PhysicsReset(keys) => check_keys!(keys),
+        Timeline::Sequence(keys) => check_keys!(keys),
+        Timeline::DrawOrder(keys) => check_keys!(keys),
+        Timeline::MeshDeform(keys) | Timeline::SourceDeform(keys) => check_keys!(keys),
+        Timeline::Events(keys) => {
+            unique(keys.iter().map(|k| k.id.as_str()))?;
+            for event in keys.iter() {
+                check(motions::validate_event(event, f32::MAX, || {
+                    event.id.clone()
+                }))?;
+            }
+        }
+    }
+    Ok(())
 }

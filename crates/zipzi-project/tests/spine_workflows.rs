@@ -736,6 +736,17 @@ fn native_motion_copy_keeps_its_pose_after_reopen_and_source_deletion() {
         .unwrap();
     let original_channels = &original.skeletal.as_ref().unwrap().channels;
     let copied_channels = &copied.skeletal.as_ref().unwrap().channels;
+    let instance = after.motion_source(&copy).unwrap();
+    let timelines = &instance.skeletal.as_ref().unwrap().timelines;
+    assert_eq!(
+        timelines
+            .iter()
+            .map(|t| t.application.id.as_str())
+            .collect::<Vec<_>>(),
+        copied_channels.tracks().map(|t| t.id()).collect::<Vec<_>>()
+    );
+    assert_eq!(instance.events(), copied.events.as_slice());
+    assert_eq!(instance, document.motion_source(&copy).unwrap());
     let original_ids: std::collections::HashSet<_> = original_channels.timeline_ids().collect();
     assert!(!original_ids.is_empty());
     assert!(copied_channels

@@ -1843,7 +1843,27 @@ fn spine_handles_and_v39_ordered_samples_keep_the_same_playback_through_save() {
         let reopened = load_native(&saved).unwrap();
         let clip = reopened.motion(&motion_id).unwrap();
         assert_eq!(Some(clip), state.motion(&motion_id));
-        let curve = &clip.skeletal.as_ref().unwrap().channels.scalars[0].curve;
+        let scalar = &clip.skeletal.as_ref().unwrap().channels.scalars[0];
+        let source = reopened.motion_source(&motion_id).unwrap();
+        let usage = source
+            .skeletal
+            .as_ref()
+            .unwrap()
+            .timelines
+            .get(&scalar.id)
+            .unwrap();
+        let zipzi_core::function::Timeline::Scalar {
+            initial_key_id,
+            curve,
+        } = usage.definition.as_ref()
+        else {
+            panic!("scalar timeline")
+        };
+        assert_eq!(initial_key_id, &scalar.initial_key_id);
+        assert!(std::sync::Arc::ptr_eq(
+            &curve.segments,
+            &scalar.curve.segments
+        ));
         let interval = &curve.segments[0];
         assert_eq!(interval.spine_bezier.is_some(), has_handles);
         assert_eq!(interval.samples(curve.initial).collect::<Vec<_>>(), points);

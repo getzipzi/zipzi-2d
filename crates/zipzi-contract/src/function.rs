@@ -8,6 +8,8 @@ use crate::model::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod timeline;
+pub use timeline::{Timeline, TimelineTarget};
 
 /// Definition and instance IDs are independent, stable keys in the document.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -23,6 +25,7 @@ pub struct FunctionGraph {
 pub enum FunctionDef {
     Composite(Composite),
     Curve(Curve),
+    Timeline(Timeline),
     MeshGrid(MeshGrid),
     PartGrid(OrdinaryGrid<PartKeyform>),
     GlueGrid(OrdinaryGrid<GlueKeyform>),
@@ -272,6 +275,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Timeline {
+        channel: TimelineTarget,
+    },
     Motion {
         channel: MotionTrackTarget,
     },
