@@ -129,12 +129,9 @@ pub(super) fn evaluate(
                 }
 
                 // Apply blendshapes
-                for bs in doc.iter_active_blend_bindings_for_target(os_id) {
-                    if let DeltaKeyforms::Offscreen(ref forms) = bs.keyforms {
-                        for &(kf_idx, eff_w) in state.blend_selections
-                            [prepared.blend_binding_selections[&bs.id]]
-                            .as_slice()
-                        {
+                for (_, rows, slot) in prepared.deltas(doc, os_id) {
+                    if let DeltaKeyforms::Offscreen(forms) = rows {
+                        for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                             if kf_idx < forms.len() {
                                 let df = &forms[kf_idx];
                                 opacity += df.opacity * eff_w;

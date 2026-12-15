@@ -126,19 +126,28 @@ impl DocumentState {
         self.content.scene_bindings.order()
     }
     pub fn blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.content.blend_key_tables.get(id)
+        self.content
+            .blend_key_tables
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_key_table_order(&self) -> &[String] {
         self.content.blend_key_tables.order()
     }
     pub fn blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.content.blend_constraints.get(id)
+        self.content
+            .blend_constraints
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_constraint_order(&self) -> &[String] {
         self.content.blend_constraints.order()
     }
     pub fn blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.content.blend_bindings.get(id)
+        self.content
+            .blend_bindings
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_binding_order(&self) -> &[String] {
         self.content.blend_bindings.order()
@@ -286,21 +295,30 @@ impl DocumentBuilder {
     }
 
     pub fn blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.content.blend_key_tables.get(id)
+        self.content
+            .blend_key_tables
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_key_table_order(&self) -> &[String] {
         self.content.blend_key_tables.order()
     }
 
     pub fn blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.content.blend_constraints.get(id)
+        self.content
+            .blend_constraints
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_constraint_order(&self) -> &[String] {
         self.content.blend_constraints.order()
     }
 
     pub fn blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.content.blend_bindings.get(id)
+        self.content
+            .blend_bindings
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn blend_binding_order(&self) -> &[String] {
         self.content.blend_bindings.order()

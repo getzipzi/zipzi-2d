@@ -41,6 +41,13 @@ impl GridAxes<'_> {
     }
 }
 
+pub struct DeltaRows<'a> {
+    pub target: &'a str,
+    pub table: Option<&'a str>,
+    pub constraints: &'a [String],
+    pub rows: &'a DeltaKeyforms,
+}
+
 pub struct GlueView<'a> {
     pub id: &'a str,
     pub mesh_a_id: &'a SceneReference,
@@ -97,6 +104,15 @@ pub trait EvaluationModel {
     fn get_binding(&self, id: &str) -> Option<&MeshBinding>;
     fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding>;
     fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding>;
+    fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+        let binding = self.get_blend_binding(id)?;
+        Some(DeltaRows {
+            target: &binding.target_id,
+            table: (!binding.key_table_id.is_empty()).then_some(binding.key_table_id.as_str()),
+            constraints: &binding.constraint_ids,
+            rows: &binding.keyforms,
+        })
+    }
     fn get_blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable>;
     fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint>;
     fn get_glue(&self, id: &str) -> Option<&Glue>;
@@ -377,6 +393,19 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+        let delta = self.delta_function(id)?;
+        let crate::function::Target::Delta { target_id, .. } = &delta.application.target else {
+            return None;
+        };
+        let links = delta.call.weights.as_ref()?;
+        Some(DeltaRows {
+            target: target_id,
+            table: links.table.as_deref(),
+            constraints: &links.constraints,
+            rows: &delta.definition.rows,
+        })
+    }
     fn glue_view(&self, id: &str) -> Option<GlueView<'_>> {
         self.glue_view(id)
     }
@@ -545,6 +574,9 @@ macro_rules! forward_evaluation_model {
         }
         fn get_scene_binding(&self, id: &str) -> Option<&SceneBinding> {
             self.as_ref().get_scene_binding(id)
+        }
+        fn delta_rows(&self, id: &str) -> Option<DeltaRows<'_>> {
+            self.as_ref().delta_rows(id)
         }
         fn get_blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
             self.as_ref().get_blend_binding(id)

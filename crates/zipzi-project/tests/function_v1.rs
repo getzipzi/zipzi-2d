@@ -287,6 +287,7 @@ fn nested_calls_route_by_port_identity_and_keep_unused_controls() {
         .insert("face".into(), FunctionDef::Composite(child));
     let actor = doc.composite(CHARACTER);
     actor.calls = vec![Call {
+        weights: None,
         id: "face-call".into(),
         function_id: "face".into(),
         arguments: BTreeMap::from([("local-eye".into(), eye.clone())]),

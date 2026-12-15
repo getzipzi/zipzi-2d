@@ -163,71 +163,19 @@ impl Model<'_> {
         let expected: Vec<_> = key_table.map_or_else(Vec::new, |t| {
             t.samples.iter().map(|s| s.id.as_str()).collect()
         });
-        let ids: Vec<_> = match &b.keyforms {
-            DeltaKeyforms::Mesh(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-            DeltaKeyforms::Warp(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-            DeltaKeyforms::Rotation(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-            DeltaKeyforms::Part(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-            DeltaKeyforms::Glue(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-            DeltaKeyforms::Offscreen(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
-        };
+        let ids = delta_sample_ids(&b.keyforms);
         if ids != expected {
             return Status::error("INVALID_SAMPLE_REFERENCE", &b.id);
         }
-        match (&b.target_kind, &b.keyforms) {
-            (BlendShapeTargetKind::Mesh, DeltaKeyforms::Mesh(forms)) => {
+        let vertices = match (&b.target_kind, &b.keyforms) {
+            (BlendShapeTargetKind::Mesh, DeltaKeyforms::Mesh(_)) => {
                 let mesh = match self.get_mesh(&b.target_id) {
                     Some(m) => m,
                     None => return Status::error("MISSING_MESH", &b.target_id),
                 };
-                for f in forms {
-                    if f.positions.len() != mesh.vertex_ids.len() {
-                        return Status::error(
-                            "INVALID_LENGTH",
-                            format!(
-                                "{}: delta positions len {} != mesh vertex len {}",
-                                b.id,
-                                f.positions.len(),
-                                mesh.vertex_ids.len()
-                            ),
-                        );
-                    }
-                    for p in &f.positions {
-                        if !p.x.is_finite() || !p.y.is_finite() {
-                            return Status::error(
-                                "INVALID_POSITION",
-                                format!("{}: non-finite delta position", b.id),
-                            );
-                        }
-                    }
-                    if let Some(op) = f.opacity {
-                        if !op.is_finite() {
-                            return Status::error("INVALID_OPACITY", &b.id);
-                        }
-                    }
-                    if let Some(order) = f.draw_order {
-                        let s = validate_draw_order(order, &b.id);
-                        if !s.is_ok() {
-                            return s;
-                        }
-                    }
-                    if let Some(mult) = f.multiply {
-                        for &c in &mult {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                    if let Some(scr) = f.screen {
-                        for &c in &scr {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                }
+                Some(mesh.vertex_ids.len())
             }
-            (BlendShapeTargetKind::Warp, DeltaKeyforms::Warp(forms)) => {
+            (BlendShapeTargetKind::Warp, DeltaKeyforms::Warp(_)) => {
                 let warp = match self.get_transform(&b.target_id) {
                     Some(w) if w.kind() == TransformKind::Warp => w,
                     _ => {
@@ -237,48 +185,9 @@ impl Model<'_> {
                         )
                     }
                 };
-                for f in forms {
-                    if f.points.len() != warp.warp().unwrap().points.len() {
-                        return Status::error(
-                            "INVALID_LENGTH",
-                            format!(
-                                "{}: delta points len {} != warp points len {}",
-                                b.id,
-                                f.points.len(),
-                                warp.warp().unwrap().points.len()
-                            ),
-                        );
-                    }
-                    for p in &f.points {
-                        if !p.x.is_finite() || !p.y.is_finite() {
-                            return Status::error(
-                                "INVALID_POSITION",
-                                format!("{}: non-finite delta point", b.id),
-                            );
-                        }
-                    }
-                    if let Some(op) = f.opacity {
-                        if !op.is_finite() {
-                            return Status::error("INVALID_OPACITY", &b.id);
-                        }
-                    }
-                    if let Some(mult) = f.multiply {
-                        for &c in &mult {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                    if let Some(scr) = f.screen {
-                        for &c in &scr {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                }
+                Some(warp.warp().unwrap().points.len())
             }
-            (BlendShapeTargetKind::Rotation, DeltaKeyforms::Rotation(forms)) => {
+            (BlendShapeTargetKind::Rotation, DeltaKeyforms::Rotation(_)) => {
                 match self.get_transform(&b.target_id) {
                     Some(r) if r.kind() == TransformKind::Rotation => r,
                     _ => {
@@ -288,96 +197,34 @@ impl Model<'_> {
                         )
                     }
                 };
-                for f in forms {
-                    if let Some(orig) = f.origin {
-                        if !orig.x.is_finite() || !orig.y.is_finite() {
-                            return Status::error("INVALID_POSITION", &b.id);
-                        }
-                    }
-                    if let Some(angle) = f.angle {
-                        if !angle.is_finite() {
-                            return Status::error("INVALID_ROTATION", &b.id);
-                        }
-                    }
-                    if let Some(scale) = f.scale {
-                        if !scale.is_finite() {
-                            return Status::error("INVALID_ROTATION", &b.id);
-                        }
-                    }
-                    if let Some(op) = f.opacity {
-                        if !op.is_finite() {
-                            return Status::error("INVALID_OPACITY", &b.id);
-                        }
-                    }
-                    if let Some(mult) = f.multiply {
-                        for &c in &mult {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                    if let Some(scr) = f.screen {
-                        for &c in &scr {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                }
+                None
             }
-            (BlendShapeTargetKind::Part, DeltaKeyforms::Part(forms)) => {
+            (BlendShapeTargetKind::Part, DeltaKeyforms::Part(_)) => {
                 if !self.content.parts.contains_key(&b.target_id) {
                     return Status::error(
                         "MISSING_OBJECT",
                         format!("{}: expected Part", b.target_id),
                     );
                 }
-                for f in forms {
-                    let s = validate_draw_order(f.draw_order, &b.id);
-                    if !s.is_ok() {
-                        return s;
-                    }
-                }
+                None
             }
-            (BlendShapeTargetKind::Glue, DeltaKeyforms::Glue(forms)) => {
+            (BlendShapeTargetKind::Glue, DeltaKeyforms::Glue(_)) => {
                 if !self.content.glues.contains_key(&b.target_id) {
                     return Status::error(
                         "MISSING_OBJECT",
                         format!("{}: expected Glue", b.target_id),
                     );
                 }
-                for f in forms {
-                    if !f.intensity.is_finite() {
-                        return Status::error("INVALID_INTENSITY", &b.id);
-                    }
-                }
+                None
             }
-            (BlendShapeTargetKind::Offscreen, DeltaKeyforms::Offscreen(forms)) => {
+            (BlendShapeTargetKind::Offscreen, DeltaKeyforms::Offscreen(_)) => {
                 if !self.content.offscreens.contains_key(&b.target_id) {
                     return Status::error(
                         "MISSING_OBJECT",
                         format!("{}: expected Offscreen", b.target_id),
                     );
                 }
-                for f in forms {
-                    if !f.opacity.is_finite() {
-                        return Status::error("INVALID_OPACITY", &b.id);
-                    }
-                    if let Some(mult) = f.multiply {
-                        for &c in &mult {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                    if let Some(scr) = f.screen {
-                        for &c in &scr {
-                            if !c.is_finite() {
-                                return Status::error("INVALID_COLOR", &b.id);
-                            }
-                        }
-                    }
-                }
+                None
             }
             _ => {
                 return Status::error(
@@ -388,7 +235,193 @@ impl Model<'_> {
                     ),
                 );
             }
-        }
-        Status::ok()
+        };
+        validate_delta_rows(&b.id, &b.keyforms, vertices)
     }
+}
+
+pub(crate) fn delta_sample_ids(rows: &DeltaKeyforms) -> Vec<&str> {
+    match rows {
+        DeltaKeyforms::Mesh(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Warp(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Rotation(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Part(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Glue(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+        DeltaKeyforms::Offscreen(f) => f.iter().map(|f| f.sample_id.as_str()).collect(),
+    }
+}
+pub(crate) fn validate_delta_rows(
+    id: &str,
+    rows: &DeltaKeyforms,
+    vertices: Option<usize>,
+) -> Status {
+    match rows {
+        DeltaKeyforms::Mesh(forms) => {
+            let count = vertices.unwrap_or_else(|| forms.first().map_or(0, |f| f.positions.len()));
+            for f in forms {
+                if f.positions.len() != count {
+                    return Status::error(
+                        "INVALID_LENGTH",
+                        format!(
+                            "{}: delta positions len {} != mesh vertex len {}",
+                            id,
+                            f.positions.len(),
+                            count
+                        ),
+                    );
+                }
+                for p in &f.positions {
+                    if !p.x.is_finite() || !p.y.is_finite() {
+                        return Status::error(
+                            "INVALID_POSITION",
+                            format!("{}: non-finite delta position", id),
+                        );
+                    }
+                }
+                if let Some(op) = f.opacity {
+                    if !op.is_finite() {
+                        return Status::error("INVALID_OPACITY", id);
+                    }
+                }
+                if let Some(order) = f.draw_order {
+                    let s = validate_draw_order(order, id);
+                    if !s.is_ok() {
+                        return s;
+                    }
+                }
+                if let Some(mult) = f.multiply {
+                    for &c in &mult {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+                if let Some(scr) = f.screen {
+                    for &c in &scr {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+            }
+        }
+        DeltaKeyforms::Warp(forms) => {
+            let count = vertices.unwrap_or_else(|| forms.first().map_or(0, |f| f.points.len()));
+            for f in forms {
+                if f.points.len() != count {
+                    return Status::error(
+                        "INVALID_LENGTH",
+                        format!(
+                            "{}: delta points len {} != warp points len {}",
+                            id,
+                            f.points.len(),
+                            count
+                        ),
+                    );
+                }
+                for p in &f.points {
+                    if !p.x.is_finite() || !p.y.is_finite() {
+                        return Status::error(
+                            "INVALID_POSITION",
+                            format!("{}: non-finite delta point", id),
+                        );
+                    }
+                }
+                if let Some(op) = f.opacity {
+                    if !op.is_finite() {
+                        return Status::error("INVALID_OPACITY", id);
+                    }
+                }
+                if let Some(mult) = f.multiply {
+                    for &c in &mult {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+                if let Some(scr) = f.screen {
+                    for &c in &scr {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+            }
+        }
+        DeltaKeyforms::Rotation(forms) => {
+            for f in forms {
+                if let Some(orig) = f.origin {
+                    if !orig.x.is_finite() || !orig.y.is_finite() {
+                        return Status::error("INVALID_POSITION", id);
+                    }
+                }
+                if let Some(angle) = f.angle {
+                    if !angle.is_finite() {
+                        return Status::error("INVALID_ROTATION", id);
+                    }
+                }
+                if let Some(scale) = f.scale {
+                    if !scale.is_finite() {
+                        return Status::error("INVALID_ROTATION", id);
+                    }
+                }
+                if let Some(op) = f.opacity {
+                    if !op.is_finite() {
+                        return Status::error("INVALID_OPACITY", id);
+                    }
+                }
+                if let Some(mult) = f.multiply {
+                    for &c in &mult {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+                if let Some(scr) = f.screen {
+                    for &c in &scr {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+            }
+        }
+        DeltaKeyforms::Part(forms) => {
+            for f in forms {
+                let s = validate_draw_order(f.draw_order, id);
+                if !s.is_ok() {
+                    return s;
+                }
+            }
+        }
+        DeltaKeyforms::Glue(forms) => {
+            for f in forms {
+                if !f.intensity.is_finite() {
+                    return Status::error("INVALID_INTENSITY", id);
+                }
+            }
+        }
+        DeltaKeyforms::Offscreen(forms) => {
+            for f in forms {
+                if !f.opacity.is_finite() {
+                    return Status::error("INVALID_OPACITY", id);
+                }
+                if let Some(mult) = f.multiply {
+                    for &c in &mult {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+                if let Some(scr) = f.screen {
+                    for &c in &scr {
+                        if !c.is_finite() {
+                            return Status::error("INVALID_COLOR", id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Status::ok()
 }

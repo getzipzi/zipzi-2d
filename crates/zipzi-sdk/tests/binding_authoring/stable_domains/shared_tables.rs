@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     let mut s = shared();
+    let initial = s.snapshot().document().clone();
     // The base entry is authoring content even though evaluation ignores it.
     let mut authored = s
         .snapshot()
@@ -31,6 +32,19 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
         .keyforms
         .clone();
     let table = id(1701);
+    let single = s.snapshot().document().clone();
+    assert!(std::ptr::eq(
+        initial.weight_function(&table).unwrap(),
+        single.weight_function(&table).unwrap()
+    ));
+    assert!(std::ptr::eq(
+        initial.delta_function(&id(1703)).unwrap(),
+        single.delta_function(&id(1703)).unwrap()
+    ));
+    assert_ne!(
+        initial.delta_function(&id(1702)),
+        single.delta_function(&id(1702))
+    );
     let before: Vec<_> = (0..=16)
         .map(|i| {
             frame(&s, 0.37, i as f32 / 8. - 1.).drawables[0]
@@ -57,7 +71,19 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             },
         }),
     );
+    let inserted = s.snapshot().document().clone();
+    let weights = inserted.weight_function(&table).unwrap();
+    assert_eq!(weights.definition.samples[2].id, sample);
+    assert_eq!(weights.definition.samples[2].value, 0.5);
+    let reopened = roundtrip(&s);
+    assert_eq!(reopened.weight_function(&table), Some(weights));
     for n in [1702, 1703] {
+        let delta = inserted.delta_function(&id(n)).unwrap();
+        assert_eq!(
+            delta.call.weights.as_ref().unwrap().table.as_deref(),
+            Some(weights.call.id.as_str())
+        );
+        assert_eq!(reopened.delta_function(&id(n)), Some(delta));
         let DeltaKeyforms::Mesh(f) = &s
             .snapshot()
             .document()
@@ -136,9 +162,31 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
             assert!((a.x - b.x).abs() < 2e-5);
         }
     }
-    roundtrip(&s);
+    let rebased = roundtrip(&s);
+    assert_eq!(
+        rebased
+            .weight_function(&table)
+            .unwrap()
+            .definition
+            .base_sample_id,
+        base
+    );
+    assert_eq!(
+        rebased.mesh_grid(BINDING_ID).unwrap().definition.keyforms[0].positions[0].x,
+        56.
+    );
     s.undo(s.version()).unwrap();
+    assert_eq!(
+        s.snapshot().document().weight_function(&table),
+        Some(weights)
+    );
     s.redo(s.version()).unwrap();
+    for n in [1702, 1703] {
+        assert_eq!(
+            s.snapshot().document().delta_function(&id(n)),
+            rebased.delta_function(&id(n))
+        );
+    }
     let p = crate::support::binding(
         &s,
         E::Blend(B::Table {

@@ -31,6 +31,7 @@ impl<F> ShapeFunction<F> {
         Self {
             definition,
             call: Call {
+                weights: None,
                 id: id.clone(),
                 function_id: format!("{kind}/{id}"),
                 arguments,

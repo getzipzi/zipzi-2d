@@ -190,14 +190,12 @@ pub(super) fn evaluate(
                 transform_state.pose.origin = origin;
             }
 
-            let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
+            let mut bs_list = prepared.deltas(doc, id).peekable();
             if bs_list.peek().is_some() {
-                for bs in bs_list {
-                    match (&bs.keyforms, t.kind()) {
+                for (_, rows, slot) in bs_list {
+                    match (rows, t.kind()) {
                         (DeltaKeyforms::Warp(ref forms), TransformKind::Warp) => {
-                            let selection = state.blend_selections
-                                [prepared.blend_binding_selections[&bs.id]]
-                                .as_slice();
+                            let selection = state.blend_selections[slot].as_slice();
                             for &(kf_idx, eff_w) in selection {
                                 if kf_idx < forms.len() {
                                     let f = &forms[kf_idx];
@@ -229,9 +227,7 @@ pub(super) fn evaluate(
                             }
                         }
                         (DeltaKeyforms::Rotation(ref forms), TransformKind::Rotation) => {
-                            let selection = state.blend_selections
-                                [prepared.blend_binding_selections[&bs.id]]
-                                .as_slice();
+                            let selection = state.blend_selections[slot].as_slice();
                             for &(kf_idx, eff_w) in selection {
                                 if kf_idx < forms.len() {
                                     let f = &forms[kf_idx];

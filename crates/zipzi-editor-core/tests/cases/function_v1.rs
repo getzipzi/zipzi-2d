@@ -141,7 +141,30 @@ fn remesh_changes_only_one_user_of_a_shared_blend_table() -> anyhow::Result<()> 
     );
     let after = save_reopen(&mut editor, &dir)?.skeletal_document();
     assert_eq!(after.mesh_grid_for_target(&target.id), Some(new_grid));
+    let shared = after.weight_function(&id(907)).unwrap();
+    assert_eq!(before.weight_function(&id(907)), Some(shared));
+    assert_eq!(after.delta_function(other), before.delta_function(other));
+    let remeshed = after.delta_function(&id(908)).unwrap();
+    assert_eq!(remeshed.call, before.delta_function(&id(908)).unwrap().call);
+    assert_eq!(
+        remeshed.call.weights.as_ref().unwrap().table.as_deref(),
+        Some(shared.call.id.as_str())
+    );
+    assert_eq!(
+        after
+            .delta_function(other)
+            .unwrap()
+            .call
+            .weights
+            .as_ref()
+            .unwrap()
+            .table
+            .as_deref(),
+        Some(shared.call.id.as_str())
+    );
+    assert_eq!(transferred.delta_function(&id(908)), Some(remeshed));
     let binding = after.blend_binding(&id(908)).unwrap();
+    assert_eq!(remeshed.definition.rows, binding.keyforms);
     assert_eq!(binding.key_table_id, id(907));
     assert_eq!(after.blend_binding(other), before.blend_binding(other));
     assert_eq!(

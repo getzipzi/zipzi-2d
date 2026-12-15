@@ -162,6 +162,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
         let mut applications = Vec::new();
         if name != "empty" {
             motion.calls.push(Call {
+                weights: None,
                 id: "call".into(),
                 function_id: "blink".into(),
                 arguments: BTreeMap::from([("t".into(), "time".into())]),

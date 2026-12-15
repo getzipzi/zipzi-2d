@@ -16,6 +16,12 @@ uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
 borrow a lazily cached `Parameter` projection. The v48 encoder projects one
 record at a time from the source pair.
 
+[BlendShape sources](src/state/weight_sources.rs) hold the sampling domains,
+weight constraints and typed delta rows. Each delta call connects to one table
+and an ordered list of constraints through local call IDs. Frame preparation
+groups applications by target and interns identical weight inputs. Frame
+evaluation borrows delta rows without copying vertex buffers.
+
 [Glue functions](src/state/glue_functions.rs) store the optional intensity
 grid separately from the static endpoints, pairs and base strength. A Glue
 without a binding is distinct from a binding waiting for its first active axis.

@@ -1,0 +1,156 @@
+//! Sampling domains and constraints are shared by call identity. Moving a
+//! sample changes a single domain. Every consuming delta refers to the same
+//! sample ID, and table edits are admitted together with those users.
+use super::*;
+use crate::function::{Call, DeltaGrid, SampleWeights, Target, WeightConstraint, WeightLinks};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeightFunction<F> {
+    pub definition: F,
+    pub call: Call,
+}
+
+fn weight_call(kind: &str, id: String, parameter: String) -> Call {
+    let mut arguments = BTreeMap::new();
+    if !parameter.is_empty() {
+        arguments.insert("control".into(), parameter);
+    }
+    Call {
+        function_id: format!("{kind}/{id}"),
+        id,
+        arguments,
+        ..Default::default()
+    }
+}
+
+impl FunctionPayload for BlendShapeKeyTable {
+    type Layout = ();
+    type Source = WeightFunction<SampleWeights>;
+
+    fn into_source(self, _: ()) -> Self::Source {
+        let call = weight_call("weights", self.id, self.parameter_id);
+        let definition = SampleWeights {
+            input_id: call.arguments.keys().next().cloned(),
+            output_id: "weights".into(),
+            samples: self.samples,
+            base_sample_id: self.base_sample_id,
+        };
+        WeightFunction { definition, call }
+    }
+
+    fn project(source: &Self::Source) -> Self {
+        let domain = &source.definition;
+        Self {
+            id: source.call.id.clone(),
+            parameter_id: domain
+                .input_id
+                .as_ref()
+                .map(|id| source.call.arguments[id].clone())
+                .unwrap_or_default(),
+            samples: domain.samples.clone(),
+            keys: domain.samples.iter().map(|s| s.value).collect(),
+            base_key_idx: domain
+                .samples
+                .iter()
+                .position(|s| s.id == domain.base_sample_id)
+                .unwrap_or(0),
+            base_sample_id: domain.base_sample_id.clone(),
+        }
+    }
+}
+
+impl FunctionPayload for BlendShapeConstraint {
+    type Layout = ();
+    type Source = WeightFunction<WeightConstraint>;
+
+    fn into_source(self, _: ()) -> Self::Source {
+        let call = weight_call("constraint", self.id, self.parameter_id);
+        let definition = WeightConstraint {
+            input_id: call.arguments.keys().next().cloned(),
+            output_id: "factor".into(),
+            samples: self.samples,
+        };
+        WeightFunction { definition, call }
+    }
+
+    fn project(source: &Self::Source) -> Self {
+        let domain = &source.definition;
+        Self {
+            id: source.call.id.clone(),
+            parameter_id: domain
+                .input_id
+                .as_ref()
+                .map(|id| source.call.arguments[id].clone())
+                .unwrap_or_default(),
+            samples: domain.samples.clone(),
+            keys: domain.samples.iter().map(|s| s.value).collect(),
+            weights: domain.samples.iter().map(|s| s.weight).collect(),
+        }
+    }
+}
+
+impl DocumentState {
+    pub fn weight_function(&self, id: &str) -> Option<&WeightFunction<SampleWeights>> {
+        self.content.blend_key_tables.get(id)?.source()
+    }
+    pub fn constraint_function(&self, id: &str) -> Option<&WeightFunction<WeightConstraint>> {
+        self.content.blend_constraints.get(id)?.source()
+    }
+}
+
+impl FunctionPayload for BlendShapeBinding {
+    type Layout = ();
+    type Source = ShapeFunction<DeltaGrid>;
+
+    fn into_source(self, _: ()) -> Self::Source {
+        let mut source = ShapeFunction::new(
+            "delta",
+            self.id,
+            DeltaGrid {
+                output_id: "delta".into(),
+                rows: self.keyforms,
+            },
+            BTreeMap::new(),
+            Target::Delta {
+                target_id: self.target_id,
+                target_kind: self.target_kind,
+            },
+        );
+        source.call.weights = Some(WeightLinks {
+            table: (!self.key_table_id.is_empty()).then_some(self.key_table_id),
+            constraints: self.constraint_ids,
+        });
+        source
+    }
+
+    fn project(source: &Self::Source) -> Self {
+        let Target::Delta {
+            target_id,
+            target_kind,
+        } = &source.application.target
+        else {
+            unreachable!()
+        };
+        let links = source.call.weights.as_ref().expect("delta inputs");
+        Self {
+            id: source.application.id.clone(),
+            target_id: target_id.clone(),
+            target_kind: *target_kind,
+            key_table_id: links.table.clone().unwrap_or_default(),
+            constraint_ids: links.constraints.clone(),
+            keyforms: source.definition.rows.clone(),
+        }
+    }
+}
+
+impl ShapeFunction<DeltaGrid> {
+    pub fn export(&self) -> crate::function::Export {
+        self.export_port(&self.definition.output_id)
+    }
+}
+
+impl DocumentState {
+    pub fn delta_function(&self, id: &str) -> Option<&ShapeFunction<DeltaGrid>> {
+        self.content.blend_bindings.get(id)?.source()
+    }
+}

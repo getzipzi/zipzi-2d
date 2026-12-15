@@ -2,8 +2,9 @@
 //! These records are independent of sessions, evaluation caches and the SDK wire.
 use crate::document::{MotionKey, MotionSegment};
 use crate::model::{
-    BindingSample, BoneKeyform, GlueKeyform, MeshKeyform, OffscreenKeyform, Parameter,
-    ParameterKind, PartKeyform, RotationKeyform, VertexId, WarpKeyform,
+    BindingSample, BlendShapeTargetKind, BoneKeyform, ConstraintSample, DeltaKeyforms, GlueKeyform,
+    MeshKeyform, OffscreenKeyform, Parameter, ParameterKind, PartKeyform, RotationKeyform,
+    VertexId, WarpKeyform,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -29,6 +30,9 @@ pub enum FunctionDef {
     RotationGrid(OrdinaryGrid<RotationKeyform>),
     BoneGrid(OrdinaryGrid<BoneKeyform>),
     MappedAppearance(MappedAppearance),
+    SampleWeights(SampleWeights),
+    WeightConstraint(WeightConstraint),
+    Delta(DeltaGrid),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -144,13 +148,49 @@ impl Input {
     }
 }
 
+/// Connections are local call IDs in the containing composite. The table
+/// produces sample weights and each constraint produces one scalar factor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeightLinks {
+    /// An unassigned domain is allowed only for an empty delta.
+    pub table: Option<String>,
+    pub constraints: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SampleWeights {
+    pub input_id: Option<String>,
+    pub output_id: String,
+    pub samples: Vec<BindingSample>,
+    pub base_sample_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeightConstraint {
+    pub input_id: Option<String>,
+    pub output_id: String,
+    pub samples: Vec<ConstraintSample>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeltaGrid {
+    pub output_id: String,
+    pub rows: DeltaKeyforms,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Call {
     pub id: String,
     pub function_id: String,
     /// Callee input ID to enclosing input ID. A grid's axes are its formal inputs.
     pub arguments: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weights: Option<WeightLinks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -232,6 +272,10 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Delta {
+        target_id: String,
+        target_kind: BlendShapeTargetKind,
+    },
     Control {
         instance_id: String,
         input_id: String,

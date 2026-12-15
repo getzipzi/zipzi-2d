@@ -30,9 +30,9 @@ impl DocumentState {
         let index = self.read_cache.blend_bindings.get_or_init(|| {
             let mut index = HashMap::<String, Vec<String>>::new();
             for id in self.blend_binding_order() {
-                let binding = self.blend_binding(id).unwrap();
+                let binding = self.delta_rows(id).unwrap();
                 index
-                    .entry(binding.target_id.clone())
+                    .entry(binding.target.to_owned())
                     .or_default()
                     .push(id.clone());
             }

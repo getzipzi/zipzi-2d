@@ -35,14 +35,11 @@ pub(super) fn evaluate(
                         glue.intensity
                     };
 
-                let mut bs_list = doc.iter_active_blend_bindings_for_target(gid).peekable();
+                let mut bs_list = prepared.deltas(doc, gid).peekable();
                 if bs_list.peek().is_some() {
-                    for bs in bs_list {
-                        if let DeltaKeyforms::Glue(ref forms) = bs.keyforms {
-                            for &(kf_idx, eff_w) in state.blend_selections
-                                [prepared.blend_binding_selections[&bs.id]]
-                                .as_slice()
-                            {
+                    for (_, rows, slot) in bs_list {
+                        if let DeltaKeyforms::Glue(forms) = rows {
+                            for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                                 if kf_idx < forms.len() {
                                     intensity += forms[kf_idx].intensity * eff_w;
                                 }

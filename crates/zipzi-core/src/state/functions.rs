@@ -109,6 +109,9 @@ impl Content {
             }
             match write.domain {
                 RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id, ()),
+                RecordDomain::BlendKeyTable => self.blend_key_tables.publish(&write.id, ()),
+                RecordDomain::BlendConstraint => self.blend_constraints.publish(&write.id, ()),
+                RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
                 RecordDomain::Glue => self.glues.publish(&write.id, ()),
                 RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
                 _ => {}

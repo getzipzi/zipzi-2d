@@ -48,6 +48,8 @@ mod domains;
 mod expressions;
 mod frame_payload;
 mod functions;
+mod weight_sources;
+pub use weight_sources::WeightFunction;
 mod glue_functions;
 mod mesh_functions;
 mod shape_functions;
@@ -93,9 +95,9 @@ struct Content {
     meshes: Records<Mesh>,
     bindings: Records<FunctionRecord<MeshBinding>>,
     scene_bindings: Records<FunctionRecord<SceneBinding>>,
-    blend_key_tables: Records<BlendShapeKeyTable>,
-    blend_constraints: Records<BlendShapeConstraint>,
-    blend_bindings: Records<BlendShapeBinding>,
+    blend_key_tables: Records<FunctionRecord<BlendShapeKeyTable>>,
+    blend_constraints: Records<FunctionRecord<BlendShapeConstraint>>,
+    blend_bindings: Records<FunctionRecord<BlendShapeBinding>>,
     glues: Records<FunctionRecord<Glue>>,
     offscreens: Records<FunctionRecord<Offscreen>>,
     expressions: Records<ExpressionAsset>,

@@ -103,6 +103,8 @@ Document
 
 第四批已迁入 [Glue 强度网格](../../crates/zipzi-core/src/state/glue_functions.rs)。静态顶点对和基础强度仍由场景持有。可区分尚未创建的绑定和已创建的空网格。删除最后一根轴时，按选定的切片或重新采样结果更新基础强度。
 
+第五批已迁入 [BlendShape 采样函数、约束和差分](../../crates/zipzi-core/src/state/weight_sources.rs)。差分调用按局部调用 ID 引用共享表和有序约束。预处理按目标保存顺序，合并相同的权重计算，逐帧借用各自的增量。[共享表编辑](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/shared_tables.rs)核对了单独编辑、中性点变更、插点及全部使用者。联合建网再次运行，检查保留共享域、变更对应的 Mesh 输出和 Glue 端点以及撤销和重开。
+
 ### 上次哪里断了
 
 上次在 `7904281b` 同时切换 Editor、Runtime 和 Python 的默认会话。备份提交 `7857d793` 的实施记录显示，当时生产目标能编译，完整测试入口仍依赖已删除的接口，建网、权重画笔、Glue、Pose 和物理等工具还没有接完。

@@ -27,14 +27,12 @@ pub(super) fn evaluate(
                 }
             }
         }
-        let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
+        let mut bs_list = prepared.deltas(doc, id).peekable();
         if bs_list.peek().is_some() {
             order = sampled_order(order) as f32;
-            for bs in bs_list {
-                if let DeltaKeyforms::Part(ref forms) = bs.keyforms {
-                    for &(kf_idx, eff_w) in
-                        state.blend_selections[prepared.blend_binding_selections[&bs.id]].as_slice()
-                    {
+            for (_, rows, slot) in bs_list {
+                if let DeltaKeyforms::Part(forms) = rows {
+                    for &(kf_idx, eff_w) in state.blend_selections[slot].as_slice() {
                         if kf_idx < forms.len() {
                             order += forms[kf_idx].draw_order * eff_w;
                         }

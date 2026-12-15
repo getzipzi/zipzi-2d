@@ -81,11 +81,14 @@ pub(crate) struct ModelContent<'a> {
     pub binding_order: &'a Vec<String>,
     pub scene_bindings: RecordView<'a, SceneBinding, crate::state::FunctionRecord<SceneBinding>>,
     pub scene_binding_order: &'a Vec<String>,
-    pub blend_key_tables: RecordView<'a, BlendShapeKeyTable>,
+    pub blend_key_tables:
+        RecordView<'a, BlendShapeKeyTable, crate::state::FunctionRecord<BlendShapeKeyTable>>,
     pub blend_key_table_order: &'a Vec<String>,
-    pub blend_constraints: RecordView<'a, BlendShapeConstraint>,
+    pub blend_constraints:
+        RecordView<'a, BlendShapeConstraint, crate::state::FunctionRecord<BlendShapeConstraint>>,
     pub blend_constraint_order: &'a Vec<String>,
-    pub blend_bindings: RecordView<'a, BlendShapeBinding>,
+    pub blend_bindings:
+        RecordView<'a, BlendShapeBinding, crate::state::FunctionRecord<BlendShapeBinding>>,
     pub glues: RecordView<'a, Glue, crate::state::FunctionRecord<Glue>>,
     pub glue_order: &'a Vec<String>,
     pub offscreens: RecordView<'a, Offscreen, crate::state::FunctionRecord<Offscreen>>,

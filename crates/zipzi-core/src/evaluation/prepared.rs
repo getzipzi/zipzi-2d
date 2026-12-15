@@ -77,8 +77,26 @@ pub(super) struct EvaluationLayout {
     pub(super) scene_selections: HashMap<String, usize>,
     pub(super) bone_selections: Vec<(usize, String, usize)>,
     pub(super) blend_selections: Vec<BlendSelectionInput>,
-    pub(super) blend_binding_selections: HashMap<String, usize>,
+    /// Active delta applications in authoring order. Only IDs and weight
+    /// slots are cached, so a payload-only edit can reuse this layout.
+    delta_targets: HashMap<String, Vec<(String, usize)>>,
     pub(super) glue_vertices: Vec<Vec<Option<GlueVertexSlots>>>,
+}
+impl EvaluationLayout {
+    pub(super) fn deltas<'a>(
+        &'a self,
+        doc: &'a impl EvaluationModel,
+        target: &str,
+    ) -> impl Iterator<Item = (&'a str, &'a crate::DeltaKeyforms, usize)> {
+        self.delta_targets
+            .get(target)
+            .into_iter()
+            .flatten()
+            .map(move |(id, slot)| {
+                let rows = doc.delta_rows(id).expect("prepared delta source");
+                (id.as_str(), rows.rows, *slot)
+            })
+    }
 }
 impl PreparedEvaluation {
     pub(crate) fn with_rig(&self, rig: crate::skeleton::PreparedRig) -> Self {
@@ -291,22 +309,31 @@ impl PreparedEvaluation {
         // Resolve their parameter IDs once, retaining declaration order.
         let mut blend_selections = Vec::new();
         let mut blend_slots = HashMap::new();
-        let mut blend_binding_selections = HashMap::new();
+        let mut delta_targets = HashMap::<String, Vec<(String, usize)>>::new();
         for id in doc.blend_binding_order() {
-            let binding = doc.get_blend_binding(id).unwrap();
-            if !doc.blend_binding_active(binding) {
+            let binding = doc.delta_rows(id).unwrap();
+            let Some(table_id) = binding.table else {
+                continue;
+            };
+            let table = doc.get_blend_key_table(table_id).unwrap();
+            if table.parameter_id.is_empty()
+                || table.keys.is_empty()
+                || binding.constraints.iter().any(|id| {
+                    let c = doc.get_blend_constraint(id).unwrap();
+                    c.parameter_id.is_empty() || c.keys.is_empty()
+                })
+            {
                 continue;
             }
-            let key = (binding.key_table_id.clone(), binding.constraint_ids.clone());
+            let key = (table_id.to_owned(), binding.constraints.to_vec());
             let slot = *blend_slots.entry(key).or_insert_with(|| {
-                let table = doc.get_blend_key_table(&binding.key_table_id).unwrap();
                 let slot = blend_selections.len();
                 blend_selections.push(BlendSelectionInput {
                     parameter: parameter_slots[table.parameter_id.as_str()],
                     keys: table.keys.clone(),
                     base_key: table.base_key_idx,
                     constraints: binding
-                        .constraint_ids
+                        .constraints
                         .iter()
                         .map(|id| {
                             let constraint = doc.get_blend_constraint(id).unwrap();
@@ -319,7 +346,10 @@ impl PreparedEvaluation {
                 });
                 slot
             });
-            blend_binding_selections.insert(id.clone(), slot);
+            delta_targets
+                .entry(binding.target.to_owned())
+                .or_default()
+                .push((id.clone(), slot));
         }
         let rig = doc
             .rig()
@@ -365,7 +395,7 @@ impl PreparedEvaluation {
             scene_selections,
             bone_selections,
             blend_selections,
-            blend_binding_selections,
+            delta_targets,
         };
         Ok(Self {
             rig,

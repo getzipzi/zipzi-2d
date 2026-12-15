@@ -125,12 +125,11 @@ pub(super) fn evaluate(
                 }
             }
 
-            let mut bs_list = doc.iter_active_blend_bindings_for_target(id).peekable();
+            let mut bs_list = layout.deltas(doc, id).peekable();
             if bs_list.peek().is_some() {
                 order = sampled_order(order) as f32;
-                for bs in bs_list {
-                    if let DeltaKeyforms::Mesh(ref forms) = bs.keyforms {
-                        let slot = layout.blend_binding_selections[&bs.id];
+                for (binding_id, rows, slot) in bs_list {
+                    if let DeltaKeyforms::Mesh(forms) = rows {
                         if let Some(t) = trace.as_deref_mut() {
                             let input = &layout.blend_selections[slot];
                             for index in std::iter::once(input.parameter)
@@ -147,7 +146,7 @@ pub(super) fn evaluate(
                                 if let Some(t) = trace.as_deref_mut() {
                                     if let Err(e) = t.form(
                                         "blend_shape",
-                                        &bs.id,
+                                        binding_id,
                                         std::slice::from_ref(&f.sample_id),
                                         eff_w,
                                     ) {

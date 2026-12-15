@@ -1045,7 +1045,11 @@ where
 }
 
 fields! {
-    crate::function::Call => [id, function_id, arguments];
+    crate::function::Call => [id, function_id, arguments, weights];
+    crate::function::WeightLinks => [table, constraints];
+    crate::function::SampleWeights => [input_id, output_id, samples, base_sample_id];
+    crate::function::WeightConstraint => [input_id, output_id, samples];
+    crate::function::DeltaGrid => [output_id, rows];
     crate::function::Application => [id, output_id, target];
     crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
@@ -1065,6 +1069,7 @@ impl Retained for crate::function::Target {
                 instance_id.retained(cost);
                 input_id.retained(cost);
             }
+            Target::Delta { target_id, .. } => target_id.retained(cost),
             Target::Mesh { mesh_id } => mesh_id.retained(cost),
             Target::Glue { glue_id } => glue_id.retained(cost),
             Target::Warp { transform_id } | Target::Rotation { transform_id } => {
@@ -1102,6 +1107,12 @@ impl Retained for SceneFunction {
     }
 }
 
+impl<F: Retained> Retained for WeightFunction<F> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.definition.retained(cost);
+        self.call.retained(cost);
+    }
+}
 impl<F: Retained> Retained for ShapeFunction<F> {
     fn retained(&self, cost: &mut Footprint) {
         self.call.retained(cost);

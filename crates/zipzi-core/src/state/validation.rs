@@ -30,11 +30,20 @@ impl Content {
                 FunctionRecord::view,
             ),
             scene_binding_order: self.scene_bindings.order_vec(),
-            blend_key_tables: RecordView::Shared(self.blend_key_tables.shared_map()),
+            blend_key_tables: RecordView::Projected(
+                self.blend_key_tables.shared_map(),
+                FunctionRecord::view,
+            ),
             blend_key_table_order: self.blend_key_tables.order_vec(),
-            blend_constraints: RecordView::Shared(self.blend_constraints.shared_map()),
+            blend_constraints: RecordView::Projected(
+                self.blend_constraints.shared_map(),
+                FunctionRecord::view,
+            ),
             blend_constraint_order: self.blend_constraints.order_vec(),
-            blend_bindings: RecordView::Shared(self.blend_bindings.shared_map()),
+            blend_bindings: RecordView::Projected(
+                self.blend_bindings.shared_map(),
+                FunctionRecord::view,
+            ),
             glues: RecordView::Projected(self.glues.shared_map(), FunctionRecord::view),
             glue_order: self.glues.order_vec(),
             offscreens: RecordView::Projected(self.offscreens.shared_map(), FunctionRecord::view),
@@ -491,7 +500,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.blend_key_tables.get(id) {
+                    if let Some(old) = self.blend_key_table(id) {
                         let mut value = old.clone();
                         model.normalize_table(&mut value)?;
                         if &value != old {
@@ -503,7 +512,7 @@ impl DocumentBuilder {
             for value in normalized {
                 self.content
                     .blend_key_tables
-                    .insert(value.id.clone(), value);
+                    .insert(value.id.clone(), value.into());
             }
         }
         if let Some(ids) = self.touched.get(&RecordDomain::BlendConstraint) {
@@ -511,7 +520,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.blend_constraints.get(id) {
+                    if let Some(old) = self.blend_constraint(id) {
                         let mut value = old.clone();
                         model.normalize_constraint(&mut value)?;
                         if &value != old {
@@ -523,7 +532,7 @@ impl DocumentBuilder {
             for value in normalized {
                 self.content
                     .blend_constraints
-                    .insert(value.id.clone(), value);
+                    .insert(value.id.clone(), value.into());
             }
         }
         if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
@@ -590,7 +599,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.blend_bindings.get(id) {
+                    if let Some(old) = self.blend_binding(id) {
                         let mut value = old.clone();
                         model.normalize_blend_forms(&mut value)?;
                         if &value != old {
@@ -600,7 +609,9 @@ impl DocumentBuilder {
                 }
             }
             for value in normalized {
-                self.content.blend_bindings.insert(value.id.clone(), value);
+                self.content
+                    .blend_bindings
+                    .insert(value.id.clone(), value.into());
             }
         }
         Ok(())

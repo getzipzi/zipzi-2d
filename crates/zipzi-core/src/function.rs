@@ -7,6 +7,8 @@ use crate::model_validation::{bindings, motions, Model};
 use crate::{Mesh, SceneSamples, Status};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
+mod weights;
+pub use weights::BoundWeights;
 
 /// A single source can have several uses, each with its own target and inputs.
 pub enum BoundOutput<'a> {
@@ -24,6 +26,12 @@ pub enum BoundOutput<'a> {
         grid: &'a OrdinaryGrid<crate::GlueKeyform>,
         inputs: Vec<&'a Input>,
     },
+    Delta {
+        grid: &'a DeltaGrid,
+        weights: BoundWeights<'a>,
+        /// Assigned inputs in table, then constraint order.
+        inputs: Vec<&'a Input>,
+    },
     Offscreen(&'a MappedAppearance),
 }
 
@@ -39,7 +47,9 @@ pub struct FunctionPlan<'a> {
     instances: BTreeMap<&'a str, Vec<BoundApplication<'a>>>,
 }
 
+#[derive(Clone)]
 struct Route<'a> {
+    weights: Option<BoundWeights<'a>>,
     source_id: &'a str,
     inputs: Vec<&'a Input>,
 }
@@ -169,6 +179,34 @@ fn routes(graph: &FunctionGraph) -> Result<Routes<'_>, Status> {
                 );
             }
             FunctionDef::MeshGrid(grid) => validate_grid(id, grid)?,
+            FunctionDef::SampleWeights(t) => {
+                weights::validate_domain(
+                    id,
+                    &t.input_id,
+                    &t.output_id,
+                    t.samples.iter().map(|s| (s.id.as_str(), s.value)),
+                )?;
+                if !((t.samples.is_empty() && t.base_sample_id.is_empty())
+                    || t.samples.iter().any(|s| s.id == t.base_sample_id))
+                {
+                    return Err(Status::error("INVALID_BASE_KEY", id));
+                }
+            }
+            FunctionDef::WeightConstraint(t) => {
+                weights::validate_domain(
+                    id,
+                    &t.input_id,
+                    &t.output_id,
+                    t.samples.iter().map(|s| (s.id.as_str(), s.value)),
+                )?;
+                if t.samples
+                    .iter()
+                    .any(|s| !s.weight.is_finite() || s.weight < 0.)
+                {
+                    return Err(Status::error("INVALID_WEIGHT", id));
+                }
+            }
+            FunctionDef::Delta(grid) => weights::validate_delta(id, grid)?,
             FunctionDef::GlueGrid(grid) => validate_ordinary_grid(
                 id,
                 grid,
@@ -274,8 +312,32 @@ fn link<'a>(
             .copied()
             .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", formal))
     };
+    let mut deltas = HashMap::new();
     for call in &c.calls {
-        let arity = match &graph.functions[&call.function_id] {
+        let def = &graph.functions[&call.function_id];
+        if call.weights.is_some() && !matches!(def, FunctionDef::Delta(_)) {
+            return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
+        }
+        let arity = match def {
+            FunctionDef::SampleWeights(t) => weights::argument(
+                call,
+                &t.input_id,
+                t.samples.iter().map(|s| s.value),
+                &inputs,
+            )?,
+            FunctionDef::WeightConstraint(t) => weights::argument(
+                call,
+                &t.input_id,
+                t.samples.iter().map(|s| s.value),
+                &inputs,
+            )?,
+            FunctionDef::Delta(grid) => {
+                deltas.insert(
+                    call.id.as_str(),
+                    weights::link(graph, &calls, &inputs, call, grid)?,
+                );
+                0
+            }
             FunctionDef::Curve(curve) => {
                 let input = argument(call, &curve.input_id)?;
                 let Domain::Seconds {
@@ -338,11 +400,16 @@ fn link<'a>(
         let output = export.output_id.as_str();
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let route = match &graph.functions[target] {
+            FunctionDef::Delta(grid) if output == grid.output_id => {
+                deltas[call.id.as_str()].clone()
+            }
             FunctionDef::Curve(curve) if output == curve.output_id => Route {
+                weights: None,
                 source_id: target,
                 inputs: vec![argument(call, &curve.input_id)?],
             },
             FunctionDef::MappedAppearance(mapping) if output == mapping.output_id => Route {
+                weights: None,
                 source_id: target,
                 inputs: Vec::new(),
             },
@@ -364,6 +431,7 @@ fn link<'a>(
             | FunctionDef::PartGrid(OrdinaryGrid {
                 axes, output_id, ..
             }) if output == output_id => Route {
+                weights: None,
                 source_id: target,
                 inputs: axes
                     .iter()
@@ -374,6 +442,7 @@ fn link<'a>(
             FunctionDef::Composite(_) => {
                 let child = routes.get(&(target, output)).ok_or_else(missing)?;
                 Route {
+                    weights: child.weights.clone(),
                     source_id: child.source_id,
                     inputs: child
                         .inputs
@@ -545,6 +614,30 @@ impl<'a> FunctionPlan<'a> {
                             curve,
                             fps,
                             restricted_beziers,
+                        }
+                    }
+                    (
+                        FunctionDef::Delta(grid),
+                        Target::Delta {
+                            target_id,
+                            target_kind,
+                        },
+                    ) if id == character => {
+                        let weights = route.weights.as_ref().expect("linked delta");
+                        if weights.table.is_some_and(|t| t.input_id.is_some())
+                            && controls[route.inputs[0].id.as_str()].kind
+                                != crate::ParameterKind::BlendShape
+                        {
+                            return Err(Status::error(
+                                "INVALID_PARAMETER_KIND",
+                                &route.inputs[0].id,
+                            ));
+                        }
+                        weights::validate_target(targets, *target_kind, target_id, grid)?;
+                        BoundOutput::Delta {
+                            grid,
+                            weights: weights.clone(),
+                            inputs: route.inputs.clone(),
                         }
                     }
                     (FunctionDef::GlueGrid(grid), Target::Glue { glue_id }) if id == character => {

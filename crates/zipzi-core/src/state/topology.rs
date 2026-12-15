@@ -43,6 +43,7 @@ impl Content {
                 .blend_bindings
                 .ordered()
                 .filter(|b| b.target_id == id)
+                .map(std::ops::Deref::deref)
                 .collect(),
             glues: self
                 .glues

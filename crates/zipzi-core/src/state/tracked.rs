@@ -122,7 +122,10 @@ impl DocumentBuilder {
             .entry(RecordDomain::BlendBinding)
             .or_default()
             .insert(id.to_owned());
-        self.content.blend_bindings.get_mut(id)
+        self.content
+            .blend_bindings
+            .get_mut(id)
+            .map(FunctionRecord::edit)
     }
     pub(super) fn glues_mut(&mut self, id: &str) -> Option<&mut Glue> {
         if self.content.glues.get(id).is_none() {

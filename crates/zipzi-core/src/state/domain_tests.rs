@@ -1050,3 +1050,109 @@ fn glue_grid_links_only_to_its_declared_scene_target() {
         "INVALID_GLUE"
     );
 }
+
+#[test]
+fn shared_weight_calls_link_to_two_delta_sources_independent_of_declaration_order() {
+    use crate::function::*;
+    let mut input = owned();
+    let mut other = input.blend_bindings[0].clone();
+    other.id = id(72);
+    other.target_id = id(7);
+    input.blend_bindings.push(other);
+    let state = DocumentState::from_owned(input).unwrap();
+    let table = state.weight_function(&id(10)).unwrap();
+    let constraint = state.constraint_function(&id(11)).unwrap();
+    let mut graph = FunctionGraph::default();
+    let mut character = Composite::default();
+    let mut actor = Instance {
+        function_id: "character".into(),
+        drivers: BTreeMap::new(),
+        applications: vec![],
+    };
+    for id in state.parameter_order() {
+        let (input, driver) = state.character_input(id).unwrap();
+        character.inputs.push(input.clone());
+        actor.drivers.insert(id.clone(), driver.clone());
+    }
+    for id in state.blend_binding_order() {
+        let delta = state.delta_function(id).unwrap();
+        character.calls.push(delta.call.clone());
+        actor.applications.push(delta.application.clone());
+        character.outputs.push(delta.export());
+        graph.functions.insert(
+            delta.call.function_id.clone(),
+            FunctionDef::Delta(delta.definition.clone()),
+        );
+    }
+    character
+        .calls
+        .extend([table.call.clone(), constraint.call.clone()]);
+    graph.functions.insert(
+        table.call.function_id.clone(),
+        FunctionDef::SampleWeights(table.definition.clone()),
+    );
+    graph.functions.insert(
+        constraint.call.function_id.clone(),
+        FunctionDef::WeightConstraint(constraint.definition.clone()),
+    );
+    graph
+        .functions
+        .insert("character".into(), FunctionDef::Composite(character));
+    graph.instances.insert("actor".into(), actor);
+    let mut reopened: FunctionGraph =
+        serde_json::from_slice(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    assert_eq!(reopened, graph);
+    let meshes = [
+        state.mesh(&id(6)).unwrap().clone(),
+        state.mesh(&id(7)).unwrap().clone(),
+    ];
+    let plan = FunctionPlan::compile(&reopened, "actor", &[], &meshes).unwrap();
+    let apps = plan.applications("actor").unwrap();
+    assert_eq!(apps.len(), 2);
+    assert_ne!(apps[0].source_id, apps[1].source_id);
+    let bound: Vec<_> = apps
+        .iter()
+        .map(|app| {
+            let BoundOutput::Delta {
+                weights, inputs, ..
+            } = &app.output
+            else {
+                panic!("expected deltas")
+            };
+            assert!(weights.active());
+            assert_eq!(inputs[0].id, id(5));
+            assert_eq!(inputs[1].id, id(4));
+            assert_eq!(weights.constraints, [&constraint.definition]);
+            weights.table.unwrap()
+        })
+        .collect();
+    assert!(std::ptr::eq(bound[0], bound[1]));
+    let failure = |graph: &FunctionGraph| {
+        FunctionPlan::compile(graph, "actor", &[], &meshes)
+            .err()
+            .unwrap()
+            .code
+    };
+    let FunctionDef::SampleWeights(def) =
+        reopened.functions.get_mut(&table.call.function_id).unwrap()
+    else {
+        unreachable!()
+    };
+    def.samples[1].id = id(99);
+    assert_eq!(failure(&reopened), "INVALID_SAMPLE_REFERENCE");
+    let FunctionDef::Composite(def) = graph.functions.get_mut("character").unwrap() else {
+        unreachable!()
+    };
+    def.calls[0].weights.as_mut().unwrap().table = Some(constraint.call.id.clone());
+    assert_eq!(failure(&graph), "INCOMPATIBLE_FUNCTION_INPUT");
+
+    let FunctionRecord::Published { view, .. } = state.content.blend_bindings.get(&id(12)).unwrap()
+    else {
+        panic!()
+    };
+    state.prepared_evaluation().unwrap();
+    assert!(
+        view.get().is_none(),
+        "preparation must not copy all vertex deltas"
+    );
+}
