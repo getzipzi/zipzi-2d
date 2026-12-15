@@ -271,6 +271,18 @@ fn motion_call_lane_selects_seeks_keys_and_enters_source(cx: &mut TestAppContext
             h.view.read(cx).editor.animation().unwrap().edit_time,
             5. / 30.
         );
+        w.click("function-context", cx);
+        w.render_frame(cx);
+        let rows = w.within("popup-menu");
+        let text = (0..2usize)
+            .map(|i| rows.find(i).label().unwrap().to_string())
+            .collect::<Vec<_>>();
+        assert!(
+            text.iter().any(|t| t.ends_with("9")) && text.iter().any(|t| t.ends_with("0.5")),
+            "{text:?}"
+        );
+        w.press("escape", cx);
+        w.render_frame(cx);
         w.click("function-back", cx);
         w.render_frame(cx);
         assert_eq!(
@@ -312,6 +324,47 @@ fn motion_call_lane_selects_seeks_keys_and_enters_source(cx: &mut TestAppContext
                     .scalar(),
                 Some(18.)
             );
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(
+            w.try_find("popup-menu").is_none(),
+            "independent edit menu remained open"
+        );
+        w.double_click("function-label-blink", cx);
+        w.render_frame(cx);
+        assert!(
+            w.try_find("popup-menu").is_none(),
+            "the label opened the wiring menu"
+        );
+        w.click("function-private-54000000-0000-4000-8000-000000000010", cx);
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("23", cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            let model = v.editor.document().unwrap().skeletal_document();
+            assert_eq!(
+                model.sample_motion_calls(HAPPY, 48. / 30.).unwrap()[1]
+                    .1
+                    .scalar(),
+                Some(23.)
+            );
+            assert_eq!(
+                model
+                    .sample_motion_calls("440fc326-bb8d-4cb9-a885-becc3f56bca9", 20. / 30.)
+                    .unwrap()[1]
+                    .1
+                    .scalar(),
+                Some(18.)
+            );
+            v.editor.execute(EditorCommand::Undo).unwrap();
             v.editor.execute(EditorCommand::Undo).unwrap();
             v.redraw(cx);
         });

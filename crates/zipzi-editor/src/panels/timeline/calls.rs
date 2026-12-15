@@ -241,6 +241,7 @@ struct Lane {
     value: f32,
     curve: Option<String>,
     external: bool,
+    private: bool,
     keys: Vec<f32>,
 }
 impl Lane {
@@ -314,9 +315,8 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
     let Some(program) = model.function_program() else {
         return vec![];
     };
-    let graph = program.graph();
     let root = &address.view.definition;
-    let Some(FunctionDef::Composite(c)) = graph.functions.get(root) else {
+    let Some(FunctionDef::Composite(c)) = program.definition(root) else {
         return vec![];
     };
     let mut inputs = address.view.fixed.clone();
@@ -324,7 +324,7 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
     c.calls
         .iter()
         .filter_map(|edge| {
-            let FunctionDef::Composite(child) = &graph.functions[&edge.function_id] else {
+            let FunctionDef::Composite(child) = program.definition(&edge.function_id)? else {
                 return None;
             };
             let port = child
@@ -348,12 +348,13 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                 value: args[&port.id],
                 curve: None,
                 external: false,
+                private: model.function_catalog().contains_key(&edge.function_id),
                 keys: vec![],
             };
             if let Argument::Output { call_id, output_id } = &edge.arguments[&port.id] {
                 lane.external = true;
                 let source = c.calls.iter().find(|a| &a.id == call_id)?;
-                if let FunctionDef::Curve(body) = &graph.functions[&source.function_id]
+                if let FunctionDef::Curve(body) = program.definition(&source.function_id)?
                     && body.signature.is_some()
                     && &body.output_id == output_id
                     && source.arguments[&body.input_id].input() == Some(&address.view.axis.id)
@@ -367,18 +368,7 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                         .filter(|v| matches!(v,Argument::Output{call_id:id,..} if id==call_id))
                         .count()
                         != 1
-                        || graph
-                            .functions
-                            .values()
-                            .filter_map(|f| match f {
-                                FunctionDef::Composite(c) => Some(c),
-                                _ => None,
-                            })
-                            .flat_map(|c| &c.calls)
-                            .filter(|a| a.function_id == source.function_id)
-                            .take(2)
-                            .count()
-                            > 1;
+                        || program.caller_count(&source.function_id) > 1;
                     lane.curve = Some(source.function_id.clone());
                     lane.keys = std::iter::once(body.initial.time)
                         .chain(body.segments.iter().map(|s| s.end.time))
@@ -432,7 +422,7 @@ fn motion_outputs(model: &DocumentState, id: &str) -> String {
 
 impl Timeline {
     pub(super) fn key_selected_call(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((definition, id)) = &self.selected_call else {
+        let Some((document, view, id)) = &self.selected_call else {
             return false;
         };
         if !self.editable(w, cx) {
@@ -444,7 +434,7 @@ impl Timeline {
         let e = &h.read(cx).editor;
         let Some(p) = e
             .timeline_projection()
-            .filter(|p| &p.context.definition == definition)
+            .filter(|p| e.active_id() == Some(*document) && &p.context == view)
         else {
             return false;
         };
@@ -530,6 +520,62 @@ impl Timeline {
                 .text_color(cx.theme().primary)
                 .child(e.function_breadcrumbs().join("  ›  ")),
         );
+        if !projection.context.path.is_empty() {
+            let host = self.owner.clone();
+            bar = bar.child(
+                compact::header_button(Button::new("function-context"))
+                    .label(t!("timeline.call_context"))
+                    .dropdown_menu(move |menu, _, cx| {
+                        let Some(host) = host.upgrade() else {
+                            return menu;
+                        };
+                        let e = &host.read(cx).editor;
+                        let Some(doc) = e.document() else { return menu };
+                        let model = doc.skeletal_document();
+                        let Some(program) = model.function_program() else {
+                            return menu;
+                        };
+                        let Some(instance) = e.timeline_projection().and_then(|p| {
+                            p.context
+                                .instance
+                                .as_ref()
+                                .and_then(|i| program.instances().get(i))
+                        }) else {
+                            return menu;
+                        };
+                        let Ok(values) = e.function_context_values() else {
+                            return menu;
+                        };
+                        let mut menu = compact::menu(menu);
+                        for (id, sample) in values {
+                            let Some(a) = instance.applications.iter().find(|a| a.output_id == id)
+                            else {
+                                continue;
+                            };
+                            let label = match &a.target {
+                                Target::Control { input_id, .. } => model
+                                    .parameter(input_id)
+                                    .map_or(input_id, |p| &p.name)
+                                    .clone(),
+                                Target::Timeline {
+                                    channel: TimelineTarget::Scalar { target, channel },
+                                } => format!(
+                                    "{} {channel:?}",
+                                    model.bone(target).map_or(target, |b| &b.name)
+                                ),
+                                _ => continue,
+                            };
+                            if let Some(value) = sample.scalar() {
+                                menu = menu.item(PopupMenuItem::new(SharedString::from(format!(
+                                    "{label}   {}",
+                                    axis::number(value.into())
+                                ))));
+                            }
+                        }
+                        menu
+                    }),
+            );
+        }
         if let Some(program) = model.function_program() {
             let locations = program.locations(&projection.context.definition);
             let callers = locations
@@ -615,7 +661,17 @@ impl Timeline {
                 .max_h(compact::rem(108.))
                 .overflow_y_scroll();
             for lane in rows {
-                list = list.child(self.lane(&model, lane, state.time_range, enabled, cx));
+                let open = lane.private
+                    && self
+                        .selected_call
+                        .as_ref()
+                        .is_some_and(|(doc, view, call)| {
+                            *doc == address.document && *view == address.view && call == &lane.call
+                        });
+                let outputs = open.then(|| self.private_keys(&model, &lane, enabled, cx));
+                list = list
+                    .child(self.lane(&model, lane, state.time_range, enabled, cx))
+                    .children(outputs);
             }
             body = body.child(list);
         }
@@ -632,7 +688,7 @@ impl Timeline {
     ) -> AnyElement {
         let id = lane.call.clone();
         let address = lane.address.clone();
-        let selected = (address.view.definition.clone(), id.clone());
+        let selected = (address.document, address.view.clone(), id.clone());
         let active = self.selected_call.as_ref() == Some(&selected);
         let owner = self.owner.clone();
         let row = lane.clone();
@@ -646,8 +702,6 @@ impl Timeline {
         .disabled(!enabled || lane.external)
         .on_click(move |_, w, cx| row.key(owner.clone(), false, w, cx));
         let left = div()
-            .id(SharedString::from(format!("function-label-{id}")))
-            .test_support()
             .flex()
             .items_center()
             .gap_1()
@@ -656,7 +710,10 @@ impl Timeline {
             .flex_shrink_0()
             .child(
                 div()
+                    .id(SharedString::from(format!("function-label-{id}")))
+                    .test_support()
                     .flex_1()
+                    .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .child(format!("{} / {}", lane.name, t!("timeline.call_sample"))),
@@ -718,7 +775,7 @@ impl Timeline {
                 cx.listener(move |this, event: &MouseDownEvent, w, cx| {
                     this.selected_call = Some(selected.clone());
                     w.focus(&this.focus, cx);
-                    if event.click_count == 2 {
+                    if event.click_count == 2 && !lane.private {
                         let _ = this.owner.update(cx, |o, cx| {
                             let r = o.editor.enter_function(address.document, &id);
                             o.complete_edit(r, cx);
@@ -731,6 +788,88 @@ impl Timeline {
             .into_any_element()
     }
 
+    // A forked composite has no playback registration. Keep its numeric
+    // keys reachable in the row where the user detached this occurrence.
+    fn private_keys(
+        &self,
+        model: &DocumentState,
+        lane: &Lane,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let selected = (
+            lane.address.document,
+            lane.address.view.clone(),
+            lane.call.clone(),
+        );
+        let mut row = div()
+            // The frame clears the selected call on pointer down. Keep this
+            // detail row mounted until its button receives the release.
+            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                this.selected_call = Some(selected.clone());
+            }))
+            .flex()
+            .items_center()
+            .pl_3()
+            .gap_2()
+            .h(compact::rem(25.))
+            .flex_shrink_0();
+        let program = model.function_program().unwrap();
+        let keys = independent_keys(model, lane);
+        if keys.is_empty() {
+            row = row
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t!("timeline.call_sample")),
+                )
+                .child(axis::number(f64::from(lane.value * lane.fps)));
+        }
+        for entry in keys {
+            let label = format!("{}   {}", entry.name, axis::number(entry.value.into()));
+            if model.function_definition(&entry.source).is_none()
+                || program.locations(&entry.source).len() != 1
+            {
+                row = row.child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{}  ·  {label}", t!("timeline.call_shared_key"))),
+                );
+                continue;
+            }
+            let owner = self.owner.clone();
+            let address = lane.address.clone();
+            let name = lane.name.clone();
+            let key = SharedString::from(format!("function-private-{}", entry.key));
+            row = row.child(
+                compact::header_button(Button::new(key))
+                    .label(label)
+                    .disabled(!enabled)
+                    .on_click(move |_, w, cx| {
+                        let entry = entry.clone();
+                        confirm(
+                            owner.clone(),
+                            address.clone(),
+                            t!("timeline.call_private").into_owned(),
+                            format!("{} › {}", name, entry.name),
+                            Field::Number(entry.value, -1e6, 1e6),
+                            move |text| {
+                                Ok(FunctionEdit::MoveKey {
+                                    definition: entry.source.clone(),
+                                    key: entry.key.clone(),
+                                    coordinate: entry.time,
+                                    value: text.parse()?,
+                                })
+                            },
+                            w,
+                            cx,
+                        )
+                    }),
+            );
+        }
+        row.into_any_element()
+    }
+
     fn wiring_menu(
         &self,
         model: &DocumentState,
@@ -740,7 +879,7 @@ impl Timeline {
     ) -> AnyElement {
         let lane = lane.clone();
         let owner = self.owner.clone();
-        let keys = independent_keys(model, &lane);
+        let snapshot = model.clone();
         let mut choices = vec![(
             t!("timeline.call_follow").into_owned(),
             FunctionEdit::SetArgument {
@@ -755,42 +894,41 @@ impl Timeline {
             },
         )];
         let program = model.function_program().unwrap();
-        let graph = program.graph();
-        if let FunctionDef::Composite(c) = &graph.functions[&lane.address.view.definition] {
+        if let Some(FunctionDef::Composite(c)) = program.definition(&lane.address.view.definition) {
             for a in &c.calls {
                 if a.id == lane.call {
                     continue;
                 }
-                let FunctionDef::Curve(body) = &graph.functions[&a.function_id] else {
-                    continue;
-                };
-                if !body.signature.is_some_and(|s| s.output == Unit::Seconds) {
-                    continue;
-                }
-                let label = c
-                    .calls
-                    .iter()
-                    .find(|edge| {
-                        edge.arguments
-                            .values()
-                            .any(|arg| matches!(arg,Argument::Output{call_id,..} if call_id==&a.id))
-                    })
-                    .map(|edge| motion_name(model, &edge.function_id))
-                    .unwrap_or_else(|| a.id.clone());
-                choices.push((
-                    format!("{}  ·  {label}", t!("timeline.call_output")),
-                    FunctionEdit::SetArgument {
-                        owner: lane.address.view.definition.clone(),
-                        call: lane.call.clone(),
-                        argument: FunctionArgument {
-                            port: lane.port.clone(),
-                            value: FunctionValue::Output {
-                                call: a.id.clone(),
-                                output: body.output_id.clone(),
+                for (output, unit) in program.scalar_outputs(&a.function_id) {
+                    if unit != Unit::Seconds {
+                        continue;
+                    }
+                    let label = c
+                        .calls
+                        .iter()
+                        .find(|edge| {
+                            edge.arguments.values().any(
+                                |arg| matches!(arg,Argument::Output{call_id,..} if call_id==&a.id),
+                            )
+                        })
+                        .map(|edge| motion_name(model, &edge.function_id))
+                        .unwrap_or_else(|| motion_name(model, &a.function_id));
+                    let label = format!("{label} / {output}");
+                    choices.push((
+                        format!("{}  ·  {label}", t!("timeline.call_output")),
+                        FunctionEdit::SetArgument {
+                            owner: lane.address.view.definition.clone(),
+                            call: lane.call.clone(),
+                            argument: FunctionArgument {
+                                port: lane.port.clone(),
+                                value: FunctionValue::Output {
+                                    call: a.id.clone(),
+                                    output: output.into(),
+                                },
                             },
                         },
-                    },
-                ));
+                    ));
+                }
             }
         }
         choices.push((
@@ -813,8 +951,7 @@ impl Timeline {
                 PopupMenuItem::element(|_, _| div().child(t!("timeline.call_fixed")))
                     .on_click(move |_, w, cx| fixed.key(host.clone(), true, w, cx)),
             );
-            for entry in &keys {
-                let entry = entry.clone();
+            for entry in independent_keys(&snapshot, &lane) {
                 let (address, host) = (lane.address.clone(), owner.clone());
                 let title = format!("{}  ·  {}", t!("timeline.call_independent"), entry.name);
                 let label = title.clone();
@@ -896,9 +1033,12 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
     let Some(program) = model.function_program() else {
         return vec![];
     };
-    let graph = program.graph();
     let owner = &lane.address.view.definition;
-    let Some(scope) = graph.instances.values().find(|i| &i.function_id == owner) else {
+    let Some(scope) = program
+        .instances()
+        .values()
+        .find(|i| &i.function_id == owner)
+    else {
         return vec![];
     };
     let Ok(values) = program.sample(
@@ -916,7 +1056,7 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
                 return None;
             }
             let source = sample.definition.clone();
-            let (key, time, value) = match &graph.functions[&source] {
+            let (key, time, value) = match program.definition(&source)? {
                 FunctionDef::Curve(c) => {
                     let t = sample.arguments[&c.input_id];
                     let k = std::iter::once(&c.initial)

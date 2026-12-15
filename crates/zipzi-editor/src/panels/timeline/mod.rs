@@ -77,7 +77,7 @@ pub struct Timeline {
     graph: Rc<Cell<Bounds<Pixels>>>,
     item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
-    selected_call: Option<(String, String)>,
+    selected_call: Option<(DocumentId, zipzi_editor_core::FunctionView, String)>,
     axis_drag: Option<parameter_axis::AxisDrag>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
