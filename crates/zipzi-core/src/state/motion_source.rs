@@ -68,11 +68,17 @@ impl FunctionPayload for MotionClip {
                 .as_ref()
                 .map(|p| p.function_id.clone())
                 .unwrap_or_else(|| format!("motion/{}", self.id)),
-            event_stream: TimelineUse::events(&self.id, self.events),
+            event_stream: TimelineUse::events(
+                &self.id,
+                self.events,
+                previous.as_ref().and_then(|s| s.event_stream.as_ref()),
+            ),
             id: self.id,
             time: Input {
                 id: "time".into(),
-                name: "Time".into(),
+                name: previous
+                    .as_ref()
+                    .map_or_else(|| "Time".into(), |old| old.time.name.clone()),
                 domain: Domain::Seconds {
                     duration: self.duration,
                     fps: self.fps,

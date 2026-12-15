@@ -1,6 +1,5 @@
-//! Stable v48 ownership boundaries. The declared axes and samples are local to
-//! the function. The character call supplies controls and the application owns
-//! the target. During v48 migration each original binding has one private use.
+//! Axes and samples belong to the definition. The character call supplies
+//! controls and the application owns the target.
 use super::*;
 use crate::function::{
     Application, Call, Export, GridAxis, MappedAppearance, OrdinaryGrid, Target,
@@ -22,6 +21,7 @@ impl<F> ShapeFunction<F> {
         }
     }
     pub(super) fn new(
+        previous: Option<&Self>,
         kind: &str,
         id: String,
         definition: F,
@@ -33,7 +33,10 @@ impl<F> ShapeFunction<F> {
             call: Call {
                 weights: None,
                 id: id.clone(),
-                function_id: format!("{kind}/{id}"),
+                function_id: previous.map_or_else(
+                    || format!("{kind}/{id}"),
+                    |old| old.call.function_id.clone(),
+                ),
                 arguments,
             },
             application: Application {
@@ -158,20 +161,27 @@ impl SceneFunction {
 impl FunctionPayload for SceneBinding {
     type Source = SceneFunction;
 
-    type Layout = ();
-    fn into_source(self, _: ()) -> Self::Source {
+    type Layout = Option<Arc<Self::Source>>;
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
         macro_rules! publish {
             ($kind:ident, $output:literal, $forms:ident, $target:expr) => {{
                 for form in &mut $forms {
                     form.keys = Vec::new();
                 }
+                let old = match previous.as_deref() {
+                    Some(SceneFunction::$kind(f)) => Some(f),
+                    _ => None,
+                };
                 let grid = OrdinaryGrid {
-                    output_id: $output.into(),
+                    output_id: old
+                        .map_or_else(|| $output.into(), |f| f.definition.output_id.clone()),
                     axes,
                     keyforms: $forms,
                 };
-                SceneFunction::$kind(ShapeFunction::new("scene", self.id, grid, inputs, $target))
+                SceneFunction::$kind(ShapeFunction::new(
+                    old, "scene", self.id, grid, inputs, $target,
+                ))
             }};
         }
         match self.track {
@@ -265,10 +275,11 @@ pub(crate) struct OffscreenSource {
 impl FunctionPayload for Offscreen {
     type Source = OffscreenSource;
 
-    type Layout = ();
-    fn into_source(self, _: ()) -> Self::Source {
+    type Layout = Option<Arc<Self::Source>>;
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
+        let old = previous.as_ref().map(|s| &s.function);
         let appearance = MappedAppearance {
-            output_id: "appearance".into(),
+            output_id: old.map_or_else(|| "appearance".into(), |f| f.definition.output_id.clone()),
             part_keyform_indices: self.part_keyform_indices,
             keyforms: self.keyforms,
         };
@@ -277,7 +288,14 @@ impl FunctionPayload for Offscreen {
             part_id: self.part_id,
         };
         OffscreenSource {
-            function: ShapeFunction::new("offscreen", self.id, appearance, BTreeMap::new(), target),
+            function: ShapeFunction::new(
+                old,
+                "offscreen",
+                self.id,
+                appearance,
+                BTreeMap::new(),
+                target,
+            ),
             runtime_id: self.runtime_id,
             name: self.name,
             enabled: self.enabled,

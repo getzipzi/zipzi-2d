@@ -41,8 +41,18 @@ impl TimelineUse {
         }
     }
 
-    pub(super) fn events(id: &str, events: SharedVec<MotionEvent>) -> Option<Self> {
+    pub(super) fn events(
+        id: &str,
+        events: SharedVec<MotionEvent>,
+        previous: Option<&Self>,
+    ) -> Option<Self> {
         (!events.is_empty()).then(|| {
+            if let Some(old) = previous {
+                return Self {
+                    definition: Arc::new(Timeline::Events(events)),
+                    ..old.clone()
+                };
+            }
             Self::new(
                 "events",
                 format!("events/{id}"),
@@ -255,10 +265,27 @@ impl SkeletalSource {
             {
                 old.timelines.clone()
             }
-            _ => Arc::new(MotionTimelines {
-                uses: channels.tracks().map(TimelineUse::from_track).collect(),
-                projection: OnceLock::new(),
-            }),
+            _ => {
+                let old: HashMap<_, _> = previous
+                    .into_iter()
+                    .flat_map(|s| s.timelines.iter())
+                    .map(|u| (u.call.id.as_str(), &u.call.function_id))
+                    .collect();
+                let uses = channels
+                    .tracks()
+                    .map(|track| {
+                        let mut usage = TimelineUse::from_track(track);
+                        if let Some(id) = old.get(usage.call.id.as_str()) {
+                            usage.call.function_id.clone_from(id);
+                        }
+                        usage
+                    })
+                    .collect();
+                Arc::new(MotionTimelines {
+                    uses,
+                    projection: OnceLock::new(),
+                })
+            }
         };
         Self {
             binding_name,

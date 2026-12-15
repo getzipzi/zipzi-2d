@@ -12,20 +12,23 @@ impl ShapeFunction<MeshGrid> {
 
 impl FunctionPayload for MeshBinding {
     type Source = ShapeFunction<MeshGrid>;
-    type Layout = Vec<VertexId>;
+    type Layout = (Vec<VertexId>, Option<Arc<Self::Source>>);
 
-    fn into_source(mut self, vertex_ids: Self::Layout) -> Self::Source {
+    fn into_source(mut self, (vertex_ids, previous): Self::Layout) -> Self::Source {
         let (axes, inputs) = split_axes(self.axes);
         for form in &mut self.keyforms {
             form.keys = Vec::new();
         }
         let grid = MeshGrid {
-            output_id: "mesh".into(),
+            output_id: previous
+                .as_ref()
+                .map_or_else(|| "mesh".into(), |f| f.definition.output_id.clone()),
             axes,
             vertex_ids,
             keyforms: self.keyforms,
         };
         ShapeFunction::new(
+            previous.as_deref(),
             "mesh",
             self.id,
             grid,
@@ -116,7 +119,9 @@ impl DocumentBuilder {
                     .expect("admitted target")
                     .vertex_ids
                     .clone();
-                self.content.bindings.publish(id, layout);
+                self.content
+                    .bindings
+                    .publish(id, (layout, self.base.content.bindings.source_at(id)));
             }
         }
     }

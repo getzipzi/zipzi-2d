@@ -10,13 +10,23 @@ pub struct WeightFunction<F> {
     pub call: Call,
 }
 
-fn weight_call(kind: &str, id: String, parameter: String) -> Call {
+fn weight_call<F>(
+    previous: Option<&WeightFunction<F>>,
+    kind: &str,
+    id: String,
+    parameter: String,
+) -> Call {
     let mut arguments = BTreeMap::new();
     if !parameter.is_empty() {
-        arguments.insert("control".into(), parameter);
+        let port = previous
+            .and_then(|f| f.call.arguments.keys().next())
+            .cloned()
+            .unwrap_or_else(|| "control".into());
+        arguments.insert(port, parameter);
     }
     Call {
-        function_id: format!("{kind}/{id}"),
+        function_id: previous
+            .map_or_else(|| format!("{kind}/{id}"), |f| f.call.function_id.clone()),
         id,
         arguments,
         ..Default::default()
@@ -24,14 +34,16 @@ fn weight_call(kind: &str, id: String, parameter: String) -> Call {
 }
 
 impl FunctionPayload for BlendShapeKeyTable {
-    type Layout = ();
+    type Layout = Option<Arc<Self::Source>>;
     type Source = WeightFunction<SampleWeights>;
 
-    fn into_source(self, _: ()) -> Self::Source {
-        let call = weight_call("weights", self.id, self.parameter_id);
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
+        let call = weight_call(previous.as_deref(), "weights", self.id, self.parameter_id);
         let definition = SampleWeights {
             input_id: call.arguments.keys().next().cloned(),
-            output_id: "weights".into(),
+            output_id: previous
+                .as_ref()
+                .map_or_else(|| "weights".into(), |f| f.definition.output_id.clone()),
             samples: self.samples,
             base_sample_id: self.base_sample_id,
         };
@@ -60,14 +72,21 @@ impl FunctionPayload for BlendShapeKeyTable {
 }
 
 impl FunctionPayload for BlendShapeConstraint {
-    type Layout = ();
+    type Layout = Option<Arc<Self::Source>>;
     type Source = WeightFunction<WeightConstraint>;
 
-    fn into_source(self, _: ()) -> Self::Source {
-        let call = weight_call("constraint", self.id, self.parameter_id);
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
+        let call = weight_call(
+            previous.as_deref(),
+            "constraint",
+            self.id,
+            self.parameter_id,
+        );
         let definition = WeightConstraint {
             input_id: call.arguments.keys().next().cloned(),
-            output_id: "factor".into(),
+            output_id: previous
+                .as_ref()
+                .map_or_else(|| "factor".into(), |f| f.definition.output_id.clone()),
             samples: self.samples,
         };
         WeightFunction { definition, call }
@@ -99,15 +118,18 @@ impl DocumentState {
 }
 
 impl FunctionPayload for BlendShapeBinding {
-    type Layout = ();
+    type Layout = Option<Arc<Self::Source>>;
     type Source = ShapeFunction<DeltaGrid>;
 
-    fn into_source(self, _: ()) -> Self::Source {
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
         let mut source = ShapeFunction::new(
+            previous.as_deref(),
             "delta",
             self.id,
             DeltaGrid {
-                output_id: "delta".into(),
+                output_id: previous
+                    .as_ref()
+                    .map_or_else(|| "delta".into(), |f| f.definition.output_id.clone()),
                 rows: self.keyforms,
             },
             BTreeMap::new(),

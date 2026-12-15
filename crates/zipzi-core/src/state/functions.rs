@@ -94,6 +94,12 @@ impl<T: FunctionPayload> PartialEq for FunctionRecord<T> {
 }
 
 impl<T: FunctionPayload, Cache: Default> Records<FunctionRecord<T>, Cache> {
+    pub(super) fn source_at(&self, id: &str) -> Option<Arc<T::Source>> {
+        self.get(id)
+            .and_then(FunctionRecord::source_handle)
+            .cloned()
+    }
+
     /// Consume only normalized inputs. Reorders and reverted edits keep the
     /// base snapshot's source and cached view intact after net-write comparison.
     pub(super) fn publish(&mut self, id: &str, layout: T::Layout) {
@@ -115,11 +121,19 @@ impl Content {
             if write.change == RecordChange::Deleted {
                 continue;
             }
+            // Stable definition and port IDs can come from a native graph.
+            // Only freshly created records derive them from the domain ID.
+            macro_rules! publish {
+                ($field:ident) => {
+                    self.$field
+                        .publish(&write.id, base.content.$field.source_at(&write.id))
+                };
+            }
             match write.domain {
-                RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id, ()),
-                RecordDomain::BlendKeyTable => self.blend_key_tables.publish(&write.id, ()),
-                RecordDomain::BlendConstraint => self.blend_constraints.publish(&write.id, ()),
-                RecordDomain::BlendBinding => self.blend_bindings.publish(&write.id, ()),
+                RecordDomain::SceneBinding => publish!(scene_bindings),
+                RecordDomain::BlendKeyTable => publish!(blend_key_tables),
+                RecordDomain::BlendConstraint => publish!(blend_constraints),
+                RecordDomain::BlendBinding => publish!(blend_bindings),
                 RecordDomain::Expression => self.expressions.publish(
                     &write.id,
                     base.content
@@ -128,16 +142,9 @@ impl Content {
                         .and_then(FunctionRecord::source)
                         .and_then(|s| s.scene.clone()),
                 ),
-                RecordDomain::Motion => self.motions.publish(
-                    &write.id,
-                    base.content
-                        .motions
-                        .get(&write.id)
-                        .and_then(FunctionRecord::source_handle)
-                        .cloned(),
-                ),
-                RecordDomain::Glue => self.glues.publish(&write.id, ()),
-                RecordDomain::Offscreen => self.offscreens.publish(&write.id, ()),
+                RecordDomain::Motion => publish!(motions),
+                RecordDomain::Glue => publish!(glues),
+                RecordDomain::Offscreen => publish!(offscreens),
                 _ => {}
             }
         }

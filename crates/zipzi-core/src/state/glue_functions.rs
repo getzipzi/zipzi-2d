@@ -20,16 +20,19 @@ pub(crate) struct GlueSource {
 
 impl FunctionPayload for Glue {
     type Source = GlueSource;
-    type Layout = ();
+    type Layout = Option<Arc<Self::Source>>;
 
-    fn into_source(self, _: ()) -> Self::Source {
+    fn into_source(self, previous: Self::Layout) -> Self::Source {
+        let old = previous.as_ref().and_then(|g| g.function.as_ref());
         let function = self.binding.map(|binding| {
             let (axes, arguments) = split_axes(binding.axes);
             ShapeFunction::new(
+                old,
                 "glue",
                 self.id.clone(),
                 OrdinaryGrid {
-                    output_id: "intensity".into(),
+                    output_id: old
+                        .map_or_else(|| "intensity".into(), |f| f.definition.output_id.clone()),
                     axes,
                     keyforms: binding.keyforms,
                 },

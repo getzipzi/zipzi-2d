@@ -366,3 +366,42 @@ fn removing_a_binding_retains_the_grid_until_its_stable_id_is_reattached() {
         1
     );
 }
+
+#[test]
+fn editing_an_imported_grid_keeps_its_definition_and_port_names() {
+    let base = load_native_with_resources(BLINK).unwrap();
+    let id = &base.document.binding_order()[0];
+    let original = &base.document.mesh_grid(id).unwrap().call.function_id;
+    let bytes = upgrade(&base.document, &base.resources);
+    let mut wire = project_json(&bytes);
+    let functions = wire["document"]["function_graph"]["functions"]
+        .as_object_mut()
+        .unwrap();
+    let mut body = functions.remove(original).unwrap();
+    body["output_id"] = json!("opacity-and-shape");
+    functions.insert("Lid".into(), body);
+    let root = functions.get_mut("character").unwrap();
+    let call = root["calls"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|call| call["id"] == *id)
+        .unwrap();
+    call["function_id"] = json!("Lid");
+    let port = root["outputs"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|port| port["call_id"] == *id)
+        .unwrap();
+    port["output_id"] = json!("opacity-and-shape");
+    let opened = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let mut binding = opened.document.binding(id).unwrap().clone();
+    binding.keyforms[0].appearance.opacity = 0.25;
+    let edited = prepare(&opened.document, |b| b.replace_binding(binding.clone()));
+    let saved = load_native(&upgrade(&edited, &opened.resources)).unwrap();
+    assert_eq!(saved.binding(id), Some(&binding));
+    let grid = saved.mesh_grid(id).unwrap();
+    assert_eq!(grid.call.function_id, "Lid");
+    assert_eq!(grid.definition.output_id, "opacity-and-shape");
+}
