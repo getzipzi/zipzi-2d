@@ -174,7 +174,7 @@ fn project_codec_preserves_partial_order_and_rejects_invalid_references(
             archive::load_native(&archive::replace_project_json(&encoded, &candidate)).is_err()
         );
     }
-    let mut legacy = value;
+    let mut legacy = legacy_wire::v48(&encoded);
     legacy["document"]
         .as_object_mut()
         .unwrap()
@@ -510,10 +510,18 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         builder.freeze()?.state,
         session.snapshot().resources().clone(),
     )?);
-    let binding = session.snapshot().document().mesh(&mesh).unwrap().skinning.clone();
+    let binding = session
+        .snapshot()
+        .document()
+        .mesh(&mesh)
+        .unwrap()
+        .skinning
+        .clone();
     for owner in [tip.as_str(), ""] {
         let mut draft = session.begin_draft();
-        draft.batch(draft.source(), |edit| edit.set_mesh_attachment(&mesh, owner, Default::default()))?;
+        draft.batch(draft.source(), |edit| {
+            edit.set_mesh_attachment(&mesh, owner, Default::default())
+        })?;
         session.publish(draft.prepare("Change weighted Mesh attachment")?)?;
         let doc = session.snapshot().document();
         assert_eq!(doc.mesh_attachment(&mesh), Some(owner));
@@ -524,7 +532,10 @@ fn shared_mesh_influences_block_a_partial_chain_migration() -> Result<(), Box<dy
         assert_eq!(geometry.skinning, binding);
         assert!(geometry.parent_id.is_none());
         session.undo(session.version())?;
-        assert_eq!(session.snapshot().document().mesh_attachment(&mesh), Some(root.as_str()));
+        assert_eq!(
+            session.snapshot().document().mesh_attachment(&mesh),
+            Some(root.as_str())
+        );
     }
     let mut invalid = session.begin_draft();
     let err = invalid

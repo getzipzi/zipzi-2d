@@ -229,16 +229,24 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
         s.snapshot().resources(),
     );
     let wire = crate::support::archive::project_json(&bytes);
-    for path in [
-        "/document/glues/0/binding/axes/0/id",
-        "/document/glues/0/binding/axes/0/samples/0/id",
-        "/document/blend_key_tables/0/base_sample_id",
-        "/document/blend_key_tables/0/samples/0/id",
-        "/document/blend_constraints/0/samples/0/id",
-        "/document/blend_bindings/0/keyforms/0/sample_id",
+    fn definition<'a>(wire: &'a mut serde_json::Value, kind: &str) -> &'a mut serde_json::Value {
+        wire["document"]["function_graph"]["functions"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .find(|f| f["kind"] == kind)
+            .unwrap()
+    }
+    for (kind, path) in [
+        ("glue_grid", "/axes/0/id"),
+        ("glue_grid", "/axes/0/samples/0/id"),
+        ("sample_weights", "/base_sample_id"),
+        ("sample_weights", "/samples/0/id"),
+        ("weight_constraint", "/samples/0/id"),
+        ("delta", "/rows/items/0/sample_id"),
     ] {
         let mut invalid = wire.clone();
-        *invalid.pointer_mut(path).unwrap() = serde_json::json!("");
+        *definition(&mut invalid, kind).pointer_mut(path).unwrap() = serde_json::json!("");
         assert!(
             crate::support::archive::load_native(&crate::support::archive::replace_project_json(
                 &bytes, &invalid
@@ -248,7 +256,7 @@ fn native_rejects_missing_shared_and_glue_identities_and_numeric_adapters_keep_i
         );
     }
     let mut invalid = wire.clone();
-    invalid["document"]["glues"][0]["binding"]["keyforms"][0]["samples"] = serde_json::json!([]);
+    definition(&mut invalid, "glue_grid")["keyforms"][0]["samples"] = serde_json::json!([]);
     assert!(
         crate::support::archive::load_native(&crate::support::archive::replace_project_json(
             &bytes, &invalid

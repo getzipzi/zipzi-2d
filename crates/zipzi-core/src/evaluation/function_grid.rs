@@ -77,9 +77,8 @@ pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
     if grid.output_id.is_empty() {
         return Err(Status::error("INVALID_BINDING", id));
     }
-    if grid.vertex_ids.is_empty()
-        || grid.vertex_ids.iter().collect::<HashSet<_>>().len() != grid.vertex_ids.len()
-    {
+    // A mesh awaiting generation can have an empty layout. Payloads must still match.
+    if grid.vertex_ids.iter().collect::<HashSet<_>>().len() != grid.vertex_ids.len() {
         return Err(Status::error("INVALID_VERTEX_IDS", id));
     }
     validate_cells(id, &grid.axes, &grid.keyforms, |form| {
