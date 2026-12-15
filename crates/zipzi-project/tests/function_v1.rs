@@ -1,330 +1,43 @@
-//! First persistence experiment for Function v1. Only the one-input, scalar-output
-//! subset is modeled here. The production ProjectIo reader and writer stay on v48.
+//! Exercise Function composition in isolation from the production v48 model.
+#[path = "function_v1/fixture.rs"]
+mod fixture;
 mod support;
 
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use fixture::*;
+use std::collections::BTreeMap;
 use zipzi_animation::{sample_motion_curve, CompiledCurve};
-use zipzi_core::document::{MotionKey, MotionSegment};
+use zipzi_core::{
+    function::*, state::ConversionControl, BindingSample, DrawableFrame, PreviewValues,
+};
 
-const BLINK: &[u8] = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
-const PREVIEW_VERSION: u64 = 53;
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Domain {
-    Seconds { duration: f32, fps: f32 },
-    Control { min: f32, max: f32, default: f32 },
+fn id(n: u128) -> String {
+    uuid::Uuid::from_u128(n).to_string()
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Function {
-    input: String,
-    domain: Domain,
-    body: Body,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Body {
-    Curve {
-        initial: MotionKey,
-        segments: Vec<MotionSegment>,
-    },
-    // The map key is the local output ID. Each call forwards the root input.
-    Composite {
-        outputs: BTreeMap<String, Call>,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Call {
-    callee: String,
-    input: String,
-    output: String,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Instance {
-    function: String,
-    // Motion output ID -> public input ID on the character instance.
-    applications: BTreeMap<String, String>,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Graph {
-    functions: BTreeMap<String, Function>,
-    instances: BTreeMap<String, Instance>,
-}
-
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Document {
-    function_graph: Graph,
-    character_instance: String,
-    motion_instances: Vec<String>,
-}
-
-impl Graph {
-    // Resolve a use, keeping the identity of its source even when two curves
-    // have byte-for-byte equal keys. No lookup by name, time or value.
-    fn source<'a>(
-        &'a self,
-        root: &str,
-        output: &str,
-    ) -> Result<(&'a str, &'a Function), &'static str> {
-        let mut entry = self
-            .functions
-            .get_key_value(root)
-            .ok_or("missing definition")?;
-        let mut port = output;
-        let mut visited = BTreeSet::new();
-        loop {
-            let (id, function) = entry;
-            if !visited.insert(id) {
-                return Err("cyclic call");
-            }
-            match &function.body {
-                Body::Curve { .. } if port == "value" => return Ok((id, function)),
-                Body::Curve { .. } => return Err("missing output"),
-                Body::Composite { outputs } => {
-                    let call = outputs.get(port).ok_or("missing output")?;
-                    entry = self
-                        .functions
-                        .get_key_value(&call.callee)
-                        .ok_or("missing definition")?;
-                    if entry.1.input != call.input {
-                        return Err("missing input");
-                    }
-                    if entry.1.domain != function.domain {
-                        return Err("incompatible input");
-                    }
-                    port = &call.output;
-                }
-            }
-        }
-    }
-
-    fn validate(&self) -> Result<(), &'static str> {
-        // Unused definitions must also survive admission and round trips.
-        for (id, function) in &self.functions {
-            match &function.body {
-                Body::Curve { initial, segments } => {
-                    let Domain::Seconds { fps, .. } = function.domain else {
-                        return Err("curve needs time");
-                    };
-                    if !fps.is_finite() || fps <= 0. {
-                        return Err("invalid fps");
-                    }
-                    let mut keys = BTreeSet::from([&initial.id]);
-                    let mut time = initial.time;
-                    for segment in segments {
-                        let end = segment.end();
-                        if !keys.insert(&end.id) || end.time <= time {
-                            return Err("invalid key");
-                        }
-                        time = end.time;
-                    }
-                }
-                Body::Composite { outputs } => {
-                    for output in outputs.keys() {
-                        self.source(id, output)?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Document {
-    fn validate(&self) -> Result<(), &'static str> {
-        let graph = &self.function_graph;
-        graph.validate()?;
-        let instance = |id: &str| graph.instances.get(id).ok_or("missing instance");
-        let definition =
-            |i: &Instance| graph.functions.get(&i.function).ok_or("missing definition");
-        let character = definition(instance(&self.character_instance)?)?;
-        if !matches!(character.domain, Domain::Control { .. }) {
-            return Err("missing control");
-        }
-        let mut seen = BTreeSet::new();
-        for id in &self.motion_instances {
-            if !seen.insert(id)
-                || !matches!(definition(instance(id)?)?.domain, Domain::Seconds { .. })
-            {
-                return Err("invalid motion");
-            }
-        }
-        for item in graph.instances.values() {
-            definition(item)?;
-            for (output, input) in &item.applications {
-                graph.source(&item.function, output)?;
-                if *input != character.input {
-                    return Err("missing control");
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn source(&self, instance: &str, output: &str) -> Result<(&str, &Function), &'static str> {
-        let graph = &self.function_graph;
-        let motion = graph.instances.get(instance).ok_or("missing instance")?;
-        if !motion.applications.contains_key(output) {
-            return Err("unassigned output");
-        }
-        graph.source(&motion.function, output)
-    }
-
-    fn sample(&self, instance: &str, output: &str, time: f32) -> Result<f32, &'static str> {
-        let (_, source) = self.source(instance, output)?;
-        let Domain::Seconds { fps, .. } = source.domain else {
-            return Err("curve needs time");
-        };
-        let Body::Curve { initial, segments } = &source.body else {
-            return Err("expected curve");
-        };
-        let curve = CompiledCurve::compile(initial.point(), segments, fps);
-        Ok(sample_motion_curve(&curve, time, false))
-    }
-
-    fn set_initial(&mut self, instance: &str, output: &str, value: f32) {
-        let id = self.source(instance, output).unwrap().0.to_owned();
-        let source = self.function_graph.functions.get_mut(&id).unwrap();
-        let Body::Curve { initial, .. } = &mut source.body else {
-            unreachable!()
-        };
-        initial.value = value;
-    }
-
-    fn archive(&self) -> Vec<u8> {
-        self.validate().unwrap();
-        let wire = serde_json::json!({
-            "format": "zipzi-project", "format_version": PREVIEW_VERSION, "document": self
-        });
-        // Keep the native ZIP envelope and checksum while exercising only the
-        // proposed graph payload. Do not publish a second production codec.
-        support::replace_project_json(BLINK, &wire)
-    }
-
-    fn roundtrip(&self) -> Self {
-        let stored = support::project_json(&self.archive());
-        assert_eq!(stored["format_version"], PREVIEW_VERSION);
-        let loaded: Self = serde_json::from_value(stored["document"].clone()).unwrap();
-        loaded.validate().unwrap();
-        assert_eq!(*self, loaded);
-        loaded
-    }
-}
-
-fn example() -> Document {
-    let baseline = support::load_native(BLINK).unwrap();
-    let clip = baseline.motion(&baseline.motion_order()[0]).unwrap();
-    let track = &clip.tracks[0];
-    let eye = baseline.parameter(&baseline.parameter_order()[0]).unwrap();
-    let seconds = Domain::Seconds {
-        duration: clip.duration,
-        fps: clip.fps,
-    };
-    let curve = Function {
-        input: "t".into(),
-        domain: seconds.clone(),
-        body: Body::Curve {
-            initial: track.initial.clone(),
-            segments: track.segments.to_vec(),
-        },
-    };
-    let character = Function {
-        input: eye.id.clone(),
-        domain: Domain::Control {
-            min: eye.minimum,
-            max: eye.maximum,
-            default: eye.default_value,
-        },
-        body: Body::Composite {
-            outputs: BTreeMap::new(),
-        },
-    };
-    let mut functions = BTreeMap::from([
-        ("character".into(), character),
-        ("blink".into(), curve.clone()),
-        ("unused".into(), curve),
-    ]);
-    let mut instances = BTreeMap::from([(
-        "actor".into(),
-        Instance {
-            function: "character".into(),
-            applications: BTreeMap::new(),
-        },
-    )]);
-    let mut motion_instances = Vec::new();
-    for name in ["idle", "happy", "empty"] {
-        let mut outputs = BTreeMap::new();
-        let mut applications = BTreeMap::new();
-        if name != "empty" {
-            outputs.insert(
-                "eye".into(),
-                Call {
-                    callee: "blink".into(),
-                    input: "t".into(),
-                    output: "value".into(),
-                },
-            );
-            applications.insert("eye".into(), eye.id.clone());
-        }
-        functions.insert(
-            name.into(),
-            Function {
-                input: "time".into(),
-                domain: seconds.clone(),
-                body: Body::Composite { outputs },
-            },
-        );
-        let id = format!("{name}-instance");
-        instances.insert(
-            id.clone(),
-            Instance {
-                function: name.into(),
-                applications,
-            },
-        );
-        motion_instances.push(id);
-    }
-    Document {
-        function_graph: Graph {
-            functions,
-            instances,
-        },
-        character_instance: "actor".into(),
-        motion_instances,
-    }
-}
-
-fn eye_call<'a>(doc: &'a mut Document, id: &str) -> &'a mut Call {
-    let Body::Composite { outputs } = &mut doc.function_graph.functions.get_mut(id).unwrap().body
-    else {
-        unreachable!()
-    };
-    outputs.get_mut("eye").unwrap()
+fn error(doc: &Document) -> String {
+    doc.plan().err().expect("expected validation failure").code
 }
 
 #[test]
 fn two_motion_instances_share_one_curve_until_one_call_is_detached() {
     let mut doc = example().roundtrip();
     let outputs = |d: &Document| {
-        ["idle-instance", "happy-instance"].map(|id| d.sample(id, "eye", 0.5).unwrap())
+        let plan = d.plan().unwrap();
+        [IDLE, HAPPY].map(|id| *pose(&plan, id, 0.5).values().next().unwrap())
+    };
+    let set_initial = |doc: &mut Document, instance: &str, value| {
+        let source = doc.plan().unwrap().applications(instance).unwrap()[0]
+            .source_id
+            .to_owned();
+        let FunctionDef::Curve(curve) = doc.function_graph.functions.get_mut(&source).unwrap()
+        else {
+            unreachable!()
+        };
+        curve.initial.value = value;
     };
     assert_eq!(outputs(&doc), [0.5, 0.5]);
-    assert_eq!(
-        doc.sample("empty-instance", "eye", 0.5),
-        Err("unassigned output")
-    );
-    doc.set_initial("idle-instance", "eye", 0.5);
+    assert!(pose(&doc.plan().unwrap(), "empty-instance", 0.5).is_empty());
+    set_initial(&mut doc, IDLE, 0.5);
     let mut doc = doc.roundtrip();
     assert_eq!(outputs(&doc), [0.75, 0.75]);
     assert_ne!(
@@ -332,31 +45,343 @@ fn two_motion_instances_share_one_curve_until_one_call_is_detached() {
         doc.function_graph.functions["blink"]
     );
 
-    let detached = doc.source("happy-instance", "eye").unwrap().1.clone();
+    let detached = doc.function_graph.functions["blink"].clone();
     doc.function_graph.functions.insert("copy".into(), detached);
-    eye_call(&mut doc, "happy").callee = "copy".into();
+    doc.composite("happy").calls[0].function_id = "copy".into();
     let mut doc = doc.roundtrip();
-    doc.set_initial("happy-instance", "eye", 0.);
+    set_initial(&mut doc, HAPPY, 0.);
     assert_eq!(outputs(&doc.roundtrip()), [0.75, 0.5]);
+}
+
+#[test]
+fn blink_matches_v48_motion_and_both_meshes_after_reopen() {
+    let old = support::load_native(BLINK).unwrap();
+    let doc = from_blink(&old).roundtrip();
+    let clip = old.motion(&old.motion_order()[0]).unwrap();
+    let curve = CompiledCurve::from_track(&clip.tracks[0], clip.fps);
+    let parameter = old.parameter(&old.parameter_order()[0]).unwrap();
+    let actor = &doc.function_graph.instances[ACTOR];
+    let FunctionDef::Composite(character) = &doc.function_graph.functions[CHARACTER] else {
+        unreachable!()
+    };
+    assert_eq!(
+        character.inputs[0]
+            .parameter(&actor.drivers[&parameter.id])
+            .as_ref(),
+        Some(parameter)
+    );
+    let plan = doc.plan().unwrap();
+    let mut frame = DrawableFrame::default();
+    for tick in 0..=60 {
+        let time = tick as f32 / 30.;
+        let expected = sample_motion_curve(&curve, time, clip.restricted_beziers);
+        let preview = pose(&plan, IDLE, time);
+        assert_eq!(preview[&parameter.id], expected);
+        assert!(zipzi_core::evaluate_frame(&old, &preview, &mut frame).is_ok());
+        for mesh in &doc.meshes {
+            let original = frame.drawables.iter().find(|d| d.id == mesh.id).unwrap();
+            let result = mesh_grid(&plan, mesh).sample(&preview).unwrap();
+            assert_eq!(result.positions, original.positions);
+            assert_eq!(result.appearance.opacity, original.opacity);
+            assert_eq!(result.appearance.multiply, original.multiply_color[..3]);
+            assert_eq!(result.appearance.screen, original.screen_color[..3]);
+            assert_eq!(result.draw_order, original.draw_order as f32);
+            assert_eq!(result.enabled, original.enabled);
+        }
+    }
+}
+
+#[test]
+fn inserting_an_interpolated_shape_preserves_motion_and_the_other_mesh() {
+    let mut doc = example().roundtrip();
+    let plan = doc.plan().unwrap();
+    let preview = pose(&plan, IDLE, 0.5);
+    let source = plan.applications(ACTOR).unwrap()[0].source_id.to_owned();
+    let FunctionDef::MeshGrid(grid) = &doc.function_graph.functions[&source] else {
+        unreachable!()
+    };
+    let axis = grid.axes[0].id.clone();
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    let original = lid.sample(&preview).unwrap();
+    let lash = mesh_grid(&plan, &doc.meshes[1]).sample(&preview).unwrap();
+    assert_eq!(original.appearance.opacity, 0.5);
+    assert!(lid.locate(&preview).unwrap().is_none());
+    let sample = BindingSample {
+        id: id(700),
+        value: 0.5,
+    };
+    let cancelled = ConversionControl::default();
+    cancelled.cancel();
+    assert!(lid
+        .insert_sample(&axis, sample.clone(), Default::default(), &cancelled)
+        .is_err());
+    let inserted = lid
+        .insert_sample(
+            &axis,
+            sample.clone(),
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+    assert_eq!(inserted.keyforms[1].samples, [sample.id.clone()]);
+    *doc.grid(&source) = inserted;
+    let plan = doc.plan().unwrap();
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    assert_eq!(lid.sample(&preview).unwrap(), original);
+    let address = lid.locate(&preview).unwrap().unwrap();
+    assert_eq!(address.samples[&axis], sample.id);
+    address
+        .resolve_mut(&mut doc.function_graph)
+        .unwrap()
+        .appearance
+        .opacity = 0.2;
+
+    let doc = doc.roundtrip();
+    let plan = doc.plan().unwrap();
+    assert_eq!(pose(&plan, HAPPY, 0.5), preview);
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    assert_eq!(lid.locate(&preview).unwrap(), Some(address));
+    assert_eq!(lid.sample(&preview).unwrap().appearance.opacity, 0.2);
+    assert_eq!(
+        mesh_grid(&plan, &doc.meshes[1]).sample(&preview).unwrap(),
+        lash
+    );
+}
+
+#[test]
+fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
+    let mut doc = example();
+    let source = doc.plan().unwrap().applications(ACTOR).unwrap()[0]
+        .source_id
+        .to_owned();
+    let actor = doc.composite(CHARACTER);
+    let x = actor.inputs[0].id.clone();
+    let mut y = actor.inputs[0].clone();
+    y.id = id(200);
+    y.name = "Y".into();
+    actor.inputs.push(y.clone());
+    actor.calls[0].arguments.insert(id(201), y.id.clone());
+    doc.function_graph
+        .instances
+        .get_mut(ACTOR)
+        .unwrap()
+        .drivers
+        .insert(
+            y.id.clone(),
+            Driver::Control {
+                runtime_id: "Y".into(),
+                classification: zipzi_core::ParameterKind::Normal,
+            },
+        );
+    let grid = doc.grid(&source);
+    let x_axis = grid.axes[0].id.clone();
+    let rows = vec![
+        BindingSample {
+            id: id(202),
+            value: 0.,
+        },
+        BindingSample {
+            id: id(203),
+            value: 1.,
+        },
+    ];
+    let first_row = std::mem::take(&mut grid.keyforms);
+    for (index, row) in rows.iter().enumerate() {
+        for mut form in first_row.clone() {
+            form.samples.push(row.id.clone());
+            form.positions[0].y += 10. * index as f32;
+            grid.keyforms.push(form);
+        }
+    }
+    grid.axes.push(GridAxis {
+        id: id(201),
+        samples: rows,
+    });
+    let mut doc = doc.roundtrip();
+    let pose = PreviewValues::from([(x, 1.), (y.id, 0.)]);
+    let plan = doc.plan().unwrap();
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    let point = lid.locate(&pose).unwrap().unwrap();
+    let old = lid.sample(&pose).unwrap();
+    let reordered = lid
+        .reorder_axes(
+            vec![id(201), x_axis],
+            Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+    *doc.grid(&source) = reordered;
+    let mut doc = doc.roundtrip();
+    let plan = doc.plan().unwrap();
+    let lid = mesh_grid(&plan, &doc.meshes[0]);
+    assert_eq!(lid.sample(&pose).unwrap(), old);
+    assert_eq!(lid.locate(&pose).unwrap(), Some(point.clone()));
+    let form = point.resolve_mut(&mut doc.function_graph).unwrap();
+    assert_eq!(form.samples[0], id(202));
+    form.appearance.opacity = 0.35;
+    assert_eq!(doc.grid(&source).keyforms[2].appearance.opacity, 0.35);
+    // Replacing a sample at the very same numeric value invalidates its address.
+    let grid = doc.grid(&source);
+    grid.axes[0].samples[0].id = id(999);
+    for form in &mut grid.keyforms {
+        if form.samples[0] == id(202) {
+            form.samples[0] = id(999);
+        }
+    }
+    let mut doc = doc.roundtrip();
+    assert_eq!(
+        point.resolve_mut(&mut doc.function_graph).unwrap_err().code,
+        "MISSING_SAMPLE"
+    );
+}
+
+#[test]
+fn nested_calls_route_by_port_identity_and_keep_unused_controls() {
+    let mut doc = example();
+    let mut child = doc.composite(CHARACTER).clone();
+    let eye = child.inputs[0].id.clone();
+    child.inputs[0].id = "local-eye".into();
+    for call in &mut child.calls {
+        *call.arguments.values_mut().next().unwrap() = "local-eye".into();
+    }
+    doc.function_graph
+        .functions
+        .insert("face".into(), FunctionDef::Composite(child));
+    let actor = doc.composite(CHARACTER);
+    actor.calls = vec![Call {
+        id: "face-call".into(),
+        function_id: "face".into(),
+        arguments: BTreeMap::from([("local-eye".into(), eye.clone())]),
+    }];
+    for output in &mut actor.outputs {
+        output.call_id = "face-call".into();
+        output.output_id.clone_from(&output.id);
+    }
+    let mut spare = actor.inputs[0].clone();
+    spare.id = id(300);
+    spare.name = "Unbound".into();
+    actor.inputs.insert(0, spare.clone());
+    doc.function_graph
+        .instances
+        .get_mut(ACTOR)
+        .unwrap()
+        .drivers
+        .insert(
+            spare.id.clone(),
+            Driver::Control {
+                runtime_id: "Spare".into(),
+                classification: zipzi_core::ParameterKind::BlendShape,
+            },
+        );
+    let mut doc = doc.roundtrip();
+    let plan = doc.plan().unwrap();
+    let preview = PreviewValues::from([(eye, 0.25), (spare.id.clone(), 0.9)]);
+    for mesh in &doc.meshes {
+        assert_eq!(
+            mesh_grid(&plan, mesh)
+                .sample(&preview)
+                .unwrap()
+                .appearance
+                .opacity,
+            0.75
+        );
+    }
+    // All ports and motion targets survive disconnecting the last shape.
+    doc.composite(CHARACTER).calls.clear();
+    doc.composite(CHARACTER).outputs.clear();
+    doc.function_graph
+        .instances
+        .get_mut(ACTOR)
+        .unwrap()
+        .applications
+        .clear();
+    let mut doc = doc.roundtrip();
+    assert_eq!(doc.composite(CHARACTER).inputs[0], spare);
+    assert!(doc.plan().unwrap().applications(ACTOR).unwrap().is_empty());
+}
+
+#[test]
+fn bad_domains_and_dangling_connections_are_rejected_before_sampling() {
+    let original = example();
+    let mut doc = original.clone();
+    let FunctionDef::Curve(curve) = doc.function_graph.functions.get_mut("unused").unwrap() else {
+        unreachable!()
+    };
+    curve.segments[0].end.time = curve.initial.time;
+    assert_eq!(error(&doc), "INVALID_MOTION_POINT");
+    // Every user of a shared curve must admit its last key.
+    let mut doc = original.clone();
+    let Domain::Seconds { duration, .. } = &mut doc.composite("happy").inputs[0].domain else {
+        unreachable!()
+    };
+    *duration = 0.25;
+    assert_eq!(error(&doc), "INVALID_MOTION_POINT");
+    let mut doc = original.clone();
+    let Domain::Control {
+        maximum,
+        default_value,
+        ..
+    } = &mut doc.composite(CHARACTER).inputs[0].domain
+    else {
+        unreachable!()
+    };
+    *maximum = 0.5;
+    *default_value = 0.25;
+    assert_eq!(error(&doc), "INVALID_KEYS");
+    let mut doc = original.clone();
+    doc.composite("idle").outputs[0].output_id = "missing".into();
+    assert_eq!(error(&doc), "MISSING_FUNCTION_OUTPUT");
+    let mut doc = original;
+    doc.composite(CHARACTER).calls[0].arguments.clear();
+    assert_eq!(error(&doc), "MISSING_FUNCTION_INPUT");
 }
 
 #[test]
 fn rejects_invalid_calls_even_outside_the_motion_library() {
     let mut doc = example();
-    doc.motion_instances.retain(|id| id != "idle-instance");
-    let call = eye_call(&mut doc, "idle");
-    call.callee = "missing".into();
-    assert_eq!(doc.validate(), Err("missing definition"));
-    let input = doc.function_graph.functions["character"].input.clone();
-    let call = eye_call(&mut doc, "idle");
-    call.callee = "character".into();
-    call.input = input;
-    assert_eq!(doc.validate(), Err("incompatible input"));
-    let call = eye_call(&mut doc, "idle");
-    call.callee = "idle".into();
-    call.input = "time".into();
-    call.output = "eye".into();
-    assert_eq!(doc.validate(), Err("cyclic call"));
+    doc.motion_instances.retain(|id| id != IDLE);
+    doc.function_graph.instances.remove(IDLE);
+    doc.composite("idle").calls[0].function_id = "missing".into();
+    assert_eq!(error(&doc), "MISSING_FUNCTION");
+    let input = doc.composite(CHARACTER).inputs[0].id.clone();
+    let call = &mut doc.composite("idle").calls[0];
+    call.function_id = CHARACTER.into();
+    call.arguments = BTreeMap::from([(input, "time".into())]);
+    assert_eq!(error(&doc), "INCOMPATIBLE_FUNCTION_INPUT");
+    let call = &mut doc.composite("idle").calls[0];
+    call.function_id = "idle".into();
+    call.arguments = BTreeMap::from([("time".into(), "time".into())]);
+    assert_eq!(error(&doc), "FUNCTION_CYCLE");
+}
+
+#[test]
+fn grid_validation_rejects_layout_mismatches_and_ambiguous_cells() {
+    let original = example();
+    let source = original.plan().unwrap().applications(ACTOR).unwrap()[0]
+        .source_id
+        .to_owned();
+    let mut doc = original.clone();
+    doc.meshes[0].vertex_ids.swap(0, 1);
+    assert_eq!(error(&doc), "INCOMPATIBLE_MESH_LAYOUT");
+    let mut doc = original.clone();
+    doc.grid(&source).keyforms.swap(0, 1);
+    assert_eq!(error(&doc), "INVALID_KEY_COMBINATION");
+    let mut doc = original.clone();
+    doc.grid(&source).keyforms.pop();
+    assert_eq!(error(&doc), "INVALID_LENGTH");
+    let mut doc = original.clone();
+    doc.grid(&source).keyforms[0].positions.pop();
+    assert_eq!(error(&doc), "INVALID_LENGTH");
+    let mut doc = original.clone();
+    doc.function_graph
+        .instances
+        .get_mut(IDLE)
+        .unwrap()
+        .applications[0]
+        .target = Target::Mesh {
+        mesh_id: doc.meshes[0].id.clone(),
+    };
+    assert_eq!(error(&doc), "INCOMPATIBLE_FUNCTION_TARGET");
 }
 
 #[test]

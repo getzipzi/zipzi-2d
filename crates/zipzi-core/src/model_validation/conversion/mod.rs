@@ -10,7 +10,7 @@ pub use report::*;
 mod control;
 pub use control::ConversionControl;
 mod deltas;
-mod lattice;
+pub(crate) mod lattice;
 pub(crate) mod reparent;
 use crate::model_validation::organization::SceneWorkspace;
 pub(crate) mod blend;
@@ -23,7 +23,7 @@ fn require_ok(status: Status) -> Result<(), Status> {
         Err(status)
     }
 }
-fn check_keys(parameter: &Parameter, keys: &[f32]) -> Result<(), Status> {
+pub(crate) fn check_keys(parameter: &Parameter, keys: &[f32]) -> Result<(), Status> {
     if keys.is_empty()
         || keys.iter().enumerate().any(|(i, &k)| {
             !k.is_finite()

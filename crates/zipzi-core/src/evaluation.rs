@@ -13,6 +13,7 @@ mod projection;
 pub use drawing::DrawingMember;
 pub use model::EvaluationModel;
 pub(crate) use projection::build_scene_projection;
+pub(crate) mod function_grid;
 mod glue;
 mod glue_controls;
 mod meshes;

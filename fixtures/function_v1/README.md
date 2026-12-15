@@ -10,7 +10,7 @@
 
 [EditorCore 验收用例](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)从文档、属性、建网、参数和时间轴命令进入。另有[动态插点测试](../../crates/zipzi-editor-core/tests/cases/ordinary_binding.rs)，可在未修复的基线上复现写到第一个样本的问题。原生窗口里的菜单和面板还需单独验证。
 
-[Project 实验](../../crates/zipzi-project/tests/function_v1.rs)读取眨眼工程中的参数和原始曲线，构造两个动作共用一份定义的最小例子。它只在测试内将单输入标量图放入原生 ZIP 容器，核对序列化、引用校验、重新采样和独立复制。这里的 v53 是实验编号，尚无完整场景迁移或正式 v53 读写支持。生产读取器应明确拒绝该实验文件。
+[Project 实验](../../crates/zipzi-project/tests/function_v1.rs)用眨眼工程构造角色、两个网格、共享曲线的 Idle 和 Happy，以及空动作。图单独写入 ZIP 后重开，从 0 到 2 秒按每秒 30 帧对照 v48 的参数值、顶点、颜色、不透明度、绘制顺序和可见性。另测分离共享曲线、嵌套调用、未绑定输入、插点、换轴和原样本失效。这里的 v53 是实验编号，尚无完整场景迁移或正式 v53 读写支持。生产读取器应明确拒绝该实验文件。
 
 ```sh
 ./tools/test-editor.sh fast function_v1::

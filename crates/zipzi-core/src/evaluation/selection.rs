@@ -66,16 +66,7 @@ pub fn stored_keyform_slot(
     for axis in axes.iter().rev().filter(|a| !a.parameter_id.is_empty()) {
         let parameter = doc.get_parameter(&axis.parameter_id)?;
         let value = *values.get(&axis.parameter_id)?;
-        let index = stored_sample(&axis.keys, value)?;
-        let epsilon = 0.1f32.powi(parameter.decimal_places);
-        let segment = find_key_segment(value, &axis.keys, epsilon, epsilon * 1.5);
-        if segment.index as usize != index || segment.weight != 0.0 {
-            return None;
-        }
-        // A nearby value is editable only if the evaluator also snapped to it.
-        if value != axis.keys[index] && !segment.needs_check {
-            return None;
-        }
+        let index = stored_axis_index(&axis.keys, value, 0.1f32.powi(parameter.decimal_places))?;
         slot = Some(
             slot.unwrap_or(0)
                 .checked_mul(axis.keys.len())?
@@ -83,6 +74,19 @@ pub fn stored_keyform_slot(
         );
     }
     slot
+}
+
+pub(super) fn stored_axis_index(keys: &[f32], value: f32, epsilon: f32) -> Option<usize> {
+    let index = stored_sample(keys, value)?;
+    let segment = find_key_segment(value, keys, epsilon, epsilon * 1.5);
+    if segment.index as usize != index || segment.weight != 0.0 {
+        return None;
+    }
+    // A nearby value is editable only if the evaluator also snapped to it.
+    if value != keys[index] && !segment.needs_check {
+        return None;
+    }
+    Some(index)
 }
 
 pub(super) fn select<'a>(

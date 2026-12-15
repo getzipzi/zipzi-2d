@@ -3,7 +3,7 @@ use crate::{Appearance, BindingSample, RotationPose, WarpBezier};
 
 pub use zipzi_contract::document::GridOperation;
 
-pub(super) struct Lattice {
+pub(crate) struct Lattice {
     pub axes: Vec<BindingAxis>,
     pub weights: Vec<Vec<(usize, f32)>>,
     pub coordinates: Vec<Vec<String>>,
@@ -40,9 +40,9 @@ pub(super) fn selection(axes: &[BindingAxis], values: &[f32]) -> Vec<(usize, f32
     }
     weights
 }
-impl Model<'_> {
-    pub(super) fn convert_lattice(
-        &self,
+impl Lattice {
+    pub(crate) fn convert<'a>(
+        parameter: impl Fn(&str) -> Option<&'a Parameter>,
         old: &[BindingAxis],
         op: GridOperation,
         bytes_per_form: usize,
@@ -91,11 +91,9 @@ impl Model<'_> {
                 policy,
             } => {
                 let i = axis_index(&axis_id)?;
-                let previous = self
-                    .get_parameter(&axes[i].parameter_id)
+                let previous = parameter(&axes[i].parameter_id)
                     .ok_or_else(|| Status::error("MISSING_PARAMETER", &axes[i].parameter_id))?;
-                let next = self
-                    .get_parameter(&parameter_id)
+                let next = parameter(&parameter_id)
                     .ok_or_else(|| Status::error("MISSING_PARAMETER", &parameter_id))?;
                 if policy == ParameterRangePolicy::MapKeyValues {
                     for s in &mut axes[i].samples {
@@ -133,8 +131,7 @@ impl Model<'_> {
                 }
                 axes[i].parameter_id = parameter_id;
                 if !axes[i].parameter_id.is_empty() && axes[i].samples.is_empty() {
-                    let p = self
-                        .get_parameter(&axes[i].parameter_id)
+                    let p = parameter(&axes[i].parameter_id)
                         .ok_or_else(|| Status::error("MISSING_PARAMETER", &axes[i].parameter_id))?;
                     let mut keys = vec![p.minimum, p.default_value, p.maximum];
                     keys.dedup();
@@ -227,8 +224,7 @@ impl Model<'_> {
             }
             a.keys = a.samples.iter().map(|s| s.value).collect();
             if !a.parameter_id.is_empty() {
-                let p = self
-                    .get_parameter(&a.parameter_id)
+                let p = parameter(&a.parameter_id)
                     .ok_or_else(|| Status::error("MISSING_PARAMETER", &a.parameter_id))?;
                 if p.kind != ParameterKind::Normal {
                     return Err(Status::error("INVALID_PARAMETER_KIND", &p.id));
@@ -301,6 +297,42 @@ impl Model<'_> {
             cost,
             guarantee,
         })
+    }
+
+    pub(crate) fn mesh_forms<'a>(
+        &self,
+        form: impl Fn(usize) -> &'a MeshKeyform,
+        fallback: f32,
+        control: &ConversionControl,
+    ) -> Result<Vec<MeshKeyform>, Status> {
+        let mut forms = Vec::new();
+        for (w, coordinates) in self.weights.iter().zip(&self.coordinates) {
+            control.checkpoint()?;
+            let f = if w.len() == 1 {
+                form(w[0].0).clone()
+            } else {
+                MeshKeyform {
+                    positions: points(w, |i| form(i).positions.as_slice())?,
+                    appearance: appearance(w, |i| form(i).appearance),
+                    draw_order: if w.iter().all(|(i, _)| form(*i).draw_order.is_none()) {
+                        None
+                    } else {
+                        Some(
+                            w.iter()
+                                .map(|(i, w)| form(*i).draw_order.unwrap_or(fallback) * w)
+                                .sum(),
+                        )
+                    },
+                    ..Default::default()
+                }
+            };
+            forms.push(MeshKeyform {
+                keys: vec![],
+                samples: coordinates.clone(),
+                ..f
+            });
+        }
+        Ok(forms)
     }
 }
 pub(super) fn appearance(

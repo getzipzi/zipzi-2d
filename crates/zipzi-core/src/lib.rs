@@ -9,6 +9,7 @@ pub mod deformers;
 pub mod document;
 pub mod draw_order;
 pub mod evaluation;
+pub mod function;
 pub mod geometry;
 pub mod image;
 pub mod keyforms;

@@ -184,60 +184,15 @@ impl Model<'_> {
             // Ordinary motion3 retains its half-frame rounding tolerance;
             // editable Cubism sources explicitly preserve their wider key range.
             let maximum_end = maximum_motion_curve_end_time(maximum_time, clip.fps);
-            let mut previous = track.initial.time;
-            let mut previous_value = track.initial.value;
-            for (segment_index, segment) in track.segments.iter().enumerate() {
-                let end = segment.end();
-                if !end.time.is_finite()
-                    || !end.value.is_finite()
-                    || end.time <= previous
-                    || end.time > maximum_end
-                {
-                    return Status::error(
-                        "INVALID_MOTION_POINT",
-                        format!("{}.tracks[{index}].segments[{segment_index}]", clip.id),
-                    );
-                }
-                if segment.frame_step.normalized().is_none() {
-                    return Status::error("INVALID_MOTION_FRAME_STEP", &end.id);
-                }
-                if let MotionSegment {
-                    curve:
-                        MotionCurve::Bezier {
-                            control1,
-                            control2,
-                            preset,
-                        },
-                    ..
-                } = segment
-                {
-                    // Restricted playback uses the handle values and the segment's time span.
-                    if ![control1.time, control1.value, control2.time, control2.value]
-                        .into_iter()
-                        .all(f32::is_finite)
-                    {
-                        return Status::error(
-                            "INVALID_MOTION_BEZIER",
-                            format!("{}.tracks[{index}].segments[{segment_index}]", clip.id),
-                        );
-                    }
-                    if let Some(preset) = preset {
-                        let start = MotionPoint {
-                            time: previous,
-                            value: previous_value,
-                        };
-                        if preset.mapped_controls(start, end.point())
-                            != Some([*control1, *control2])
-                        {
-                            return Status::error("INVALID_MOTION_EASING_PRESET", &end.id);
-                        }
-                        if clip.restricted_beziers && !preset.supports_restricted_time() {
-                            return Status::error("RESTRICTED_BEZIER_PRESET", &end.id);
-                        }
-                    }
-                }
-                previous = end.time;
-                previous_value = end.value;
+            let status = validate_curve_segments(
+                &track.initial,
+                &track.segments,
+                maximum_end,
+                clip.restricted_beziers,
+                || format!("{}.tracks[{index}]", clip.id),
+            );
+            if !status.is_ok() {
+                return status;
             }
         }
         for (index, event) in clip.events.iter().enumerate() {
@@ -339,6 +294,70 @@ impl Model<'_> {
         Status::ok()
     }
 }
+/// Validate the authored interval payload independently of its playback target.
+pub(crate) fn validate_curve_segments(
+    initial: &MotionKey,
+    segments: &[MotionSegment],
+    maximum_end: f32,
+    restricted_beziers: bool,
+    path: impl Fn() -> String,
+) -> Status {
+    let mut previous = initial.time;
+    let mut previous_value = initial.value;
+    for (segment_index, segment) in segments.iter().enumerate() {
+        let end = segment.end();
+        if !end.time.is_finite()
+            || !end.value.is_finite()
+            || end.time <= previous
+            || end.time > maximum_end
+        {
+            return Status::error(
+                "INVALID_MOTION_POINT",
+                format!("{}.segments[{segment_index}]", path()),
+            );
+        }
+        if segment.frame_step.normalized().is_none() {
+            return Status::error("INVALID_MOTION_FRAME_STEP", &end.id);
+        }
+        if let MotionSegment {
+            curve:
+                MotionCurve::Bezier {
+                    control1,
+                    control2,
+                    preset,
+                },
+            ..
+        } = segment
+        {
+            // Restricted playback uses the handle values and the segment's time span.
+            if ![control1.time, control1.value, control2.time, control2.value]
+                .into_iter()
+                .all(f32::is_finite)
+            {
+                return Status::error(
+                    "INVALID_MOTION_BEZIER",
+                    format!("{}.segments[{segment_index}]", path()),
+                );
+            }
+            if let Some(preset) = preset {
+                let start = MotionPoint {
+                    time: previous,
+                    value: previous_value,
+                };
+                if preset.mapped_controls(start, end.point()) != Some([*control1, *control2]) {
+                    return Status::error("INVALID_MOTION_EASING_PRESET", &end.id);
+                }
+                if restricted_beziers && !preset.supports_restricted_time() {
+                    return Status::error("RESTRICTED_BEZIER_PRESET", &end.id);
+                }
+            }
+        }
+        previous = end.time;
+        previous_value = end.value;
+    }
+    Status::ok()
+}
+
 pub(crate) fn validate_properties(
     id: &str,
     duration: f32,

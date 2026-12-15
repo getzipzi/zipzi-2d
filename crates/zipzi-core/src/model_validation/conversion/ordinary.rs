@@ -181,7 +181,14 @@ impl Model<'_> {
         report_sources.dedup();
         let grid_limits = self.reserve_report_limits(&report_sources, limits)?;
         let lattice = if let Some(op) = op {
-            self.convert_lattice(old_axes, op, bytes_per_form, grid_limits, control)?
+            lattice::Lattice::convert(
+                |id| self.get_parameter(id),
+                old_axes,
+                op,
+                bytes_per_form,
+                grid_limits,
+                control,
+            )?
         } else {
             lattice::Lattice {
                 axes: vec![],
@@ -229,33 +236,7 @@ impl Model<'_> {
                         &base_form
                     }
                 };
-                let mut forms = Vec::new();
-                for (w, coordinates) in lattice.weights.iter().zip(&lattice.coordinates) {
-                    control.checkpoint()?;
-                    let f = if w.len() == 1 {
-                        form(w[0].0).clone()
-                    } else {
-                        MeshKeyform {
-                            positions: lattice::points(w, |i| form(i).positions.as_slice())?,
-                            appearance: lattice::appearance(w, |i| form(i).appearance),
-                            draw_order: if w.iter().all(|(i, _)| form(*i).draw_order.is_none()) {
-                                None
-                            } else {
-                                Some(
-                                    w.iter()
-                                        .map(|(i, w)| form(*i).draw_order.unwrap_or(fallback) * w)
-                                        .sum(),
-                                )
-                            },
-                            ..Default::default()
-                        }
-                    };
-                    forms.push(MeshKeyform {
-                        keys: vec![],
-                        samples: coordinates.clone(),
-                        ..f
-                    });
-                }
+                let forms = lattice.mesh_forms(form, fallback, control)?;
                 let base = if !driven && old_driven {
                     let f = &forms[0];
                     let mut m = mesh.clone();
