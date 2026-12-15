@@ -47,6 +47,14 @@ impl Content {
                     }
                     if let Some(old) = old {
                         retain_motion(&mut removed, old, new);
+                        if new.is_none() && base.function_calls(id).next().is_some() {
+                            if let Some(root) = base
+                                .function_program()
+                                .and_then(|p| p.graph().functions.get(&old.function_id))
+                            {
+                                removed.insert(old.function_id.clone(), root.clone());
+                            }
+                        }
                     }
                 }
                 Glue => {

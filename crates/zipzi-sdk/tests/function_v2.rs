@@ -588,3 +588,58 @@ fn extracting_eye_shapes_keeps_binding_and_sample_ids_and_accepts_a_constant() {
     );
     assert_eq!(next.binding_order(), base.binding_order());
 }
+
+#[test]
+fn duplicate_keeps_calls_and_detaches_only_local_timing() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut s = setup(&io);
+    let copy = id(234);
+    let (_, p) = prepared(&s, |c| {
+        c.edit_motion(MotionEdit::DuplicateClip {
+            source: HAPPY.into(),
+            id: copy.clone(),
+            name: "Another Happy".into(),
+            registration_id: id(235),
+            destination: MotionContainer::Root,
+        })
+    })
+    .unwrap();
+    s.publish(p).unwrap();
+    let model = s.snapshot().document();
+    assert_frame(model, &copy, 48, 0., 18.);
+    let curve = model
+        .function_calls(&copy)
+        .find(|a| a.id != "blink")
+        .unwrap()
+        .function_id
+        .clone();
+    assert_ne!(curve, format!("pace/{HAPPY}"));
+    let mut key = pace(&copy, 48, 5, false);
+    if let FunctionEdit::ArgumentKey { curve: id, .. } = &mut key {
+        *id = curve;
+    }
+    let (_, p) = prepared(&s, |c| c.edit_function(key)).unwrap();
+    s.publish(p).unwrap();
+    assert_frame(s.snapshot().document(), &copy, 48, 0.5, 9.);
+    assert_frame(s.snapshot().document(), HAPPY, 48, 0., 18.);
+    let err = prepared(&s, |c| {
+        c.edit_motion(MotionEdit::DeleteClip { id: BLINK.into() })
+    })
+    .err()
+    .unwrap();
+    assert!(
+        err.to_string().contains("FUNCTION_IN_USE") || err.to_string().contains(BLINK),
+        "{err:?}"
+    );
+    let (_, p) = prepared(&s, |c| {
+        c.edit_motion(MotionEdit::DeleteClip { id: copy.clone() })
+    })
+    .unwrap();
+    s.publish(p).unwrap();
+    let path = dir.path().join("removed.zipzi");
+    s.save_as(&io, &path, None, || true).unwrap();
+    s = AuthoringSession::open(&io, &path, || true).unwrap().0;
+    assert_frame(s.snapshot().document(), HAPPY, 48, 0., 18.);
+    assert!(s.snapshot().document().motion(&copy).is_none());
+}

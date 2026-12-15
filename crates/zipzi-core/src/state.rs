@@ -658,6 +658,7 @@ impl DocumentBuilder {
         if state.content.function_wiring.enabled
             && (writes.root_changed(RootDomain::Functions) || !writes.records().is_empty())
         {
+            state.check_deleted_callees(&self.base, &writes)?;
             state.prepare_functions()?;
             state.check_function_writes(&self.base)?;
         }

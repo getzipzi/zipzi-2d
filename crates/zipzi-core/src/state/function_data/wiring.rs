@@ -326,6 +326,18 @@ impl DocumentState {
             self.function_program(),
         )?;
         for app in self.function_applications(CHARACTER_INSTANCE) {
+            if !matches!(
+                &app.target,
+                Target::Mesh { .. }
+                    | Target::Timeline {
+                        channel: TimelineTarget::Scalar {
+                            channel: crate::skeleton::Channel::Bone(_),
+                            ..
+                        }
+                    }
+            ) {
+                return Err(Status::error("UNSUPPORTED_CHARACTER_OUTPUT", &app.id));
+            }
             if let Target::Mesh { mesh_id } = &app.target {
                 let path = program.output_path(CHARACTER_INSTANCE, &app.output_id)?;
                 let leaf = program.definition_at(CHARACTER_INSTANCE, &path)?;
@@ -553,6 +565,112 @@ impl DocumentState {
                         model.authoring_unlocked(target)?;
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl DocumentBuilder {
+    /// A duplicated motion keeps the same callees. Its local time controls
+    /// are copied once per source so linked uses inside the copy stay linked.
+    pub(in crate::state) fn duplicate_calls(
+        &mut self,
+        source: &str,
+        copy: &str,
+    ) -> Result<(), Status> {
+        let Some(mut root) = self.content.function_wiring.roots.get(source).cloned() else {
+            return Ok(());
+        };
+        let from = self
+            .motion(source)
+            .ok_or_else(|| Status::error("MISSING_MOTION", source))?;
+        let to = self
+            .motion(copy)
+            .ok_or_else(|| Status::error("MISSING_MOTION", copy))?;
+        let native: HashMap<String, String> = from
+            .all_tracks()
+            .zip(to.all_tracks())
+            .map(|(a, b)| (a.id().to_owned(), b.id().to_owned()))
+            .collect();
+        let mut copies = HashMap::<String, String>::new();
+        for call in root.calls.values_mut() {
+            for arg in call.arguments.values_mut() {
+                if let Argument::Output { call_id, .. } = arg {
+                    if let Some(new) = native.get(call_id) {
+                        *call_id = new.clone();
+                    }
+                }
+            }
+            if let Some(body) = self
+                .content
+                .function_library
+                .get(&call.function_id)
+                .cloned()
+            {
+                if matches!(
+                    &*body,
+                    FunctionDef::Curve(Curve {
+                        signature: Some(_),
+                        ..
+                    })
+                ) {
+                    let new = copies
+                        .entry(call.function_id.clone())
+                        .or_insert_with(|| uuid::Uuid::new_v4().to_string());
+                    Arc::make_mut(&mut self.content.function_library).insert(new.clone(), body);
+                    call.function_id = new.clone();
+                }
+            }
+        }
+        for export in root.outputs.values_mut() {
+            if let Some(new) = native.get(&export.call_id) {
+                export.call_id = new.clone();
+            }
+        }
+        Arc::make_mut(&mut self.content.function_wiring)
+            .roots
+            .insert(copy.into(), root);
+        self.roots_touched.insert(RootDomain::Functions);
+        Ok(())
+    }
+    pub(in crate::state) fn remove_caller(&mut self, instance: &str) {
+        if self.content.function_wiring.roots.contains_key(instance) {
+            Arc::make_mut(&mut self.content.function_wiring)
+                .roots
+                .remove(instance);
+            self.roots_touched.insert(RootDomain::Functions);
+        }
+    }
+}
+impl DocumentState {
+    pub(in crate::state) fn check_deleted_callees(
+        &self,
+        prior: &Self,
+        writes: &WriteSet,
+    ) -> Result<(), Status> {
+        for w in writes
+            .records()
+            .iter()
+            .filter(|w| w.domain == RecordDomain::Motion && w.change == RecordChange::Deleted)
+        {
+            let Some(source) = prior.motion_source(&w.id) else {
+                continue;
+            };
+            let refers = |call: &Call| call.function_id == source.function_id;
+            if self
+                .content
+                .function_wiring
+                .roots
+                .values()
+                .any(|root| root.calls.values().any(refers))
+                || self
+                    .content
+                    .function_library
+                    .values()
+                    .any(|d| matches!(&**d,FunctionDef::Composite(c) if c.calls.iter().any(refers)))
+            {
+                return Err(Status::error("FUNCTION_IN_USE", &w.id));
             }
         }
         Ok(())

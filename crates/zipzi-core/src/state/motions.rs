@@ -479,6 +479,10 @@ impl DocumentBuilder {
                 }
                 _ => {}
             }
+            let duplicate = match &edit {
+                MotionEdit::DuplicateClip { source, id, .. } => Some((source.clone(), id.clone())),
+                _ => None,
+            };
             let moved = this.moved_curves(&edit)?;
             let changes = this.content.model().motion_changes(edit)?;
             // A domain operation knows its affected records; publication never
@@ -497,6 +501,7 @@ impl DocumentBuilder {
                 }
                 match (this.motion(id), changes.clips.get(id)) {
                     (Some(_), None) => {
+                        this.remove_caller(id);
                         this.remove_motion(id)?;
                     }
                     (None, Some(clip)) => this.create_motion(clip.as_ref().clone())?,
@@ -505,6 +510,9 @@ impl DocumentBuilder {
                     }
                     _ => {}
                 }
+            }
+            if let Some((source, copy)) = duplicate {
+                this.duplicate_calls(&source, &copy)?;
             }
             if !replacements.is_empty() {
                 if this.content.has_linked_curves {
