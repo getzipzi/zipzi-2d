@@ -117,7 +117,10 @@ impl DocumentState {
         self.content.bindings.order()
     }
     pub fn scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.content.scene_bindings.get(id)
+        self.content
+            .scene_bindings
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn scene_binding_order(&self) -> &[String] {
         self.content.scene_bindings.order()
@@ -147,7 +150,7 @@ impl DocumentState {
         self.content.glues.order()
     }
     pub fn offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.content.offscreens.get(id)
+        self.content.offscreens.get(id).map(std::ops::Deref::deref)
     }
     pub fn offscreen_order(&self) -> &[String] {
         self.content.offscreens.order()
@@ -273,7 +276,10 @@ impl DocumentBuilder {
     }
 
     pub fn scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.content.scene_bindings.get(id)
+        self.content
+            .scene_bindings
+            .get(id)
+            .map(std::ops::Deref::deref)
     }
     pub fn scene_binding_order(&self) -> &[String] {
         self.content.scene_bindings.order()
@@ -308,7 +314,7 @@ impl DocumentBuilder {
     }
 
     pub fn offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.content.offscreens.get(id)
+        self.content.offscreens.get(id).map(std::ops::Deref::deref)
     }
     pub fn offscreen_order(&self) -> &[String] {
         self.content.offscreens.order()
@@ -534,7 +540,7 @@ macro_rules! record_writes {
                         .entry(RecordDomain::$domain)
                         .or_default()
                         .insert(value.id.clone());
-                    this.content.$field.insert(value.id.clone(), value);
+                    this.content.$field.insert(value.id.clone(), value.into());
                     Ok(())
                 })
             }
@@ -547,7 +553,7 @@ macro_rules! record_writes {
                         .entry(RecordDomain::$domain)
                         .or_default()
                         .insert(value.id.clone());
-                    this.content.$field.insert(value.id.clone(), value);
+                    this.content.$field.insert(value.id.clone(), value.into());
                     Ok(())
                 })
             }

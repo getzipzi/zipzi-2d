@@ -93,7 +93,9 @@ Document
 
 [迁移对照工程](../../fixtures/function_v1/README.md)记录了 v48 基线和可复现的测试入口。阶段 1 已在 [Contract](../../crates/zipzi-contract/src/function.rs) 和 [Core](../../crates/zipzi-core/src/function.rs) 实现控制与时间输入、按输入传参的组合调用、标量曲线和 Mesh 网格。实验编解码只在 [Project 测试](../../crates/zipzi-project/tests/function_v1.rs) 中使用，生产格式仍为 v48。下文的目标模型还包含待迁移的形态、动作通道和宿主数据。
 
-阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/src/codec/view.rs)从输入和驱动生成旧格式参数。当前生产文档仅迁移了角色输入，形态和动作仍在原记录中。
+阶段 2 在现有 `DocumentState` 中按参数 ID 存储[角色输入和驱动](../../crates/zipzi-core/src/state/character_input.rs)。两者作为一条记录跟随快照和历史，原有绑定、分组、Pad 和动作仍引用同一个 ID。帧求值直接借用输入域。需要完整 `Parameter` 的调用方按记录读取只读投影，[v48 编码器](../../crates/zipzi-project/src/codec/view.rs)从输入和驱动生成旧格式参数。
+
+阶段 3 的第一批已迁入 [Part 普通网格和 Offscreen 映射](../../crates/zipzi-core/src/state/shape_functions.rs)。网格保存稳定的轴和样本，角色调用传入参数，应用项指向目标。逐帧求值直接借用源行。旧接口需要的数值坐标从样本派生。[SDK 插点、换轴与撤销](../../crates/zipzi-sdk/tests/binding_authoring/stable_domains/target_grids.rs)和 [Editor 近邻编辑](../../crates/zipzi-editor-core/tests/cases/function_v1.rs)会在保存重开后核对源记录。
 
 ### 上次哪里断了
 

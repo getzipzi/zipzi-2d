@@ -69,7 +69,10 @@ impl DocumentBuilder {
             .entry(RecordDomain::SceneBinding)
             .or_default()
             .insert(id.to_owned());
-        self.content.scene_bindings.get_mut(id)
+        self.content
+            .scene_bindings
+            .get_mut(id)
+            .map(FunctionRecord::edit)
     }
     pub(super) fn retain_blend_key_tables(
         &mut self,
@@ -139,7 +142,10 @@ impl DocumentBuilder {
             .entry(RecordDomain::Offscreen)
             .or_default()
             .insert(id.to_owned());
-        self.content.offscreens.get_mut(id)
+        self.content
+            .offscreens
+            .get_mut(id)
+            .map(FunctionRecord::edit)
     }
     pub(super) fn expressions_mut(&mut self, id: &str) -> Option<&mut ExpressionAsset> {
         if self.content.expressions.get(id).is_none() {

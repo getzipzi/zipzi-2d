@@ -54,8 +54,8 @@ pub(super) fn evaluate(
     }
 
     for os_id in doc.offscreen_order() {
-        if let Some(os) = doc.get_offscreen(os_id) {
-            let part_id = &os.part_id;
+        if let Some(os) = doc.offscreen_view(os_id) {
+            let part_id = os.part_id;
             let owner_enabled = os.enabled
                 && prepared
                     .part_slots
@@ -66,10 +66,7 @@ pub(super) fn evaluate(
             let mut scr_color = [0.0f32, 0.0, 0.0, 1.0];
 
             if owner_enabled {
-                if let Some(b) = doc
-                    .binding_for_scene(part_id)
-                    .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-                {
+                if let Some(forms) = doc.part_samples(part_id) {
                     let s = &state.selections[prepared.scene_selections[part_id]];
                     let mut interp_opa = 0.0f32;
                     let mut interp_mul = [0.0f32; 3];
@@ -78,7 +75,7 @@ pub(super) fn evaluate(
                     for k in 0..s.indices.len() {
                         let kf_idx = s.indices[k];
                         let w = s.weights[k];
-                        let index = match os.keyform_index(kf_idx, Some(b.track.len())) {
+                        let index = match os.keyform_index(kf_idx, Some(forms.len())) {
                             Ok(index) => index,
                             Err(status) => return status,
                         };
@@ -158,23 +155,23 @@ pub(super) fn evaluate(
                 opacity = opacity.clamp(0.0, 1.0);
             }
 
-            let ro = state.offscreen_orders[prepared.offscreen_slots[&os.id]];
+            let ro = state.offscreen_orders[prepared.offscreen_slots[os.id]];
             let parent_os_id = doc
-                .parent_offscreen_for_part(&os.part_id)
+                .parent_offscreen_for_part(os.part_id)
                 .map(|p| p.id.clone());
 
             state.frame.offscreens.push(OffscreenFrame {
                 renderable: prepared.scene.composite_slots.contains_key(os_id),
-                id: os.id.clone(),
-                runtime_id: os.runtime_id.clone(),
-                owner_part_id: os.part_id.clone(),
+                id: os.id.to_owned(),
+                runtime_id: os.runtime_id.to_owned(),
+                owner_part_id: os.part_id.to_owned(),
                 parent_offscreen_id: parent_os_id,
                 render_order: ro,
                 opacity,
                 enabled: owner_enabled,
                 blend_mode: os.blend_mode,
                 flags: os.flags,
-                masks: os.masks.clone(),
+                masks: os.masks.to_vec(),
                 multiply_color: mul_color,
                 screen_color: scr_color,
             });

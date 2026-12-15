@@ -231,6 +231,7 @@ fn two_axis_address_survives_reordering_and_rejects_a_deleted_sample() {
         }
     }
     grid.axes.push(GridAxis {
+        unassigned: false,
         id: id(201),
         samples: rows,
     });
@@ -437,4 +438,86 @@ fn legacy_decoder_stops_at_v48_even_for_an_otherwise_valid_legacy_payload() {
 fn production_reader_does_not_publish_experimental_graphs() {
     let err = support::load_native(&example().archive()).unwrap_err();
     assert_eq!(err.code, "UNSUPPORTED_VERSION");
+}
+
+#[test]
+fn part_function_and_appearance_link_in_either_order() {
+    let loaded = support::load_native_with_resources(include_bytes!(
+        "../../../fixtures/function_v1/nearby-v48.zipzi"
+    ))
+    .unwrap();
+    let state = support::prepare(&loaded.document, |b| {
+        b.create_offscreen(zipzi_core::Offscreen {
+            id: id(991),
+            runtime_id: "Mapped".into(),
+            part_id: id(102),
+            part_keyform_indices: vec![-1, 0, 0],
+            keyforms: vec![Default::default()],
+            ..Default::default()
+        })
+    });
+    let grid = state.part_grid(&state.scene_binding_order()[0]).unwrap();
+    let appearance = state.offscreen_function(&id(991)).unwrap();
+    let (input, driver) = state.character_input(&state.parameter_order()[0]).unwrap();
+    let character = Composite {
+        inputs: vec![input.clone()],
+        calls: vec![grid.call.clone(), appearance.call.clone()],
+        outputs: vec![grid.export(), appearance.export()],
+    };
+    let instance = Instance {
+        function_id: "character".into(),
+        drivers: BTreeMap::from([(input.id.clone(), driver.clone())]),
+        applications: vec![appearance.application.clone(), grid.application.clone()],
+    };
+    let graph = FunctionGraph {
+        functions: BTreeMap::from([
+            ("character".into(), FunctionDef::Composite(character)),
+            (
+                grid.call.function_id.clone(),
+                FunctionDef::PartGrid(grid.definition.clone()),
+            ),
+            (
+                appearance.call.function_id.clone(),
+                FunctionDef::MappedAppearance(appearance.definition.clone()),
+            ),
+        ]),
+        instances: BTreeMap::from([("actor".into(), instance)]),
+    };
+    let mut reopened: FunctionGraph =
+        serde_json::from_value(serde_json::to_value(&graph).unwrap()).unwrap();
+    assert_eq!(reopened, graph);
+    let parts = std::slice::from_ref(state.part(&id(102)).unwrap());
+    let offscreens = std::slice::from_ref(state.offscreen(&id(991)).unwrap());
+    for index in [0, 1] {
+        let plan =
+            FunctionPlan::compile_scene(&reopened, "actor", &[], &[], parts, offscreens).unwrap();
+        let apps = plan.applications("actor").unwrap();
+        assert!(
+            matches!(apps[index].output, BoundOutput::Offscreen(mapping) if mapping == &appearance.definition)
+        );
+        assert!(
+            matches!(&apps[1-index].output, BoundOutput::Part {grid: g, inputs} if *g == &grid.definition && inputs == &[input])
+        );
+        reopened
+            .instances
+            .get_mut("actor")
+            .unwrap()
+            .applications
+            .reverse();
+    }
+    let FunctionDef::MappedAppearance(mapping) = reopened
+        .functions
+        .get_mut(&appearance.call.function_id)
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    mapping.part_keyform_indices.pop();
+    assert_eq!(
+        FunctionPlan::compile_scene(&reopened, "actor", &[], &[], parts, offscreens)
+            .err()
+            .unwrap()
+            .code,
+        "INVALID_LENGTH"
+    );
 }

@@ -1,0 +1,119 @@
+//! Transition between domain-shaped authoring inputs and immutable Function sources.
+//! Only changed records pass through this boundary. A builder can contain raw
+//! import coordinates until normalization has assigned the stable sample IDs.
+use super::*;
+use std::sync::OnceLock;
+
+pub(crate) trait FunctionPayload: Clone + PartialEq {
+    type Source: std::fmt::Debug;
+    fn into_source(self) -> Self::Source;
+    fn project(source: &Self::Source) -> Self;
+    fn migrated(&self) -> bool {
+        true
+    }
+}
+
+/// Draft writes replace one record. They never mutate a frozen projection.
+#[derive(Debug)]
+pub(crate) enum FunctionRecord<T: FunctionPayload> {
+    Domain(Arc<T>),
+    Published {
+        source: Arc<T::Source>,
+        view: OnceLock<Arc<T>>,
+    },
+}
+
+impl<T: FunctionPayload> Clone for FunctionRecord<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Domain(value) => Self::Domain(value.clone()),
+            Self::Published { source, view } => Self::Published {
+                source: source.clone(),
+                view: view.clone(),
+            },
+        }
+    }
+}
+
+impl<T: FunctionPayload> From<T> for FunctionRecord<T> {
+    fn from(value: T) -> Self {
+        Self::Domain(Arc::new(value))
+    }
+}
+
+impl<T: FunctionPayload> FunctionRecord<T> {
+    pub(crate) fn view(&self) -> &Arc<T> {
+        match self {
+            Self::Domain(value) => value,
+            Self::Published { source, view } => view.get_or_init(|| Arc::new(T::project(source))),
+        }
+    }
+
+    pub(super) fn source(&self) -> Option<&T::Source> {
+        match self {
+            Self::Domain(_) => None,
+            Self::Published { source, .. } => Some(source),
+        }
+    }
+
+    pub(super) fn edit(&mut self) -> &mut T {
+        if let Self::Published { source, .. } = self {
+            *self = Self::from(T::project(source));
+        }
+        let Self::Domain(value) = self else {
+            unreachable!()
+        };
+        Arc::make_mut(value)
+    }
+}
+
+impl<T: FunctionPayload> std::ops::Deref for FunctionRecord<T> {
+    type Target = T;
+    fn deref(&self) -> &Self::Target {
+        self.view()
+    }
+}
+
+impl<T: FunctionPayload> PartialEq for FunctionRecord<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.view() == other.view()
+    }
+}
+
+impl<T: FunctionPayload> Records<FunctionRecord<T>> {
+    /// Consume only the canonical, net-changed values. Reorders and reverted
+    /// edits keep the base snapshot's source and cached view intact.
+    fn publish(&mut self, id: &str) {
+        let Some(FunctionRecord::Domain(value)) = self.get(id) else {
+            return;
+        };
+        if !value.migrated() {
+            return;
+        }
+        self.transform(id, |record| {
+            let FunctionRecord::Domain(value) = record else {
+                unreachable!()
+            };
+            let source = Arc::unwrap_or_clone(value).into_source();
+            FunctionRecord::Published {
+                source: Arc::new(source),
+                view: OnceLock::new(),
+            }
+        });
+    }
+}
+
+impl Content {
+    pub(super) fn publish_functions(&mut self, writes: &WriteSet) {
+        for write in writes.records() {
+            if write.change == RecordChange::Deleted {
+                continue;
+            }
+            match write.domain {
+                RecordDomain::SceneBinding => self.scene_bindings.publish(&write.id),
+                RecordDomain::Offscreen => self.offscreens.publish(&write.id),
+                _ => {}
+            }
+        }
+    }
+}

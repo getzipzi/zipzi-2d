@@ -47,6 +47,10 @@ pub use hierarchy::HierarchyLayout;
 mod domains;
 mod expressions;
 mod frame_payload;
+mod functions;
+mod shape_functions;
+pub(crate) use functions::{FunctionPayload, FunctionRecord};
+pub use shape_functions::ShapeFunction;
 mod motions;
 mod physics;
 mod pose;
@@ -86,12 +90,12 @@ struct Content {
     transforms: Records<Transform>,
     meshes: Records<Mesh>,
     bindings: Records<MeshBinding>,
-    scene_bindings: Records<SceneBinding>,
+    scene_bindings: Records<FunctionRecord<SceneBinding>>,
     blend_key_tables: Records<BlendShapeKeyTable>,
     blend_constraints: Records<BlendShapeConstraint>,
     blend_bindings: Records<BlendShapeBinding>,
     glues: Records<Glue>,
-    offscreens: Records<Offscreen>,
+    offscreens: Records<FunctionRecord<Offscreen>>,
     expressions: Records<ExpressionAsset>,
     motions: Records<MotionClip, Arc<std::sync::OnceLock<std::collections::HashSet<String>>>>,
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
@@ -544,6 +548,7 @@ impl DocumentBuilder {
             &mut writes.records,
         );
         self.finish_domains(&mut writes);
+        self.content.publish_functions(&writes);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,
             &self.base.content.parameter_runtime_ids,

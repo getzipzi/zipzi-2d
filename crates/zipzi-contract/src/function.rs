@@ -1,7 +1,9 @@
 //! Persistent Function records. Local IDs belong to their definition or instance.
 //! These records are independent of sessions, evaluation caches and the SDK wire.
 use crate::document::{MotionKey, MotionSegment};
-use crate::model::{BindingSample, MeshKeyform, Parameter, ParameterKind, VertexId};
+use crate::model::{
+    BindingSample, MeshKeyform, OffscreenKeyform, Parameter, ParameterKind, PartKeyform, VertexId,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -20,6 +22,8 @@ pub enum FunctionDef {
     Composite(Composite),
     Curve(Curve),
     MeshGrid(MeshGrid),
+    PartGrid(OrdinaryGrid<PartKeyform>),
+    MappedAppearance(MappedAppearance),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -164,8 +168,31 @@ pub struct Curve {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GridAxis {
+    /// Pending editing axes have no argument and contribute no coordinate.
+    #[serde(default)]
+    pub unassigned: bool,
     pub id: String,
     pub samples: Vec<BindingSample>,
+}
+
+/// The first assigned axis varies fastest. With no assigned axis the target
+/// retains its base value and the grid has no keyforms.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrdinaryGrid<K> {
+    pub output_id: String,
+    pub axes: Vec<GridAxis>,
+    pub keyforms: Vec<K>,
+}
+
+/// Map the owning Part's selection to independent Offscreen appearance rows.
+/// A negative entry means neutral appearance. Repeated entries share a row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MappedAppearance {
+    pub output_id: String,
+    pub part_keyform_indices: Vec<i32>,
+    pub keyforms: Vec<OffscreenKeyform>,
 }
 
 /// Absolute mesh-local shapes. The first axis varies fastest. Vertex identities
@@ -203,6 +230,13 @@ pub enum Target {
     Control {
         instance_id: String,
         input_id: String,
+    },
+    Part {
+        part_id: String,
+    },
+    Offscreen {
+        offscreen_id: String,
+        part_id: String,
     },
     Mesh {
         mesh_id: String,

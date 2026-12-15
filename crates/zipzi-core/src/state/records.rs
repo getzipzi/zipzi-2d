@@ -66,6 +66,16 @@ impl<T, Cache: Default> Records<T, Cache> {
         Arc::make_mut(&mut self.values)
     }
 
+    /// Transform an admitted value without detaching or changing its order.
+    pub(super) fn transform(&mut self, id: &str, transform: impl FnOnce(T) -> T)
+    where
+        T: Clone,
+    {
+        let values = self.values_mut();
+        let (id, old) = values.remove_entry(id).expect("admitted record");
+        values.insert(id, Arc::new(transform(Arc::unwrap_or_clone(old))));
+    }
+
     pub fn insert(&mut self, id: String, value: T) {
         if !self.values.contains_key(&id) {
             Arc::make_mut(&mut self.order).push(id.clone());

@@ -199,9 +199,53 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
             })
     }
     .unwrap();
-    let primary = s.snapshot().document().scene_binding(&b).unwrap().axes[0]
-        .id
-        .clone();
+    let before = s.snapshot().document().clone();
+    let original = before.part_grid(&b).unwrap();
+    let primary = original.definition.axes[0].id.clone();
+    assert_eq!(original.call.arguments[&primary], PARAMETER_ID);
+    assert_eq!(
+        original.application.target,
+        zipzi_core::function::Target::Part { part_id: p.clone() }
+    );
+    assert!(original
+        .definition
+        .keyforms
+        .iter()
+        .all(|k| k.keys.is_empty()));
+    op(
+        &mut s,
+        &b,
+        O::InsertSample {
+            axis_id: primary.clone(),
+            id: id(1633),
+            value: 0.5,
+        },
+    );
+    let after = s.snapshot().document().clone();
+    let grid = after.part_grid(&b).unwrap();
+    assert_eq!(grid.call, original.call);
+    assert_eq!(grid.definition.keyforms[1].samples, [id(1633)]);
+    assert_eq!(grid.definition.keyforms[1].draw_order, 10.);
+    let mapped = &after.offscreen_function(&os).unwrap().definition;
+    assert_eq!(mapped.part_keyform_indices, [1, 2, 0]);
+    assert!((mapped.keyforms[2].opacity - 0.5).abs() < 1e-6);
+    let shown = frame(&s, 0.5, 0.)
+        .offscreens
+        .into_iter()
+        .find(|o| o.id == os)
+        .unwrap();
+    assert!((shown.opacity - 0.5).abs() < 1e-6);
+    let compare = |a: &zipzi_core::state::DocumentState,
+                   b_doc: &zipzi_core::state::DocumentState| {
+        assert_eq!(a.part_grid(&b), b_doc.part_grid(&b));
+        assert_eq!(a.offscreen_function(&os), b_doc.offscreen_function(&os));
+    };
+    compare(&roundtrip(&s), &after);
+    s.undo(s.version()).unwrap();
+    compare(s.snapshot().document(), &before);
+    s.redo(s.version()).unwrap();
+    compare(s.snapshot().document(), &after);
+    s.undo(s.version()).unwrap();
     op(
         &mut s,
         &b,
@@ -209,6 +253,9 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
             axis: BindingAxis::new(id(1600), vec![-1., 1.]),
         },
     );
+    let expanded = s.snapshot().document().offscreen_function(&os).unwrap();
+    assert_eq!(expanded.definition.keyforms.len(), 2);
+    assert_eq!(expanded.definition.part_keyform_indices, [1, 0, 1, 0]);
     let secondary = s.snapshot().document().scene_binding(&b).unwrap().axes[1]
         .id
         .clone();

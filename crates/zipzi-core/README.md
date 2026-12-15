@@ -14,7 +14,15 @@ the parameter ID used by bindings, motions, groups and undo history.
 `DocumentState::character_input` borrows the source pair. Frame evaluation
 uses `EvaluationModel::control_domain` directly. Existing SDK consumers can
 borrow a lazily cached `Parameter` projection. The v48 encoder projects one
-record at a time from the source pair. Mesh and motion ownership is unchanged.
+record at a time from the source pair.
+
+[Shape functions](src/state/shape_functions.rs) own Part samples and mapped
+Offscreen appearance. Each published binding keeps its axes and sample IDs in
+a local definition, its parameter connections in a character call and its scene
+target in an application. The renderer borrows the source rows directly.
+The [record adapter](src/state/functions.rs) normalizes draft inputs before
+publishing only changed sources. Existing authoring and v48 readers can borrow
+a cached view with numeric coordinates derived in canonical grid order.
 
 Directories, records, orders and metadata roots share independently. Geometry and
 binding payloads share at record granularity; animation curves and attachment

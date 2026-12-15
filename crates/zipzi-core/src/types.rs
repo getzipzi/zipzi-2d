@@ -66,6 +66,36 @@ impl BindingAxisEditing for BindingAxis {
 }
 pub use zipzi_contract::model::{MeshBinding, MeshKeyform, Offscreen, OffscreenKeyform};
 
+/// Immutable inputs to compositing. The scene owns metadata and masks, while
+/// the mapped appearance function owns its selection table and samples.
+pub struct OffscreenView<'a> {
+    pub id: &'a str,
+    pub runtime_id: &'a str,
+    pub part_id: &'a str,
+    pub enabled: bool,
+    pub flags: u8,
+    pub blend_mode: u32,
+    pub masks: &'a [String],
+    pub part_keyform_indices: &'a [i32],
+    pub keyforms: &'a [OffscreenKeyform],
+}
+
+impl<'a> From<&'a Offscreen> for OffscreenView<'a> {
+    fn from(o: &'a Offscreen) -> Self {
+        Self {
+            id: &o.id,
+            runtime_id: &o.runtime_id,
+            part_id: &o.part_id,
+            enabled: o.enabled,
+            flags: o.flags,
+            blend_mode: o.blend_mode,
+            masks: &o.masks,
+            part_keyform_indices: &o.part_keyform_indices,
+            keyforms: &o.keyforms,
+        }
+    }
+}
+
 pub trait OffscreenLookup {
     fn keyform_index(
         &self,
@@ -74,6 +104,15 @@ pub trait OffscreenLookup {
     ) -> Result<Option<usize>, Status>;
 }
 impl OffscreenLookup for Offscreen {
+    fn keyform_index(
+        &self,
+        slot: usize,
+        bound_key_count: Option<usize>,
+    ) -> Result<Option<usize>, Status> {
+        OffscreenView::from(self).keyform_index(slot, bound_key_count)
+    }
+}
+impl OffscreenLookup for OffscreenView<'_> {
     /// Resolve a Part key slot. None is a neutral appearance, including negative
     /// sentinels. Only an unbound Part may implicitly use static keyform zero.
     fn keyform_index(
@@ -85,7 +124,7 @@ impl OffscreenLookup for Offscreen {
         if slot >= count
             || (!self.part_keyform_indices.is_empty() && self.part_keyform_indices.len() != count)
         {
-            return Err(Status::error("INVALID_LENGTH", &self.id));
+            return Err(Status::error("INVALID_LENGTH", self.id));
         }
         let index = self
             .part_keyform_indices
@@ -102,7 +141,7 @@ impl OffscreenLookup for Offscreen {
             return Ok(None);
         }
         if index as usize >= self.keyforms.len() {
-            return Err(Status::error("INDEX_OUT_OF_BOUNDS", &self.id));
+            return Err(Status::error("INDEX_OUT_OF_BOUNDS", self.id));
         }
         Ok(Some(index as usize))
     }

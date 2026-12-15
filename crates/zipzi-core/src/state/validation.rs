@@ -25,7 +25,10 @@ impl Content {
             mesh_order: self.meshes.order_vec(),
             bindings: RecordView::Shared(self.bindings.shared_map()),
             binding_order: self.bindings.order_vec(),
-            scene_bindings: RecordView::Shared(self.scene_bindings.shared_map()),
+            scene_bindings: RecordView::Projected(
+                self.scene_bindings.shared_map(),
+                FunctionRecord::view,
+            ),
             scene_binding_order: self.scene_bindings.order_vec(),
             blend_key_tables: RecordView::Shared(self.blend_key_tables.shared_map()),
             blend_key_table_order: self.blend_key_tables.order_vec(),
@@ -34,7 +37,7 @@ impl Content {
             blend_bindings: RecordView::Shared(self.blend_bindings.shared_map()),
             glues: RecordView::Shared(self.glues.shared_map()),
             glue_order: self.glues.order_vec(),
-            offscreens: RecordView::Shared(self.offscreens.shared_map()),
+            offscreens: RecordView::Projected(self.offscreens.shared_map(), FunctionRecord::view),
             expression_order: self.expressions.order_vec(),
             draw_order_groups: self.draw_order_groups(),
             expressions: RecordView::Shared(self.expressions.shared_map()),
@@ -546,7 +549,7 @@ impl DocumentBuilder {
             {
                 let model = self.content.model();
                 for id in ids {
-                    if let Some(old) = self.content.scene_bindings.get(id) {
+                    if let Some(old) = self.scene_binding(id) {
                         let mut value = old.clone();
                         checked(model.canonicalize_scene_binding(&mut value))?;
                         if &value != old {
@@ -556,7 +559,9 @@ impl DocumentBuilder {
                 }
             }
             for value in normalized {
-                self.content.scene_bindings.insert(value.id.clone(), value);
+                self.content
+                    .scene_bindings
+                    .insert(value.id.clone(), value.into());
             }
         }
         if let Some(ids) = self.touched.get(&RecordDomain::Glue) {

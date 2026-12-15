@@ -131,6 +131,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
                 .axes
                 .iter()
                 .map(|a| GridAxis {
+                    unassigned: false,
                     id: a.id.clone(),
                     samples: a.samples.clone(),
                 })

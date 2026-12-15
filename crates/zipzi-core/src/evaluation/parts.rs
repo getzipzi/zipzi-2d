@@ -1,7 +1,5 @@
 use crate::evaluation::EvaluationModel;
 
-use zipzi_core::SceneTrackEvaluation;
-
 use super::evaluator::EvalContext;
 use super::prepared::EvaluationLayout;
 use crate::draw_order::sampled_order;
@@ -19,16 +17,13 @@ pub(super) fn evaluate(
         let mut enabled = p.enabled
             && prepared.part_parents[slot].is_none_or(|parent| state.enabled_parts[parent]);
         let mut order = p.draw_order;
-        if let Some(b) = doc
-            .binding_for_scene(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-        {
+        if let Some(forms) = doc.part_samples(id) {
             let s = &state.selections[prepared.scene_selections[id]];
             enabled &= s.enabled;
             if s.enabled {
                 order = 0.0;
                 for k in 0..s.indices.len() {
-                    order += b.track.sample(s.indices[k]).draw_order * s.weights[k];
+                    order += forms[s.indices[k]].draw_order * s.weights[k];
                 }
             }
         }

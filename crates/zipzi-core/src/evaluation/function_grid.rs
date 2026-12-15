@@ -72,7 +72,7 @@ pub struct MeshSample {
 }
 
 pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
-    if grid.output_id.is_empty() || grid.axes.is_empty() || grid.axes.len() > 16 {
+    if grid.output_id.is_empty() || grid.axes.is_empty() || grid.axes.iter().any(|a| a.unassigned) {
         return Err(Status::error("INVALID_BINDING", id));
     }
     if grid.vertex_ids.is_empty()
@@ -80,13 +80,35 @@ pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
     {
         return Err(Status::error("INVALID_VERTEX_IDS", id));
     }
+    validate_cells(id, &grid.axes, &grid.keyforms, |form| {
+        (&form.keys, &form.samples)
+    })?;
+    for form in &grid.keyforms {
+        let status = validate_mesh_keyform_payload(id, grid.vertex_ids.len(), form);
+        if !status.is_ok() {
+            return Err(status);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_cells<K>(
+    id: &str,
+    axes: &[GridAxis],
+    forms: &[K],
+    coordinates: impl Fn(&K) -> (&[f32], &[String]),
+) -> Result<(), Status> {
+    if axes.len() > 16 {
+        return Err(Status::error("INVALID_BINDING", id));
+    }
     let mut ids = HashSet::new();
-    let mut count = 1usize;
-    for axis in &grid.axes {
+    let active = axes.iter().filter(|a| !a.unassigned).collect::<Vec<_>>();
+    let mut count = usize::from(!active.is_empty());
+    for axis in axes {
         if !valid_uuid(&axis.id) || !ids.insert(&axis.id) {
             return Err(Status::error("INVALID_AXIS_ID", &axis.id));
         }
-        if axis.samples.is_empty()
+        if (!axis.unassigned && axis.samples.is_empty())
             || axis
                 .samples
                 .windows(2)
@@ -99,27 +121,25 @@ pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
                 return Err(Status::error("INVALID_SAMPLE_ID", &sample.id));
             }
         }
-        count = count
-            .checked_mul(axis.samples.len())
-            .ok_or_else(|| Status::error("INVALID_LENGTH", id))?;
+        if !axis.unassigned {
+            count = count
+                .checked_mul(axis.samples.len())
+                .ok_or_else(|| Status::error("INVALID_LENGTH", id))?;
+        }
     }
-    if grid.keyforms.len() != count {
+    if forms.len() != count {
         return Err(Status::error("INVALID_LENGTH", id));
     }
-    for (mut slot, form) in grid.keyforms.iter().enumerate() {
-        // The numeric key cache on v48 import records has no authority here.
-        if !form.keys.is_empty() || form.samples.len() != grid.axes.len() {
+    for (mut slot, form) in forms.iter().enumerate() {
+        let (keys, samples) = coordinates(form);
+        if !keys.is_empty() || samples.len() != active.len() {
             return Err(Status::error("INVALID_KEY_COMBINATION", id));
         }
-        for (axis, sample) in grid.axes.iter().zip(&form.samples) {
+        for (axis, sample) in active.iter().zip(samples) {
             if axis.samples[slot % axis.samples.len()].id != *sample {
                 return Err(Status::error("INVALID_KEY_COMBINATION", id));
             }
             slot /= axis.samples.len();
-        }
-        let status = validate_mesh_keyform_payload(id, grid.vertex_ids.len(), form);
-        if !status.is_ok() {
-            return Err(status);
         }
     }
     Ok(())
@@ -288,6 +308,7 @@ impl<'a> PreparedMeshGrid<'a> {
                 .axes
                 .into_iter()
                 .map(|a| GridAxis {
+                    unassigned: false,
                     id: a.id,
                     samples: a.samples,
                 })

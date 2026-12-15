@@ -1022,3 +1022,72 @@ impl Retained for crate::skeleton::ControlKind {
         }
     }
 }
+
+// Frozen functions own the source payload and may later materialize one
+// read-only domain view. Account for that view without forcing its creation.
+impl<T> Retained for FunctionRecord<T>
+where
+    T: FunctionPayload + Retained,
+    T::Source: Retained,
+{
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::Domain(record) => record.retained(cost),
+            Self::Published { source, .. } => {
+                source.retained(cost);
+                let mut projection = Footprint::default();
+                source.as_ref().retained(&mut projection);
+                cost.add(size_of::<T>());
+                cost.add(projection.owned);
+            }
+        }
+    }
+}
+
+fields! {
+    crate::function::Call => [id, function_id, arguments];
+    crate::function::Application => [id, output_id, target];
+    crate::function::GridAxis => [id, samples];
+    crate::function::MappedAppearance => [output_id, part_keyform_indices, keyforms];
+    shape_functions::OffscreenSource => [function, runtime_id, name, masks];
+}
+
+impl Retained for crate::function::Target {
+    fn retained(&self, cost: &mut Footprint) {
+        use crate::function::Target;
+        match self {
+            Target::Control {
+                instance_id,
+                input_id,
+            } => {
+                instance_id.retained(cost);
+                input_id.retained(cost);
+            }
+            Target::Mesh { mesh_id } => mesh_id.retained(cost),
+            Target::Part { part_id } => part_id.retained(cost),
+            Target::Offscreen {
+                offscreen_id,
+                part_id,
+            } => {
+                offscreen_id.retained(cost);
+                part_id.retained(cost);
+            }
+        }
+    }
+}
+
+impl<K: Retained> Retained for crate::function::OrdinaryGrid<K> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.output_id.retained(cost);
+        self.axes.retained(cost);
+        self.keyforms.retained(cost);
+    }
+}
+
+impl<F: Retained> Retained for ShapeFunction<F> {
+    fn retained(&self, cost: &mut Footprint) {
+        self.call.retained(cost);
+        self.application.retained(cost);
+        self.definition.retained(cost);
+    }
+}

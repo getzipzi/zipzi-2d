@@ -53,16 +53,23 @@ impl DocumentState {
         self.binding(index.get(id)?)
     }
     pub fn binding_for_scene(&self, id: &str) -> Option<&SceneBinding> {
+        self.scene_binding(self.scene_binding_id(id)?)
+    }
+    pub(super) fn scene_binding_id(&self, id: &str) -> Option<&str> {
         let index = self.read_cache.scene_bindings.get_or_init(|| {
             self.scene_binding_order()
                 .iter()
                 .filter_map(|id| {
-                    let b = self.scene_binding(id)?;
-                    Some((b.target_id().to_owned(), id.clone()))
+                    let binding = self.content.scene_bindings.get(id)?;
+                    let target = match binding.source().map(|s| &s.application.target) {
+                        Some(crate::function::Target::Part { part_id }) => part_id,
+                        _ => binding.target_id(),
+                    };
+                    Some((target.to_owned(), id.clone()))
                 })
                 .collect()
         });
-        self.scene_binding(index.get(id)?)
+        index.get(id).map(String::as_str)
     }
     pub fn offscreen_for_part(&self, id: &str) -> Option<&Offscreen> {
         let index = self.read_cache.part_offscreens.get_or_init(|| {

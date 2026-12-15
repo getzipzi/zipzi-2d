@@ -36,9 +36,31 @@ fn nearby_part_preserves_the_inserted_sample_id() -> anyhow::Result<()> {
     };
     doc.set_preview_parameter(&parameter, 0.0000005)?;
     assert_eq!(doc.property_scope(&part), expected);
+    let before = doc.skeletal_document();
     doc.set_object_property(&part, "draw_order", serde_json::json!(12.))?;
+    let after = doc.skeletal_document();
+    let original = before.part_grid(&binding.id).unwrap();
+    let edited = after.part_grid(&binding.id).unwrap();
+    assert_eq!(original.call, edited.call);
+    assert_eq!(original.definition.axes, edited.definition.axes);
+    let mut expected_grid = original.clone();
+    let row = &mut expected_grid.definition.keyforms[1];
+    assert_eq!(row.samples, ["88946933-592a-4292-b932-f206e34ddbd4"]);
+    row.draw_order = 12.;
+    assert_eq!(*edited, expected_grid);
+    doc.undo()?;
+    assert_eq!(
+        doc.skeletal_document().part_grid(&binding.id),
+        Some(original)
+    );
+    doc.redo()?;
+    assert_eq!(doc.skeletal_document().part_grid(&binding.id), Some(edited));
     let saved = doc.save(&dir.path().join("edited.zipzi"))?;
     let mut reopened = Document::open(&saved.path)?;
+    assert_eq!(
+        reopened.skeletal_document().part_grid(&binding.id),
+        Some(edited)
+    );
     reopened.set_preview_parameter(&parameter, 0.0000005)?;
     assert_eq!(reopened.property_scope(&part), expected);
     assert_eq!(reopened.ordinary_part_draw_order(&binding)?, 12.);

@@ -54,6 +54,15 @@ pub trait EvaluationModel {
     fn get_blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint>;
     fn get_glue(&self, id: &str) -> Option<&Glue>;
     fn get_offscreen(&self, id: &str) -> Option<&Offscreen>;
+    fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+        self.get_offscreen(id).map(OffscreenView::from)
+    }
+    fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
+        match &self.binding_for_scene(part)?.track {
+            SceneTrack::Part { keyforms, .. } if !keyforms.is_empty() => Some(keyforms),
+            _ => None,
+        }
+    }
     fn asset_order(&self) -> &[String];
     fn parameter_order(&self) -> &[String];
     fn part_order(&self) -> &[String];
@@ -293,6 +302,12 @@ impl EvaluationModel for crate::model_validation::Model<'_> {
     }
 }
 impl EvaluationModel for crate::state::DocumentState {
+    fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
+        self.part_samples(part)
+    }
+    fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+        self.offscreen_view(id)
+    }
     fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.rig()
     }
@@ -452,6 +467,12 @@ macro_rules! forward_evaluation_model {
         }
         fn get_glue(&self, id: &str) -> Option<&Glue> {
             self.as_ref().get_glue(id)
+        }
+        fn part_samples(&self, part: &str) -> Option<&[PartKeyform]> {
+            self.as_ref().part_samples(part)
+        }
+        fn offscreen_view(&self, id: &str) -> Option<OffscreenView<'_>> {
+            self.as_ref().offscreen_view(id)
         }
         fn get_offscreen(&self, id: &str) -> Option<&Offscreen> {
             self.as_ref().get_offscreen(id)
