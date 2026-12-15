@@ -105,31 +105,36 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
 }
 
 /// V53 skeletal scalar units were carried by the owning application.
-pub(super) fn legacy_units(graph: &FunctionGraph) -> HashMap<&str, Unit> {
+pub(super) fn legacy_units<'a>(
+    graph: &'a FunctionGraph,
+    schedules: &HashMap<String, Schedule>,
+) -> Result<HashMap<&'a str, Unit>, Status> {
     let mut units = HashMap::new();
     for instance in graph.instances.values() {
-        let Some(FunctionDef::Composite(c)) = graph.functions.get(&instance.function_id) else {
-            continue;
-        };
-        let exports: HashMap<_, _> = c.outputs.iter().map(|e| (&e.id, e)).collect();
-        let calls: HashMap<_, _> = c.calls.iter().map(|a| (&a.id, a)).collect();
-        for application in &instance.applications {
-            if let Some(unit) = target_unit(&application.target) {
-                if let Some(call) = exports
-                    .get(&application.output_id)
-                    .and_then(|e| calls.get(&e.call_id))
-                {
-                    if matches!(
-                        graph.functions.get(&call.function_id),
-                        Some(FunctionDef::Timeline(Timeline::Scalar { .. }))
-                    ) {
-                        units.insert(call.function_id.as_str(), unit);
-                    }
-                }
+        for app in &instance.applications {
+            let Some(unit) = target_unit(&app.target) else {
+                continue;
+            };
+            // A forked timeline may only be reachable through a parent export.
+            let mut id = instance.function_id.as_str();
+            let mut port = app.output_id.as_str();
+            while let Some(FunctionDef::Composite(c)) = graph.functions.get(id) {
+                let (call, export) = schedules[id].export(c, port)?;
+                id = &call.function_id;
+                port = &export.output_id;
+            }
+            if matches!(
+                graph.functions.get(id),
+                Some(FunctionDef::Timeline(Timeline::Scalar { .. }))
+            ) && units
+                .insert(id, unit)
+                .is_some_and(|previous| previous != unit)
+            {
+                return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
             }
         }
     }
-    units
+    Ok(units)
 }
 
 pub(super) fn output_unit(
@@ -165,6 +170,23 @@ pub(super) fn output_unit(
 }
 
 impl Schedule {
+    pub(super) fn export<'a>(
+        &self,
+        c: &'a Composite,
+        port: &str,
+    ) -> Result<(&'a Call, &'a Export), Status> {
+        let index = self
+            .outputs
+            .get(port)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
+        let export = &c.outputs[*index];
+        let call = self
+            .calls
+            .get(&export.call_id)
+            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &export.call_id))?;
+        Ok((&c.calls[*call], export))
+    }
+
     pub(super) fn build(
         id: &str,
         c: &Composite,

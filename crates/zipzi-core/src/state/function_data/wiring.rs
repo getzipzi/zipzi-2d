@@ -565,10 +565,9 @@ impl DocumentState {
             return Ok(());
         };
         let mut conflicts = Vec::new();
-        for (id, w) in &self.content.function_wiring.roots {
-            if motion.is_some_and(|m| m != id) {
-                continue;
-            }
+        let roots = &self.content.function_wiring.roots;
+        let bound = motion.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Included);
+        for (id, w) in roots.range::<str, _>((bound, bound)) {
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
                 let path = program.output_path(root, &app.output_id)?;

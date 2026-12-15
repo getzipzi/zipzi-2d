@@ -582,6 +582,7 @@ impl DocumentBuilder {
         self.publish_mesh_functions();
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes, &self.base);
+        self.content.sync_function_inputs(&self.base, &mut writes)?;
         self.content.retain_unbound(&self.base, &writes);
         if !Arc::ptr_eq(
             &self.content.parameter_runtime_ids,

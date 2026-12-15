@@ -235,7 +235,13 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     editor.pan_by(ViewportPoint { x: 101., y: 9. });
     let second_animation = editor.view();
     editor.set_workspace(WorkspaceKind::Modeling)?;
-    assert!(!editor.command_available(editor.command(CommandId::AnimationTimeline)));
+    // Modeling uses the same Timeline panel for parameter axes.
+    assert!(editor.command_available(editor.command(CommandId::AnimationTimeline)));
+    assert_eq!(
+        PanelKind::for_command(CommandId::AnimationTimeline, editor.workspace()),
+        Some(PanelKind::AnimationTimeline)
+    );
+    assert!(!editor.command_available(editor.command(CommandId::Motions)));
     assert_eq!(
         PanelKind::for_command(CommandId::Properties, editor.workspace()),
         Some(PanelKind::Properties)

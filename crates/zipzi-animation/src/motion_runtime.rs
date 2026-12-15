@@ -347,6 +347,7 @@ impl MotionRuntime {
             apply_motion_tracks(
                 document,
                 clip,
+                offset,
                 |track| sample_track(track, &curves[&track.id], offset, clip),
                 weight,
                 |track| {
@@ -366,8 +367,7 @@ impl MotionRuntime {
                     in_weight * out_weight
                 },
                 snapshot,
-            );
-            crate::motion_tracks::apply_call_controls(document, clip, offset, weight, snapshot)?;
+            )?;
             let source = document
                 .motion_source(&playing.id)
                 .expect("scheduled motion");

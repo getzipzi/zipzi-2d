@@ -107,11 +107,10 @@ impl FunctionProgram {
         ranges: &HashMap<&str, MotionSourceRange>,
         previous: Option<&Self>,
     ) -> Result<Self, Status> {
-        let (_, schedules) = routes(&graph, ranges)?;
-        let units = schedule::legacy_units(&graph)
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
-            .collect();
+        let LinkedGraph {
+            schedules, units, ..
+        } = routes(&graph, ranges)?;
+        let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
         let mut callers = HashMap::new();
         for def in graph.functions.values() {
@@ -567,19 +566,25 @@ impl FunctionProgram {
         result
     }
 
+    /// Motion hosts apply direct tracks first, then the outputs of nested calls.
+    pub(crate) fn is_nested_output(&self, root: &str, output: &str) -> Result<bool, Status> {
+        let Some(FunctionDef::Composite(c)) = self.definition(root) else {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        };
+        let (call, _) = self.schedules[root].export(c, output)?;
+        Ok(matches!(
+            self.definition(&call.function_id),
+            Some(FunctionDef::Composite(_))
+        ))
+    }
+
     /// Trace export forwarding only. Input producers remain distinct from
     /// the leaf that actually owns the requested channel.
     pub fn output_path(&self, root: &str, output: &str) -> Result<Vec<String>, Status> {
         let mut result = Vec::new();
         let (mut id, mut port) = (root, output);
         while let Some(FunctionDef::Composite(c)) = self.graph.functions.get(id) {
-            let s = &self.schedules[id];
-            let i = *s
-                .outputs
-                .get(port)
-                .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", port))?;
-            let e = &c.outputs[i];
-            let call = &c.calls[s.calls[&e.call_id]];
+            let (call, e) = self.schedules[id].export(c, port)?;
             result.push(call.id.clone());
             id = &call.function_id;
             port = &e.output_id;

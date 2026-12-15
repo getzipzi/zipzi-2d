@@ -10,6 +10,7 @@ use zipzi_core::document::MotionTrackView;
 use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, supported_model_motion_channel,
 };
+use zipzi_core::evaluation::EvaluationModel;
 use zipzi_core::skeleton::{Channel, ScalarCurve};
 use zipzi_sdk::{MotionInterpolation, MotionIntervalCapabilities};
 
@@ -350,11 +351,13 @@ struct BonePreviewSample {
 impl TimelineBonePreview {
     fn new(model: &zipzi_core::state::DocumentState, clip: &MotionClip) -> Option<Self> {
         let rig = model.rig()?;
-        if !model.scene_binding_order().iter().any(|id| {
-            let binding = model.scene_binding(id).expect("ordered scene binding");
-            matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
-                && !binding.track.is_empty()
-        }) {
+        if !model.has_character_bone_calls()
+            && !model.scene_binding_order().iter().any(|id| {
+                let binding = model.scene_binding(id).expect("ordered scene binding");
+                matches!(binding.track, zipzi_core::SceneTrack::Bone { .. })
+                    && !binding.track.is_empty()
+            })
+        {
             return None;
         }
         Some(Self {

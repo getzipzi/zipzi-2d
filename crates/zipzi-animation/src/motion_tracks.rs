@@ -3,6 +3,7 @@ use crate::pose::real_parameter_for_part;
 use crate::MotionSnapshot;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
+    function::Target,
     state::DocumentState,
     Parameter,
 };
@@ -10,68 +11,105 @@ use zipzi_core::{
 pub(crate) fn apply_motion_tracks(
     document: &DocumentState,
     clip: &MotionClip,
+    time: f32,
     sample: impl Fn(&MotionTrack) -> f32,
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
-) {
+) -> Result<(), crate::AnimationError> {
+    // Only the root host mixes effects. Model outputs from either source
+    // must be available before any parameter is applied.
+    let calls = document
+        .sample_motion_calls(&clip.id, time)
+        .map_err(|s| crate::AnimationError::Evaluation(s.message))?;
+    let called = || {
+        calls
+            .iter()
+            .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
+    };
     let settings = document.model3_settings();
     let mut effects = [None, None];
+    let mut model = |runtime_id: &str, value: f32| {
+        if runtime_id == "Opacity" {
+            snapshot.model_opacity = value;
+        } else if let Some(index) = MOTION_EFFECT_GROUPS.iter().position(|&id| id == runtime_id) {
+            if settings
+                .motion_effect_parameters(runtime_id)
+                .next()
+                .is_some()
+            {
+                effects[index] = Some(value);
+            }
+        }
+    };
     for track in &clip.tracks {
         if let MotionTrackTarget::Model { runtime_id } = &track.target {
-            if runtime_id == "Opacity" {
-                snapshot.model_opacity = sample(track);
-            } else if let Some(index) = MOTION_EFFECT_GROUPS.iter().position(|id| id == runtime_id)
-            {
-                if settings
-                    .motion_effect_parameters(runtime_id)
-                    .next()
-                    .is_some()
-                {
-                    effects[index] = Some(sample(track));
-                }
-            }
+            model(runtime_id, sample(track));
+        }
+    }
+    for (target, value) in called() {
+        if let Target::Motion {
+            channel: MotionTrackTarget::Model { runtime_id },
+        } = target
+        {
+            model(runtime_id, value);
         }
     }
     let [blink, lip_sync] = effects;
     let has_effects = blink.is_some() || lip_sync.is_some();
+    let parameter_value =
+        |snapshot: &mut MotionSnapshot, parameter_id: &str, mut value: f32, weight: f32| {
+            let parameter = document
+                .parameter(parameter_id)
+                .expect("resolved parameter");
+            let blink = blink.filter(|_| {
+                settings
+                    .motion_effect_parameters("EyeBlink")
+                    .any(|id| id == parameter_id)
+            });
+            let lip_sync = lip_sync.filter(|_| {
+                settings
+                    .motion_effect_parameters("LipSync")
+                    .any(|id| id == parameter_id)
+            });
+            if let Some(blink) = blink {
+                value *= blink;
+            }
+            if let Some(lip_sync) = lip_sync {
+                value += lip_sync;
+            }
+            let driven = blink.is_some() || lip_sync.is_some();
+            if driven {
+                value = repeat_value(parameter, value);
+            }
+            apply_value(snapshot, parameter, value, weight, driven);
+        };
     for track in &clip.tracks {
         if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
             crate::diagnostics::emit(issue, &mut snapshot.coverage, &mut snapshot.diagnostics);
         }
         match &track.target {
             MotionTrackTarget::Parameter { parameter_id } => {
-                let parameter = document
-                    .parameter(parameter_id)
-                    .expect("resolved parameter");
-                let blink = blink.filter(|_| {
-                    settings
-                        .motion_effect_parameters("EyeBlink")
-                        .any(|id| id == parameter_id)
-                });
-                let lip_sync = lip_sync.filter(|_| {
-                    settings
-                        .motion_effect_parameters("LipSync")
-                        .any(|id| id == parameter_id)
-                });
-                let mut value = sample(track);
-                if let Some(blink) = blink {
-                    value *= blink;
-                }
-                if let Some(lip_sync) = lip_sync {
-                    value += lip_sync;
-                }
-                let driven = blink.is_some() || lip_sync.is_some();
-                if driven {
-                    value = repeat_value(parameter, value);
-                }
-                apply_value(snapshot, parameter, value, track_weight(track), driven);
+                parameter_value(snapshot, parameter_id, sample(track), track_weight(track));
             }
             MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
                 apply_part_opacity(document, part_id, sample(track), snapshot);
             }
             MotionTrackTarget::Model { .. } | MotionTrackTarget::PartOpacity { .. } => {}
             MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
+        }
+    }
+    for (target, value) in called() {
+        match target {
+            Target::Control { input_id, .. } => {
+                parameter_value(snapshot, input_id, value, motion_weight)
+            }
+            Target::Motion {
+                channel: MotionTrackTarget::PartOpacity { part_id },
+            } if !has_effects => {
+                apply_part_opacity(document, part_id, value, snapshot);
+            }
+            _ => {}
         }
     }
     if has_effects {
@@ -81,7 +119,7 @@ pub(crate) fn apply_motion_tracks(
                 for id in settings.motion_effect_parameters(group) {
                     let keyed = clip.tracks.iter().any(|track| {
                         matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
-                    });
+                    }) || called().any(|(target, _)| matches!(target, Target::Control { input_id, .. } if input_id == id));
                     if !keyed {
                         let parameter = document.parameter(id).expect("resolved effect member");
                         apply_value(snapshot, parameter, value, motion_weight, true);
@@ -94,7 +132,16 @@ pub(crate) fn apply_motion_tracks(
                 apply_part_opacity(document, part_id, sample(track), snapshot);
             }
         }
+        for (target, value) in called() {
+            if let Target::Motion {
+                channel: MotionTrackTarget::PartOpacity { part_id },
+            } = target
+            {
+                apply_part_opacity(document, part_id, value, snapshot);
+            }
+        }
     }
+    Ok(())
 }
 
 fn apply_value(
@@ -135,39 +182,4 @@ fn apply_part_opacity(
     } else {
         set_value(&mut snapshot.part_opacity_channels, part_id, value);
     }
-}
-
-/// A call samples values. Only this root host applies them or advances clocks.
-pub(crate) fn apply_call_controls(
-    document: &DocumentState,
-    clip: &MotionClip,
-    time: f32,
-    weight: f32,
-    snapshot: &mut MotionSnapshot,
-) -> Result<(), crate::AnimationError> {
-    use zipzi_core::function::Target;
-    for (application, sample) in document
-        .sample_motion_calls(&clip.id, time)
-        .map_err(|s| crate::AnimationError::Evaluation(s.message))?
-    {
-        let Some(value) = sample.scalar() else {
-            continue;
-        };
-        match &application.target {
-            Target::Control { input_id, .. } => {
-                let parameter = document
-                    .parameter(input_id)
-                    .expect("validated function target");
-                apply_value(snapshot, parameter, value, weight, true);
-            }
-            Target::Motion {
-                channel: MotionTrackTarget::PartOpacity { part_id },
-            } => apply_part_opacity(document, part_id, value, snapshot),
-            Target::Motion {
-                channel: MotionTrackTarget::Model { runtime_id },
-            } if runtime_id == "Opacity" => snapshot.model_opacity = value,
-            _ => {}
-        }
-    }
-    Ok(())
 }

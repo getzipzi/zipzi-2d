@@ -2,15 +2,22 @@ use super::support;
 use std::sync::Arc;
 use zipzi_editor_core::*;
 
+const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+const LID: &str = "54000000-0000-4000-8000-000000000022";
+const BLINK: &str = "54000000-0000-4000-8000-000000000003";
 const X: &str = "54000000-0000-0000-0000-000000000001";
 const Y: &str = "54000000-0000-0000-0000-000000000002";
 
 fn open(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
+    open_fixture(&format!("{name}-v53"))
+}
+
+fn open_fixture(name: &str) -> anyhow::Result<(Document, tempfile::TempDir)> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("original.zipzi");
     std::fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../fixtures/function_v2/{name}-v53.zipzi")),
+            .join(format!("../../fixtures/function_v2/{name}.zipzi")),
         &path,
     )?;
     let doc = Document::open(&path)?;
@@ -135,15 +142,7 @@ fn drag_capture_expires_when_axis_or_selection_changes() -> anyhow::Result<()> {
 #[test]
 fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<()> {
     use zipzi_core::function::FunctionEdit;
-    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("trial.zipzi");
-    std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/function_v2/blink-v54.zipzi"),
-        &path,
-    )?;
-    let mut doc = Document::open(&path)?;
+    let (mut doc, dir) = open_fixture("blink-v54")?;
     let key = FunctionEdit::ArgumentKey {
         owner: format!("motion/{HAPPY}"),
         call: "blink".into(),
@@ -185,17 +184,9 @@ fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<
 #[test]
 fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> anyhow::Result<()> {
     use zipzi_core::skeleton::BoneChannel;
-    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
     const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
-    const LID: &str = "54000000-0000-4000-8000-000000000022";
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("trial.zipzi");
-    std::fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/function_v2/blink-v54.zipzi"),
-        &path,
-    )?;
-    let mut e = Editor::from_document(Document::open(&path)?);
+    let (doc, _dir) = open_fixture("blink-v54")?;
+    let mut e = Editor::from_document(doc);
     e.set_workspace(WorkspaceKind::Animation)?;
     let doc = e.active_id().unwrap();
     e.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
@@ -275,14 +266,7 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
 fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
     use zipzi_core::function::{CHARACTER_INSTANCE, FunctionEdit};
     for reverse in [false, true] {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("map.zipzi");
-        std::fs::copy(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/function_v2/blink-v54.zipzi"),
-            &path,
-        )?;
-        let mut doc = Document::open(&path)?;
+        let (mut doc, _dir) = open_fixture("blink-v54")?;
         let model = doc.skeletal_document();
         let eye = model.parameter_order()[0].clone();
         doc.set_preview_parameter(&eye, 0.25)?;
@@ -358,5 +342,84 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
             0.25
         );
     }
+    Ok(())
+}
+
+#[test]
+fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
+    use zipzi_animation::MotionEditingPreview;
+    use zipzi_core::function::{
+        CHARACTER_INSTANCE, ControlDomain, FunctionArgument, FunctionEdit, FunctionValue, Unit,
+    };
+    use zipzi_core::skeleton::BoneChannel;
+    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let plan = doc.plan_functions(vec![
+        FunctionEdit::Create {
+            id: "turn".into(),
+            name: "Turn".into(),
+            domain: ControlDomain {
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                decimal_places: 2,
+                repeat: false,
+            },
+            unit: Unit::Control,
+        },
+        FunctionEdit::RotationKey {
+            owner: "turn".into(),
+            bone: LID.into(),
+            coordinate: 0.,
+            value: 7.,
+        },
+        FunctionEdit::AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "ear".into(),
+            function: "turn".into(),
+            outputs: None,
+            arguments: vec![FunctionArgument {
+                port: "x".into(),
+                value: FunctionValue::Input { input: eye },
+            }],
+        },
+    ])?;
+    doc.execute_function(&plan)?;
+    let mut editor = Editor::from_document(doc);
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    let id = editor.active_id().unwrap();
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+    editor.select_motion(
+        id,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    editor.set_timeline_visible(TimelineId::new(), true);
+    editor.seek_timeline(id, 1.)?;
+    let lid = TimelineChannelId::Bone {
+        bone_id: LID.into(),
+        channel: BoneChannel::Rotation,
+    };
+    let measure = |editor: &Editor, clip: &str| -> anyhow::Result<_> {
+        let model = editor.document().unwrap().skeletal_document();
+        let mut preview = MotionEditingPreview::new(&model);
+        preview.sample(Some(clip), editor.animation().unwrap().edit_time)?;
+        let (_, pose) = preview.evaluate_drawables_with_pose()?;
+        Ok((
+            editor.motion_field_value(&lid).unwrap(),
+            pose.locals[0].rotation,
+        ))
+    };
+    let parent = measure(&editor, HAPPY)?;
+    editor.enter_function(id, "blink")?;
+    let before = measure(&editor, BLINK)?;
+    editor.execute_timeline(id, editor.motion_field_command(&lid, Some(30.))?)?;
+    let after = measure(&editor, BLINK)?;
+    assert_eq!(
+        [parent, before, after],
+        [(25., 25.), (25., 25.), (30., 30.)]
+    );
     Ok(())
 }

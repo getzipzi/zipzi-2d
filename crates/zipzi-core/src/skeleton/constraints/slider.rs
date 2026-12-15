@@ -34,6 +34,7 @@ impl Slider {
             .get(&data.target)
             .ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &data.target))?;
         let mut writes = Vec::new();
+        let mut nested = Vec::new();
         let mut appearance = false;
         for app in &inst.applications {
             let invalid = || {
@@ -88,8 +89,14 @@ impl Slider {
                 }
                 _ => return Err(invalid()),
             };
-            writes.push((app.output_id.clone(), write));
+            let group = if program.is_nested_output(&inst.function_id, &app.output_id)? {
+                &mut nested
+            } else {
+                &mut writes
+            };
+            group.push((app.output_id.clone(), write));
         }
+        writes.extend(nested);
         Ok(Self {
             root: inst.function_id.clone(),
             program,

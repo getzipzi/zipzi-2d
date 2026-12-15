@@ -350,10 +350,15 @@ pub fn plan_with_admission(
         }
     }
     check()?;
-    // A missing image or vertex mapping makes attachment encoding impossible.
+    // Missing attachment data or outputs that would be dropped block encoding.
     // Other scene blockers still permit checking all clips for encoding errors.
     if layouts.len() != doc.mesh_order().len()
-        || issues.iter().any(|i| i.code == "SPINE_MISSING_IMAGE")
+        || issues.iter().any(|i| {
+            matches!(
+                i.code,
+                "SPINE_MISSING_IMAGE" | "FUNCTION_EXPORT_UNSUPPORTED"
+            )
+        })
     {
         return Ok(Err(sorted_issues(issues)));
     }

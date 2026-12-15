@@ -23,6 +23,15 @@ pub(super) fn collect(
             suggestion,
         })
     };
+    let flatten = "Bake the sampled outputs into direct tracks or save a native project.";
+    if let Err(error) = doc.check_flat_export(Some(zipzi_core::function::CHARACTER_INSTANCE)) {
+        add(
+            doc.id(),
+            "FUNCTION_EXPORT_UNSUPPORTED",
+            error.message,
+            flatten,
+        );
+    }
     let author = "Use bones, slot attachments or mesh deform keys for this behavior.";
     let rename = "Give each object in this namespace a unique, nonempty name.";
     let mut dependencies: HashSet<&str> = doc.bone_order().iter().map(String::as_str).collect();
@@ -346,6 +355,9 @@ pub(super) fn collect(
     for id in doc.motion_order() {
         check()?;
         clip_owner.set(Some(id));
+        if let Err(error) = doc.check_flat_export(Some(id)) {
+            add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
+        }
         let clip = doc.motion(id).unwrap();
         for event in &clip.events {
             if event

@@ -68,6 +68,12 @@ struct Route<'a> {
 
 type Routes<'a> = HashMap<(&'a str, &'a str), Route<'a>>;
 
+struct LinkedGraph<'a> {
+    routes: Routes<'a>,
+    schedules: HashMap<String, Schedule>,
+    units: HashMap<&'a str, Unit>,
+}
+
 struct CurveLimits {
     end: f32,
     restricted: bool,
@@ -131,8 +137,8 @@ fn validate_ordinary_grid<K>(
 fn routes<'a>(
     graph: &'a FunctionGraph,
     ranges: &HashMap<&str, MotionSourceRange>,
-) -> Result<(Routes<'a>, HashMap<String, Schedule>), Status> {
-    let units = schedule::legacy_units(graph);
+) -> Result<LinkedGraph<'a>, Status> {
+    let mut order = Vec::new();
     let mut schedules = HashMap::new();
     // Playback limits come from instances. An uninstantiated composite keeps
     // its signature and calls, but has no playback interval or import metadata.
@@ -274,21 +280,10 @@ fn routes<'a>(
         }
         ready.push(id.as_str());
     }
-    let mut routes = Routes::new();
     while let Some(id) = ready.pop() {
         if let FunctionDef::Composite(c) = &graph.functions[id] {
             let schedule = Schedule::build(id, c, &schedules)?;
-            link(
-                graph,
-                id,
-                c,
-                &units,
-                &mut routes,
-                &mut curves,
-                ranges.get(id).copied(),
-                active.contains(id),
-            )
-            .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
+            order.push((id, c));
             schedules.insert(id.to_owned(), schedule);
         }
         for &caller in callers.get(id).into_iter().flatten() {
@@ -303,11 +298,32 @@ fn routes<'a>(
     if let Some(id) = pending.keys().min() {
         return Err(schedule::cycle(graph, &pending, id));
     }
+    // Resolve forwarded timeline units after bounding the graph, before
+    // checking any sibling that consumes a scalar output.
+    let units = schedule::legacy_units(graph, &schedules)?;
+    let mut routes = Routes::new();
+    for (id, c) in order {
+        link(
+            graph,
+            id,
+            c,
+            &units,
+            &mut routes,
+            &mut curves,
+            ranges.get(id).copied(),
+            active.contains(id),
+        )
+        .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
+    }
     // Check all keys once per source, including curves without a caller.
     for (id, (curve, limits)) in curves {
         validate_curve(id, curve, limits.end, limits.restricted)?;
     }
-    Ok((routes, schedules))
+    Ok(LinkedGraph {
+        routes,
+        schedules,
+        units,
+    })
 }
 
 fn link<'a>(
@@ -622,7 +638,7 @@ impl<'a> FunctionPlan<'a> {
             transforms,
             rig,
         } = targets;
-        let (routes, _) = routes(graph, ranges)?;
+        let LinkedGraph { routes, .. } = routes(graph, ranges)?;
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut scene_uses = HashSet::new();

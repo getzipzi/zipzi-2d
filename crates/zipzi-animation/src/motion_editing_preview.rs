@@ -225,14 +225,14 @@ impl MotionEditingPreview {
             apply_motion_tracks(
                 document,
                 clip,
+                time,
                 |track| {
                     sample_motion_curve(&self.curves[&track.id].1, time, clip.restricted_beziers)
                 },
                 1.,
                 |_| 1.,
                 snapshot,
-            );
-            crate::motion_tracks::apply_call_controls(document, clip, time, 1., snapshot)?;
+            )?;
             snapshot.active_motions.push(id.into());
             snapshot.motion_positions.push(MotionPlaybackPosition {
                 motion_id: id.into(),

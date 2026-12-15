@@ -14,6 +14,7 @@ mod edit;
 mod library;
 pub use library::FunctionReference;
 mod restore;
+mod sync;
 mod wiring;
 pub use wiring::{FunctionCatalog, FunctionTemplate};
 pub(super) use wiring::{FunctionWiring, RootWiring};

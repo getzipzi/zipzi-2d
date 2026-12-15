@@ -172,6 +172,11 @@ fn assert_frame(model: &DocumentState, parent: &str, frame: u32, open: f32, lid:
         (actual - lid).abs() < 0.0001,
         "{parent}/{frame} got {actual}"
     );
+    assert_playback(model, parent, t, open);
+}
+
+fn assert_playback(model: &DocumentState, parent: &str, t: f32, open: f32) {
+    let eye = &model.parameter_order()[0];
     let mut player = MotionPreview::new(model);
     player.set_motion_fades_enabled(false);
     player.schedule_motion(parent, 0.).unwrap();
@@ -653,4 +658,395 @@ fn duplicate_keeps_calls_and_detaches_only_local_timing() {
     s = AuthoringSession::open(&io, &path, || true).unwrap().0;
     assert_frame(s.snapshot().document(), HAPPY, 48, 0., 18.);
     assert!(s.snapshot().document().motion(&copy).is_none());
+}
+
+#[test]
+fn grid_rebind_survives_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let io = io(dir.path());
+    let mut session = source(&io, "face");
+    let key = session.snapshot().document().binding_order()[0].clone();
+    let (_, change) = prepared(&session, |c| {
+        c.edit_function(FunctionEdit::ExtractMeshes {
+            definition: "face".into(),
+            name: "Face".into(),
+            call: "face-call".into(),
+            bindings: vec![key.clone()],
+        })
+    })
+    .unwrap();
+    session.publish(change).unwrap();
+    let mut grid = session.snapshot().document().binding(&key).unwrap().clone();
+    let [x, y] = grid.axes.as_mut_slice() else {
+        panic!("expected two axes")
+    };
+    std::mem::swap(&mut x.parameter_id, &mut y.parameter_id);
+    let mut fixed = session.snapshot().document().builder();
+    fixed
+        .edit_function(FunctionEdit::SetArgument {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "face-call".into(),
+            argument: FunctionArgument {
+                port: grid.axes[0].parameter_id.clone(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Control,
+                    value: 0.,
+                },
+            },
+        })
+        .unwrap();
+    fixed.replace_binding(grid.clone()).unwrap();
+    assert_eq!(
+        fixed.freeze().err().unwrap().code,
+        "FUNCTION_SOURCE_REQUIRED"
+    );
+
+    let (_, change) = prepared(&session, |c| c.replace_binding(grid.clone())).unwrap();
+    session.publish(change).unwrap();
+    assert_eq!(session.snapshot().document().binding(&key), Some(&grid));
+    let path = dir.path().join("saved.zipzi");
+    session.save_as(&io, &path, None, || true).unwrap();
+    let reopened = io.load(&path, || true).unwrap().document;
+    assert_eq!(reopened.binding(&key), Some(&grid));
+    assert_eq!(
+        reopened.function_data().unwrap(),
+        session.snapshot().document().function_data().unwrap()
+    );
+}
+
+#[test]
+fn pace_accepts_extended_parent_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = setup(&io(dir.path()));
+    let mut clip = session.snapshot().document().motion(HAPPY).unwrap().clone();
+    assert_eq!(clip.duration, 2.);
+    clip.duration = 3.;
+    let (_, change) = prepared(&session, |c| c.replace_motion(clip)).unwrap();
+    session.publish(change).unwrap();
+    let (_, change) = prepared(&session, |c| c.edit_function(pace(HAPPY, 75, 5, false))).unwrap();
+    session.publish(change).unwrap();
+    let samples = session
+        .snapshot()
+        .document()
+        .sample_motion_calls(HAPPY, 2.5)
+        .unwrap();
+    assert_eq!(samples[1].1.scalar(), Some(9.));
+}
+
+#[test]
+fn independent_rotation_keeps_degrees() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = setup(&io(dir.path()));
+    let samples = session
+        .snapshot()
+        .document()
+        .sample_motion_calls(HAPPY, 1.)
+        .unwrap();
+    let old = &samples[1].1;
+    assert!(matches!(
+        old.value,
+        SampleValue::Scalar {
+            unit: Unit::Degrees,
+            ..
+        }
+    ));
+    let edit = FunctionEdit::IndependentKey {
+        instance: HAPPY.into(),
+        path: old.path.clone(),
+        definition: old.definition.clone(),
+        key: id(10),
+        coordinate: 10. / 30.,
+        value: 32.,
+    };
+    let (_, change) = prepared(&session, |c| c.edit_function(edit)).unwrap();
+    session.publish(change).unwrap();
+    let next = session
+        .snapshot()
+        .document()
+        .sample_motion_calls(HAPPY, 1.)
+        .unwrap();
+    assert_eq!(
+        next[1].1.value,
+        SampleValue::Scalar {
+            unit: Unit::Degrees,
+            value: 32.
+        }
+    );
+}
+
+#[test]
+fn rejects_conflicting_writes_to_one_pace_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = setup(&io(dir.path()));
+    let curve = format!("pace/{HAPPY}");
+    let Some(FunctionDef::Curve(body)) = session.snapshot().document().function_definition(&curve)
+    else {
+        panic!()
+    };
+    let by_time = pace(HAPPY, 20, 5, false);
+    let by_id = FunctionEdit::MoveKey {
+        definition: curve,
+        key: body.initial.id.clone(),
+        coordinate: 20. / 30.,
+        value: 6. / 30.,
+    };
+    let mut moved = by_id.clone();
+    if let FunctionEdit::MoveKey { coordinate, .. } = &mut moved {
+        *coordinate = 21. / 30.;
+    }
+    for edits in [
+        vec![by_time.clone(), by_id.clone()],
+        vec![by_id.clone(), by_time.clone()],
+        vec![by_time.clone(), moved.clone()],
+        vec![moved, by_time],
+    ] {
+        let result = prepared(&session, |c| c.edit_function_batch(edits));
+        assert_eq!(
+            result.err().map(|e| e.code),
+            Some("CONFLICTING_FUNCTION_KEY".into())
+        );
+    }
+    prepared(&session, |c| {
+        c.edit_function_batch(vec![by_id, pace(HAPPY, 20, 6, false)])
+    })
+    .unwrap();
+}
+
+#[test]
+fn nested_model_effect_matches_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = setup(&io(dir.path()));
+    let doc = session.snapshot().document();
+    let eye = &doc.parameter_order()[0];
+    let param = doc.parameter(eye).unwrap();
+    let settings = zipzi_project::model3::import_settings(
+        doc,
+        &serde_json::json!({
+            "Groups":[
+                {"Target":"Parameter","Name":"EyeBlink","Ids":[param.runtime_id]},
+                {"Target":"Parameter","Name":"LipSync","Ids":[param.runtime_id]}
+            ]
+        }),
+    )
+    .unwrap();
+    let mut b = doc.builder();
+    b.set_model3_settings(settings).unwrap();
+    let mut src = doc.motion(BLINK).unwrap().clone();
+    let mut effect = src.tracks[0].clone();
+    effect.id = id(545);
+    effect.target = MotionTrackTarget::Model {
+        runtime_id: "EyeBlink".into(),
+    };
+    effect.initial.value = 0.5;
+    effect.initial.id = id(546);
+    effect.segments = Default::default();
+    let mut lip = effect.clone();
+    lip.id = id(547);
+    lip.target = MotionTrackTarget::Model {
+        runtime_id: "LipSync".into(),
+    };
+    lip.initial.id = id(548);
+    lip.initial.value = 0.25;
+    src.tracks = vec![src.tracks[0].clone(), effect, lip].into();
+    src.track_order.clear();
+    b.replace_motion(src).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut b = doc.builder();
+    b.edit_function(FunctionEdit::ExposeOutputs {
+        owner: format!("motion/{HAPPY}"),
+        call: "blink".into(),
+    })
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut preview = MotionEditingPreview::new(&doc);
+    let direct = preview.sample(Some(BLINK), 0.).unwrap().parameters[eye];
+    let called = preview.sample(Some(HAPPY), 20. / 30.).unwrap().parameters[eye];
+    assert_eq!(direct, 0.75);
+    assert_eq!(called, direct);
+    assert_playback(&doc, HAPPY, 20. / 30., direct);
+}
+
+fn nested_lid_motion(slider: bool) -> (DocumentState, String) {
+    let doc = DocumentState::new(id(999), Default::default()).unwrap();
+    let mut b = doc.builder();
+    let part = id(898);
+    b.create_part(zipzi_core::Part {
+        id: part.clone(),
+        name: "Rig".into(),
+        runtime_id: "Test".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut source = serde_json::json!({
+        "skeleton":{"spine":"4.3.75-beta"},
+        "bones":[{"name":"root"},{"name":"lid","parent":"root"}],
+        "animations":{
+            "src":{"bones":{"lid":{"translatex":[{"value":10},{"time":1,"value":20}]}}},
+            "dst":{"bones":{"lid":{"translatey":[{"value":1},{"time":1,"value":3}]}}}
+        }
+    });
+    if slider {
+        source["constraints"] =
+            serde_json::json!([{"type":"slider","name":"pose","animation":"dst","time":0,"mix":1}]);
+    }
+    zipzi_spine::import_animation(&mut b, part.into(), source.to_string(), &Default::default())
+        .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let mut b = doc.builder();
+    let dst = &doc.skeletal_motion_by_name("dst").unwrap().id;
+    let src = &doc.skeletal_motion_by_name("src").unwrap().id;
+    b.edit_function(FunctionEdit::AddCall {
+        owner: doc.motion_source(dst).unwrap().function_id.clone(),
+        id: "nested".into(),
+        function: doc.motion_source(src).unwrap().function_id.clone(),
+        arguments: vec![FunctionArgument {
+            port: "time".into(),
+            value: FunctionValue::Input {
+                input: "time".into(),
+            },
+        }],
+        outputs: None,
+    })
+    .unwrap();
+    (b.freeze().unwrap().state, dst.clone())
+}
+
+#[test]
+fn spine_rejects_lossy_nested_export() {
+    let (doc, dst) = nested_lid_motion(false);
+    let issues = zipzi_spine::export::plan_with_admission(
+        &doc,
+        || true,
+        || panic!("must block before encoding"),
+    )
+    .unwrap()
+    .unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|issue| issue.code == "FUNCTION_EXPORT_UNSUPPORTED"
+            && issue.clip_id.as_deref() == Some(dst.as_str())
+            && issue.message.contains("nested")));
+    assert_eq!(
+        zipzi_spine::export::build(&doc).unwrap_err().code,
+        "SPINE_NOT_REPRESENTABLE"
+    );
+}
+
+#[test]
+fn slider_and_clip_agree_after_adding_direct_track() {
+    let (doc, dst) = nested_lid_motion(true);
+    let mut b = doc.builder();
+    let mut clip = doc.motion(&dst).unwrap().clone();
+    let tracks = Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels);
+    let mut extra = tracks.scalars[0].clone();
+    extra.id = id(1888);
+    extra.initial_key_id = id(1889);
+    extra.channel = Channel::Bone(BoneChannel::X);
+    extra.curve.initial.value = 99.;
+    extra.curve.segments = Default::default();
+    tracks.scalars.push(extra);
+    clip.track_order.clear();
+    b.replace_authored_motion(clip).unwrap();
+    let doc = b.freeze().unwrap().state;
+    let direct = SkeletalClip::bind_motion(&doc, &dst)
+        .unwrap()
+        .sample(0.)
+        .unwrap()
+        .locals[1]
+        .x;
+    // The parent transform is identity and the Slider is non-additive with Mix 1.
+    let slider = doc.prepared_rig().unwrap().unwrap().setup_worlds()[1].origin[0];
+    assert_eq!(direct, 10.);
+    assert_eq!(slider, f64::from(direct));
+}
+
+#[test]
+fn removing_mapping_releases_parameter() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = setup(&io(dir.path()));
+    let doc = session.snapshot().document();
+    let mut b = doc.builder();
+    let axis = id(9866);
+    b.create_parameter(zipzi_core::Parameter {
+        id: axis.clone(),
+        name: "Another".into(),
+        runtime_id: "ParamNew".into(),
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })
+    .unwrap();
+    let lid = doc.function_program().unwrap().instances()[BLINK].applications[1]
+        .output_id
+        .clone();
+    b.edit_function_batch(vec![
+        FunctionEdit::AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "blink".into(),
+            function: format!("motion/{BLINK}"),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Constant {
+                    unit: Unit::Seconds,
+                    value: 0.,
+                },
+            }],
+            outputs: Some(vec![lid.clone()]),
+        },
+        FunctionEdit::ArgumentKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "blink".into(),
+            port: "time".into(),
+            axis: axis.clone(),
+            curve: "map".into(),
+            coordinate: 0.,
+            value: 0.,
+            create: true,
+        },
+    ])
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    let producer = doc
+        .function_calls(CHARACTER_INSTANCE)
+        .find(|c| c.function_id == "map")
+        .unwrap();
+    let mut b = doc.builder();
+    b.edit_function_batch(vec![
+        FunctionEdit::RemoveCall {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "blink".into(),
+        },
+        FunctionEdit::AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "shared".into(),
+            function: format!("motion/{BLINK}"),
+            arguments: vec![FunctionArgument {
+                port: "time".into(),
+                value: FunctionValue::Output {
+                    call: producer.id.clone(),
+                    output: "value".into(),
+                },
+            }],
+            outputs: Some(vec![lid]),
+        },
+    ])
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    assert!(doc
+        .function_calls(CHARACTER_INSTANCE)
+        .any(|c| c.function_id == "map"));
+    let mut b = doc.builder();
+    b.edit_function(FunctionEdit::RemoveCall {
+        owner: CHARACTER_INSTANCE.into(),
+        call: "shared".into(),
+    })
+    .unwrap();
+    let doc = b.freeze().unwrap().state;
+    assert!(doc
+        .function_calls(CHARACTER_INSTANCE)
+        .all(|c| c.function_id != "map"));
+    assert!(doc.function_definition("map").is_some());
+    let mut b = doc.builder();
+    b.remove_parameter(&axis).unwrap();
+    b.freeze().unwrap();
 }

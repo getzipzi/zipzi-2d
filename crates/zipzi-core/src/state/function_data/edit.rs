@@ -78,7 +78,60 @@ fn set_argument(
     Ok(())
 }
 
-pub(super) fn apply(
+/// Resolve each edit to the owning definition and the actual key ID. A
+/// coordinate and a key ID can be two views of the same source key.
+#[derive(Default)]
+struct BatchWrites {
+    points: HashMap<(String, String), (f32, f32)>,
+    moved: HashMap<String, Vec<f32>>,
+    released: BTreeMap<String, HashSet<String>>,
+}
+
+impl BatchWrites {
+    // A later edit in the same batch can reconnect a producer or explicitly
+    // remove it. Only prune local curve calls that have no final reader or
+    // export. Their reusable definitions stay in the library.
+    fn finish(self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        for (owner, mut unused) in self.released {
+            let c = definition(graph, &owner)?;
+            for call in &c.calls {
+                for input in argument_sources(call) {
+                    unused.remove(input);
+                }
+                if unused.contains(&call.id)
+                    && !matches!(
+                        graph.functions.get(&call.function_id),
+                        Some(FunctionDef::Curve(curve)) if curve.signature.is_some()
+                    )
+                {
+                    unused.remove(&call.id);
+                }
+            }
+            for export in &c.outputs {
+                unused.remove(&export.call_id);
+            }
+            definition_mut(graph, &owner)?
+                .calls
+                .retain(|c| !unused.contains(&c.id));
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, source: &str, key: &str, time: f32, value: f32) -> Result<(), Status> {
+        let point = (time, value);
+        if self
+            .points
+            .insert((source.into(), key.into()), point)
+            .is_some_and(|old| old != point)
+        {
+            return Err(Status::error("CONFLICTING_FUNCTION_KEY", key));
+        }
+        Ok(())
+    }
+}
+
+fn apply(
+    writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
     catalog: &mut FunctionCatalog,
     edit: FunctionEdit,
@@ -253,11 +306,9 @@ pub(super) fn apply(
                     return Err(Status::error("FUNCTION_OUTPUT_CONNECTED", &call));
                 }
                 let source = id();
-                insert(
-                    graph,
-                    curve.clone(),
-                    new_curve(x, y.unit(), coordinate, value),
-                )?;
+                let body = new_curve(x, y.unit(), coordinate, value);
+                writes.record(&curve, &body.initial.id, coordinate, value)?;
+                insert(graph, curve.clone(), FunctionDef::Curve(body))?;
                 definition_mut(graph, &owner)?
                     .calls
                     .push(curve_call(source.clone(), curve, axis));
@@ -293,7 +344,7 @@ pub(super) fn apply(
                 {
                     return Err(Status::error("STALE_FUNCTION_SOURCE", &curve));
                 }
-                key(graph, &curve, None, coordinate, value)?;
+                key(writes, graph, &curve, None, coordinate, value)?;
             }
         }
         RotationKey {
@@ -320,7 +371,7 @@ pub(super) fn apply(
                     .and_then(|e| c.calls.iter().find(|p| p.id == e.call_id))
                     .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &a.id))?;
                 let curve = entry.function_id.clone();
-                key(graph, &curve, None, coordinate, value)?;
+                key(writes, graph, &curve, None, coordinate, value)?;
             } else {
                 let [x] = c.inputs.as_slice() else {
                     return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &owner));
@@ -328,11 +379,9 @@ pub(super) fn apply(
                 let (axis, domain) = (x.id.clone(), x.domain);
                 let curve = id();
                 let track = id();
-                insert(
-                    graph,
-                    curve.clone(),
-                    new_curve(domain, Unit::Degrees, coordinate, value),
-                )?;
+                let body = new_curve(domain, Unit::Degrees, coordinate, value);
+                writes.record(&curve, &body.initial.id, coordinate, value)?;
+                insert(graph, curve.clone(), FunctionDef::Curve(body))?;
                 let c = definition_mut(graph, &owner)?;
                 c.calls.push(curve_call(track.clone(), curve, axis));
                 c.outputs.push(Export {
@@ -352,7 +401,7 @@ pub(super) fn apply(
             key: k,
             coordinate,
             value,
-        } => key(graph, &definition, Some(&k), coordinate, value)?,
+        } => key(writes, graph, &definition, Some(&k), coordinate, value)?,
         ExtractMeshes {
             definition: id,
             name,
@@ -368,7 +417,7 @@ pub(super) fn apply(
             value,
         } => {
             let source = fork(graph, catalog, &instance, &path, &expected, names)?;
-            key(graph, &source, Some(&k), coordinate, value)?;
+            key(writes, graph, &source, Some(&k), coordinate, value)?;
         }
         RemoveCall { owner, call } => {
             let c = definition_mut(graph, &owner)?;
@@ -377,7 +426,14 @@ pub(super) fn apply(
                 .iter()
                 .position(|p| p.id == call)
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &call))?;
-            c.calls.remove(index);
+            let removed = c.calls.remove(index);
+            for input in argument_sources(&removed) {
+                writes
+                    .released
+                    .entry(owner.clone())
+                    .or_default()
+                    .insert(input.to_owned());
+            }
             let outputs: HashSet<_> = c
                 .outputs
                 .iter()
@@ -391,8 +447,15 @@ pub(super) fn apply(
     Ok(())
 }
 
-fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> FunctionDef {
-    FunctionDef::Curve(Curve {
+pub(super) fn argument_sources(call: &Call) -> impl Iterator<Item = &str> {
+    call.arguments.values().filter_map(|arg| match arg {
+        Argument::Output { call_id, .. } => Some(call_id.as_str()),
+        _ => None,
+    })
+}
+
+fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> Curve {
+    Curve {
         signature: Some(CurveSignature { domain, output }),
         input_id: "x".into(),
         output_id: "value".into(),
@@ -402,7 +465,7 @@ fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> FunctionDef
             value,
         },
         segments: Arc::default(),
-    })
+    }
 }
 fn curve_call(id: String, function_id: String, axis: String) -> Call {
     Call {
@@ -413,6 +476,7 @@ fn curve_call(id: String, function_id: String, axis: String) -> Call {
     }
 }
 fn key(
+    writes: &mut BatchWrites,
     graph: &mut FunctionGraph,
     source: &str,
     existing: Option<&str>,
@@ -437,6 +501,7 @@ fn key(
                 .ok_or_else(|| Status::error("MISSING_FUNCTION_KEY", key))?
                 .end
         };
+        writes.record(source, key, time, value)?;
         point.value = value;
         point.time = time;
         return Ok(());
@@ -453,10 +518,24 @@ fn key(
     {
         return Err(Status::error("INVALID_FUNCTION_COORDINATE", source));
     }
+    // Another view may still refer to the original position of a moved
+    // key. Do not silently create a second key there if the move ran first.
+    if existing.is_none()
+        && writes
+            .moved
+            .get(source)
+            .is_some_and(|old| old.contains(&time))
+    {
+        return Err(Status::error("CONFLICTING_FUNCTION_KEY", source));
+    }
     let segments = Arc::make_mut(&mut curve.segments);
     let mut keys =
         std::iter::once(&mut curve.initial).chain(segments.iter_mut().map(|s| &mut s.end));
     if let Some(k) = keys.find(|k| existing.map_or(k.time == time, |id| k.id == id)) {
+        writes.record(source, &k.id, time, value)?;
+        if k.time != time {
+            writes.moved.entry(source.into()).or_default().push(k.time);
+        }
         k.time = time;
         k.value = value;
     } else if let Some(missing) = existing {
@@ -467,6 +546,7 @@ fn key(
             time,
             value,
         };
+        writes.record(source, &k.id, time, value)?;
         if time < curve.initial.time {
             std::mem::swap(&mut k, &mut curve.initial)
         }
@@ -496,46 +576,11 @@ impl DocumentBuilder {
             }
         }
         self.edit_functions(|graph, catalog| {
-            let mut keys = HashMap::new();
+            let mut writes = BatchWrites::default();
             for edit in edits {
-                let write = match &edit {
-                    FunctionEdit::MoveKey {
-                        definition,
-                        key,
-                        coordinate,
-                        value,
-                    } => Some(((definition.clone(), key.clone()), (*coordinate, *value))),
-                    FunctionEdit::ArgumentKey {
-                        curve,
-                        coordinate,
-                        value,
-                        ..
-                    } => Some((
-                        (curve.clone(), coordinate.to_string()),
-                        (*coordinate, *value),
-                    )),
-                    FunctionEdit::RotationKey {
-                        owner,
-                        bone,
-                        coordinate,
-                        value,
-                    } => Some((
-                        (owner.clone(), format!("{bone}/{coordinate}")),
-                        (*coordinate, *value),
-                    )),
-                    _ => None,
-                };
-                if let Some((address, point)) = write {
-                    if let Some(previous) = keys.insert(address.clone(), point) {
-                        if previous != point {
-                            return Err(Status::error("CONFLICTING_FUNCTION_KEY", address.1));
-                        }
-                        continue;
-                    }
-                }
-                apply(graph, catalog, edit, &names)?;
+                apply(&mut writes, graph, catalog, edit, &names)?;
             }
-            Ok(())
+            writes.finish(graph)
         })
     }
 }
