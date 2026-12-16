@@ -124,6 +124,12 @@ fn pose_functions_fade_groups_before_copying_links() {
     let source = r#"{"FadeInTime":0,"Groups":[[{"Id":"Part0","Link":["Part1","Missing"]}],[{"Id":"Part1","Link":[]}]]}"#;
     let imported = import_pose3(&document(), POSE, source).unwrap().candidate;
     let doc = roundtrip(&imported);
+    let staged = roundtrip(&doc);
+    assert_eq!(staged.pose(), imported.pose());
+    assert_eq!(
+        staged.native_stage_graph().unwrap(),
+        imported.native_stage_graph().unwrap()
+    );
     let binding = doc.pose_binding().unwrap();
     assert_eq!(binding.phase, Stage::Pose);
     assert_eq!(imported.pose_binding(), Some(binding));

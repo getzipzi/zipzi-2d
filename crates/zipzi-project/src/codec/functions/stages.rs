@@ -418,7 +418,17 @@ impl Reader<'_> {
     fn pose(&mut self, mut r: PoseUse) -> Result<Arc<PoseAsset>> {
         let (root, inst, stages) = self.take(&r.binding, Stage::Pose)?;
         let mut groups = Vec::new();
-        let mut apps = inst.applications.iter().peekable();
+        // The pose stage publishes every group's opacity before copying any
+        // links. Reattach the trailing links to their owning entry by port.
+        let mut apps = inst
+            .applications
+            .iter()
+            .filter(|a| matches!(a.target, Target::Pose { .. }));
+        let mut trailing = inst
+            .applications
+            .iter()
+            .filter(|a| matches!(a.target, Target::PoseLink { .. }))
+            .peekable();
         for call in &root.calls {
             let FunctionDef::PoseGroup(group) = &stages.functions[&call.function_id] else {
                 return Err(invalid(&call.id));
@@ -429,7 +439,7 @@ impl Reader<'_> {
                     return Err(invalid(&port.id));
                 };
                 let mut links = vec![];
-                while let Some(a) = apps.next_if(|a| a.output_id == port.id) {
+                while let Some(a) = trailing.next_if(|a| a.output_id == port.id) {
                     let Target::PoseLink { part } = &a.target else {
                         return Err(invalid(&a.id));
                     };
@@ -452,7 +462,10 @@ impl Reader<'_> {
                 entries: entries.into(),
             });
         }
-        require(r.names.is_empty(), &r.binding.owner)?;
+        require(
+            r.names.is_empty() && apps.next().is_none() && trailing.next().is_none(),
+            &r.binding.owner,
+        )?;
         Ok(Arc::new(PoseAsset {
             id: r.binding.owner,
             file_type: r.file_type,
