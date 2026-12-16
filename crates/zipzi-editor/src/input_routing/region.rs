@@ -122,7 +122,7 @@ mod tests {
         let captures = [
             (PanelKind::PartsTree, false, CaptureCancelKey::Escape),
             (
-                PanelKind::AnimationTimeline,
+                PanelKind::FunctionEditor,
                 true,
                 CaptureCancelKey::CommandBinding,
             ),
@@ -139,7 +139,7 @@ mod tests {
         assert_eq!(resolved.get(), 2);
         assert_eq!(
             capture.target,
-            LocalTarget::Panel(PanelKind::AnimationTimeline)
+            LocalTarget::Panel(PanelKind::FunctionEditor)
         );
         assert!(capture.cancel_key == CaptureCancelKey::CommandBinding);
         assert!(

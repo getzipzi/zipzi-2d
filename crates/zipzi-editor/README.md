@@ -110,7 +110,8 @@ that call, while edits to a shared source affect all of its callers.
 character inputs and standalone definitions add rows to the same
 [channel list](src/panels/timeline/channels.rs). Each input keeps its own zoom,
 scroll position, search and key selection when switching tabs or axes.
-The dock still uses `AnimationTimeline` so saved layouts can reopen the panel.
+The dock uses `FunctionEditor` and accepts `AnimationTimeline` in saved layouts.
+The dock header hosts function tabs. Playback and editing controls sit below them.
 
 Use [curve_track](src/panels/timeline/function_curve.rs) for local scalar
 curves and call arguments. Motion playback supplies the cached track layer

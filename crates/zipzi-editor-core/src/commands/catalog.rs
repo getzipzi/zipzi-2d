@@ -115,8 +115,8 @@ specs![
         false,
         []
     ),
-    #[serde(rename = "panel.animation-timeline")]
-    (AnimationTimeline, "timeline.title", Window, false, []),
+    #[serde(rename = "panel.function-editor", alias = "panel.animation-timeline")]
+    (FunctionEditor, "timeline.editor", Window, false, []),
     #[serde(rename = "timeline.select-all")]
     (TimelineSelectAll, "menu.select_all", Timeline, false, ["secondary-a"]),
     #[serde(rename = "timeline.delete")]
@@ -779,6 +779,16 @@ impl CommandId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_editor_accepts_legacy_shortcuts() {
+        let id: CommandId = serde_json::from_str(r#""panel.animation-timeline""#).unwrap();
+        assert_eq!(id, CommandId::FunctionEditor);
+        assert_eq!(
+            serde_json::to_string(&id).unwrap(),
+            r#""panel.function-editor""#
+        );
+    }
 
     #[test]
     fn specs_follow_command_discriminants() {

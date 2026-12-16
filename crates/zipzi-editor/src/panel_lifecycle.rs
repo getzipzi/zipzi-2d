@@ -169,7 +169,7 @@ impl EditorView {
     pub(crate) fn sync_timeline_visibility(&mut self, window: &Window, cx: &App) {
         if let Some(dock) = &self.dock {
             let visible = window.is_visible()
-                && dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx);
+                && dock.displayed(zipzi_editor_core::PanelKind::FunctionEditor, cx);
             #[cfg(any(test, feature = "test-support"))]
             let visible = visible && self.presentation.viewport_scene.is_none();
             self.editor

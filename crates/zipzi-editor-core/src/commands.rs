@@ -353,7 +353,7 @@ impl Editor {
         let enabled = match command.id {
             PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
             | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
-            | Motions | AnimationTimeline | Expressions | Physics => {
+            | Motions | FunctionEditor | Expressions | Physics => {
                 !self.exiting() && self.panel_for_command(command.id).is_some()
             }
             TimelineDelete
@@ -887,7 +887,7 @@ impl Editor {
             }
             ModelingWorkspace
             | AnimationWorkspace
-            | AnimationTimeline
+            | FunctionEditor
             | Open
             | ImportModel3
             | Settings

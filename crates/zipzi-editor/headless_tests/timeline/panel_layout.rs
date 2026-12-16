@@ -52,7 +52,7 @@ fn timeline_panel_close_reopen_and_collapse_cancel_live_edits(cx: &mut TestAppCo
                 assert!(harness.view.read(cx).editor.timeline_edit().is_some());
                 if close {
                     harness.view.update(cx, |view, cx| {
-                        view.run_command(CommandId::AnimationTimeline, window, cx)
+                        view.run_command(CommandId::FunctionEditor, window, cx)
                     });
                 } else {
                     area.update(cx, |area, cx| {
@@ -81,14 +81,14 @@ fn timeline_panel_close_reopen_and_collapse_cancel_live_edits(cx: &mut TestAppCo
             // The old pointer release cannot publish the canceled candidate.
             release(window, origin + point(px(40.), px(0.)), cx);
             harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::AnimationTimeline, window, cx)
+                view.run_command(CommandId::FunctionEditor, window, cx)
             });
             window.render_frame(cx);
             let dock = harness.view.read(cx).dock.as_ref().unwrap();
-            assert!(dock.contains(PanelKind::AnimationTimeline, cx));
+            assert!(dock.contains(PanelKind::FunctionEditor, cx));
             assert_eq!(PanelId::from(dock.timeline.entity_id()), panel);
             assert!(area.read(cx).is_dock_open(DockPlacement::Bottom));
-            assert!(window.find("animation-timeline").visible());
+            assert!(window.find("function-editor").visible());
             assert_eq!(
                 harness
                     .view
@@ -138,7 +138,7 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
                 );
             });
             window.render_frame(cx);
-            assert!(window.find("animation-timeline").visible());
+            assert!(window.find("function-editor").visible());
             crate::docking::validate_layout(&area.read(cx).dump(cx), LayoutTemplate::Animation)
                 .unwrap();
             (area, panel, info)
@@ -148,18 +148,18 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
     cx.update_window(harness.window, |_, window, cx| {
         area.update(cx, |area, cx| area.select_panel(info, window, cx));
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         area.update(cx, |area, cx| area.select_panel(panel, window, cx));
         window.render_frame(cx);
         crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(panel), tree.find_panel_node(info));
         assert!(tree.find_panel_node(panel).is_some());
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
     })
     .unwrap();
 }

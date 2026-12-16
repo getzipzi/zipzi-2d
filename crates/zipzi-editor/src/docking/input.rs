@@ -10,7 +10,7 @@ impl DockWorkspace {
             .filter(|(kind, _)| self.displayed(**kind, cx))
             .map(|(_, region)| region.clone())
             .collect();
-        if self.displayed(PanelKind::AnimationTimeline, cx) {
+        if self.displayed(PanelKind::FunctionEditor, cx) {
             regions.push(self.timeline.read(cx).input_region.clone());
         }
         regions

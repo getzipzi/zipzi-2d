@@ -125,7 +125,7 @@ impl EditorInvalidation {
                 };
             }
             Some(ScopedChange::MotionCandidate) => {
-                return matches!(panel, Properties | AnimationTimeline);
+                return matches!(panel, Properties | FunctionEditor);
             }
             Some(ScopedChange::AnimationFrame {
                 parameters,
@@ -137,7 +137,7 @@ impl EditorInvalidation {
                     DrawOrder | AnimationPose => true,
                     Parameters => parameters,
                     AnimationExpressions => expressions,
-                    AnimationTimeline => timeline,
+                    FunctionEditor => timeline,
                     Properties => inspector,
                     _ => false,
                 };
@@ -169,7 +169,7 @@ impl EditorInvalidation {
             && matches!(
                 panel,
                 AnimationMotions
-                    | AnimationTimeline
+                    | FunctionEditor
                     | AnimationExpressions
                     | AnimationPhysics
                     | AnimationPose
@@ -186,7 +186,7 @@ impl EditorInvalidation {
             PartsTree | Deformers | BoneTree | Skins | Constraints | Relations | BlendShapes
             | Glue | Pose | Resources | AnimationMotions | AnimationExpressions
             | AnimationPhysics => self.includes(PropertyValues),
-            Properties | DrawOrder | Parameters | Keyforms | AnimationTimeline | AnimationPose
+            Properties | DrawOrder | Parameters | Keyforms | FunctionEditor | AnimationPose
             | ModelingViewport | AnimationViewport => {
                 self.includes(PropertyValues)
                     || self.includes(PosePreview)
@@ -220,8 +220,7 @@ impl EditorInvalidation {
         let panel = cx.weak_entity();
         let window = window.window_handle();
         App::subscribe(cx, &owner.upgrade().unwrap(), move |_, event: &Self, cx| {
-            let close_timeline =
-                kind == PanelKind::AnimationTimeline && event.hidden.contains(kind);
+            let close_timeline = kind == PanelKind::FunctionEditor && event.hidden.contains(kind);
             if !event.refreshes(kind) && !close_timeline {
                 return;
             }
@@ -374,7 +373,7 @@ impl EditorView {
         state.revisions = Some(next);
         if event.changes != 0
             || event.revealed != PanelSet::default()
-            || event.hidden.contains(PanelKind::AnimationTimeline)
+            || event.hidden.contains(PanelKind::FunctionEditor)
         {
             cx.emit(event);
         }

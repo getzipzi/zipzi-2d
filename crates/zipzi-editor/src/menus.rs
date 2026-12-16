@@ -567,7 +567,7 @@ impl EditorView {
             ),
             view_menu(item, theme::current(cx)),
             Menu::new(t!("menu.window")).items([
-                item(CommandId::AnimationTimeline),
+                item(CommandId::FunctionEditor),
                 MenuItem::separator(),
                 item(CommandId::Previous),
                 item(CommandId::Next),

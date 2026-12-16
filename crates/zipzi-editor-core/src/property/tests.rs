@@ -149,7 +149,7 @@ fn continuous_fields_keep_their_declared_writes_and_consumers() {
         (
             motion::FPS,
             ScalarPatch,
-            Panels(&[AnimationMotions, AnimationTimeline]),
+            Panels(&[AnimationMotions, FunctionEditor]),
         ),
         (
             expression::FADE_IN,

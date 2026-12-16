@@ -236,7 +236,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
         (CommandId::Properties, PanelKind::Properties),
         (CommandId::Physics, PanelKind::AnimationPhysics),
         (CommandId::Pose, PanelKind::AnimationPose),
-        (CommandId::AnimationTimeline, PanelKind::AnimationTimeline),
+        (CommandId::FunctionEditor, PanelKind::FunctionEditor),
     ] {
         assert!(editor.command_available(editor.command(command)));
         assert_eq!(
@@ -256,10 +256,10 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     let second_animation = editor.view();
     editor.set_workspace(LayoutTemplate::Modeling)?;
     // Modeling uses the same Timeline panel for parameter axes.
-    assert!(editor.command_available(editor.command(CommandId::AnimationTimeline)));
+    assert!(editor.command_available(editor.command(CommandId::FunctionEditor)));
     assert_eq!(
-        PanelKind::for_command(CommandId::AnimationTimeline, editor.workspace()),
-        Some(PanelKind::AnimationTimeline)
+        PanelKind::for_command(CommandId::FunctionEditor, editor.workspace()),
+        Some(PanelKind::FunctionEditor)
     );
     assert!(editor.command_available(editor.command(CommandId::Motions)));
     assert_eq!(

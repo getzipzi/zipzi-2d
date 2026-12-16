@@ -93,7 +93,7 @@ impl EditorView {
                 .then(|| dock.properties.clone());
                 let timeline = ((reconcile
                     || window.is_view_invalidated(dock.timeline.entity_id()))
-                    && dock.displayed(PanelKind::AnimationTimeline, cx))
+                    && dock.displayed(PanelKind::FunctionEditor, cx))
                 .then(|| dock.timeline.clone());
                 let parameters = ((reconcile
                     || window.is_view_invalidated(dock.parameters.entity_id())

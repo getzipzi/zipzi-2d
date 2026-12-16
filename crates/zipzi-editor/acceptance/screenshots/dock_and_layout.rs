@@ -498,7 +498,7 @@ pub(crate) fn workspace_layout_screenshots(directory: &std::path::Path) -> anyho
                 let view = harness.view.read(cx);
                 let dock = view.dock.as_ref().unwrap();
                 let canvas = window.find("canvas-body").bounds();
-                let timeline = window.find("animation-timeline").bounds();
+                let timeline = window.find("function-editor").bounds();
                 let motions = window.find("AnimationMotions").bounds();
                 anyhow::ensure!(
                     canvas.bottom() <= timeline.top()

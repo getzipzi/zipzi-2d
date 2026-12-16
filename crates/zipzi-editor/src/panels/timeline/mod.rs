@@ -1,5 +1,5 @@
 //! Function editor. Each input has one ruler, a channel list and a camera.
-//! Motion playback and the dock's persisted timeline ID are kept separately.
+//! The dock header holds navigation and the panel owns the editing toolbar.
 mod axis;
 pub(crate) use axis::frame_label;
 mod calls;
@@ -211,7 +211,7 @@ impl FunctionEditor {
                 ),
                 _observe: crate::invalidation::EditorInvalidation::observe_in(
                     &owner,
-                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    zipzi_editor_core::PanelKind::FunctionEditor,
                     window,
                     |this, window, cx| {
                         this.sync(window, cx);
@@ -399,7 +399,7 @@ impl Focusable for FunctionEditor {
 }
 impl BasePanel for FunctionEditor {
     fn panel_name(&self) -> &'static str {
-        "AnimationTimeline"
+        "FunctionEditor"
     }
 
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {

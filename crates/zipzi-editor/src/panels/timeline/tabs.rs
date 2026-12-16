@@ -47,7 +47,7 @@ impl Destination {
                     Self::Motion(_) | Self::CreateMotion | Self::Axis(_) | Self::Definition(_)
                 )
             {
-                o.show_panel(PanelKind::AnimationTimeline, w, cx);
+                o.show_panel(PanelKind::FunctionEditor, w, cx);
             }
             o.complete_edit(result, cx);
         });
@@ -252,13 +252,13 @@ impl FunctionEditor {
             .flex()
             .items_center()
             .w_full()
-            .h(compact::rem(34.))
+            .h_full()
             .flex_shrink_0()
             .min_w_0()
             .pl_1()
             .gap_1()
             .child(
-                compact::button(Button::new("function-open"))
+                compact::header_button(Button::new("function-open"))
                     .ghost()
                     .icon(IconName::FolderOpen)
                     .when(!self.header_compact, |b| {
@@ -273,7 +273,7 @@ impl FunctionEditor {
             let to = Destination::Tab(last.definition.clone());
             let tip = format!("{}  {}", t!("timeline.call_back"), last.name);
             nav = nav.child(
-                compact::button(Button::new("function-back"))
+                compact::header_button(Button::new("function-back"))
                     .ghost()
                     .icon(IconName::ChevronLeft)
                     .tooltip(tip.clone())
@@ -378,7 +378,18 @@ impl FunctionEditor {
                     ),
             );
         }
-        nav = nav.child(strip);
+        nav.child(strip).into_any_element()
+    }
+
+    pub(super) fn preview_actions(&self, cx: &App) -> AnyElement {
+        let Some(host) = self.owner.upgrade() else {
+            return div().into_any_element();
+        };
+        let editor = &host.read(cx).editor;
+        let Some(token) = editor.editing_context_token() else {
+            return div().into_any_element();
+        };
+        let mut nav = div().flex().items_center().flex_shrink_0();
         if editor.edit_target() == EditTarget::Motion
             && let Some(sample) = editor.function_sample_time()
             && editor.animation().is_some_and(|a| a.edit_time != sample)

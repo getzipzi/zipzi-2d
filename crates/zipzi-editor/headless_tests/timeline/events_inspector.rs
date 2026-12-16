@@ -90,7 +90,7 @@ fn event_editing_resize_and_view_controls_preserve_history_boundaries(cx: &mut T
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-        let before = window.find("animation-timeline").bounds().size.height;
+        let before = window.find("function-editor").bounds().size.height;
         let area = harness.view.read(cx).dock.as_ref().unwrap().area.clone();
         area.update(cx, |area, cx| {
             use gpui_kit::component::dock::DockPlacement;
@@ -98,7 +98,7 @@ fn event_editing_resize_and_view_controls_preserve_history_boundaries(cx: &mut T
             area.set_dock_size(DockPlacement::Bottom, size + px(45.), window, cx);
         });
         window.render_frame(cx);
-        assert!(window.find("animation-timeline").bounds().size.height > before);
+        assert!(window.find("function-editor").bounds().size.height > before);
         crate::headless_tests::timeline::tool(window, "timeline-seconds", cx);
         crate::headless_tests::timeline::tool(window, "timeline-fit", cx);
         crate::headless_tests::timeline::tool(window, "timeline-snap", cx);

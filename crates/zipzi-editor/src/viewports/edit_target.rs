@@ -111,7 +111,7 @@ pub(super) fn controls(owner: &Entity<EditorView>, modal: bool, cx: &App) -> Any
                 ),
             };
             if result.is_ok() && open {
-                o.show_panel(PanelKind::AnimationTimeline, w, cx);
+                o.show_panel(PanelKind::FunctionEditor, w, cx);
             }
             o.complete_edit(result, cx);
         });

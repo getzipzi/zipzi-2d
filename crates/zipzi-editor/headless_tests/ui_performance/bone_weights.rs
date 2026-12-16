@@ -2540,10 +2540,10 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         let keys = clips.clone().map(|id| d.motion_definition(&id).unwrap());
         w.click("dock-toggle-Bottom", cx);
         w.render_frame(cx);
-        assert!(w.try_find("animation-timeline").is_none());
+        assert!(w.try_find("function-editor").is_none());
         crate::workspace::choose_layout(w, "layout-modeling", cx);
         w.render_frame(cx);
-        assert!(w.try_find("animation-timeline").is_none());
+        assert!(w.try_find("function-editor").is_none());
         assert_eq!(w.find("edit-function").label(), Some(label.as_str()));
         w.click("tool_bone_weights", cx);
         w.render_frame(cx);

@@ -686,7 +686,7 @@ impl FunctionEditor {
                 owner.inspect_panel_object(
                     target.document,
                     &object,
-                    zipzi_editor_core::PanelKind::AnimationTimeline,
+                    zipzi_editor_core::PanelKind::FunctionEditor,
                     window,
                     cx,
                 )

@@ -195,10 +195,10 @@ impl DockWorkspace {
             Deformers | BoneTree => (&[Deformers, BoneTree], Some(PartsTree), Placement::Top),
             AnimationMotions | AnimationExpressions | AnimationPhysics => (
                 &[AnimationMotions, AnimationExpressions, AnimationPhysics],
-                Some(AnimationTimeline),
+                Some(FunctionEditor),
                 Placement::Left,
             ),
-            AnimationTimeline => (
+            FunctionEditor => (
                 &[],
                 [AnimationMotions, AnimationExpressions, AnimationPhysics]
                     .into_iter()
@@ -267,7 +267,7 @@ impl DockWorkspace {
         let id = panel.panel_id(cx);
         let animation_bottom = matches!(
             kind,
-            PanelKind::AnimationTimeline
+            PanelKind::FunctionEditor
                 | PanelKind::AnimationMotions
                 | PanelKind::AnimationExpressions
                 | PanelKind::AnimationPhysics
@@ -276,7 +276,7 @@ impl DockWorkspace {
             && target.is_none()
             && !self.contains(kind, cx)
             && [
-                PanelKind::AnimationTimeline,
+                PanelKind::FunctionEditor,
                 PanelKind::AnimationMotions,
                 PanelKind::AnimationExpressions,
                 PanelKind::AnimationPhysics,

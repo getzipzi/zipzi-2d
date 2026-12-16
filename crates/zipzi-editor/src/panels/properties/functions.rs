@@ -89,7 +89,7 @@ impl PropertiesPanel {
                                         None => o.editor.enter_function(doc, &row.call),
                                     };
                                     if result.is_ok() {
-                                        o.show_panel(PanelKind::AnimationTimeline, w, cx);
+                                        o.show_panel(PanelKind::FunctionEditor, w, cx);
                                     }
                                     o.complete_edit(result, cx);
                                 });

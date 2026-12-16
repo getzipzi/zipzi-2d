@@ -5,10 +5,36 @@ use super::*;
 pub struct LayoutConfig {
     #[serde(rename = "workspace")]
     pub id: LayoutId,
+    #[serde(deserialize_with = "read_dock")]
     pub layout: DockAreaState,
     /// User-adjusted Timeline item width in unscaled logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline_item_width: Option<f32>,
+}
+
+// Normalize old factory names before validation and dock restoration.
+fn read_dock<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<DockAreaState, D::Error> {
+    fn migrate(node: &mut PanelState) {
+        if node.panel_name == "AnimationTimeline" {
+            node.panel_name = "FunctionEditor".into();
+        }
+        node.children.iter_mut().for_each(migrate);
+    }
+    let mut layout = DockAreaState::deserialize(reader)?;
+    migrate(&mut layout.center);
+    for dock in [
+        &mut layout.left_dock,
+        &mut layout.right_dock,
+        &mut layout.bottom_dock,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let mut panel = dock.panel().clone();
+        migrate(&mut panel);
+        *dock = DockState::new(panel, dock.placement(), dock.size(), dock.open());
+    }
+    Ok(layout)
 }
 
 impl LayoutConfig {
@@ -36,8 +62,7 @@ pub(super) fn config_file(id: LayoutId) -> String {
     }
 }
 
-// Keep the dock's stable factory IDs so hidden tabs, split sizes and active
-// indices survive migration. The legacy files are never opened for writing.
+// The legacy files are never opened for writing.
 fn read_config(
     store: &zipzi_editor_core::ConfigStore,
     id: LayoutId,
@@ -210,7 +235,7 @@ fn default_layout(
                 split(
                     Axis::Horizontal,
                     vec![resource_width, viewport.width - resource_width],
-                    vec![tabs(resources), tabs(&[AnimationTimeline])],
+                    vec![tabs(resources), tabs(&[FunctionEditor])],
                 ),
                 DockPlacement::Bottom,
                 timeline,
@@ -432,6 +457,19 @@ mod function_editor_tests {
         LayoutConfig, LayoutId, LayoutPreset, LayoutTemplate, config_file, legacy_file, read_config,
     };
     use gpui_kit::px;
+
+    #[test]
+    fn legacy_panel_name_restores_the_same_layout() -> anyhow::Result<()> {
+        let id = LayoutId::BuiltIn(LayoutTemplate::Animation);
+        let config =
+            LayoutConfig::from_preset(LayoutPreset::Spine, id, gpui_kit::size(px(1440.), px(900.)));
+        let current = serde_json::to_string(&config)?;
+        let old = current.replace("FunctionEditor", "AnimationTimeline");
+        assert_ne!(old, current);
+        let restored: LayoutConfig = serde_json::from_str(&old)?;
+        assert_eq!(restored.layout, config.layout);
+        Ok(())
+    }
 
     #[test]
     fn function_editor_migrates_layouts_independently_and_keeps_originals() -> anyhow::Result<()> {

@@ -142,7 +142,7 @@ impl PropertiesPanel {
                     PropertyPreview::Timeline => {
                         // A retime or curve change can affect neighboring inspector fields.
                         notify_panel = true;
-                        &[PanelKind::AnimationTimeline][..]
+                        &[PanelKind::FunctionEditor][..]
                     }
                     PropertyPreview::Object(_, PreviewRefresh::DisplayColor) => {
                         self.form.fields.insert(id, field.clone());

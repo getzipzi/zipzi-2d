@@ -1081,7 +1081,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
                 v.dock
                     .as_ref()
                     .unwrap()
-                    .toggle(PanelKind::AnimationTimeline, w, cx);
+                    .toggle(PanelKind::FunctionEditor, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
@@ -1114,7 +1114,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
                 v.dock
                     .as_ref()
                     .unwrap()
-                    .show(PanelKind::AnimationTimeline, None, w, cx);
+                    .show(PanelKind::FunctionEditor, None, w, cx);
                 v.editor.seek_timeline(doc, 0.4).unwrap();
                 v.redraw(cx);
             });

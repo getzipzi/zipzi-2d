@@ -32,7 +32,7 @@ fn changing_layout_without_a_brush_does_not_create_brush_controls(cx: &mut TestA
             zipzi_editor_core::LayoutId::BuiltIn(LayoutTemplate::Animation)
         );
         let dock = view.dock.as_ref().unwrap();
-        assert!(dock.contains(PanelKind::AnimationTimeline, cx));
+        assert!(dock.contains(PanelKind::FunctionEditor, cx));
         assert!(dock.contains(PanelKind::AnimationMotions, cx));
         assert!(
             dock.viewport_surfaces()
@@ -97,14 +97,14 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         let dock = second.read(cx).dock.as_ref().unwrap();
-        assert!(dock.contains(PanelKind::AnimationTimeline, cx));
+        assert!(dock.contains(PanelKind::FunctionEditor, cx));
         assert_eq!(
             dock.area.read(cx).dock_size(DockPlacement::Bottom),
             Some(px(330.))
         );
         second.update(cx, |view, cx| {
             view.dismiss_welcome(window, cx);
-            view.run_command(CommandId::AnimationTimeline, window, cx)
+            view.run_command(CommandId::FunctionEditor, window, cx)
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
@@ -114,7 +114,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
                 .dock
                 .as_ref()
                 .unwrap()
-                .contains(PanelKind::AnimationTimeline, cx)
+                .contains(PanelKind::FunctionEditor, cx)
         );
     })
     .unwrap();
@@ -128,15 +128,15 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
                 .dock
                 .as_ref()
                 .unwrap()
-                .contains(PanelKind::AnimationTimeline, cx)
+                .contains(PanelKind::FunctionEditor, cx)
         );
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         third.update(cx, |view, cx| {
             view.dismiss_welcome(window, cx);
-            view.run_command(CommandId::AnimationTimeline, window, cx)
+            view.run_command(CommandId::FunctionEditor, window, cx)
         });
         window.render_frame(cx);
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
     })
     .unwrap();
 }
@@ -162,7 +162,7 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert!(window.try_find("tool_glue").is_some());
         assert!(window.try_find("tool_manual_mesh").is_some());
         assert!(window.try_find("draw-bone-chain").is_some());
-        assert!(window.try_find("animation-timeline").is_some());
+        assert!(window.try_find("function-editor").is_some());
         assert!(window.try_find("AnimationMotions").is_some());
         assert!(window.try_find("properties-panel").is_some());
         assert!(window.try_find("animation-open-parameters").is_none());
@@ -170,7 +170,7 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert!(window.try_find("AnimationExpressions").is_none());
         let info = window.find("properties-panel").bounds();
         let canvas_bounds = window.find("canvas-body").bounds();
-        let playback = window.find("animation-timeline").bounds();
+        let playback = window.find("function-editor").bounds();
         assert!(motions.right() <= playback.left());
         assert!(canvas_bounds.bottom() <= motions.top());
         assert!(playback.right() >= info.right());
@@ -187,19 +187,20 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         assert_eq!(info.right(), parameters.right());
         assert!(info.bottom() <= parameters.top());
         assert!(parameters.left() >= canvas_bounds.right());
-        let timeline_header = window.find("timeline-header").bounds();
         let collapse = window.find("dock-toggle-Bottom").bounds();
-        assert!(timeline_header.right() <= collapse.left());
+        let tabs = window.find("function-tabs").bounds();
+        assert!(tabs.right() <= collapse.left());
+        assert!(tabs.bottom() <= playback.top());
         assert!((playback.right() - collapse.right()).abs() < px(10.));
         window.click("dock-toggle-Bottom", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         let dock = window.find("editor-bottom-dock").bounds();
         let expand = window.find("dock-toggle-Bottom").bounds();
         assert!((dock.right() - expand.right()).abs() < px(10.));
         window.click("dock-toggle-Bottom", cx);
         window.render_frame(cx);
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
         harness.view.read_with(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
@@ -224,7 +225,7 @@ fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut Test
         window.press("space", cx);
         crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
         assert!(window.try_find("tool_select").is_some());
         harness.view.read_with(cx, |view, _| {
             assert_eq!(view.editor.workspace(), LayoutTemplate::Modeling);
@@ -266,7 +267,7 @@ fn project_select_restores_tools_without_replacing_the_window_layout(cx: &mut Te
             });
             assert!(window.try_find("tool_glue").is_some());
             assert!(window.try_find("tool_select").is_some());
-            assert!(window.try_find("animation-timeline").is_some());
+            assert!(window.try_find("function-editor").is_some());
             second
         })
         .unwrap();
@@ -281,7 +282,7 @@ fn project_select_restores_tools_without_replacing_the_window_layout(cx: &mut Te
             LayoutTemplate::Animation
         );
         assert!(window.try_find("AnimationMotions").is_some());
-        assert!(window.try_find("animation-timeline").is_some());
+        assert!(window.try_find("function-editor").is_some());
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::Close, window, cx)
         });
@@ -293,7 +294,7 @@ fn project_select_restores_tools_without_replacing_the_window_layout(cx: &mut Te
         );
         assert!(window.try_find("tool_glue").is_some());
         assert!(window.try_find("tool_select").is_some());
-        assert!(window.try_find("animation-timeline").is_some());
+        assert!(window.try_find("function-editor").is_some());
     })
     .unwrap();
 }
@@ -535,7 +536,7 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
         window.simulate_next_frame(cx);
         assert!(harness.view.read(cx).feedback.error.is_some());
         assert_eq!(harness.view.read(cx).editor.edit_target(), target);
-        assert!(window.try_find("animation-timeline").is_some());
+        assert!(window.try_find("function-editor").is_some());
         crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         harness.view.read_with(cx, |view, cx| {
@@ -630,6 +631,9 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
             view.redraw(cx);
         });
         window.render_frame(cx);
+        let tabs = window.find("function-tabs").bounds();
+        let play = window.find("animation-play-pause").bounds();
+        assert!(tabs.bottom() <= play.top());
         for id in ["workspace-layout-menu", "animation-play-pause"] {
             let button = window.find(id);
             assert!(button.visible());
@@ -804,10 +808,7 @@ fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestA
                         bottom.children[0].children[0].panel_name,
                         "AnimationMotions"
                     );
-                    assert_eq!(
-                        bottom.children[1].children[0].panel_name,
-                        "AnimationTimeline"
-                    );
+                    assert_eq!(bottom.children[1].children[0].panel_name, "FunctionEditor");
                 }
             }
             crate::workspace::choose_layout(window, "layout-default", cx);
@@ -1092,12 +1093,10 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
                         .dock
                         .as_ref()
                         .unwrap()
-                        .contains(PanelKind::AnimationTimeline, cx)
+                        .contains(PanelKind::FunctionEditor, cx)
                 );
             } else {
-                view.update(cx, |v, cx| {
-                    v.show_panel(PanelKind::AnimationTimeline, w, cx)
-                });
+                view.update(cx, |v, cx| v.show_panel(PanelKind::FunctionEditor, w, cx));
                 w.render_frame(cx);
                 w.simulate_next_frame(cx);
             }
@@ -1164,13 +1163,13 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
         choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        assert!(w.find("animation-timeline").visible());
+        assert!(w.find("function-editor").visible());
         assert!(w.try_find("workspace-animation").is_none());
         assert!(w.try_find("workspace-modeling").is_none());
         w.click("dock-toggle-Bottom", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        assert!(w.try_find("animation-timeline").is_none());
+        assert!(w.try_find("function-editor").is_none());
         choose_layout(w, "layout-save", cx);
     })
     .unwrap();
@@ -1192,7 +1191,7 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
             cx.global::<Settings>().layouts.named,
             vec![(named, "Faces".to_string())]
         );
-        assert!(w.try_find("animation-timeline").is_none());
+        assert!(w.try_find("function-editor").is_none());
         w.click("dock-toggle-Bottom", cx);
         w.render_frame(cx);
         choose_layout(w, "layout-rename", cx);
@@ -1220,14 +1219,14 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
             );
             choose_layout(w, "layout-default", cx);
             w.render_frame(cx);
-            assert!(w.try_find("animation-timeline").is_none());
+            assert!(w.try_find("function-editor").is_none());
             let LayoutId::Named { id, .. } = named else {
                 unreachable!()
             };
             choose_layout(w, &format!("layout-{id}"), cx);
             w.render_frame(cx);
             w.simulate_next_frame(cx);
-            assert!(w.find("animation-timeline").visible());
+            assert!(w.find("function-editor").visible());
             let editor = &h.view.read(cx).editor;
             assert_eq!(editor.edit_target(), EditTarget::Setup);
             assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
@@ -1257,7 +1256,7 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
         w.render_frame(cx);
         w.simulate_next_frame(cx);
         assert_eq!(view.read(cx).editor.layout_id(), named);
-        assert!(w.find("animation-timeline").visible());
+        assert!(w.find("function-editor").visible());
         choose_layout(w, "layout-delete", cx);
     })
     .unwrap();
@@ -1281,7 +1280,7 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
             unreachable!()
         };
         assert!(!store.root().join(format!("layout-{id}.json")).exists());
-        assert!(w.try_find("animation-timeline").is_none());
+        assert!(w.try_find("function-editor").is_none());
         choose_layout(w, "layout-restore", cx);
     })
     .unwrap();
@@ -1291,7 +1290,7 @@ fn named_layouts_copy_rename_restore_and_remove_without_editing_the_document(
         w.click("layout-submit", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        assert!(w.find("animation-timeline").visible());
+        assert!(w.find("function-editor").visible());
         assert_eq!(
             view.read(cx).editor.edit_target(),
             EditTarget::ChooseFunction

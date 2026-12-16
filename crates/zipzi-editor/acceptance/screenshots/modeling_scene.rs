@@ -39,7 +39,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         anyhow::ensure!(
-            window.try_find("animation-timeline").is_some(),
+            window.try_find("function-editor").is_some(),
             "Animation transport is missing"
         );
         for tool in ["tool_select", "tool_lasso"] {

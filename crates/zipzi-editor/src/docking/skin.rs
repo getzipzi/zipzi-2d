@@ -814,7 +814,7 @@ pub(super) fn panel_icon(name: &str) -> IconName {
         Some(AnimationPhysics) => IconName::Activity,
         Some(Pose | AnimationPose) => IconName::Bone,
         Some(Resources) => IconName::Folder,
-        Some(AnimationTimeline) => IconName::ChartLine,
+        Some(FunctionEditor) => IconName::ChartLine,
         None => IconName::LayoutGrid,
     }
 }

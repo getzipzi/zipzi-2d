@@ -362,7 +362,7 @@ impl EditorView {
                 | CommandId::Pose
                 | CommandId::Resources
                 | CommandId::Motions
-                | CommandId::AnimationTimeline
+                | CommandId::FunctionEditor
                 | CommandId::Expressions
                 | CommandId::Physics) => {
                     if let (Some(kind), Some(dock)) =

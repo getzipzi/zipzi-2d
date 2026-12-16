@@ -244,7 +244,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
                 .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
                 .unwrap();
             v.editor.seek_timeline(id, 48. / 30.).unwrap();
-            v.show_panel(PanelKind::AnimationTimeline, w, cx);
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
             v.redraw(cx);
         });
         w.render_frame(cx);
@@ -477,7 +477,7 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
                         s.snap = true;
                     })
                     .unwrap();
-                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.show_panel(PanelKind::FunctionEditor, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
@@ -894,7 +894,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
                 v.editor
                     .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
                     .unwrap();
-                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.show_panel(PanelKind::FunctionEditor, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
@@ -1292,7 +1292,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
                 )
                 .unwrap();
             v.editor.seek_timeline(id, 48. / 30.).unwrap();
-            v.show_panel(PanelKind::AnimationTimeline, w, cx);
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
             v.redraw(cx);
         });
         w.render_frame(cx);
@@ -1813,7 +1813,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
                         s.snap = true;
                     })
                     .unwrap();
-                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.show_panel(PanelKind::FunctionEditor, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
@@ -2101,7 +2101,7 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
             h.view.update(cx, |v, cx| {
                 let doc = v.editor.active_id().unwrap();
                 v.editor.open_function_definition(doc, "turn").unwrap();
-                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.show_panel(PanelKind::FunctionEditor, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);

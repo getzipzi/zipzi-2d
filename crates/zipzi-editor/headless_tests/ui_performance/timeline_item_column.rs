@@ -98,8 +98,7 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
         let graph = window.find("timeline-graph").bounds();
         assert!(item_width(window) > committed);
         assert!(
-            graph.size.width
-                >= window.find("animation-timeline").bounds().size.width * 0.35 - px(1.)
+            graph.size.width >= window.find("function-editor").bounds().size.width * 0.35 - px(1.)
         );
         window.press("escape", cx);
         window.draw(cx).clear(cx);

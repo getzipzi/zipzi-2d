@@ -303,7 +303,7 @@ fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestA
         window.render_frame(cx);
         let area = &harness.view.read(cx).dock.as_ref().unwrap().area;
         assert!(!area.read(cx).has_dock(DockPlacement::Bottom));
-        assert!(window.find("animation-timeline").visible());
+        assert!(window.find("function-editor").visible());
     })
     .unwrap();
 }

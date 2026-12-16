@@ -2,7 +2,7 @@
 use super::PreviewRefresh::Panels;
 use super::{PropertyEffect, PropertySpec, PropertyType, PropertyWrite};
 use crate::ObjectKind;
-use crate::PanelKind::{AnimationMotions, AnimationTimeline};
+use crate::PanelKind::{AnimationMotions, FunctionEditor};
 use zipzi_core::document::{MotionClip, MotionClipEditing};
 
 pub const NAME: PropertySpec =
@@ -36,14 +36,14 @@ pub const DURATION: PropertySpec = PropertySpec::new(
 .preview(
     PropertyWrite::FromBaseline,
     PropertyEffect::Properties,
-    Panels(&[AnimationMotions, AnimationTimeline]),
+    Panels(&[AnimationMotions, FunctionEditor]),
 );
 pub const FPS: PropertySpec =
     PropertySpec::new(ObjectKind::Motion, "fps", "fps", PropertyType::Float)
         .range(0.001, 1e5, 1.)
         .scalar_preview(
             PropertyEffect::Properties,
-            Panels(&[AnimationMotions, AnimationTimeline]),
+            Panels(&[AnimationMotions, FunctionEditor]),
         );
 
 pub const FIELDS: &[PropertySpec] = &[NAME, DURATION, FPS, LOOPING, FADE_IN, FADE_OUT];

@@ -111,7 +111,7 @@ impl FunctionEditor {
 
                     let r = o.editor.enter_mapped_motion(document, &id);
                     if r.is_ok() {
-                        o.show_panel(PanelKind::AnimationTimeline, w, cx);
+                        o.show_panel(PanelKind::FunctionEditor, w, cx);
                     }
                     o.complete_edit(r, cx)
                 });

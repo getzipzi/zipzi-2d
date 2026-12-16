@@ -27,7 +27,7 @@ impl EditorView {
             .editor
             .execute_for(document, EditorCommand::OpenParameterTimeline(id.into()));
         if result.is_ok() {
-            self.show_panel(PanelKind::AnimationTimeline, window, cx);
+            self.show_panel(PanelKind::FunctionEditor, window, cx);
         }
         self.complete_edit(result, cx);
     }

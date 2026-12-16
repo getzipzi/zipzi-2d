@@ -1,5 +1,6 @@
 //! Timeline layout, header and shared input attachment.
 use super::*;
+use gpui_kit::base::StyledExt as _;
 
 impl FunctionEditor {
     // Header controls are siblings of the content now. Both regions must use
@@ -181,25 +182,54 @@ impl crate::docking::header::PanelHeader for FunctionEditor {
         }
     }
 
-    fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let tabs = self.function_tabs(cx);
+        self.interactive_frame(
+            div()
+                .id("function-navigation")
+                .size_full()
+                .min_w_0()
+                .text_xs()
+                .track_focus(&self.focus)
+                .key_context("ZipziTimeline")
+                .flex()
+                .items_center()
+                .when(!self.header_compact, |bar| {
+                    bar.child(
+                        div()
+                            .flex_shrink_0()
+                            .pr_2()
+                            .font_semibold()
+                            .child(t!("timeline.editor")),
+                    )
+                })
+                .child(div().flex_1().min_w_0().h_full().child(tabs)),
+            cx,
+        )
+        .into_any_element()
+    }
+}
+
+impl FunctionEditor {
+    fn editing_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let row = div()
+            .id("timeline-header")
+            .test_support()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .flex_1()
+            .h_full();
         if let Some(host) = self.owner.upgrade() {
             if self.numeric(cx) {
                 self.sync(window, cx);
                 let (modes, tools) = self.header_tools(window, cx);
-                return self
-                    .interactive_frame(
-                        div()
-                            .id("timeline-header")
-                            .test_support()
-                            .flex()
-                            .items_center()
-                            .track_focus(&self.focus)
-                            .key_context("ZipziTimeline")
-                            .child(modes)
-                            .children(tools),
-                        cx,
-                    )
-                    .into_any_element();
+                return Some(
+                    row.overflow_x_scroll()
+                        .child(modes)
+                        .children(tools)
+                        .into_any_element(),
+                );
             }
             let editor = &host.read(cx).editor;
             if !matches!(
@@ -208,30 +238,11 @@ impl crate::docking::header::PanelHeader for FunctionEditor {
             ) && !(editor.edit_target() == zipzi_editor_core::EditTarget::ChooseFunction
                 && editor.animation().is_some_and(|a| a.expression.is_some()))
             {
-                return div()
-                    .id("timeline-header")
-                    .test_support()
-                    .child(t!("timeline.editor"))
-                    .into_any_element();
+                return None;
             }
         }
-
         self.sync(window, cx);
-        let toolbar = self.toolbar(window, cx);
-        self.interactive_frame(
-            div()
-                .id("timeline-header")
-                .test_support()
-                .flex()
-                .items_center()
-                .w_full()
-                .h_full()
-                .track_focus(&self.focus)
-                .key_context("ZipziTimeline"),
-            cx,
-        )
-        .child(toolbar)
-        .into_any_element()
+        Some(row.child(self.toolbar(window, cx)).into_any_element())
     }
 }
 
@@ -251,7 +262,7 @@ impl Render for FunctionEditor {
         let panel_entity = cx.weak_entity();
         let left_width = self.item_column_width();
         let panel = div()
-            .id("animation-timeline")
+            .id("function-editor")
             .test_support()
             .relative()
             .size_full()
@@ -357,6 +368,20 @@ impl Render for FunctionEditor {
             .inset_0()
             .size_full(),
         );
+        let controls = self.editing_tools(window, cx);
+        let has_controls = controls.is_some();
+        let mut toolbar = div()
+            .bg(compact::workspace(cx))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .w_full()
+            .h(compact::rem(34.))
+            .px_1()
+            .children(controls)
+            .child(self.preview_actions(cx));
         use zipzi_editor_core::FunctionChannels;
         let editor = &owner.read(cx).editor;
         let Some(active) = editor.function_projection() else {
@@ -371,7 +396,7 @@ impl Render for FunctionEditor {
                 _ => t!("timeline.empty"),
             };
             return panel
-                .child(self.function_tabs(cx))
+                .when(has_controls, |panel| panel.child(toolbar))
                 .child(self.start_view(editor.edit_target(), hint.into_owned(), cx))
                 .into_any_element();
         };
@@ -416,19 +441,10 @@ impl Render for FunctionEditor {
         state.scroll = (scroll - channels.height).max(0.) as f64;
         let visible = (channels.height - scroll).max(0.);
         let mut tools = channels.tools.into_iter();
-        let mut tab_bar = div()
-            .bg(compact::workspace(cx))
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .w_full()
-            .child(div().min_w_0().flex_1().child(self.function_tabs(cx)));
         if !self.header_compact
             && let Some(tool) = tools.next()
         {
-            tab_bar = tab_bar.child(
+            toolbar = toolbar.child(
                 div()
                     .id("function-primary-actions")
                     .flex()
@@ -437,7 +453,7 @@ impl Render for FunctionEditor {
                     .child(tool),
             );
         }
-        panel = panel.child(tab_bar);
+        panel = panel.child(toolbar);
         if tools.len() > 0 {
             panel = panel.child(
                 div()

@@ -853,7 +853,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
         });
         crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        assert!(window.try_find("animation-timeline").is_none());
+        assert!(window.try_find("function-editor").is_none());
     })
     .unwrap();
 }

@@ -270,7 +270,7 @@ impl EditorView {
     ) {
         self.refresh_modeling_preview_for_input(result, input, cx);
         if let Some(dock) = &self.dock {
-            if dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx)
+            if dock.displayed(zipzi_editor_core::PanelKind::FunctionEditor, cx)
                 && self.editor.editing_context()
                     == Some(zipzi_editor_core::EditingContext::Modeling)
             {

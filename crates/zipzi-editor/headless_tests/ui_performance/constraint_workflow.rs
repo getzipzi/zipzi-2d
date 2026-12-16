@@ -1948,7 +1948,7 @@ fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
         w.render_frame(cx);
     })
     .unwrap();
-    show(&h, PanelKind::AnimationTimeline, cx);
+    show(&h, PanelKind::FunctionEditor, cx);
     super::super::properties::show(&h, "motion-key-mix", cx);
     cx.update_window(h.window, |_, w, cx| {
         let header = w.find("timeline-header").bounds();

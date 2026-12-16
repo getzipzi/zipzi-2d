@@ -72,7 +72,7 @@ impl DockWorkspace {
                 RegisteredPanel::new(animation.clone()),
             ),
             (
-                PanelKind::AnimationTimeline,
+                PanelKind::FunctionEditor,
                 RegisteredPanel::new(timeline.clone()),
             ),
             (
@@ -156,7 +156,7 @@ impl DockWorkspace {
         let input_regions: HashMap<_, crate::input_routing::InputRegion> = panels
             .keys()
             .copied()
-            .filter(|kind| !kind.is_viewport() && *kind != PanelKind::AnimationTimeline)
+            .filter(|kind| !kind.is_viewport() && *kind != PanelKind::FunctionEditor)
             .map(|kind| {
                 (
                     kind,
