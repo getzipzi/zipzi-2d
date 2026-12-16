@@ -25,6 +25,7 @@ pub(super) struct EditAccess {
 pub(super) struct AccessCache {
     scene: Weak<CanvasScene>,
     revision: u64,
+    mode: crate::timeline::TargetMode,
     selection: Vec<ObjectRef>,
     components: Vec<ComponentRef>,
     parameter: Option<ObjectRef>,
@@ -47,6 +48,7 @@ impl ToolController {
         if let Some(cached) = cache.as_ref() {
             if cached.scene.as_ptr() == Arc::as_ptr(scene)
                 && cached.revision == document.properties_revision()
+                && cached.mode == document.tabs.mode
                 && cached.selection == selection
                 && cached.components == self.components
                 && cached.parameter == context.parameter_focus
@@ -69,6 +71,7 @@ impl ToolController {
         *cache = Some(AccessCache {
             scene: Arc::downgrade(scene),
             revision: document.properties_revision(),
+            mode: document.tabs.mode,
             selection: selection.to_vec(),
             components: self.components.clone(),
             parameter: context.parameter_focus.clone(),

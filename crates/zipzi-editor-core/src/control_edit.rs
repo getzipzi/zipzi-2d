@@ -280,6 +280,17 @@ fn resolve_target<'a>(
     scene: &CanvasScene,
     object: &ObjectRef,
 ) -> Result<ResolvedControl<'a>> {
+    // Resolve once for the capability overlay and again for the actual drag.
+    // A missing binding must never turn a character edit into a base edit.
+    let check_destination = |base: bool| -> Result<()> {
+        use crate::timeline::TargetMode as T;
+        match (document.tabs.mode, base) {
+            (T::Legacy, _) | (T::Setup, true) => Ok(()),
+            (T::Function, false) if document.character_axis_active() => Ok(()),
+            (_, true) => bail!("Enter Setup to edit the base shape"),
+            _ => bail!("Open a character axis to edit the keyform"),
+        }
+    };
     let active = |axes: &[zipzi_core::BindingAxis]| axes.iter().any(|a| !a.parameter_id.is_empty());
     let slot = |axes: &[zipzi_core::BindingAxis]| {
         zipzi_core::evaluation::stored_keyform_slot(doc, scene.parameter_values(), axes).ok_or_else(
@@ -303,6 +314,7 @@ fn resolve_target<'a>(
             } else {
                 MeshSource::Base
             };
+            check_destination(matches!(source, MeshSource::Base))?;
             Ok(ResolvedControl::Mesh(mesh, source))
         }
         ObjectKind::Deformer => {
@@ -317,6 +329,7 @@ fn resolve_target<'a>(
                 .filter(|b| active(&b.axes))
                 .map(|binding| slot(&binding.axes).map(|slot| (binding, slot)))
                 .transpose()?;
+            check_destination(binding.is_none())?;
             Ok(ResolvedControl::Deformer(transform, binding))
         }
         _ => bail!("This canvas object has no editable control points"),

@@ -6,9 +6,7 @@ use gpui_kit::component::{
     button::Button,
     menu::{DropdownMenu, PopupMenuItem},
 };
-use zipzi_editor_core::{
-    AnimationPreviewEffects, CommandId, DocumentId, Editor, ObjectKind, WorkspaceKind,
-};
+use zipzi_editor_core::{AnimationPreviewEffects, CommandId, DocumentId, Editor, ObjectKind};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct PreviewControls {
@@ -209,6 +207,6 @@ fn preview_controls_available(
         && !window.has_active_dialog(cx)
         && !view.editor.is_busy()
         && view.editor.active_id() == Some(document)
-        && view.editor.workspace() == WorkspaceKind::Animation
+        && view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
         && view.prepare_property_inputs(document, window, cx)
 }

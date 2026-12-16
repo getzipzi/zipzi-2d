@@ -212,7 +212,7 @@ pub struct OverlayInteractionFeedback {
     pub rotation_length_adjusting: bool,
     pub interaction_label: Option<String>,
     pub pose_label: Option<String>,
-    pub pose_handle_label: Option<(ViewportPoint, String)>,
+    pub pose_handle_label: Option<(ViewportPoint, CanvasGestureKind)>,
     pub active_handle: Option<crate::DeformerHandle>,
     /// A component under the pointer, or captured by the current edit.
     pub active_component: Option<ComponentRef>,

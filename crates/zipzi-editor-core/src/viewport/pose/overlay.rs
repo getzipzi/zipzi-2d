@@ -19,6 +19,10 @@ impl PoseDrag {
             ),
             out,
         );
+        out.feedback.pose_handle_label = Some((
+            drag.as_ref().map_or(self.press, BoneDrag::cursor_point),
+            handle.gesture(),
+        ));
         Some(*handle)
     }
 }
@@ -69,6 +73,12 @@ impl Editor {
                     drag.bone_cursor(bone, transform, out);
                 } else if let Some((handle, angle)) = hover.and_then(|h| h.handle) {
                     handle.hint(angle, out);
+                    if let Some(point) = self
+                        .viewport_presentation(identity.binding.viewport)
+                        .and_then(|v| v.animation_pointer)
+                    {
+                        out.feedback.pose_handle_label = Some((point, handle.gesture()));
+                    }
                 }
             }
         }
@@ -164,6 +174,7 @@ impl Editor {
             )
         {
             handle.hint(handle.cursor_angle(bone, frame.transform, point), out);
+            out.feedback.pose_handle_label = Some((point, handle.gesture()));
             if let Some(label) = &mut out.feedback.pose_label {
                 label.push_str(" · ");
                 label.push_str(handle.label());

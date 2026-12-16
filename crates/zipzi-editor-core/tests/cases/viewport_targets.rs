@@ -577,3 +577,68 @@ fn resizing_and_exit_do_not_leave_a_revivable_capture() -> anyhow::Result<()> {
     assert!(!editor.viewport_binding_valid(token.binding));
     Ok(())
 }
+
+#[test]
+fn function_editor_target_switch_cancels_drag_in_both_viewports_and_preserves_cameras()
+-> anyhow::Result<()> {
+    let (document, _assets) = support::sample_document()?;
+    let mut editor = Editor::from_document(document);
+    editor.enable_function_editor()?;
+    let doc = editor.active_id().unwrap();
+    let primary = register(&mut editor, ViewportKind::Modeling);
+    let peer = ViewportId::new();
+    editor.register_viewport(peer, ViewportKind::Modeling)?;
+    editor.set_viewport_visible(peer, true);
+    editor.enter_setup(doc)?;
+    let binding = editor.viewport_binding(primary).unwrap();
+    let other = editor.viewport_binding(peer).unwrap();
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 2.,
+    });
+    editor.set_viewport_zoom(other, 2., None)?;
+    editor.pan_viewport(other, ViewportPoint { x: 13., y: 17. })?;
+    let peer_camera = editor.viewport_view(other).unwrap();
+    support::present_canvas(&mut editor)?;
+    let primary_camera = editor.viewport_view(binding).unwrap();
+    let original = editor.document().unwrap().selected_vertex_positions();
+    let history = editor.document().unwrap().history_lengths();
+    let start = editor.overlay().vertices[0].position;
+    let token = editor
+        .begin_canvas_gesture(binding, start, false, false, false)?
+        .capture
+        .unwrap();
+    let end = ViewportPoint {
+        x: start.x + 20.,
+        y: start.y + 10.,
+    };
+    let moved = editor.update_canvas_gesture(
+        token,
+        CanvasInput::Move {
+            point: end,
+            left_down: true,
+        },
+    )?;
+    assert!(moved.model_changed);
+    editor.resume_function(doc)?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert!(!editor.viewport_interaction_active());
+    assert!(!editor.viewport_binding_valid(binding) && !editor.viewport_binding_valid(other));
+    assert!(!editor.cancel_viewport_interaction(token));
+    assert_eq!(
+        editor.document().unwrap().selected_vertex_positions(),
+        original
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    for (id, camera) in [(primary, primary_camera), (peer, peer_camera)] {
+        let current = editor.viewport_binding(id).unwrap();
+        assert_eq!(current.kind, ViewportKind::Animation);
+        let view = editor.viewport_view(current).unwrap();
+        assert_eq!(
+            (view.zoom, view.pan.x, view.pan.y),
+            (camera.zoom, camera.pan.x, camera.pan.y)
+        );
+    }
+    Ok(())
+}

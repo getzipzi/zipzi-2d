@@ -8,8 +8,10 @@ impl AnimationSession {
 }
 impl Editor {
     pub(in crate::viewport) fn animation_pose_edit_available(&self) -> bool {
-        self.animation()
-            .is_some_and(|a| a.motion.is_some() && a.shows_pose_handles())
+        self.motion_target_writable()
+            && self
+                .animation()
+                .is_some_and(|a| a.motion.is_some() && a.shows_pose_handles())
     }
     pub(in crate::viewport) fn begin_animation_bone(
         &mut self,
@@ -101,13 +103,20 @@ impl Editor {
         channels: &[TimelineChannelId],
         shown_time: f32,
     ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
+        ensure!(self.motion_target_writable(), "Choose an editable motion");
         let projection = self
             .timeline_projection()
             .ok_or_else(|| anyhow!("Select a motion to pose"))?;
         let view = self
             .timeline_view()
             .ok_or_else(|| anyhow!("Select a motion to pose"))?;
-        let (keys, time) = pose_write_time(&projection, view, channels, shown_time)?;
+        let (keys, time) = pose_write_time(
+            &projection,
+            view,
+            channels,
+            shown_time,
+            !self.function_editor_enabled(),
+        )?;
         ensure!(
             time == shown_time || f64::from(time) <= projection.duration,
             "Write frame is outside the motion"
@@ -159,6 +168,7 @@ fn pose_write_time(
     view: &TimelineViewState,
     channels: &[TimelineChannelId],
     shown_time: f32,
+    snap: bool,
 ) -> Result<([Option<TimelineKeyRef>; 2], f32)> {
     let keys: [Option<TimelineKeyRef>; 2] = std::array::from_fn(|i| {
         channels
@@ -168,7 +178,7 @@ fn pose_write_time(
     let time = timeline_time(
         f64::from(shown_time),
         projection.fps,
-        view.snap && keys.iter().all(Option::is_none),
+        snap && view.snap && keys.iter().all(Option::is_none),
     )?;
     Ok((keys, time))
 }

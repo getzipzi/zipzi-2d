@@ -102,6 +102,10 @@ impl Editor {
         scope: &PropertyScope,
         binding: ViewportBinding,
     ) -> Result<()> {
+        ensure!(
+            self.property_target_writable(scope),
+            "Select the matching edit target"
+        );
         let own_drag = self
             .pose_drag
             .as_ref()
@@ -219,6 +223,10 @@ impl Editor {
         );
         let prepared = (|| {
             let scope = document.property_scope(&object);
+            ensure!(
+                self.property_target_writable(&scope),
+                "Select the matching edit target"
+            );
             ensure!(
                 matches!(
                     scope,

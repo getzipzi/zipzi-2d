@@ -73,6 +73,7 @@ mod background;
 mod test_scene;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use test_scene::ViewportScene;
+mod edit_target;
 mod modeling;
 mod modeling_toolbar;
 mod navigation;
@@ -159,16 +160,7 @@ impl ViewportSurface {
         cx: &mut App,
     ) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
-            let mode = match kind {
-                zipzi_editor_core::ViewportKind::Modeling => SurfaceMode::Modeling(ModelingState {
-                    mesh_input: Default::default(),
-                    brush_tick: None,
-                    brush_frame_pending: false,
-                }),
-                zipzi_editor_core::ViewportKind::Animation => {
-                    SurfaceMode::Animation(AnimationState::default())
-                }
-            };
+            let mode = Self::surface_mode(kind);
             let upgraded = owner.upgrade().unwrap();
             let focus = cx.focus_handle();
             let subscriptions = vec![
@@ -269,6 +261,19 @@ impl ViewportSurface {
             }
         })
     }
+    fn surface_mode(kind: zipzi_editor_core::ViewportKind) -> SurfaceMode {
+        match kind {
+            zipzi_editor_core::ViewportKind::Modeling => SurfaceMode::Modeling(ModelingState {
+                mesh_input: Default::default(),
+                brush_tick: None,
+                brush_frame_pending: false,
+            }),
+            zipzi_editor_core::ViewportKind::Animation => {
+                SurfaceMode::Animation(AnimationState::default())
+            }
+        }
+    }
+
     fn kind(&self) -> zipzi_editor_core::ViewportKind {
         match self.mode {
             SurfaceMode::Modeling(_) => zipzi_editor_core::ViewportKind::Modeling,
@@ -387,6 +392,19 @@ impl Render for ViewportSurface {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
+        let editor = &owner.read(cx).editor;
+        if let Some(binding) = editor.viewport_binding(self.viewport)
+            && binding.kind != self.kind()
+        {
+            self.cancel_pointer();
+            self.mode = Self::surface_mode(binding.kind);
+            self.toolbar = match binding.kind {
+                zipzi_editor_core::ViewportKind::Modeling => {
+                    toolbar::ToolbarRegistry::with_defaults()
+                }
+                zipzi_editor_core::ViewportKind::Animation => toolbar::ToolbarRegistry::animation(),
+            };
+        }
         // A worker result can arrive after this UI frame has started. Adopt it
         // before deriving both the image and its overlay from the displayed pose.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -446,6 +464,7 @@ impl Render for ViewportSurface {
             .filter(|panel| panel.read(cx).viewport == self.viewport)
             .cloned();
         let active = state.editor.active_id();
+        let show_target = state.editor.function_editor_enabled() && active.is_some();
         let modal = state.modal || dialog;
         let mut cursor_feedback = crate::tool_cursors::resolve(crate::tool_cursors::CursorInput {
             overlay: &overlay,
@@ -512,7 +531,14 @@ impl Render for ViewportSurface {
             .pose_label
             .clone()
             .or_else(|| overlay.feedback.hovered_object_label.clone());
-        let pose_handle_label = overlay.feedback.pose_handle_label.clone();
+        let pose_handle_label = overlay
+            .feedback
+            .pose_handle_label
+            .filter(|_| show_target && overlay.feedback.point_unavailable.is_none())
+            .and_then(|(position, kind)| {
+                edit_target::handle_label(&state.editor, kind)
+                    .map(|(text, color)| (position, text, color))
+            });
         let constraint_labels = overlay.feedback.constraint_labels.clone();
         let glue_controls = painting::glue_markers(&overlay, cx);
         let move_handles = painting::move_handles(&overlay, palette);
@@ -586,17 +612,17 @@ impl Render for ViewportSurface {
                     .text_xs()
                     .child(label)
             }))
-            .children(pose_handle_label.map(|(position, label)| {
+            .children(pose_handle_label.map(|(position, label, color)| {
                 div()
                     .id("pose-handle-label")
                     .test_support()
                     .absolute()
                     .left(px(position.x + 10.))
-                    .top(px(position.y - 16.))
+                    .top(px((position.y - 16.).max(0.)))
                     .px_1()
                     .rounded_sm()
-                    .bg(cx.theme().background)
-                    .text_color(cx.theme().foreground)
+                    .bg(color)
+                    .text_color(white())
                     .text_xs()
                     .child(label)
             }))
@@ -668,6 +694,9 @@ impl Render for ViewportSurface {
                 "ZipziViewport ZipziModal"
             } else {
                 "ZipziViewport"
+            })
+            .when(show_target, |panel| {
+                panel.child(edit_target::controls(&owner, modal, cx))
             })
             .child(body)
             .into_any_element()

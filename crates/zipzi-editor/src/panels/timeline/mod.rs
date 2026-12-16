@@ -1,5 +1,6 @@
 //! Animation editing UI. Geometry and input use the same cached, clipped scene.
 mod axis;
+pub(crate) use axis::frame_label;
 mod calls;
 mod control_functions;
 mod control_links;

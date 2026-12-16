@@ -32,6 +32,15 @@ fn retime_through_sdk(editor: &mut Editor, moving_time: f64) -> anyhow::Result<(
 #[test]
 fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reopen()
 -> anyhow::Result<()> {
+    retimed_attachments(false)
+}
+
+#[test]
+fn function_editor_retimed_attachments() -> anyhow::Result<()> {
+    retimed_attachments(true)
+}
+
+fn retimed_attachments(unified: bool) -> anyhow::Result<()> {
     use std::sync::Arc;
     use zipzi_core::document::{
         MotionCurve, MotionEvent, MotionKey, MotionSegment, MotionTrack, MotionTrackTarget,
@@ -162,7 +171,11 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
         || true,
     )?;
     let mut editor = Editor::from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    if unified {
+        editor.enable_function_editor()?;
+    } else {
+        editor.set_workspace(WorkspaceKind::Animation)?;
+    }
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,
@@ -391,7 +404,11 @@ fn retimed_parameter_bone_mesh_and_attachment_keys_survive_copy_delete_and_reope
     assert_eq!(copied_key.time, 0.75);
     assert_ne!(copied_key.id, deform.key_id);
     let mut editor = Editor::from_document(reopened);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    if unified {
+        editor.enable_function_editor()?;
+    } else {
+        editor.set_workspace(WorkspaceKind::Animation)?;
+    }
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,

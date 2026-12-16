@@ -1463,6 +1463,15 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
 
 #[test]
 fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result<()> {
+    constraint_and_physics(false)
+}
+
+#[test]
+fn function_editor_constraint_and_physics() -> anyhow::Result<()> {
+    constraint_and_physics(true)
+}
+
+fn constraint_and_physics(unified: bool) -> anyhow::Result<()> {
     use zipzi_core::skeleton::ConstraintChannel;
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
@@ -1474,7 +1483,11 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
     editor.set_workspace(WorkspaceKind::Animation)?;
-    editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
+    if unified {
+        editor.enable_function_editor()?;
+    } else {
+        editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
+    }
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let clip = editor.create_timeline_motion(document)?;

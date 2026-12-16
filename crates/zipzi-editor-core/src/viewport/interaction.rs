@@ -274,6 +274,15 @@ impl Editor {
         }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
+        if self.function_editor_enabled() && self.edit_target() != crate::EditTarget::Setup {
+            ensure!(
+                !matches!(
+                    self.active_tool(),
+                    crate::ToolId::BoneWeights | crate::ToolId::Glue
+                ) && !self.bone_chain_active_for(binding),
+                "Enter Setup before using this tool"
+            );
+        }
         if let CanvasInput::Down {
             point,
             shift,
