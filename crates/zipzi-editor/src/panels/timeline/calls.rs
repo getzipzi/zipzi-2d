@@ -15,6 +15,7 @@ use zipzi_editor_core::{Document, EditPreview, FunctionView, PanelKind, Workspac
 #[derive(Clone)]
 pub(super) struct Address {
     pub document: DocumentId,
+    pub target: zipzi_editor_core::InspectionContextToken,
     pub revision: ContentId,
     pub view: FunctionView,
     pub at: f32,
@@ -23,7 +24,9 @@ pub(super) struct Address {
 impl Address {
     pub(super) fn valid(&self, owner: &EditorView) -> bool {
         let editor = &owner.editor;
-        if editor.active_id() != Some(self.document) {
+        if editor.inspection_context_token() != Some(self.target)
+            || editor.active_id() != Some(self.document)
+        {
             return false;
         }
         let Some(doc) = editor.document() else {
@@ -32,7 +35,21 @@ impl Address {
         if doc.skeletal_document().content_id() != self.revision {
             return false;
         }
-        if editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling {
+        if editor.edit_target() == zipzi_editor_core::EditTarget::Definition {
+            return editor
+                .definition_view()
+                .and_then(|v| v.axis_view())
+                .is_some_and(|(v, at)| v == self.view && at == self.at);
+        }
+        if editor.function_editor_enabled()
+            && !matches!(
+                editor.edit_target(),
+                zipzi_editor_core::EditTarget::Character | zipzi_editor_core::EditTarget::Motion
+            )
+        {
+            return false;
+        }
+        if editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling) {
             doc.parameter_timeline()
                 .is_some_and(|p| p.context == self.view && p.cursor == self.at)
         } else {
@@ -46,6 +63,7 @@ impl Address {
     }
 }
 
+#[derive(Clone)]
 pub(super) enum Field {
     Number(f32, f32, f32),
     Name(String),
@@ -104,6 +122,32 @@ pub(super) fn confirm_operation(
     w: &mut Window,
     cx: &mut App,
 ) {
+    confirm_action(
+        owner,
+        address,
+        title,
+        description,
+        field,
+        move |editor, doc, text| {
+            let plan = action(editor.document().unwrap(), text)?;
+            editor.execute_function(doc, &plan)?;
+            Ok(())
+        },
+        w,
+        cx,
+    )
+}
+
+pub(super) fn confirm_action(
+    owner: WeakEntity<EditorView>,
+    address: Address,
+    title: String,
+    description: String,
+    field: Field,
+    action: impl Fn(&mut zipzi_editor_core::Editor, DocumentId, &str) -> anyhow::Result<()> + 'static,
+    w: &mut Window,
+    cx: &mut App,
+) {
     if w.has_active_dialog(cx) {
         return;
     }
@@ -153,8 +197,7 @@ pub(super) fn confirm_operation(
         cx,
     )
 }
-type Action =
-    Box<dyn Fn(&Document, &str) -> anyhow::Result<EditPreview<zipzi_editor_core::FunctionTarget>>>;
+type Action = Box<dyn Fn(&mut zipzi_editor_core::Editor, DocumentId, &str) -> anyhow::Result<()>>;
 struct CallDialog {
     owner: WeakEntity<EditorView>,
     address: Address,
@@ -187,8 +230,7 @@ impl FormDialogView for CallDialog {
         }
         self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
             anyhow::ensure!(self.address.valid(o), "{}", t!("timeline.call_stale"));
-            let plan = (self.action)(o.editor.document().unwrap(), text.trim())?;
-            o.editor.execute_function(self.address.document, &plan)?;
+            (self.action)(&mut o.editor, self.address.document, text.trim())?;
             o.redraw(cx);
             Ok(())
         })??;
@@ -353,29 +395,17 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                 private: model.function_catalog().contains_key(&edge.function_id),
                 keys: vec![],
             };
-            if let Argument::Output { call_id, output_id } = &edge.arguments[&port.id] {
-                lane.external = true;
-                let source = c.calls.iter().find(|a| &a.id == call_id)?;
-                if let FunctionDef::Curve(body) = program.definition(&source.function_id)?
-                    && body.signature.is_some()
-                    && &body.output_id == output_id
-                    && source.arguments[&body.input_id].input() == Some(&address.view.axis.id)
-                {
-                    // A shared producer needs an explicit rewire. Inserting
-                    // an ordinary pace key must never edit another call.
-                    lane.external = c
-                        .calls
-                        .iter()
-                        .flat_map(|a| a.arguments.values())
-                        .filter(|v| matches!(v,Argument::Output{call_id:id,..} if id==call_id))
-                        .count()
-                        != 1
-                        || program.caller_count(&source.function_id) > 1;
-                    lane.curve = Some(source.function_id.clone());
-                    lane.keys = std::iter::once(body.initial.time)
-                        .chain(body.segments.iter().map(|s| s.end.time))
-                        .collect();
-                }
+            let argument = &edge.arguments[&port.id];
+            lane.external = matches!(argument, Argument::Output { .. });
+            if let Some((source, shared)) =
+                ports::mapping_curve(program, c, argument, &address.view.axis.id)
+                && let FunctionDef::Curve(body) = program.definition(&source.function_id)?
+            {
+                lane.external = shared;
+                lane.curve = Some(source.function_id.clone());
+                lane.keys = std::iter::once(body.initial.time)
+                    .chain(body.segments.iter().map(|s| s.end.time))
+                    .collect();
             }
             Some(lane)
         })
@@ -442,6 +472,7 @@ impl Timeline {
         };
         let model = e.document().unwrap().skeletal_document();
         let address = Address {
+            target: e.inspection_context_token().unwrap(),
             document: e.active_id().unwrap(),
             revision: model.content_id(),
             view: p.context.clone(),
@@ -463,13 +494,14 @@ impl Timeline {
     ) -> Option<AnyElement> {
         let h = self.owner.upgrade()?;
         let e = &h.read(cx).editor;
-        let model = e.document()?.skeletal_document();
+        let model = e.call_curve_model()?;
         if !model.callable_functions_enabled() {
             return None;
         }
         let document = e.active_id()?;
         let enabled = self.can_edit(cx);
         let address = Address {
+            target: e.inspection_context_token().unwrap(),
             document,
             revision: model.content_id(),
             view: projection.context.clone(),

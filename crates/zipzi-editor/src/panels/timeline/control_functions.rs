@@ -45,13 +45,19 @@ impl Timeline {
             return None;
         };
         let address = Address {
+            target: h.read(cx).editor.inspection_context_token()?,
             document,
             view: view.context.clone(),
             at: view.cursor,
             revision: model.content_id(),
         };
         let axis_id = axis.id.clone();
-        let mut rows = div().flex().flex_col().flex_shrink_0();
+        let full_height = h.read(cx).editor.function_editor_enabled() && view.rows.is_empty();
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .when(full_height, |r| r.flex_1().min_h_0())
+            .when(!full_height, |r| r.flex_shrink_0());
         let mut bar = grid_row(28.);
         let create = self.owner.clone();
         let create_address = address.clone();
