@@ -44,10 +44,10 @@ panels! {
     (AnimationPose, Some(C::Pose), Some(Animation)),
 }
 impl PanelSpec {
-    pub fn available_in_layout(&self, workspace: WorkspaceKind, unified: bool) -> bool {
+    pub fn available_in_layout(&self, workspace: WorkspaceKind) -> bool {
         // The dock factory retains two compatibility slot names. Both mount
         // the same surface, which is bound to the document's editing target.
-        self.available(workspace) || (unified && !self.kind.is_viewport())
+        self.available(workspace) || !self.kind.is_viewport()
     }
 
     pub fn available(&self, workspace: WorkspaceKind) -> bool {
@@ -115,9 +115,7 @@ impl crate::Editor {
             PANELS
                 .iter()
                 .find(|spec| {
-                    spec.command == Some(command)
-                        && spec
-                            .available_in_layout(self.workspace(), self.function_editor_enabled())
+                    spec.command == Some(command) && spec.available_in_layout(self.workspace())
                 })
                 .map(|spec| spec.kind)
         })

@@ -69,7 +69,6 @@ impl EditorView {
     pub(crate) fn init_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut dock = DockWorkspace::new(
             self.editor.workspace(),
-            self.editor.function_editor_enabled(),
             cx.weak_entity(),
             self.presentation.viewport_slots,
             self.mesh_thumbnails.clone(),
@@ -98,13 +97,11 @@ impl EditorView {
             &dock.timeline,
             |this, _, _: &ItemColumnResized, cx| {
                 let Some(dock) = &this.dock else { return };
-                if dock.unified || dock.workspace == WorkspaceKind::Animation {
-                    // Include the latest accepted dock tree even when the divider
-                    // moves without a DockArea layout event.
-                    let config = dock.layout_config(dock.last_valid.clone(), cx);
-                    if let Err(error) = dock.writer.save(config) {
-                        this.set_edit_error(error.to_string(), cx);
-                    }
+                // Include the latest accepted dock tree even when the divider
+                // moves without a DockArea layout event.
+                let config = dock.layout_config(dock.last_valid.clone(), cx);
+                if let Err(error) = dock.writer.save(config) {
+                    this.set_edit_error(error.to_string(), cx);
                 }
             },
         ));
@@ -176,7 +173,7 @@ impl EditorView {
                 if state == dock.last_valid {
                     return;
                 }
-                if layout::validate_config(&state, dock.workspace, dock.unified).is_err() {
+                if layout::validate_config(&state, dock.workspace).is_err() {
                     let previous = dock.last_valid.clone();
                     let _ = area.update(cx, |area, cx| area.load(previous, window, cx));
                     return;
@@ -207,7 +204,7 @@ impl EditorView {
                     return;
                 }
                 let state = dock.area.read(cx).dump(cx);
-                if layout::validate_config(&state, workspace, dock.unified).is_err() {
+                if layout::validate_config(&state, workspace).is_err() {
                     let previous = dock.last_valid.clone();
                     dock.area
                         .update(cx, |area, cx| area.load(previous, window, cx))

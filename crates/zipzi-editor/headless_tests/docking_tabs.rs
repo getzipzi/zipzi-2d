@@ -636,7 +636,7 @@ fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppCont
         let saved = cx
             .global::<crate::settings::Settings>()
             .store
-            .read::<crate::docking::LayoutConfig>("layout-animation.json")
+            .read::<crate::docking::LayoutConfig>("layout-function-animation.json")
             .unwrap()
             .unwrap();
         fn contains(node: &gpui_kit::component::dock::PanelState) -> bool {

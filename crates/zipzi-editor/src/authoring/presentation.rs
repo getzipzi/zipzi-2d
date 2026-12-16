@@ -130,10 +130,7 @@ impl EditorView {
     /// Only explicit navigation and editing actions may activate another tab.
     pub(crate) fn show_panel(&self, kind: PanelKind, window: &mut Window, cx: &mut App) {
         if let Some(dock) = &self.dock
-            && kind.spec().available_in_layout(
-                self.editor.workspace(),
-                self.editor.function_editor_enabled(),
-            )
+            && kind.spec().available_in_layout(self.editor.workspace())
             && !dock.displayed(kind, cx)
         {
             dock.show(kind, None, window, cx);
@@ -214,12 +211,6 @@ impl EditorView {
             kind = primary_panel(&object, workspace, projection);
             if kind == PanelKind::Properties {
                 return;
-            }
-            if !self.editor.function_editor_enabled() {
-                self.switch_workspace(workspace, window, cx);
-                if self.editor.workspace() != workspace {
-                    return;
-                }
             }
         }
         self.show_panel(kind, window, cx);

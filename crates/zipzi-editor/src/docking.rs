@@ -72,7 +72,6 @@ pub struct DockWorkspace {
     layouts: HashMap<WorkspaceKind, LayoutConfig>,
     layout_epoch: u64,
     writer: LayoutWriter,
-    unified: bool,
     errors: Option<async_channel::Receiver<String>>,
 }
 
@@ -150,11 +149,7 @@ impl DockWorkspace {
     }
 
     pub fn toggle(&self, kind: PanelKind, window: &mut Window, cx: &mut App) {
-        if !kind
-            .spec()
-            .available_in_layout(self.workspace, self.unified)
-            || kind.is_viewport()
-        {
+        if !kind.spec().available_in_layout(self.workspace) || kind.is_viewport() {
             return;
         }
         let panel = &self.panels[&kind];
@@ -276,11 +271,7 @@ impl DockWorkspace {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if kind.is_viewport()
-            || !kind
-                .spec()
-                .available_in_layout(self.workspace, self.unified)
-        {
+        if kind.is_viewport() || !kind.spec().available_in_layout(self.workspace) {
             return;
         }
         let panel = self.panels[&kind].handle.clone();
@@ -440,7 +431,7 @@ mod tests {
         edited.center.children.remove(0);
         validate_layout(&edited, WorkspaceKind::Modeling)?;
         store.write(
-            "layout-modeling.json",
+            "layout-function-modeling.json",
             &LayoutConfig {
                 workspace: WorkspaceKind::Modeling,
                 layout: edited.clone(),
@@ -449,13 +440,13 @@ mod tests {
         )?;
         assert_eq!(
             store
-                .read::<LayoutConfig>("layout-modeling.json")?
+                .read::<LayoutConfig>("layout-function-modeling.json")?
                 .unwrap()
                 .layout,
             edited
         );
         store.write(
-            "layout-modeling.json",
+            "layout-function-modeling.json",
             &LayoutConfig {
                 workspace: WorkspaceKind::Modeling,
                 layout: default.clone(),
@@ -464,7 +455,7 @@ mod tests {
         )?;
         assert_eq!(
             store
-                .read::<LayoutConfig>("layout-modeling.json")?
+                .read::<LayoutConfig>("layout-function-modeling.json")?
                 .unwrap()
                 .layout,
             default
@@ -487,8 +478,12 @@ mod tests {
             .children
             .push(PanelState::new("ModelingViewport"));
         assert!(validate_layout(&invalid, WorkspaceKind::Modeling).is_err());
-        std::fs::write(dir.path().join("layout-modeling.json"), "{")?;
-        assert!(store.read::<LayoutConfig>("layout-modeling.json").is_err());
+        std::fs::write(dir.path().join("layout-function-modeling.json"), "{")?;
+        assert!(
+            store
+                .read::<LayoutConfig>("layout-function-modeling.json")
+                .is_err()
+        );
         Ok(())
     }
 
@@ -520,7 +515,7 @@ mod tests {
     {
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
-        let (writer, errors) = super::LayoutWriter::new(store.clone(), false);
+        let (writer, errors) = super::LayoutWriter::new(store.clone());
         let modeling = LayoutConfig {
             workspace: WorkspaceKind::Modeling,
             layout: layout(),
@@ -546,14 +541,14 @@ mod tests {
         drop(writer);
         assert_eq!(
             store
-                .read::<LayoutConfig>("layout-modeling.json")?
+                .read::<LayoutConfig>("layout-function-modeling.json")?
                 .unwrap()
                 .layout,
             latest.layout
         );
         assert!(errors.try_recv().is_err());
         let persisted = store
-            .read::<LayoutConfig>("layout-animation.json")?
+            .read::<LayoutConfig>("layout-function-animation.json")?
             .unwrap();
         assert_eq!(persisted.layout, animation.layout);
         assert_eq!(persisted.timeline_item_width, animation.timeline_item_width);
@@ -561,7 +556,7 @@ mod tests {
 
         let blocked = dir.path().join("not-a-directory");
         std::fs::write(&blocked, "blocked")?;
-        let (writer, errors) = super::LayoutWriter::new(ConfigStore::new(blocked), false);
+        let (writer, errors) = super::LayoutWriter::new(ConfigStore::new(blocked));
         writer.save(modeling)?;
         drop(writer);
         assert!(errors.try_recv().is_ok());
