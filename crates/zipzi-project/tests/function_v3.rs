@@ -298,6 +298,81 @@ fn expression_applications_keep_order_identity_units_and_implicit_add() {
     assert_eq!(hair_frames(base), hair_frames(&reopened));
 }
 
+#[test]
+fn state_reads_are_scoped_to_the_session_and_do_not_advance_physics() {
+    let doc = load_native_with_resources(&fixture("hair-v55.zipzi"))
+        .unwrap()
+        .document;
+    let mut combined = Schedule::reference().preview(&doc);
+    let mut input = Schedule::reference().preview(&doc);
+    input.set_physics_enabled(false);
+    let mut direct = zipzi_animation::PhysicsPreview::new(&doc);
+    let mut integrations = 0;
+    for (i, dt) in [0., 0.01, 0.2, 0.015, 0.031, 0.2, 0.5, 0.05, 1.1, 0.15]
+        .into_iter()
+        .enumerate()
+    {
+        let raw = input.advance(dt).unwrap();
+        for (id, value) in &raw.parameters {
+            direct.set_parameter(id, *value).unwrap();
+        }
+        assert_eq!(
+            &combined.advance(dt).unwrap().parameters,
+            direct.advance(dt).unwrap()
+        );
+        assert!(input.function_states().is_empty());
+        let states = combined.function_states();
+        let state = &states[0];
+        assert_eq!(state.steps, i as u64 + 1);
+        integrations += u64::from(state.last_substeps);
+        assert_eq!(state.integrations, integrations);
+        let rigs = combined.physics_snapshot();
+        if let Some(rig) = rigs.first() {
+            assert_eq!(state.slots, rig.node_ids);
+            for _ in 0..2 {
+                let output = combined.physics_output(&state.address, &rig.output_ids[0]);
+                assert_eq!(output, rig.outputs[0].as_ref());
+                combined.evaluate_drawables().unwrap();
+            }
+        }
+        assert_eq!(states, combined.function_states());
+    }
+    assert!(integrations > 30);
+    combined.stabilize_physics();
+    let stabilized = combined.function_states();
+    assert_eq!(stabilized[0].integrations, integrations);
+    assert_eq!(stabilized[0].stabilizations, 1);
+    let mut cold = Schedule::reference().preview(&doc);
+    cold.set_seek_cache_budget(0);
+    for t in [3.37, 1., 1.01, 3.37, 0., 1., 3.0, 1.0] {
+        assert_eq!(combined.seek(t).unwrap(), cold.seek(t).unwrap());
+        let states = combined.function_states();
+        let mut reference = cold.function_states();
+        assert_ne!(states[0].address.session, reference[0].address.session);
+        if let Some(rig) = combined.physics_snapshot().first() {
+            assert!(cold
+                .physics_output(&states[0].address, &rig.output_ids[0])
+                .is_none());
+        }
+        reference[0]
+            .address
+            .session
+            .clone_from(&states[0].address.session);
+        assert_eq!(states, reference);
+        assert_eq!(states[0].stabilizations, 0);
+        let stats = combined.seek_cache_stats();
+        assert!(combined.seek_with_progress(6., |i, _| i < 120).is_err());
+        assert_eq!(states, combined.function_states());
+        assert_eq!(stats, combined.seek_cache_stats());
+    }
+    let budget =
+        combined.seek_cache_stats().estimated_bytes / combined.seek_cache_stats().checkpoints;
+    combined.set_seek_cache_budget(budget * 2);
+    combined.seek(11.).unwrap();
+    assert!(combined.seek_cache_stats().evictions > 0);
+    assert_eq!(combined.snapshot(), cold.seek(11.).unwrap());
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }
@@ -443,6 +518,8 @@ fn upstream_writers_are_separate_from_replayed_contributions() {
     let cold = preview.seek(1.).unwrap().clone();
     let trace = preview.seek_with_trace(1., mesh, |_, _| true).unwrap();
     assert_eq!(trace.step, 60);
+    assert_eq!(trace.states, preview.function_states());
+    assert_eq!(trace.states[0].steps, 60);
     assert_eq!(trace.sources, sources);
     assert_eq!(preview.snapshot(), &cold);
     let expression = trace.contributions.iter().find(|v| v.source == 4).unwrap();

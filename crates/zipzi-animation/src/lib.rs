@@ -30,7 +30,9 @@ mod motion_runtime;
 mod motion_tracks;
 mod parameter_values;
 mod physics;
-pub use physics::{PhysicsOutputSnapshot, PhysicsPreview, PhysicsRigSnapshot};
+pub use physics::{
+    CallState, PhysicsOutputSnapshot, PhysicsPreview, PhysicsRigSnapshot, StateAddress,
+};
 mod pose;
 pub use motion_preview::{
     MotionEventFired, MotionOperation, MotionOperationKind, MotionPlaybackPosition, MotionPreview,

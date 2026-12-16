@@ -1,6 +1,6 @@
 # 计划索引
 
-- **[Function v3](function-v3.md)**（阶段 0–2 已完成，基于 v55，拟议 v56）。复用角色联动和 Slider 调用，补齐跨阶段来源追踪。分批迁移表情、角色物理、Pose、交互驱动和其余约束，验证回放和跨版本回退。
+- **[Function v3](function-v3.md)**（阶段 0–3 已完成，基于 v55，拟议 v56）。复用角色联动和 Slider 调用，补齐跨阶段来源追踪。分批迁移表情、角色物理、Pose、交互驱动和其余约束，验证回放和跨版本回退。
 - **[Function v2.6](function-v2.6.md)**（[统一编辑入口](function-v2.6.md#启动和回退)，工程 v55）。各布局共用视口和 Function Editor。按文档保留函数标签、编辑目标与预览状态，结果预览只读。
 - **[Function v2.5](function-v2.5.md)**（已实现，工程 v55）。参数联动与 Slider 共用 Call，支持有序混合、动态权重和约束串联。[试用 Joy 小猫](../../fixtures/function_v2_5/README.md)。
 - **[Function v2](function-v2.md)**（已实现，工程 v54）。让函数调用其他函数，在同一条 Timeline 编辑调用节奏、子函数和多维参数形态。以眨眼、转脸和 Spine Slider 为验收场景。

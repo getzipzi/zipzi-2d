@@ -41,6 +41,7 @@ pub struct FunctionTrace {
     pub operation: MotionOperation,
     pub step: u32,
     pub sources: Vec<FunctionSource>,
+    pub states: Vec<crate::CallState>,
     pub participation: Vec<Participation>,
     pub contributions: Vec<Contribution>,
     #[serde(skip)]
@@ -80,6 +81,7 @@ impl FunctionTrace {
             expression_rows: Default::default(),
             operation,
             step: 0,
+            states: Vec::new(),
             sources,
             participation,
             contributions: Vec::new(),

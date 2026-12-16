@@ -32,5 +32,11 @@ with `bind_source`; that value includes the full publication identity or Draft
 identity and sequence. Copies and preview-control changes retain the source.
 Content matching uses ContentId; it does not authorize use against a later
 publication that happens to restore the same content. Observe checks both values.
+`MotionPreview::function_states()` describes the last published solver step.
+Use its session-scoped address and an output row ID with `physics_output()`
+to borrow the interpolated observation. Neither call advances the simulation.
+A canonical seek restores the integration counters together with the particles.
+`seek_with_trace` restricts this information to upstream calls of the target.
+
 Integration tests cover official CPU playback traces, seek replay and cache
 limits, raw clip sampling, expression and pose composition, and curve sharing.

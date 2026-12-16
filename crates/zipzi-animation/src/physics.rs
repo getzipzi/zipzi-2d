@@ -1,5 +1,8 @@
 //! Framework-compatible fixed-step physics state for detached previews.
 mod solver;
+mod stage;
+pub(crate) use stage::PhysicsStage;
+pub use stage::{CallState, StateAddress};
 
 use crate::parameter_values::set_value;
 use crate::AnimationError;
@@ -51,6 +54,9 @@ struct Particle {
 
 #[derive(Clone)]
 struct RigState {
+    integrations: u64,
+    stabilizations: u64,
+    last_substeps: u32,
     particles: Vec<Particle>,
     input_angle: f32,
     current: Vec<f32>,
@@ -234,6 +240,9 @@ impl PhysicsRuntime {
                             })
                             .collect();
                         RigState {
+                            integrations: 0,
+                            stabilizations: 0,
+                            last_substeps: 0,
                             particles,
                             input_angle: 0.,
                             current: vec![0.0; setting.outputs.len()],
@@ -283,10 +292,11 @@ impl PhysicsRuntime {
         *self = next;
     }
 
-    pub(crate) fn reapply_outputs(
+    fn reapply_outputs(
         &mut self,
         document: &DocumentState,
         parameters: &mut BTreeMap<String, f32>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(projection) = &self.projection else {
             return;
@@ -298,7 +308,7 @@ impl PhysicsRuntime {
             .fps
             .filter(|fps| *fps > 0.)
             .map_or(0., |fps| self.remaining / (1. / fps));
-        self.apply_outputs(document, parameters, alpha, true, None);
+        self.apply_outputs(document, parameters, alpha, true, trace);
     }
 
     pub(crate) fn snapshot(&self, _document: &DocumentState) -> Vec<PhysicsRigSnapshot> {
@@ -369,6 +379,9 @@ impl PhysicsRuntime {
                 issues,
             );
         }
+        for rig in &mut self.rigs {
+            rig.last_substeps = 0;
+        }
         if dt <= 0.0 {
             return;
         }
@@ -400,6 +413,8 @@ impl PhysicsRuntime {
                 set_value(&mut self.input_cache, id, blended);
             }
             for (i, (setting, rig)) in asset.data.settings.iter().zip(&mut self.rigs).enumerate() {
+                rig.last_substeps = count;
+                rig.integrations += 1;
                 rig.step(
                     document,
                     asset,
@@ -457,6 +472,8 @@ impl PhysicsRuntime {
         self.input_cache = parameters.clone();
         self.initialized_inputs = true;
         for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
+            rig.last_substeps = 0;
+            rig.stabilizations += 1;
             rig.stabilize(document, asset, setting, parameters);
         }
     }

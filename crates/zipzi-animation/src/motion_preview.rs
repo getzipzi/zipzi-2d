@@ -13,7 +13,7 @@ use zipzi_core::{
 
 use crate::expression::{ExpressionRuntime, ExpressionTransition};
 use crate::motion_runtime::MotionRuntime;
-use crate::physics::PhysicsRuntime;
+use crate::physics::PhysicsStage;
 use crate::pose::PoseRuntime;
 use crate::seek_cache::{Checkpoint, SeekCache};
 use crate::{AnimationError, CompiledCurve, SeekCacheStats};
@@ -113,7 +113,7 @@ pub struct MotionPreview {
     snapshot: MotionSnapshot,
     controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pose: PoseRuntime,
-    physics: PhysicsRuntime,
+    physics: PhysicsStage,
     physics_enabled: bool,
     motion_fades_enabled: bool,
     skeletal_physics: bool,
@@ -201,7 +201,7 @@ impl MotionPreview {
                 actual_time: 0.0,
             },
             motion: MotionRuntime::new(parameters.clone()),
-            physics: PhysicsRuntime::new(&document),
+            physics: PhysicsStage::new(&document),
             skeletal_physics: document.rig().is_some_and(|r| {
                 r.constraints
                     .iter()
@@ -278,11 +278,32 @@ impl MotionPreview {
     /// Returned data is owned and remains unchanged after later advances or resets.
     pub fn physics_snapshot(&self) -> Vec<crate::PhysicsRigSnapshot> {
         if self.physics_enabled {
-            self.physics.snapshot(&self.document)
+            self.physics.runtime.snapshot(&self.document)
         } else {
             Vec::new()
         }
     }
+    /// Inspect the current published step without sampling or advancing a solver.
+    pub fn function_states(&self) -> Vec<crate::CallState> {
+        if !self.physics_enabled {
+            return Vec::new();
+        }
+        self.physics
+            .states(&self.document, &self.operation.preview_id)
+    }
+
+    /// A borrowed port is valid until the next mutable operation on this session.
+    pub fn physics_output(
+        &self,
+        address: &crate::StateAddress,
+        port: &str,
+    ) -> Option<&crate::PhysicsOutputSnapshot> {
+        if !self.physics_enabled || address.session != self.operation.preview_id {
+            return None;
+        }
+        self.physics.output(&self.document, address, port)
+    }
+
     /// Bind the exact published or candidate source, including candidate sequence.
     /// Playback controls do not change this source or the frozen document.
     pub fn bind_source(&mut self, source: zipzi_contract::kernel::QuerySource) {
@@ -484,7 +505,7 @@ impl MotionPreview {
                 .sum::<usize>()
             + self.motion.heap_bytes()
             + self.expressions.heap_bytes()
-            + self.physics.heap_bytes()
+            + self.physics.runtime.heap_bytes()
             + self.pose.heap_bytes()
     }
 
@@ -660,7 +681,7 @@ impl MotionPreview {
         // Motion retains its output between frames. Equilibrium belongs to the
         // physics stage and must disappear when its group is switched off.
         self.motion.reset(parameters.clone());
-        self.physics.reset(&self.document);
+        self.physics = PhysicsStage::new(&self.document);
         self.expressions.reset();
         self.controls = None;
         self.snapshot = MotionSnapshot {
@@ -783,18 +804,14 @@ impl MotionPreview {
             t.controls(frame);
         }
         if self.physics_enabled {
-            self.physics.evaluate_with_diagnostics(
+            self.physics.step(
                 &self.document,
-                &mut self.snapshot.parameters,
+                &mut self.snapshot,
                 dt,
-                &mut self.snapshot.coverage,
-                &mut self.snapshot.diagnostics,
+                reapply_physics,
+                self.physics_stabilized_start,
                 trace.as_deref_mut(),
             );
-            if reapply_physics || (dt == 0. && self.physics_stabilized_start) {
-                self.physics
-                    .reapply_outputs(&self.document, &mut self.snapshot.parameters);
-            }
         }
         if skeletal_physics {
             let library = &mut self
@@ -876,7 +893,7 @@ impl MotionPreview {
         if let Some(base) = self.fractional_base.take() {
             self.restore_checkpoint(base);
         }
-        self.physics.update_enabled_groups(document);
+        self.physics.runtime.update_enabled_groups(document);
         self.document = Arc::new(document.clone());
         self.cache.clear();
         // Recompose the boundary frame before keeping it as a resume point.
@@ -919,6 +936,7 @@ impl MotionPreview {
             }
         }
         self.physics
+            .runtime
             .stabilize(&self.document, &mut self.snapshot.parameters);
     }
 
@@ -961,6 +979,15 @@ impl MotionPreview {
             crate::FunctionTrace::new(sources, self.operation.clone(), self.physics_enabled);
         self.seek_observed(time, &mut progress, Some(&mut trace))?;
         trace.operation = self.operation.clone();
+        trace.states = self
+            .function_states()
+            .into_iter()
+            .filter(|s| {
+                trace.sources.iter().any(|r| {
+                    r.instance.as_ref() == Some(&s.address.instance) && r.path == s.address.path
+                })
+            })
+            .collect();
         Ok(trace)
     }
 

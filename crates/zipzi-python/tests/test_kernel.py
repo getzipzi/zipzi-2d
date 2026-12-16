@@ -1506,6 +1506,12 @@ class Lifecycle(ObservationCases):
                     frames = json.loads(read_all(blob))['frames']
             traces = [f['function_trace'] for f in frames]
             self.assertEqual(traces[0]['contributions'], traces[2]['contributions'])
+            self.assertEqual(traces[0]['states'], traces[2]['states'])
+            state, = traces[0]['states']
+            self.assertEqual(state['steps'], 60)
+            self.assertGreater(state['integrations'], 0)
+            self.assertEqual(state['address']['path'], [sources[1]['owner']])
+            self.assertEqual(state['address']['instance'], sources[1]['instance'])
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)

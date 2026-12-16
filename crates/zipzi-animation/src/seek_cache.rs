@@ -1,7 +1,7 @@
 //! Canonical replay checkpoints. The budget covers retained state estimates,
 //! excluding the shared document, its immutable Pose projection, and temporary transactional seek state.
 use crate::{
-    expression::ExpressionRuntime, motion_runtime::MotionRuntime, physics::PhysicsRuntime,
+    expression::ExpressionRuntime, motion_runtime::MotionRuntime, physics::PhysicsStage,
     pose::PoseRuntime, MotionSnapshot,
 };
 use std::{
@@ -23,6 +23,8 @@ pub struct SeekCacheStats {
     pub estimated_bytes: usize,
     /// Number of retained complete playback checkpoints.
     pub checkpoints: usize,
+    /// Complete checkpoints removed to stay within the retained memory budget.
+    pub evictions: u64,
     /// Restored checkpoint time in seconds; zero means replay from the initial state.
     pub last_restored_time: f32,
     /// Steps actually replayed by the last successful seek, including a partial tail.
@@ -37,7 +39,7 @@ pub(crate) struct Checkpoint {
     pub controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pub motion: MotionRuntime,
     pub expressions: ExpressionRuntime,
-    pub physics: PhysicsRuntime,
+    pub physics: PhysicsStage,
     pub pose: PoseRuntime,
 }
 
@@ -54,6 +56,7 @@ impl Default for SeekCache {
                 budget_bytes: 16 * 1024 * 1024,
                 estimated_bytes: 0,
                 checkpoints: 0,
+                evictions: 0,
                 last_restored_time: 0.0,
                 last_replayed_steps: 0,
             },
@@ -65,6 +68,7 @@ impl SeekCache {
         self.entries = LinkedList::new();
         self.stats.estimated_bytes = 0;
         self.stats.checkpoints = 0;
+        self.stats.evictions = 0;
         self.stats.last_restored_time = 0.0;
         self.stats.last_replayed_steps = 0;
     }
@@ -79,6 +83,7 @@ impl SeekCache {
             .collect();
         self.stats.estimated_bytes = self.entries.iter().map(|(bytes, _)| bytes).sum();
         self.stats.checkpoints = self.entries.len();
+        self.stats.evictions = 0;
         self.stats.last_restored_time = 0.0;
         self.stats.last_replayed_steps = 0;
     }
@@ -96,6 +101,7 @@ impl SeekCache {
         while self.stats.estimated_bytes > self.stats.budget_bytes - bytes {
             if let Some((size, _)) = self.entries.pop_front() {
                 self.stats.estimated_bytes -= size;
+                self.stats.evictions += 1;
             }
         }
         self.entries.push_back((bytes, Arc::new(checkpoint())));

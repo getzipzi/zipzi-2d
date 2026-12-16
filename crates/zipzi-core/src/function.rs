@@ -18,6 +18,10 @@ use schedule::Schedule;
 pub use schedule::{MAX_CALL_DEPTH, MAX_EXPANDED_CALLS};
 pub use weights::BoundWeights;
 
+pub fn physics_instance(owner: &str) -> String {
+    format!("physics/{owner}")
+}
+
 pub const CHARACTER_INSTANCE: &str = "character";
 
 /// A single source can have several uses, each with its own target and inputs.

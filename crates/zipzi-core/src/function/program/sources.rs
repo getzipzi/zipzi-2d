@@ -242,6 +242,8 @@ impl Index {
                         &i.id,
                         Some(&group.id),
                     );
+                    row.instance = Some(physics_instance(&asset.id));
+                    row.path.push(group.id.clone());
                     row.status = status(&i.source);
                     row.inputs
                         .extend(i.source.parameter_id().map(str::to_owned));
@@ -254,6 +256,9 @@ impl Index {
                         &o.id,
                         o.destination.parameter_id(),
                     );
+                    row.instance = Some(physics_instance(&asset.id));
+                    row.path.push(group.id.clone());
+                    row.output = Some(o.id.clone());
                     row.inputs.push(group.id.clone());
                     row.node = Some(o.node_id.clone());
                     row.status = status(&o.destination);
