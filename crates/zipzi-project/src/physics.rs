@@ -268,6 +268,9 @@ pub(crate) fn export_physics_with_omissions(
 pub fn export_available_physics3(
     document: &DocumentState,
 ) -> Result<Option<String>, PhysicsProjectError> {
+    document
+        .check_physics_export()
+        .map_err(|s| error(s.code, "$.PhysicsSettings", s.message))?;
     let Some(asset) = document.physics() else {
         return Ok(None);
     };
