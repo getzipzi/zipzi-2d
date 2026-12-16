@@ -232,7 +232,8 @@ impl InspectorTarget {
                         .document()
                         .is_none_or(|d| d.object_state(&self.object).locked());
                     field.binding.readonly = !editor.motion_head_editable() || locked;
-                } else if let Some(id) = editor.motion_field_channel(&self.object, field.binding.key)
+                } else if let Some(id) =
+                    editor.motion_field_channel(&self.object, field.binding.key)
                 {
                     field.binding = field.binding.timeline_preview();
                     field.binding.readonly = !editor.motion_head_editable()
@@ -357,6 +358,15 @@ impl InspectorTarget {
         }
     }
     pub(crate) fn editable(&self, editor: &Editor) -> bool {
+        if editor.function_editor_enabled() {
+            if self.motion_object() || self.timeline().is_some() {
+                if !editor.motion_head_editable() {
+                    return false;
+                }
+            } else if !editor.property_write_allowed(&self.object, &self.scope) {
+                return false;
+            }
+        }
         if self.motion_object() {
             return editor.motion_head_editable();
         }
@@ -382,7 +392,18 @@ impl InspectorTarget {
         {
             return false;
         }
-        (provider(self.object.kind).editable_in)(self.context)
+        let setup_resource = editor.function_editor_enabled()
+            && editor.edit_target() == zipzi_editor_core::EditTarget::Setup
+            && matches!(
+                self.object.kind,
+                ObjectKind::PhysicsGroup
+                    | ObjectKind::Physics
+                    | ObjectKind::Pose
+                    | ObjectKind::PoseGroup
+                    | ObjectKind::PoseEntry
+                    | ObjectKind::PoseLink
+            );
+        (setup_resource || (provider(self.object.kind).editable_in)(self.context))
             && editor.document().is_some_and(|doc| {
                 doc.authoring_capabilities(&self.object).is_ok_and(|c| {
                     c.state(zipzi_editor_core::AuthoringAction::Patch)

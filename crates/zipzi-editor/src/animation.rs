@@ -10,7 +10,7 @@ use std::time::Duration;
 use std::time::Instant;
 use zipzi_core::SceneTrackEvaluation;
 use zipzi_editor_core::{
-    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest, WorkspaceKind,
+    AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest,
 };
 
 enum Work {
@@ -294,7 +294,8 @@ impl EditorView {
         }
     }
     pub(super) fn sync_animation_clock(&mut self, cx: &mut Context<Self>) {
-        let playing = self.editor.workspace() == WorkspaceKind::Animation
+        let playing = self.editor.editing_context()
+            == Some(zipzi_editor_core::EditingContext::Animation)
             && self
                 .editor
                 .animation()
@@ -388,9 +389,8 @@ impl EditorView {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AnimationEvaluated, AnimationIdentity, AnimationWorker, Duration, Instant, WorkspaceKind,
-    };
+    use super::{AnimationEvaluated, AnimationIdentity, AnimationWorker, Duration, Instant};
+    use zipzi_editor_core::WorkspaceKind;
     #[test]
     fn worker_keeps_candidate_work_alive_until_the_edit_ends() -> anyhow::Result<()> {
         use std::sync::atomic::Ordering;

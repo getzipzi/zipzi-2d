@@ -36,7 +36,8 @@ impl ParametersPanel {
     pub(crate) fn prepare_draw(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = self.owner.upgrade() {
             let state = owner.read(cx);
-            let animation = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation;
+            let animation = state.editor.editing_context()
+                == Some(zipzi_editor_core::EditingContext::Animation);
             if state.editor.active_id() != self.document_id || animation != self.animation {
                 self.sync_with_editor(window, cx);
             }

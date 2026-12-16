@@ -800,7 +800,8 @@ impl crate::docking::header::PanelHeader for ParametersPanel {
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.owner.upgrade().is_some_and(|o| {
-            o.read(cx).editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation
+            o.read(cx).editor.editing_context()
+                == Some(zipzi_editor_core::EditingContext::Animation)
         }) {
             return PanelToolbar::new("parameters-panel-toolbar")
                 .trailing_control(legend::LegendButton { animation: true })

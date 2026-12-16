@@ -8,7 +8,7 @@ use gpui_kit::component::{
     input::{Input, InputState},
 };
 use zipzi_core::evaluation::{DrawingMember, EvaluationModel};
-use zipzi_editor_core::{Document, WorkspaceKind};
+use zipzi_editor_core::Document;
 
 #[derive(Clone)]
 struct OrderDrag {
@@ -296,7 +296,8 @@ impl DocumentPanel {
                 })
                 .on_drop(move |drag: &OrderDrag, window, cx| {
                     let _ = drop_owner.update(cx, |view, cx| {
-                        if view.editor.workspace() != WorkspaceKind::Modeling
+                        if view.editor.editing_context()
+                            != Some(zipzi_editor_core::EditingContext::Modeling)
                             || !view.prepare_property_inputs(document, window, cx)
                         {
                             return;
@@ -366,7 +367,7 @@ fn order_target(
     preview: u64,
 ) -> anyhow::Result<&Document> {
     anyhow::ensure!(
-        view.editor.workspace() == WorkspaceKind::Modeling
+        view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
             && view.editor.active_id() == Some(document)
             && AuthoringContext::capture(&view.editor) == context,
         "Drawing order target changed"
@@ -411,7 +412,7 @@ fn edit_draw_order(
     let Some(entity) = owner.upgrade() else {
         return;
     };
-    if entity.read(cx).editor.workspace() != WorkspaceKind::Modeling
+    if entity.read(cx).editor.editing_context() != Some(zipzi_editor_core::EditingContext::Modeling)
         || !entity.update(cx, |v, cx| v.prepare_property_inputs(document, window, cx))
     {
         return;

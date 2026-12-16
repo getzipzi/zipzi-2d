@@ -267,7 +267,8 @@ impl ParametersPanel {
             if !owner.prepare_property_inputs(document, window, cx) {
                 return None;
             }
-            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
+            if owner.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+            {
                 let channel = zipzi_editor_core::TimelineChannelId::Parameter(focused.clone());
                 let result = (|| {
                     anyhow::ensure!(

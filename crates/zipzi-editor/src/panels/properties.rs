@@ -6,6 +6,7 @@ mod controls;
 mod cursor_mapping;
 mod deformer;
 mod deformer_original;
+mod functions;
 mod glue;
 mod observe;
 pub(crate) mod physics;
@@ -923,7 +924,13 @@ impl Render for PropertiesPanel {
                             if v.editor.active_id() != Some(document) {
                                 return;
                             }
-                            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, win, cx);
+                            if !v.editor.function_editor_enabled() {
+                                v.switch_workspace(
+                                    zipzi_editor_core::WorkspaceKind::Modeling,
+                                    win,
+                                    cx,
+                                );
+                            }
                             let result = v.show_object_properties(
                                 document,
                                 zipzi_editor_core::ObjectRef::new(
@@ -961,11 +968,13 @@ impl Render for PropertiesPanel {
                 .children(self.cursor_mapping.clone())
                 .into_any_element();
         }
+        let sources = self.function_sources(state, &target.object);
         self.sync_rows(&state.editor, document, doc, cx);
         let rows = self.rows.clone();
         let panel = cx.entity();
         let summary = self.summary(cx);
         root.child(summary)
+            .children(sources)
             .child(
                 div()
                     .id("object-properties")

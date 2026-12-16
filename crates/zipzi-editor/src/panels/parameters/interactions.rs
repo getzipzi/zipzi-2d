@@ -266,7 +266,8 @@ impl ParametersPanel {
             {
                 return false;
             }
-            if owner.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation {
+            if owner.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+            {
                 if !changed || values.len() != 1 {
                     return false;
                 }

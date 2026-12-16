@@ -465,7 +465,8 @@ impl Render for DocumentPanel {
             }
         }
         let context = doc.context().clone();
-        let modeling = state.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling;
+        let modeling =
+            state.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling);
         let disabled = state.modal || state.editor.is_busy();
         let mut body = div()
             .id(SharedString::from(format!("{}-body", self.kind.name())))

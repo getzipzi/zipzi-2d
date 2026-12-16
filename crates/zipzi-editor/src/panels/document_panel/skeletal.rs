@@ -96,8 +96,9 @@ impl DocumentPanel {
         if self.kind == PanelKind::Constraints {
             let context = self.owner.upgrade().and_then(|owner| {
                 let editor = &owner.read(cx).editor;
-                crate::authoring::AuthoringContext::capture(editor)
-                    .filter(|_| editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling)
+                crate::authoring::AuthoringContext::capture(editor).filter(|_| {
+                    editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
+                })
             });
             for (order, id) in model.skeletal_constraint_order().iter().enumerate() {
                 let Some(constraint) = model.skeletal_constraint(id) else {

@@ -93,6 +93,8 @@ impl PhysicsInspectorView {
                         && !owner.modal
                         && !owner.editor.is_busy()
                         && !owner.editor.exiting()
+                        && (!owner.editor.function_editor_enabled()
+                            || owner.editor.edit_target() == zipzi_editor_core::EditTarget::Setup)
                         && self.target(cx).is_some()
                         && panel.resolved_target(&owner.editor) == panel.target
                         && self.physics.context.is_some_and(|context| {
