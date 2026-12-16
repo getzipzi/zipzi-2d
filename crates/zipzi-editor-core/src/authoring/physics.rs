@@ -73,6 +73,26 @@ impl Document {
     }
 }
 impl crate::Editor {
+    pub fn change_physics_sharing(
+        &mut self,
+        document: crate::DocumentId,
+        group: String,
+        source: Option<String>,
+    ) -> Result<OperationResult> {
+        self.ensure_setup_resource(document)?;
+        use zipzi_core::function::FunctionEdit;
+        let edit = match source {
+            Some(source) => FunctionEdit::SharePhysics { group, source },
+            None => FunctionEdit::IndependentPhysics {
+                group,
+                changes: vec![],
+            },
+        };
+        let plan = self.document().unwrap().plan_function(edit)?;
+        self.active_session_mut()
+            .unwrap()
+            .execute_authoring(|doc| doc.execute_function(&plan))
+    }
     pub fn plan_physics_authoring(
         &self,
         document: crate::DocumentId,

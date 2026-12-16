@@ -18,6 +18,7 @@ pub(super) struct NumberControl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SelectField {
     Reuse,
+    SharedRig,
 }
 pub(super) struct SelectControl {
     state: Entity<SelectState<SearchableVec<Choice>>>,
@@ -291,7 +292,10 @@ impl PhysicsInspectorView {
             .gap(compact::rem(2.))
             .child(
                 div()
-                    .id("physics-reuse-label")
+                    .id(match key {
+                        SelectField::Reuse => "physics-reuse-label",
+                        SelectField::SharedRig => "physics-share-label",
+                    })
                     .test_support()
                     .text_color(cx.theme().muted_foreground)
                     .child(label),
@@ -300,7 +304,10 @@ impl PhysicsInspectorView {
             .into_any_element()
     }
     fn physics_select_change(&mut self, key: SelectField, value: String, cx: &mut Context<Self>) {
-        if key != SelectField::Reuse {
+        if key == SelectField::SharedRig {
+            if !value.is_empty() {
+                self.change_physics_sharing(Some(value), cx);
+            }
             return;
         }
         self.physics_cancel(cx);

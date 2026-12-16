@@ -130,4 +130,22 @@ pub enum FunctionEdit {
         owner: String,
         call: String,
     },
+    /// Adopt another group's input configuration and particle chain. Both
+    /// groups retain their own drivers, output mappings and playback state.
+    SharePhysics {
+        group: String,
+        source: String,
+    },
+    /// Fork just this use. Apply local property changes in the same transaction.
+    IndependentPhysics {
+        group: String,
+        changes: Vec<crate::physics_document::PhysicsProperty>,
+    },
+    /// Replace the tail after the current expression entry's time-zero value.
+    /// An empty tail returns to a constant. Time is local to each activation.
+    ExpressionCurve {
+        entry: String,
+        fps: f32,
+        segments: Vec<crate::document::MotionSegment>,
+    },
 }

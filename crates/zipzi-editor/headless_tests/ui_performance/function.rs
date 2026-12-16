@@ -2356,3 +2356,99 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppContext) {
+    use zipzi_editor_core::AnimationPreviewMode;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("strands.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let base = doc.skeletal_document();
+    let add = base.expression_order()[0].clone();
+    let entry = base.expression(&add).unwrap().entries[0].id.clone();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    cx.update_window(h.window, |_, w, cx| {
+        w.resize(gpui_kit::size(px(1540.), px(1120.)));
+        w.activate_window();
+        w.render_frame(cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        w.render_frame(cx);
+        w.click(("animation-motion", 0usize), cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor
+                .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+                .unwrap();
+            v.editor.select_expression(id, add.clone()).unwrap();
+            v.editor
+                .update_timeline_view(id, |view| view.search = "Add".into())
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click(format!("expression-curve-{entry}"), cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("function-name", cx);
+        w.press("cmd-a", cx);
+        w.input("0.5=0.3 2=0.8", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            let model = v.editor.document().unwrap().skeletal_document();
+            let curve = model.expression_curve(&add, &entry).unwrap();
+            assert_eq!(curve.segments.len(), 2);
+            assert_eq!(
+                curve.segments[1].end.id,
+                base.expression_curve(&add, &entry).unwrap().segments[0]
+                    .end
+                    .id
+            );
+            assert_eq!(curve.segments[1].end.value, 0.8);
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.editor.enter_setup(v.editor.active_id().unwrap()).unwrap();
+            v.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::AnimationPhysics, None, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click(("physics-group-row", 1usize), cx);
+        w.render_frame(cx);
+        w.click("physics-detach-rig", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let model = v.editor.document().unwrap().skeletal_document();
+        assert!(model.physics_links().is_empty());
+        assert_eq!(model.physics(), base.physics());
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .native_stage_graph()
+                .unwrap(),
+            base.native_stage_graph().unwrap()
+        );
+    });
+}

@@ -305,10 +305,138 @@ impl FunctionEditor {
                 || !at_expression_key(editor)
                 || doc.ensure_editable(std::slice::from_ref(&object)).is_err();
             let revision = doc.model_generation();
+            let model = doc.skeletal_document();
+            if model.stage_format() {
+                let animated = model
+                    .expression_entry(&object.id)
+                    .is_some_and(|(a, _)| model.expression_curve(&a.id, &object.id).is_some());
+                let entry = object.id.clone();
+                let label = t!("timeline.contribution_curve").into_owned();
+                element = element.child(
+                    Button::new(SharedString::from(format!("expression-curve-{entry}")))
+                        .xsmall()
+                        .ghost()
+                        .label(if animated { "ƒ(t)" } else { "ƒ" })
+                        .tooltip(label.clone())
+                        .accessibility_label(label)
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.finish_number(cx);
+                            this.edit_contribution_curve(&entry, w, cx);
+                        })),
+                );
+            }
             element = element
                 .child(self.expression_value_input(object, value, revision, disabled, window, cx));
         }
         element.into_any_element()
+    }
+
+    fn edit_contribution_curve(&self, entry: &str, w: &mut Window, cx: &mut Context<Self>) {
+        use super::calls::{Address, Field, confirm_action};
+        use zipzi_core::{
+            document::{MotionCurve, MotionKey, MotionSegment},
+            function::{Domain, FunctionEdit},
+        };
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let e = &host.read(cx).editor;
+        if !at_expression_key(e) {
+            return;
+        }
+        let (Some(doc), Some(document), Some(target), Some(projection)) = (
+            e.document(),
+            e.active_id(),
+            e.inspection_context_token(),
+            e.timeline_projection(),
+        ) else {
+            return;
+        };
+        let model = doc.skeletal_document();
+        let Some((asset, _)) = model.expression_entry(entry) else {
+            return;
+        };
+        let expression = asset.id.clone();
+        let entry = entry.to_owned();
+        let address = Address {
+            document,
+            target,
+            revision: model.content_id(),
+            view: projection.context.clone(),
+            at: 0.,
+        };
+        let curve = model.expression_curve(&expression, &entry);
+        let fps = curve
+            .and_then(|curve| curve.signature)
+            .and_then(|sig| match sig.domain {
+                Domain::Seconds { fps, .. } => Some(fps),
+                _ => None,
+            })
+            .unwrap_or(30.);
+        let old = curve.map(|c| c.segments.clone()).unwrap_or_default();
+        let text = old
+            .iter()
+            .map(|s| format!("{}={}", s.end.time, s.end.value))
+            .collect::<Vec<_>>()
+            .join(" ");
+        confirm_action(
+            self.owner.clone(),
+            address,
+            t!("timeline.contribution_curve").into_owned(),
+            t!("timeline.contribution_keys").into_owned(),
+            Field::Name(text),
+            move |editor, id, text| {
+                anyhow::ensure!(
+                    at_expression_key(editor)
+                        && editor
+                            .animation()
+                            .is_some_and(|a| a.preview_expression() == Some(expression.as_str())),
+                    "{}",
+                    t!("timeline.call_stale")
+                );
+                let mut segments = vec![];
+                let mut last = 0.;
+                for pair in text.split_whitespace() {
+                    let invalid = || anyhow::anyhow!("{}", t!("timeline.contribution_keys"));
+                    let (t, v) = pair.split_once('=').ok_or_else(invalid)?;
+                    let time = t.parse::<f32>().map_err(|_| invalid())?;
+                    let value = v.parse::<f32>().map_err(|_| invalid())?;
+                    if !time.is_finite() || time <= last || !value.is_finite() {
+                        return Err(invalid());
+                    }
+                    last = time;
+                    let segment = if let Some(s) = old.iter().find(|s| s.end.time == time) {
+                        let mut updated = s.clone();
+                        updated.end.value = value;
+                        updated
+                    } else {
+                        MotionSegment::new(
+                            MotionKey {
+                                id: uuid::Uuid::new_v4().to_string(),
+                                time,
+                                value,
+                            },
+                            MotionCurve::Linear {},
+                        )
+                    };
+                    segments.push(segment);
+                }
+                let plan =
+                    editor
+                        .document()
+                        .unwrap()
+                        .plan_function(FunctionEdit::ExpressionCurve {
+                            entry: entry.clone(),
+                            fps,
+                            segments,
+                        })?;
+                editor.execute_function(id, &plan)?;
+                Ok(())
+            },
+            w,
+            cx,
+        );
     }
 
     fn expression_value_input(

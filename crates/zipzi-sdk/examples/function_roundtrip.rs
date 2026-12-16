@@ -1,6 +1,8 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [edit-blink|edit-joy|edit-add|edit-physics|edit-pose|edit-slider]
+//! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-add|edit-physics|edit-pose|edit-slider]
+#[path = "function_roundtrip/stages.rs"]
+mod stages;
 use std::{path::PathBuf, sync::Arc};
 use zipzi_sdk::{AuthoringSession, ProjectIo};
 
@@ -28,6 +30,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         None => {}
         Some("upgrade") => io = io.for_upgrade_copy(),
+        Some("share") => stages::share(&mut session)?,
+        Some("detach") => stages::detach(&mut session)?,
+        Some("verify") => {
+            stages::verify(session.snapshot().document());
+        }
         Some("edit-blink") => {
             let doc = session.snapshot().document();
             let mut blink = doc

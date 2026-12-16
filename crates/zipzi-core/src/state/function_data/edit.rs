@@ -167,6 +167,9 @@ fn apply(
 ) -> Result<(), Status> {
     use FunctionEdit::*;
     match edit {
+        SharePhysics { .. } | IndependentPhysics { .. } | ExpressionCurve { .. } => {
+            unreachable!("stage edits are dispatched to the owning record")
+        }
         Create {
             id,
             name,
@@ -784,9 +787,78 @@ impl DocumentBuilder {
         self.edit_function_batch(vec![edit])
     }
 
+    fn apply_stage_edits(&mut self, edits: Vec<FunctionEdit>) -> Result<Vec<FunctionEdit>, Status> {
+        use FunctionEdit::*;
+        let mut remaining = Vec::new();
+        let mut stages = BTreeMap::new();
+        for edit in edits {
+            let id = match &edit {
+                SharePhysics { group, .. } | IndependentPhysics { group, .. } => group.clone(),
+                ExpressionCurve { entry, .. } => entry.clone(),
+                _ => {
+                    remaining.push(edit);
+                    continue;
+                }
+            };
+            if !self.base.stage_format() {
+                return Err(Status::error(
+                    "PROJECT_VERSION_REQUIRED",
+                    format!("{id}: save a v56 upgrade copy before creating stage functions"),
+                ));
+            }
+            if stages.get(&id).is_some_and(|prior| prior != &edit) {
+                return Err(Status::error("CONFLICTING_FUNCTION_EDIT", id));
+            }
+            stages.insert(id, edit);
+        }
+        // Resolve every source against the same candidate. Ambiguous chains
+        // would otherwise depend on how clients sorted their selected rows.
+        for edit in stages.values() {
+            if let SharePhysics { source, .. } = edit {
+                if stages.contains_key(source) {
+                    return Err(Status::error("CONFLICTING_FUNCTION_EDIT", source));
+                }
+            }
+        }
+        for edit in stages.into_values() {
+            match edit {
+                SharePhysics { group, source } => self.bind_physics_call(&group, Some(&source))?,
+                IndependentPhysics { group, changes } => {
+                    self.bind_physics_call(&group, None)?;
+                    if !changes.is_empty() {
+                        self.patch_physics(&crate::document::PhysicsPatch {
+                            asset_id: self.physics().as_ref().unwrap().id.clone(),
+                            asset_changes: vec![],
+                            rig: Some(crate::document::PhysicsRigPatch {
+                                group_id: group,
+                                changes,
+                            }),
+                        })?;
+                    }
+                }
+                ExpressionCurve {
+                    entry,
+                    fps,
+                    segments,
+                } => self.drive_contribution(&entry, fps, segments)?,
+                _ => unreachable!(),
+            }
+        }
+        Ok(remaining)
+    }
+
     /// Validate a group of dependent edits as one graph. Multiple views of
     /// one source key must agree on its new value and coordinate.
     pub fn edit_function_batch(&mut self, edits: Vec<FunctionEdit>) -> Result<(), Status> {
+        let mut ordinary = Vec::new();
+        self.write(|this| {
+            ordinary = this.apply_stage_edits(edits)?;
+            Ok(())
+        })?;
+        let edits = ordinary;
+        if edits.is_empty() {
+            return Ok(());
+        }
         let mut names = HashMap::new();
         if edits
             .iter()

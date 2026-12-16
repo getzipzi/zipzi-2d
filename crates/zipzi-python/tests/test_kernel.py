@@ -1625,6 +1625,76 @@ class Lifecycle(ObservationCases):
             session.redo()
             self.assertAlmostEqual(contribution(session), .4)
 
+    def test_stage_shared_uses_and_activation_curve(self):
+        import shutil
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'strands.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function_v3/strands-v56.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            root = v.QueryFunctionDefinition(definition='physics/00000000-0000-4000-8000-000000000e05')
+
+            def calls(reader):
+                return reader.query(root).value['body']['calls']
+
+            def config(reader):
+                return [reader.query(v.QueryFunctionDefinition(
+                    definition=c['function_id'])).value['body']['nodes'][1]['mobility']
+                    for c in calls(reader)]
+
+            left, right = calls(session)
+            self.assertEqual(left['function_id'], right['function_id'])
+            self.assertNotEqual(left['arguments'], right['arguments'])
+            node = session.query(root).value['applications'][2]['target']['mapping']['node_id']
+            prop = v.PhysicsPropertyVertexMobility(id=node, value=.25)
+            detach = v.FunctionEditIndependentPhysics(group=right['id'], changes=(prop,))
+            share = v.FunctionEditSharePhysics(group=right['id'], source=left['id'])
+            start = config(session)
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.draft('Refuse competing edits') as draft:
+                    draft.apply(v.CommandFunction(edits=(share, detach)))
+            self.assertEqual(config(session), start)
+            with session.draft('Fork right and tune') as draft:
+                draft.apply(v.CommandFunction(edits=(detach,)))
+                self.assertEqual(config(draft), [start[0], .25])
+                self.assertEqual(config(session), start)
+            session.undo()
+            self.assertEqual(calls(session), (left, right))
+            session.redo()
+            self.assertEqual(config(session), [start[0], .25])
+            with session.draft('Rejoin') as draft:
+                draft.apply(v.CommandFunction(edits=(share,)))
+            self.assertEqual(calls(session), (left, right))
+            expr = 'expression/00000000-0000-4000-8000-000000000e06'
+            entry = session.query(v.QueryFunctionDefinition(
+                definition=expr)).value['body']['calls'][0]['id']
+            sample = v.QueryFunctionSamples(definition=expr, inputs={'time': 1.}, outputs=(entry,))
+
+            def value(reader):
+                return reader.query(sample).value[entry]['value']['value']
+
+            self.assertAlmostEqual(value(session), .4)
+            segment = v.MotionSegment(end=v.MotionKey(id=str(uuid4()), time=2., value=.8),
+                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff())
+            animated = v.FunctionEditExpressionCurve(entry=entry, fps=30., segments=(segment,))
+            with session.draft('Replace activation curve') as draft:
+                draft.apply(v.CommandFunction(edits=(animated, animated)))
+                self.assertAlmostEqual(value(draft), .5)
+            with session.save() as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            self.assertEqual(calls(session), (left, right))
+            self.assertAlmostEqual(value(session), .5)
+            with session.draft('Hold first value') as draft:
+                draft.apply(v.CommandFunction(edits=(replace(animated, segments=()),)))
+                fixed = v.QueryFunctionSamples(definition=expr, inputs={}, outputs=(entry,))
+                self.assertAlmostEqual(draft.query(fixed).value[entry]['value']['value'], .2)
+            session.undo()
+            self.assertAlmostEqual(value(session), .5)
+
     def test_stage_upgrade_copy_preserves_original_and_history(self):
         import shutil
 

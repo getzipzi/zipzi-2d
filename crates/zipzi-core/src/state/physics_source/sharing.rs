@@ -193,3 +193,93 @@ impl DocumentBuilder {
         Ok(())
     }
 }
+
+impl DocumentBuilder {
+    pub(in crate::state) fn bind_physics_call(
+        &mut self,
+        group: &str,
+        source: Option<&str>,
+    ) -> Result<(), Status> {
+        let asset = self.physics().as_ref().ok_or_else(|| mismatch(group))?;
+        let find = |id: &str| {
+            asset
+                .data
+                .settings
+                .iter()
+                .find(|g| g.id == id)
+                .ok_or_else(|| Status::error("MISSING_PHYSICS_GROUP", id))
+        };
+        let current = find(group)?;
+        let mut links = self
+            .content
+            .physics
+            .source()
+            .and_then(Option::as_ref)
+            .map(PhysicsSource::links)
+            .unwrap_or_default();
+        let owner = links.get(group).map(String::as_str).unwrap_or(group);
+        let peers: Vec<_> = links
+            .iter()
+            .filter(|(id, root)| *id != group && *root == owner)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut affected = vec![current];
+        if let Some(target) = source {
+            let template = find(target)?;
+            let master = links
+                .get(target)
+                .map(String::as_str)
+                .unwrap_or(target)
+                .to_owned();
+            if master == owner {
+                return Ok(());
+            }
+            if !peers.is_empty() && owner == group {
+                return Err(mismatch(group));
+            }
+            if current.inputs.len() != template.inputs.len()
+                || current.vertices.len() != template.vertices.len()
+            {
+                return Err(mismatch(group));
+            }
+            affected.push(template);
+            affected.push(find(&master)?);
+            links.insert(group.to_owned(), master);
+        } else if owner != group {
+            links.remove(group);
+        } else if let Some(leader) = peers.first() {
+            // When the original owner leaves, keep the remaining peers shared.
+            for peer in &peers {
+                affected.push(find(peer)?);
+                links.insert(peer.clone(), leader.clone());
+            }
+            links.remove(leader);
+        } else {
+            return Err(Status::error("PHYSICS_ALREADY_INDEPENDENT", group));
+        }
+        for id in std::iter::once(asset.id.as_str())
+            .chain(affected.into_iter().flat_map(|g| g.entity_ids()))
+        {
+            if self.editor_state().get(id).locked {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+        }
+        let next = record(
+            self.physics()
+                .clone()
+                .into_source(None)
+                .unwrap()
+                .bind(&links, None)?,
+        );
+        let model = self.content.model();
+        let projected = next.as_ref().as_ref().unwrap();
+        model.validate_physics_replacement_unlocked(projected)?;
+        let status = model.validate_physics(projected, false);
+        if !status.is_ok() {
+            return Err(status);
+        }
+        self.roots_touched.insert(RootDomain::Physics);
+        self.content.physics = next;
+        Ok(())
+    }
+}

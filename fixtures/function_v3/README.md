@@ -71,3 +71,39 @@ target/debug/examples/function_roundtrip "$work/in.zipzi" "$work/new.zipzi" edit
 target/function-v3/v55/function_roundtrip "$work/new.zipzi" "$work/back.zipzi" edit-add
 target/debug/examples/function_roundtrip "$work/back.zipzi" "$work/out.zipzi"
 ```
+
+## v56 双束与回退演练
+
+[双束工程](strands-v56.zipzi)由下方的 `share` 操作从发梢副本生成。Probe 读 ParamX，一次求解写入 ParamY 和 LeftClip。Right 读 HeadY，写入 RightTip。两组引用同一套配置，保留不同的输入行、节点和输出 ID。表情 Add 激活时从 0.2 开始，2 秒时到达 0.6。
+
+- 建模时打开物理，选 Right。属性面板列出共用设置的组和锁定状态。改第二个节点的移动性，两边同步更新。选“仅此处独立”后可以单独改右束。在输入和节点数量一致的组上，可选用另一组的设置。
+- 打开 Cache，选中 Add，在暂停的第 0 帧点表情行的 ƒ(t)。输入 `0.5=0.3 2=0.8`。第一个数字是激活后的秒数。行内数值控制第 0 秒，清空后续键可恢复常量。直接采样将 `time` 传给表情根，队列在播放时负责淡化。
+- Python 的 `CommandFunction` 接受 `FunctionEditSharePhysics`、`FunctionEditIndependentPhysics` 和 `FunctionEditExpressionCurve`。独立和属性变更可放入同一次操作，撤销一次即可恢复共享。[Local 和 Connected 的可运行例子](../../crates/zipzi-python/tests/test_kernel.py)见 `test_stage_shared_uses_and_activation_curve`。
+- 同时复制多个物理组会保留所选组之间的共享。单独复制一组会得到独立配置。导出 physics3 前，在副本里独立各组。exp3 只能保存常量，动态贡献会阻止导出。
+
+回退构建 A 为 `dbf98c75b`。本机保留在 `target/function-v3/v56-a`，仅本机可用。可从该提交另建工作树，分别构建 `zipzi-sdk --example function_roundtrip` 和 `zipzi-editor`。本机 SHA-256 如下。
+
+```text
+474da61a7f92a2fa01acc4bce3c80d97cacc841b72bc426e0920ed6addaaa97f  function_roundtrip
+cd83442dbc9173e0bff9f72188d20e7ef3c44edf6657f69365fa67232455b27b  zipzi-editor
+```
+
+A 默认写 v55，另存升级副本和打开 v56 后写 v56。A 的物理和表情原有入口可以继续改共享配置及曲线首值。构建 B 和后续版本开放创建。以下步骤已在本机演练。每一步都会重开并核对图和注册项，`detach` 还会验证 120 帧 X 脉冲只影响左束、第二个输出不增加积分、独立修改不改变左束轨迹以及一次撤销和重做。
+
+```sh
+cargo build --locked -p zipzi-sdk --example function_roundtrip
+work=$(mktemp -d)
+a=target/function-v3/v56-a/function_roundtrip
+b=target/debug/examples/function_roundtrip
+cp fixtures/function_v3/hair-v55.zipzi "$work/original.zipzi"
+"$a" "$work/original.zipzi" "$work/plain.zipzi" edit-add
+"$a" "$work/original.zipzi" "$work/upgrade.zipzi" upgrade
+"$b" "$work/upgrade.zipzi" "$work/shared.zipzi" share
+"$a" "$work/shared.zipzi" "$work/tuned.zipzi" edit-shared
+"$a" "$work/tuned.zipzi" "$work/curve.zipzi" edit-add
+"$b" "$work/curve.zipzi" "$work/detached.zipzi" detach
+"$b" "$work/detached.zipzi" "$work/reopened.zipzi" verify
+cmp "$work/original.zipzi" fixtures/function_v3/hair-v55.zipzi
+```
+
+仅支持 v55 的程序请使用保留的原件。跨版本演练和 Editor 打开文件时都使用副本，避免覆盖原件或写入相邻锁文件。

@@ -10020,6 +10020,101 @@
           "form": "record",
           "name": "remove_call",
           "rust_name": "RemoveCall"
+        },
+        {
+          "doc": "Adopt another group's input configuration and particle chain. Both\ngroups retain their own drivers, output mappings and playback state.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "group",
+              "rust_name": "group",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "source",
+              "rust_name": "source",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "share_physics",
+          "rust_name": "SharePhysics"
+        },
+        {
+          "doc": "Fork just this use. Apply local property changes in the same transaction.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "group",
+              "rust_name": "group",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "changes",
+              "rust_name": "changes",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "PhysicsProperty"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "independent_physics",
+          "rust_name": "IndependentPhysics"
+        },
+        {
+          "doc": "Replace the tail after the current expression entry's time-zero value.\nAn empty tail returns to a constant. Time is local to each activation.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "entry",
+              "rust_name": "entry",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "fps",
+              "rust_name": "fps",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "segments",
+              "rust_name": "segments",
+              "shape": {
+                "item": {
+                  "kind": "ref",
+                  "name": "MotionSegment"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "expression_curve",
+          "rust_name": "ExpressionCurve"
         }
       ]
     },

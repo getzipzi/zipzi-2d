@@ -988,3 +988,91 @@ fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
         assert_eq!(cold.seek(t).unwrap(), &before);
     }
 }
+
+#[test]
+fn stage_edits_preserve_clipboard_links_locks_and_preview_clocks() {
+    use zipzi_core::document::{PhysicsPatch, PhysicsProperty, PhysicsRigPatch};
+    use zipzi_core::state::PasteDestination;
+    let loaded = load_native_with_resources(&fixture("strands-v56.zipzi")).unwrap();
+    let doc = &loaded.document;
+    let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
+    let frame = preview
+        .sample_with_expression(doc.motion(MOTION), 1., ADD)
+        .unwrap();
+    near(frame.parameters[PARAM], 0.9);
+    let asset = doc.physics().as_ref().unwrap();
+    let (left, right) = (&asset.data.settings[0], &asset.data.settings[1]);
+    let mut locked = doc.editor_state().clone();
+    locked
+        .objects
+        .entry(left.vertices[1].id.clone())
+        .or_default()
+        .locked = true;
+    let locked = prepare(doc, |b| b.set_editor_state(locked));
+    let patch = PhysicsPatch {
+        asset_id: asset.id.clone(),
+        asset_changes: vec![],
+        rig: Some(PhysicsRigPatch {
+            group_id: right.id.clone(),
+            changes: vec![PhysicsProperty::VertexMobility {
+                id: right.vertices[1].id.clone(),
+                value: 0.18,
+            }],
+        }),
+    };
+    let mut draft = locked.builder();
+    assert_eq!(
+        draft.patch_physics(&patch).unwrap_err().code,
+        "OBJECT_LOCKED"
+    );
+    assert!(draft.freeze().is_err());
+    let mut draft = doc.builder();
+    let copy = doc
+        .capture_objects(&[left.id.clone(), right.id.clone()])
+        .unwrap();
+    let map = draft
+        .paste_objects(
+            &copy,
+            &PasteDestination::Original,
+            &Default::default(),
+            " copy",
+        )
+        .unwrap()
+        .copied_ids;
+    let copy = doc.capture_objects(&[ADD.to_owned()]).unwrap();
+    let expr = draft
+        .paste_objects(
+            &copy,
+            &PasteDestination::Original,
+            &Default::default(),
+            " copy",
+        )
+        .unwrap()
+        .copied_ids;
+    let copy = draft.freeze().unwrap().state;
+    let links = copy.physics_links();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[&map[&right.id]], map[&left.id]);
+    let entry = &doc.expression(ADD).unwrap().entries[0].id;
+    let curve = copy.expression_curve(&expr[ADD], &expr[entry]).unwrap();
+    assert_eq!(curve.initial.id, expr[entry]);
+    assert_eq!(
+        curve.segments,
+        doc.expression_curve(ADD, entry).unwrap().segments
+    );
+    let patched = prepare(&copy, |b| b.patch_physics(&patch));
+    for g in &patched.physics().as_ref().unwrap().data.settings {
+        if g.id == left.id || g.id == right.id {
+            assert_eq!(g.vertices[1].mobility, 0.18);
+        } else {
+            assert_ne!(g.vertices[1].mobility, 0.18);
+        }
+    }
+    let reopened =
+        load_native_with_resources(&native_bytes_with_resources(&patched, &loaded.resources))
+            .unwrap();
+    assert_eq!(
+        reopened.document.native_stage_graph().unwrap(),
+        patched.native_stage_graph().unwrap()
+    );
+}

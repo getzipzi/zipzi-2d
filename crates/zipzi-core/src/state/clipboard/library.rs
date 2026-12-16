@@ -323,6 +323,23 @@ impl ObjectClipboard {
             ..entry.clone()
         };
         for asset in self.source.content.expressions.ordered() {
+            for entry in &asset.entries {
+                if let Some((new, curve)) = map.get(&entry.id).and_then(|new| {
+                    self.source
+                        .expression_curve(&asset.id, &entry.id)
+                        .map(|curve| (new, curve))
+                }) {
+                    if !builder.base.stage_format() {
+                        return Err(Status::error(
+                            "PROJECT_VERSION_REQUIRED",
+                            "Save a v56 copy before pasting an animated contribution",
+                        ));
+                    }
+                    let mut copy = curve.clone();
+                    copy.initial.id.clone_from(new);
+                    builder.contribution_edits.insert(new.clone(), Some(copy));
+                }
+            }
             if let Some(id) = map.get(&asset.id) {
                 assets.push(asset.id.clone());
                 let mut next = ExpressionAsset {

@@ -7,6 +7,8 @@ from enum import StrEnum
 from .._value_codec import Value
 from . import bindings as bindings
 from . import expressions as expressions
+from . import motion as motion
+from . import physics as physics
 from . import rig as rig
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -294,6 +296,33 @@ class FunctionEditRemoveCall(FunctionEdit):
     owner: str
     call: str
 
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditSharePhysics(FunctionEdit):
+    """Adopt another group's input configuration and particle chain. Both
+    groups retain their own drivers, output mappings and playback state.
+    """
+    _variant = 'share_physics'
+    group: str
+    source: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditIndependentPhysics(FunctionEdit):
+    """Fork just this use. Apply local property changes in the same transaction.
+    """
+    _variant = 'independent_physics'
+    group: str
+    changes: tuple[physics.PhysicsProperty, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExpressionCurve(FunctionEdit):
+    """Replace the tail after the current expression entry's time-zero value.
+    An empty tail returns to a constant. Time is local to each activation.
+    """
+    _variant = 'expression_curve'
+    entry: str
+    fps: float
+    segments: tuple[motion.MotionSegment, ...]
+
 class FunctionValue(Value):
     """FunctionValue variants; inspect subclasses for constructors.
     """
@@ -569,13 +598,14 @@ __all__ = [
     'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
     'FunctionEditExportOutput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
     'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
-    'FunctionEditRemoveCall', 'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant',
-    'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'ObjectAddress',
-    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
-    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
-    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
-    'Status', 'Unit', 'Vec2', 'Version',
-    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
-    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
-    'ScaleYMode', 'SequenceFrame',
+    'FunctionEditRemoveCall', 'FunctionEditSharePhysics', 'FunctionEditIndependentPhysics', 'FunctionEditExpressionCurve',
+    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
+    'InfluencePath', 'InfluenceReport', 'ObjectAddress', 'ObjectKind',
+    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
+    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
+    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
+    'Unit', 'Vec2', 'Version', 'ConstraintKind',
+    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
+    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
+    'SequenceFrame',
 ]

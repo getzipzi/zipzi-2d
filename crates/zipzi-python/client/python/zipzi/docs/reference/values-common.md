@@ -37,6 +37,9 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes)
 - [zipzi.values.FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey)
 - [zipzi.values.FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall)
+- [zipzi.values.FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics)
+- [zipzi.values.FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics)
+- [zipzi.values.FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
 - [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
 - [zipzi.values.FunctionValueInput](values-common.md#zipzi-values-functionvalueinput)
 - [zipzi.values.FunctionValueConstant](values-common.md#zipzi-values-functionvalueconstant)
@@ -301,7 +304,7 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall)
+Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall), [FunctionEditSharePhysics](values-common.md#zipzi-values-functioneditsharephysics), [FunctionEditIndependentPhysics](values-common.md#zipzi-values-functioneditindependentphysics), [FunctionEditExpressionCurve](values-common.md#zipzi-values-functioneditexpressioncurve)
 
 <a id="zipzi-values-functioneditcreate"></a>
 
@@ -592,6 +595,60 @@ RemoveCall variant of FunctionEdit.
 | `call` | `str` | Required |  |
 
 Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditsharephysics"></a>
+
+## zipzi.values.FunctionEditSharePhysics
+
+```python
+class FunctionEditSharePhysics(FunctionEdit)
+```
+
+Adopt another group's input configuration and particle chain. Both
+groups retain their own drivers, output mappings and playback state.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `group` | `str` | Required |  |
+| `source` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditindependentphysics"></a>
+
+## zipzi.values.FunctionEditIndependentPhysics
+
+```python
+class FunctionEditIndependentPhysics(FunctionEdit)
+```
+
+Fork just this use. Apply local property changes in the same transaction.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `group` | `str` | Required |  |
+| `changes` | `tuple[physics.PhysicsProperty, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.PhysicsProperty](values-physics.md#zipzi-values-physicsproperty)
+
+<a id="zipzi-values-functioneditexpressioncurve"></a>
+
+## zipzi.values.FunctionEditExpressionCurve
+
+```python
+class FunctionEditExpressionCurve(FunctionEdit)
+```
+
+Replace the tail after the current expression entry's time-zero value.
+An empty tail returns to a constant. Time is local to each activation.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `entry` | `str` | Required |  |
+| `fps` | `float` | Required |  |
+| `segments` | `tuple[motion.MotionSegment, ...]` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.MotionSegment](values-motion.md#zipzi-values-motionsegment)
 
 <a id="zipzi-values-functionvalue"></a>
 

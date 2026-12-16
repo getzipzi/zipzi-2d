@@ -170,3 +170,53 @@ impl DocumentBuilder {
         Ok(())
     }
 }
+
+impl DocumentBuilder {
+    pub(in crate::state) fn drive_contribution(
+        &mut self,
+        entry: &str,
+        fps: f32,
+        segments: Vec<crate::document::MotionSegment>,
+    ) -> Result<(), Status> {
+        let (asset, row) = self
+            .expression_entry(entry)
+            .ok_or_else(|| Status::error("MISSING_EXPRESSION_ENTRY", entry))?;
+        for id in [&asset.id, &row.id] {
+            if self.editor_state().get(id).locked {
+                return Err(Status::error("OBJECT_LOCKED", id));
+            }
+        }
+        let owner = asset.id.clone();
+        let curve = segments
+            .last()
+            .map(|last| last.end.time)
+            .map(|duration| Curve {
+                signature: Some(CurveSignature {
+                    domain: Domain::Seconds {
+                        duration,
+                        fps,
+                        restricted_beziers: false,
+                    },
+                    output: if row.blend == Some(ExpressionBlend::Multiply) {
+                        Unit::Ratio
+                    } else {
+                        Unit::Control
+                    },
+                }),
+                input_id: TIME.into(),
+                output_id: Constant::OUTPUT.into(),
+                initial: crate::document::MotionKey {
+                    id: row.id.clone(),
+                    time: 0.,
+                    value: row.value,
+                },
+                segments: Arc::new(segments),
+            });
+        self.touched
+            .entry(RecordDomain::Expression)
+            .or_default()
+            .insert(owner);
+        self.contribution_edits.insert(entry.to_owned(), curve);
+        Ok(())
+    }
+}

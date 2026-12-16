@@ -396,6 +396,22 @@ impl ObjectClipboard {
             })
             .collect();
         builder.replace_physics(Some(asset))?;
+        // A single copied group is independent. Preserve links within a
+        // copied selection, without making any new use refer to the original.
+        let mut masters = BTreeMap::new();
+        for (group, owner) in self.source.physics_links() {
+            if let Some(new) = map.get(&group) {
+                let target = masters
+                    .entry(owner.clone())
+                    .or_insert_with(|| map.get(&owner).unwrap_or(new));
+                if new != *target {
+                    builder.edit_function(crate::function::FunctionEdit::SharePhysics {
+                        group: new.clone(),
+                        source: (*target).clone(),
+                    })?;
+                }
+            }
+        }
         Ok(shared)
     }
 }
