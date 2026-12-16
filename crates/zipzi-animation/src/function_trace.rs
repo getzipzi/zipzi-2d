@@ -173,11 +173,37 @@ impl FunctionTrace {
     }
 
     pub(crate) fn needs_rig(&self) -> bool {
-        self.sources.iter().any(|s| s.kind == K::Slider)
+        self.sources
+            .iter()
+            .any(|s| matches!(s.kind, K::Slider | K::RigConstraint))
     }
 
     pub(crate) fn rig_writes(&mut self, trace: zipzi_core::skeleton::RigFunctionTrace) {
-        for write in &trace.writes {
+        let mut steps = trace.solvers.iter().peekable();
+        for i in 0..=trace.writes.len() {
+            while let Some(step) = steps.next_if(|s| s.preceding_writes == i) {
+                let id = &step.applied.constraint_id;
+                let weight = step
+                    .applied
+                    .channels
+                    .iter()
+                    .find(|c| c.channel == zipzi_core::skeleton::ConstraintChannel::Mix)
+                    .map(|c| c.value as f32);
+                if let Some(rows) = self.addresses.get(id) {
+                    for source in rows.clone() {
+                        if self.sources[source].kind == K::RigConstraint {
+                            self.push(Contribution {
+                                source,
+                                weight,
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
+            let Some(write) = trace.writes.get(i) else {
+                break;
+            };
             let step = &trace.sliders[write.step];
             self.write(
                 K::Slider,

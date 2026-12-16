@@ -282,6 +282,7 @@ impl DocumentState {
             && self.breath_preview_parameters().is_empty()
             && self.cursor_bindings().is_empty()
             && self.effects().next().is_none()
+            && !self.has_solver_calls()
         {
             if let Some(p) = &self.content.program {
                 return Ok(p.clone());
@@ -297,6 +298,7 @@ impl DocumentState {
         self.append_pose(&mut data.function_graph)?;
         self.append_interactive(&mut data.function_graph)?;
         self.append_effects(&mut data.function_graph)?;
+        self.append_solvers(&mut data.function_graph)?;
         self.compile_data(data).map(Arc::new)
     }
 

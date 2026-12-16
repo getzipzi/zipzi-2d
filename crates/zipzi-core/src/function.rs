@@ -18,6 +18,12 @@ use schedule::Schedule;
 pub use schedule::{MAX_CALL_DEPTH, MAX_EXPANDED_CALLS};
 pub use weights::BoundWeights;
 
+/// Migrated pose solvers share one order with the v55 motion-backed Slider.
+pub(crate) fn is_solver_call(kind: &crate::skeleton::ConstraintKind) -> bool {
+    use crate::skeleton::ConstraintKind;
+    matches!(kind, ConstraintKind::Ik { .. })
+}
+
 pub fn physics_instance(owner: &str) -> String {
     format!("physics/{owner}")
 }
@@ -200,6 +206,11 @@ fn routes<'a>(
             FunctionDef::PhysicsRig(rig) => {
                 unique(rig.inputs.iter().map(|p| p.id.as_str()))?;
                 unique(rig.nodes.iter().map(|p| p.id.as_str()))?;
+            }
+            FunctionDef::RigSolver(def) => {
+                if matches!(def.solver, crate::skeleton::ConstraintKind::Slider { .. }) {
+                    return Err(Status::error("INVALID_RIG_SOLVER", id));
+                }
             }
             FunctionDef::AutoEyeBlink(timing) => {
                 if *timing != AutoEyeBlinkDef::STANDARD {
@@ -545,7 +556,8 @@ fn link<'a>(
                 }
                 axes.iter().filter(|a| !a.unassigned).count()
             }
-            FunctionDef::AutoEyeBlink(_)
+            FunctionDef::RigSolver(_)
+            | FunctionDef::AutoEyeBlink(_)
             | FunctionDef::Constant(_)
             | FunctionDef::MappedAppearance(_) => 0,
             FunctionDef::Composite(child) => {
@@ -568,6 +580,12 @@ fn link<'a>(
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
+            FunctionDef::RigSolver(_) if output == "pose" => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: Default::default(),
+            },
             FunctionDef::AutoEyeBlink(_) if output == Constant::OUTPUT => Route {
                 computed: true,
                 weights: None,

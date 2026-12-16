@@ -26,6 +26,7 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::PhysicsOutput if route.open_node => t!("timeline.source_node"),
             S::PhysicsOutput => t!("timeline.source_output"),
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
+            S::RigConstraint => t!("timeline.source_constraint"),
             S::Slider => "Slider".into(),
         };
         label = format!("{kind}   {label}");

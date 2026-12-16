@@ -101,7 +101,11 @@ impl Content {
             let mut view = Skeleton {
                 default_skin_id: self.skin_settings.default_skin_id.clone(),
                 setup_skins: self.skin_settings.setup_skins.clone(),
-                constraints: self.skeletal_constraints.ordered().cloned().collect(),
+                constraints: self
+                    .skeletal_constraints
+                    .ordered()
+                    .map(|r| (**r).clone())
+                    .collect(),
                 ..Default::default()
             };
             for record in self.bones.ordered() {

@@ -126,6 +126,7 @@ impl FunctionProgram {
                 &graph.functions[route.source_id],
                 FunctionDef::PhysicsRig(_)
                     | FunctionDef::PoseGroup(_)
+                    | FunctionDef::RigSolver(_)
                     | FunctionDef::AutoEyeBlink(_)
             ) {
                 session_outputs
@@ -554,6 +555,7 @@ impl FunctionProgram {
                     def,
                     FunctionDef::PhysicsRig(_)
                         | FunctionDef::PoseGroup(_)
+                        | FunctionDef::RigSolver(_)
                         | FunctionDef::AutoEyeBlink(_)
                 ) {
                     return Err(Status::error(

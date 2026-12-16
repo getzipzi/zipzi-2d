@@ -169,6 +169,7 @@ impl Content {
                 RecordDomain::BlendKeyTable => publish!(blend_key_tables),
                 RecordDomain::BlendConstraint => publish!(blend_constraints),
                 RecordDomain::BlendBinding => publish!(blend_bindings),
+                RecordDomain::SkeletalConstraint => publish!(skeletal_constraints),
                 RecordDomain::Expression => publish!(expressions),
                 RecordDomain::Motion => publish!(motions),
                 RecordDomain::Glue => publish!(glues),

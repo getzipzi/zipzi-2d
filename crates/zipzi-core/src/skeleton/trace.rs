@@ -4,8 +4,28 @@ use serde::Serialize;
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct RigFunctionTrace {
+    pub solvers: Vec<SolverStep>,
+    #[serde(skip)]
+    pub(super) bone_count: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BoneSample {
+    pub local: super::BoneLocal,
+    pub world: super::BoneWorld,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SolverStep {
+    /// Number of Slider applications already consumed by the ordered solve.
+    pub preceding_writes: usize,
+    pub applied: zipzi_contract::spatial::AppliedConstraint,
+    pub target: Option<BoneSample>,
+    /// In applied.bone_ids order, captured at this position, before later solvers.
+    pub before: Vec<BoneSample>,
+    pub after: Vec<BoneSample>,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -33,6 +33,7 @@ pub struct StageBinding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    Skeletal,
     Slider,
     AutoEyeBlink,
     Cursor,
@@ -163,6 +164,25 @@ impl AutoEyeBlinkDef {
     };
 }
 
+/// Reusable geometry of a solver. Animated channels remain addressed by
+/// the constraint, even when multiple uses share this definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RigSolverDef {
+    pub solver: crate::skeleton::ConstraintKind,
+    pub legacy_spine_42: bool,
+}
+
+/// The ordered solve supplies the current pose at this position.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RigBinding {
+    pub target: String,
+    pub bones: Vec<String>,
+    pub setup: BTreeMap<crate::skeleton::ConstraintChannel, f32>,
+    pub globals: Vec<crate::skeleton::ConstraintChannel>,
+}
+
 /// A leaf owns its samples. A composite owns the input declarations and calls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -171,6 +191,7 @@ pub enum FunctionDef {
     Constant(Constant),
     Mapping(ScalarMapping),
     AutoEyeBlink(AutoEyeBlinkDef),
+    RigSolver(std::sync::Arc<RigSolverDef>),
     PhysicsRig(std::sync::Arc<PhysicsRig>),
     PoseGroup(std::sync::Arc<PoseGroupDef>),
     Curve(Curve),
@@ -539,6 +560,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Rig {
+        binding: Box<RigBinding>,
+    },
     Cursor {
         parameter: String,
     },

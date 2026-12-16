@@ -294,6 +294,7 @@ impl Editor {
             | S::PhysicsOutput
             | S::PoseEntry
             | S::PoseLink
+            | S::RigConstraint
             | S::Slider => {
                 let current = self.document().unwrap().model();
                 let (kind, id) = match source.kind {
@@ -313,6 +314,7 @@ impl Editor {
                     S::PhysicsOutput => (K::PhysicsOutput, source.record.as_str()),
                     S::PoseEntry => (K::PoseEntry, source.record.as_str()),
                     S::PoseLink => (K::PoseLink, source.record.as_str()),
+                    S::RigConstraint => (K::RigConstraint, source.owner.as_str()),
                     S::Slider => (
                         K::RigConstraint,
                         source

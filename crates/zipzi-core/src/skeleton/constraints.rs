@@ -346,7 +346,7 @@ impl Solver {
         selected: &[Option<usize>],
         active: &[bool],
         simulation: Option<&mut PhysicsStep>,
-        functions: Option<&mut RigFunctionTrace>,
+        mut functions: Option<&mut RigFunctionTrace>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
@@ -371,6 +371,26 @@ impl Solver {
             setup: &self.data.setup,
             animated: input,
         };
+        let sample = |s: &Pose<'_>, i: usize| BoneSample {
+            local: s.locals[i],
+            world: s.worlds[i],
+        };
+        let capture = functions.is_some() && crate::function::is_solver_call(&self.data.kind);
+        let driven = self.bones.as_slice();
+        let before = if capture {
+            if driven.len() > 4096 {
+                return Err(Status::error(
+                    "RESOURCE_LIMIT",
+                    "Constraint bone limit exceeded",
+                ));
+            }
+            Some((
+                Some(sample(s, self.target)),
+                driven.iter().map(|&i| sample(s, i)).collect(),
+            ))
+        } else {
+            None
+        };
         let mut applied = true;
         let mut slider_time = 0.;
         match &self.data.kind {
@@ -392,7 +412,7 @@ impl Solver {
                     selected,
                     active,
                     appearance,
-                    functions,
+                    functions.as_deref_mut(),
                     input,
                     slider_time,
                     mix,
@@ -539,10 +559,11 @@ impl Solver {
                 }
             }
         }
-        if let Some(trace) = trace.filter(|_| applied) {
+        if applied && (trace.is_some() || capture) {
             use zipzi_contract::spatial::{AppliedConstraint, EffectiveChannel};
             use ConstraintChannel as C;
-            if trace.len() >= 4096 || self.data.bones.len() > 4096 {
+            if trace.as_ref().is_some_and(|rows| rows.len() >= 4096) || self.data.bones.len() > 4096
+            {
                 return Err(Status::error(
                     "RESOURCE_LIMIT",
                     "Constraint trace limit exceeded",
@@ -616,7 +637,7 @@ impl Solver {
                     ("transform", None)
                 }
             };
-            trace.push(AppliedConstraint {
+            let row = AppliedConstraint {
                 constraint_id: self.data.id.clone(),
                 kind: kind.to_owned(),
                 bone_ids: if kind == "physics" {
@@ -627,7 +648,26 @@ impl Solver {
                 target_id: self.data.target.clone(),
                 path_member_id: member,
                 channels,
-            });
+            };
+            if let (Some(t), Some((target, before))) = (functions, before) {
+                t.bone_count += driven.len();
+                if t.bone_count > 16384 || t.solvers.len() >= 4096 {
+                    return Err(Status::error(
+                        "RESOURCE_LIMIT",
+                        "Constraint function trace limit exceeded",
+                    ));
+                }
+                t.solvers.push(SolverStep {
+                    preceding_writes: t.writes.len(),
+                    applied: row.clone(),
+                    target,
+                    before,
+                    after: driven.iter().map(|&i| sample(s, i)).collect(),
+                });
+            }
+            if let Some(trace) = trace {
+                trace.push(row);
+            }
         }
         Ok(())
     }

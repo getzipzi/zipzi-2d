@@ -76,6 +76,7 @@ pub(super) fn definition(
     let blink = s.blink_binding();
     let constraint = id
         .strip_prefix("slider/")
+        .or_else(|| id.strip_prefix("rig/"))
         .and_then(|id| s.constraint_binding(id));
     let program = s.function_snapshot()?;
     let g = program.graph();
@@ -101,7 +102,7 @@ pub(super) fn definition(
                         .find(|g| g.binding.instance_id == id)
                         .map(|g| &g.binding)
                 })
-                .or(constraint.as_ref())
+                .or_else(|| constraint.as_ref().filter(|b| b.instance_id == id))
                 .or(cursor.as_ref())
                 .or_else(|| blink.as_ref().filter(|b| b.instance_id == id))
                 .or_else(|| breath.as_ref().filter(|b| b.instance_id == id))

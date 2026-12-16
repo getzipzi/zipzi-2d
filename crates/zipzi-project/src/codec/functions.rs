@@ -95,6 +95,7 @@ fn check_legacy_functions(
                     | FunctionDef::PhysicsRig(_)
                     | FunctionDef::PoseGroup(_)
                     | FunctionDef::AutoEyeBlink(_)
+                    | FunctionDef::RigSolver(_)
             )
         })
         || graph
@@ -110,7 +111,8 @@ fn check_legacy_functions(
             .any(|a| {
                 matches!(
                     a.target,
-                    Target::Cursor { .. }
+                    Target::Rig { .. }
+                        | Target::Cursor { .. }
                         | Target::Breath { .. }
                         | Target::EffectMember { .. }
                         | Target::Expression { .. }

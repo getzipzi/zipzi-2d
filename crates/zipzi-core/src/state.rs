@@ -12,6 +12,7 @@ mod property;
 pub use property::PropertyPatch;
 mod document_edit;
 pub use document_edit::DocumentOutcome;
+mod constraint_source;
 pub(crate) mod deletion;
 mod drawing_groups;
 mod rig_records;
@@ -129,7 +130,7 @@ struct Content {
     bones: Records<crate::skeleton::BoneRecord, bones::BindWorldCache>,
     slots: Records<crate::skeleton::Slot, Arc<std::sync::OnceLock<HashMap<String, String>>>>,
     skins: Records<crate::skeleton::SkinRecord>,
-    skeletal_constraints: Records<crate::skeleton::RigConstraint>,
+    skeletal_constraints: Records<FunctionRecord<crate::skeleton::RigConstraint>>,
     skin_settings: Arc<crate::skeleton::SkinSettings>,
     rig_projection: Arc<std::sync::OnceLock<crate::skeleton::Skeleton>>,
     drawing_groups: Records<DrawOrderGroup>,

@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, VecDeque};
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
+    RigConstraint,
     AutoEyeBlink,
     Motion,
     MotionEffect,
@@ -132,6 +133,23 @@ impl Index {
             };
             let schedule = &program.schedules[root];
             for app in &instance.applications {
+                if let Target::Rig { binding } = &app.target {
+                    for bone in &binding.bones {
+                        let mut row = FunctionSource::new(
+                            SourceKind::RigConstraint,
+                            &app.id,
+                            &app.id,
+                            Some(bone),
+                        );
+                        row.instance = Some(id.clone());
+                        row.path = program.output_path(root, &app.output_id)?;
+                        row.output = Some(app.output_id.clone());
+                        row.definition = Some(program.definition_at(root, &row.path)?.into());
+                        row.inputs = vec![app.id.clone(), binding.target.clone()];
+                        self.push(row);
+                    }
+                    continue;
+                }
                 let (target, status) = match &app.target {
                     Target::Motion {
                         channel: MotionTrackTarget::Unresolved { runtime_id, .. },

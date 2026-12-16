@@ -81,6 +81,71 @@ fn two_bone_ik(
 }
 
 #[test]
+fn ik_calls_bind_the_chain_once_and_capture_pose_at_the_solver() {
+    use zipzi_core::function::{FunctionDef, SourceKind, Target};
+    for count in [1, 2] {
+        let base = two_bone_ik(
+            bone(40, None, 0.),
+            bone(41, Some(40), 5.),
+            [3., 5.],
+            0.6,
+            true,
+        );
+        let mut b = base.builder();
+        let mut c = base.skeletal_constraint(&id(50)).unwrap().clone();
+        c.bones.truncate(count);
+        b.replace_skeletal_constraint(c.clone()).unwrap();
+        let doc = b.freeze().unwrap().state;
+        let binding = doc.constraint_binding(&c.id).unwrap();
+        let program = doc.function_snapshot().unwrap();
+        let root = &binding.instance_id;
+        assert!(program.requires_session(root, "pose"));
+        assert_eq!(
+            program.sample(root, &Default::default()).unwrap_err().code,
+            "FUNCTION_SESSION_REQUIRED"
+        );
+        let app = &program.instances()[root].applications[0];
+        let Target::Rig { binding } = &app.target else {
+            panic!()
+        };
+        assert_eq!(binding.bones, c.bones);
+        assert_eq!(binding.target, c.target);
+        let rows = doc.function_sources(&c.bones[0]).unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r.kind == SourceKind::RigConstraint)
+            .unwrap();
+        assert_eq!(row.path, ["solve"]);
+        let FunctionDef::RigSolver(def) = program
+            .definition(row.definition.as_ref().unwrap())
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(def.solver, c.kind);
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+            function_trace: Some(Default::default()),
+            ..Default::default()
+        };
+        let status = FrameEvaluator::default().evaluate_rig_with_pose(
+            &doc,
+            &Default::default(),
+            Default::default(),
+            &mut Default::default(),
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        let steps = &pose.function_trace.as_ref().unwrap().solvers;
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].applied.bone_ids, c.bones);
+        assert_eq!(steps[0].target.as_ref().unwrap().world.origin, [3., 5.]);
+        assert_eq!(steps[0].after.len(), count);
+        assert_ne!(steps[0].before[0].world, steps[0].after[0].world);
+        assert_eq!(steps[0].after[0].world, pose.worlds[0]);
+    }
+}
+
+#[test]
 fn two_bone_ik_only_drives_bones_when_it_can_solve_the_chain() {
     use zipzi_core::skeleton::TransformProperty;
     for (inherit, mix, drives) in [

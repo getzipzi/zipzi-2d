@@ -1923,12 +1923,20 @@ class Lifecycle(ObservationCases):
                     command(first), command(write(ik, first.channel, 1, 1)),
                     command(write(ik, first.channel, 0, 1)), command(write(ik, first.channel, 0.75, None)),
                     command(mass), command(damping))
+                root_query = v.QueryFunctionDefinition(definition='rig/' + ik.id)
+                detail = draft.query(root_query).value
+                self.assertEqual(detail['binding']['phase'], 'skeletal')
+                self.assertEqual(detail['session_outputs'], ('pose',))
+                binding = detail['applications'][0]['target']['binding']
+                self.assertEqual(binding['target'], root)
+                self.assertEqual(binding['bones'], ik.bones)
+            self.assertEqual(session.query(root_query).value, detail)
 
             keyed, = records(v.ObjectKind.MOTION, v.MotionClip)
             stretch = next(track for track in keyed.skeletal.channels.scalars if track.id == first.track_id)
             self.assertEqual([s.end.value for s in stretch.curve.segments], [0, 0, 1])
             self.assertTrue(all(s.stepped for s in stretch.curve.segments))
-            sample = v.SampleRequest(input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
+            sample = v.SampleRequest(function_target=ik.id, input=v.SampleInputAnimation(times=(0.25, 0.65, 0.9),
                 motions=((clip.id, 0),), physics=True), queries=(v.SpatialQueryBoneConstraints(),))
             with session.samples(sample) as job:
                 job.wait()
@@ -1937,6 +1945,11 @@ class Lifecycle(ObservationCases):
             switches = []
             for frame in frames:
                 row = next(r for r in frame["spatial"][0]["value"] if r["constraint_id"] == ik.id)
+                trace = frame["function_trace"]
+                step, = [s for s in trace["rig"]["solvers"] if s["applied"]["constraint_id"] == ik.id]
+                self.assertEqual(step["applied"], row)
+                self.assertEqual(len(step["before"]), len(ik.bones))
+                self.assertTrue(any(s["kind"] == "rig_constraint" for s in trace["sources"]))
                 switches.append(next(c["value"] for c in row["channels"] if c["channel"] == "stretch"))
             self.assertEqual(switches, [1, 0, 0])
             for key, bad_value in [(mass, 0), (damping, -0.01)]:

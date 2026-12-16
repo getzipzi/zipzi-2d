@@ -254,6 +254,9 @@ fields! {
     pose_source::PoseSource => [binding,file_type,extensions,opaque_source_ids,opaque_source_content_hash,groups];
     pose_source::PoseCall => [call,name,definition,applications];
     crate::function::PoseGroupDef => [entries];
+    crate::function::RigSolverDef => [solver];
+    crate::function::RigBinding => [target,bones,setup,globals];
+    constraint_source::ConstraintUse => [binding,name,definition,application];
     crate::function::PosePort => [id,extensions];
     crate::function::PhysicsRig => [inputs,nodes,normalization.extensions];
     crate::function::PhysicsPort => [id,extensions];
@@ -388,6 +391,14 @@ fields! {
  ];
 }
 
+impl Retained for constraint_source::ConstraintSource {
+    fn retained(&self, c: &mut Footprint) {
+        match self {
+            Self::Solver(v) => v.retained(c),
+            Self::Host(v) => v.retained(c),
+        }
+    }
+}
 impl Retained for crate::skeleton::ConstraintKind {
     fn retained(&self, c: &mut Footprint) {
         if let Self::Transform { mappings, .. } = self {
@@ -1152,6 +1163,7 @@ impl Retained for crate::function::Argument {
 impl Retained for crate::function::FunctionDef {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::RigSolver(config) => config.retained(cost),
             Self::PoseGroup(group) => group.retained(cost),
             Self::PhysicsRig(rig) => rig.retained(cost),
             Self::AutoEyeBlink(_) | Self::Mapping(_) | Self::Constant(_) => {}
@@ -1211,6 +1223,7 @@ impl Retained for crate::function::Target {
             }
             Target::Cursor { parameter } | Target::Breath { parameter } => parameter.retained(cost),
             Target::EffectMember { member } => member.retained(cost),
+            Target::Rig { binding } => binding.retained(cost),
             Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),
