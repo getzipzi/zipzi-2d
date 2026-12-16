@@ -1625,6 +1625,36 @@ class Lifecycle(ObservationCases):
             session.redo()
             self.assertAlmostEqual(contribution(session), .4)
 
+    def test_slider_step_source_and_consumption(self):
+        import json
+        import shutil
+        from zipzi.docs.recipes import read_all
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'slider.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function_v3/slider-v55.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            sliders = [r['definition'] for r in roots if r['definition'].startswith('slider/')]
+            self.assertEqual(len(sliders), 2)
+            details = [session.query(v.QueryFunctionDefinition(definition=s)).value for s in sliders]
+            last, = [d for d in details if len(d['applications']) == 1]
+            self.assertEqual(last['binding']['phase'], 'slider')
+            target = last['applications'][0]['target']['channel']['scalar']['target']
+            sample = v.SampleRequest(function_target=target, input=v.SampleInputAnimation(
+                times=(0., .1, 0.), motions=(), expressions=(), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            for frame in frames:
+                trace = frame['function_trace']
+                first, second = trace['rig']['sliders']
+                self.assertEqual(second['input'], .5)
+                self.assertEqual(second['instance'], last['binding']['instance_id'])
+                self.assertEqual(trace['contributions'][-1]['after'], 15.)
+
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()

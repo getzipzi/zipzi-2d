@@ -74,6 +74,9 @@ pub(super) fn definition(
         .and_then(|id| s.cursor_binding(id));
     let breath = s.breath_binding();
     let blink = s.blink_binding();
+    let constraint = id
+        .strip_prefix("slider/")
+        .and_then(|id| s.constraint_binding(id));
     let program = s.function_snapshot()?;
     let g = program.graph();
     let body = g
@@ -98,6 +101,7 @@ pub(super) fn definition(
                         .find(|g| g.binding.instance_id == id)
                         .map(|g| &g.binding)
                 })
+                .or(constraint.as_ref())
                 .or(cursor.as_ref())
                 .or_else(|| blink.as_ref().filter(|b| b.instance_id == id))
                 .or_else(|| breath.as_ref().filter(|b| b.instance_id == id))

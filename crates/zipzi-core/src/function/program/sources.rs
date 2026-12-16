@@ -92,6 +92,11 @@ impl Index {
         {
             self.addresses.entry(id.clone()).or_default().push(i);
         }
+        if row.kind == SourceKind::Slider {
+            if let Some(id) = row.owner.strip_prefix("slider/") {
+                self.addresses.entry(id.into()).or_default().push(i);
+            }
+        }
         self.records.push(row);
     }
 
@@ -178,6 +183,19 @@ impl Index {
                 } else {
                     status
                 };
+                if let Some(slider) = id
+                    .strip_prefix("slider/")
+                    .and_then(|id| doc.skeletal_constraint(id))
+                {
+                    row.inputs.push(slider.id.clone());
+                    if let crate::skeleton::ConstraintKind::Slider {
+                        source: crate::skeleton::SliderSource::Bone { bone, .. },
+                        ..
+                    } = &slider.kind
+                    {
+                        row.inputs.push(bone.clone());
+                    }
+                }
                 row.output = Some(app.output_id.clone());
                 row.path = program.output_path(root, &app.output_id)?;
                 row.definition = Some(program.definition_at(root, &row.path)?.into());

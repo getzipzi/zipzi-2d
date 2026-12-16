@@ -780,7 +780,16 @@ impl PreparedRig {
 
     pub fn pose_worlds(&self, input: RigPoseInput<'_>) -> Result<Vec<BoneWorld>, Status> {
         let mut worlds = Vec::new();
-        self.solve(input, &mut worlds, &mut Vec::new(), None, None, None, None)?;
+        self.solve(
+            input,
+            &mut worlds,
+            &mut Vec::new(),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )?;
         Ok(worlds)
     }
     /// Setup and layer-specific bone activation, in native bone order.
@@ -832,6 +841,7 @@ impl PreparedRig {
                 pose,
                 &mut Vec::new(),
                 &mut Vec::new(),
+                None,
                 None,
                 None,
                 None,
@@ -1145,6 +1155,7 @@ impl PreparedRig {
             None,
             None,
             None,
+            None,
         )?;
         *state = next;
         Ok(output)
@@ -1155,6 +1166,7 @@ impl PreparedRig {
         worlds: &mut Vec<BoneWorld>,
         locals: &mut Vec<BoneLocal>,
         mut simulation: Option<&mut super::constraints::PhysicsStep>,
+        mut functions: Option<&mut super::RigFunctionTrace>,
         mut trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         mut paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
@@ -1185,6 +1197,7 @@ impl PreparedRig {
                     &selected,
                     &active,
                     simulation.as_deref_mut(),
+                    functions.as_deref_mut(),
                     trace.as_deref_mut(),
                     paths.as_deref_mut(),
                     appearance.as_deref_mut(),
@@ -1236,6 +1249,7 @@ impl PreparedRig {
                 &mut Vec::new(),
                 None,
                 None,
+                None,
                 Some(&mut paths),
                 None,
             )?;
@@ -1255,6 +1269,7 @@ impl PreparedRig {
         input: RigPoseInput<'_>,
         worlds: &'a mut Vec<BoneWorld>,
         scratch: &mut RigWorkspace,
+        functions: Option<&mut super::RigFunctionTrace>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
         appearance: &mut Option<RigPoseChannels>,
@@ -1269,7 +1284,11 @@ impl PreparedRig {
             }
         }
         if appearance.is_none()
-            && self.can_use_setup_worlds(input, trace.is_some(), paths.is_some())
+            && self.can_use_setup_worlds(
+                input,
+                functions.is_some() || trace.is_some(),
+                paths.is_some(),
+            )
         {
             return Ok(&self.setup_worlds);
         }
@@ -1278,6 +1297,7 @@ impl PreparedRig {
             worlds,
             &mut scratch.locals,
             None,
+            functions,
             trace,
             paths,
             appearance.as_mut(),

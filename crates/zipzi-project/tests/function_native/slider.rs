@@ -14,6 +14,7 @@ fn observe(doc: &DocumentState, binary: bool) {
     let mut frame = DrawableFrame::default();
     let mut pose = EvaluatedRigPose {
         constraint_trace: Some(vec![]),
+        function_trace: Some(Default::default()),
         ..Default::default()
     };
     let probes = [
@@ -80,6 +81,18 @@ fn observe(doc: &DocumentState, binary: bool) {
                 .and_then(|r| r.channels.iter().find(|c| c.channel == ch))
                 .map_or(0., |c| c.value)
         };
+        let functions = pose.function_trace.as_ref().unwrap();
+        if mix > 0. {
+            let s = &functions.sliders[0];
+            assert_eq!(
+                s.input,
+                f64::from(input.locals[bone("diamond-rotation-control")].rotation)
+            );
+            assert_eq!(s.mapped_time, read(ConstraintChannel::Time));
+            assert!(functions.writes.len() > 20);
+        } else {
+            assert!(functions.writes.is_empty());
+        }
         let actual_mix = read(ConstraintChannel::Mix);
         let time = read(ConstraintChannel::Time);
         if (actual_mix - mix).abs() > 1e-4

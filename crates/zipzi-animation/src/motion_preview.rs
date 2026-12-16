@@ -893,6 +893,16 @@ impl MotionPreview {
         self.snapshot.diagnostics.sort();
         self.snapshot.diagnostics.dedup();
         if let Some(t) = trace {
+            if !t.defer_rig && t.needs_rig() {
+                let mut capture = EvaluatedRigPose {
+                    function_trace: Some(Default::default()),
+                    ..Default::default()
+                };
+                self.evaluate_drawables_with_pose(&mut capture)?;
+                if let Some(trace) = capture.function_trace {
+                    t.rig_writes(trace);
+                }
+            }
             t.finish(&self.document, &self.snapshot)?;
         }
         Ok(())
@@ -995,7 +1005,48 @@ impl MotionPreview {
         &mut self,
         time: f32,
         object: &str,
+        progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<crate::FunctionTrace, AnimationError> {
+        self.traced_seek(time, object, progress, false)
+    }
+
+    /// Evaluate geometry and trace the same solve, including slot selection
+    /// and the pose already requested by the spatial observation.
+    pub fn observe_with_trace(
+        &mut self,
+        time: f32,
+        object: &str,
+        progress: impl FnMut(u32, u32) -> bool,
+        capture: Option<&mut EvaluatedRigPose>,
+        vertex_trace: Option<&mut zipzi_core::evaluation::VertexTrace>,
+    ) -> Result<(DrawableFrame, crate::FunctionTrace), AnimationError> {
+        let mut trace = self.traced_seek(time, object, progress, true)?;
+        let frame = if trace.needs_rig() {
+            let mut tmp = EvaluatedRigPose::default();
+            let pose = capture.unwrap_or(&mut tmp);
+            pose.function_trace = Some(Default::default());
+            let frame = self.evaluate_observation(Some(pose), vertex_trace)?;
+            if let Some(rig) = pose.function_trace.take() {
+                trace.rig_writes(rig);
+            }
+            if trace.contributions.len() > 100_000 {
+                return Err(AnimationError::Evaluation(
+                    "Function trace limit exceeded".into(),
+                ));
+            }
+            frame
+        } else {
+            self.evaluate_observation(capture, vertex_trace)?
+        };
+        Ok((frame, trace))
+    }
+
+    fn traced_seek(
+        &mut self,
+        time: f32,
+        object: &str,
         mut progress: impl FnMut(u32, u32) -> bool,
+        defer_rig: bool,
     ) -> Result<crate::FunctionTrace, AnimationError> {
         let sources = self
             .document
@@ -1003,6 +1054,7 @@ impl MotionPreview {
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut trace =
             crate::FunctionTrace::new(sources, self.operation.clone(), self.physics_enabled);
+        trace.defer_rig = defer_rig && trace.needs_rig();
         self.seek_observed(time, &mut progress, Some(&mut trace))?;
         trace.operation = self.operation.clone();
         trace.states = self

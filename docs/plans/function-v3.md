@@ -279,7 +279,7 @@ read(published_step, instance, call_path, output)        → value
 
 [现有约束序列](../../crates/zipzi-core/src/skeleton/constraints.rs)始终掌握当前姿势。旧记录和已迁移的实例共用这条序列。保留 `RigConstraint` 的身份、皮肤归属和排序。对 6b–6e，将求解类型与配置迁到定义，将实际骨骼、槽位、路径引用放在实例边界。原设置值和动作覆盖仍按约束 ID、通道绑定，改一条 Mix 轨无需复制整套求解配置。
 
-**6a 沿用 [v55 的 Slider 绑定](../../crates/zipzi-core/src/function/slider.rs)。** 原生文件中约束指向 `slider/<约束 ID>`，根组合通过 `sample` 调用动作定义。读取时 `restore_slider_calls` 校验完整绑定并投影出供骨架编辑的动作 ID。编译和保存时 `bind_slider_calls` 恢复同一个实例。阶段调度只引用这个求解位置，禁止另建一份调用、另存一份目标动作或再执行一次。
+**6a 已完成，沿用 [v55 的 Slider 绑定](../../crates/zipzi-core/src/function/slider.rs)。** 原生文件中约束指向 `slider/<约束 ID>`，根组合通过 `sample` 调用动作定义。读取时 `restore_slider_calls` 校验完整绑定并投影出供骨架编辑的动作 ID。编译和保存时 `bind_slider_calls` 恢复同一个实例。阶段调度只引用这个求解位置，禁止另建一份调用、另存一份目标动作或再执行一次。
 
 | 顺序 | 接入方式 | 比较位置 |
 | --- | --- | --- |

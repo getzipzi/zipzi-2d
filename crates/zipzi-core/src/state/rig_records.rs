@@ -32,6 +32,22 @@ impl Content {
 }
 
 impl DocumentState {
+    /// The ordered solver refers to the v55 instance. Its target stays on the sample call.
+    pub fn constraint_binding(&self, id: &str) -> Option<crate::function::StageBinding> {
+        use crate::function::{slider_instance, Stage, StageBinding};
+        let constraint = self.skeletal_constraint(id)?;
+        if !matches!(
+            constraint.kind,
+            crate::skeleton::ConstraintKind::Slider { .. }
+        ) {
+            return None;
+        }
+        Some(StageBinding {
+            owner: id.into(),
+            instance_id: slider_instance(id),
+            phase: Stage::Slider,
+        })
+    }
     pub fn skeletal_constraint(&self, id: &str) -> Option<&RigConstraint> {
         self.content.skeletal_constraints.get(id)
     }

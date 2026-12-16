@@ -154,6 +154,27 @@ fn slider_frames(doc: &DocumentState) -> Vec<Value> {
         assert!(status.is_ok(), "{status:?}");
         assert_eq!(result.worlds[2].origin[0], x);
         assert_eq!(result.worlds[3].origin[0], x + 2.);
+        let mut replay = MotionPreview::new(&state);
+        let bone = &state.rig().unwrap().bones[2].id;
+        let trace = replay.seek_with_trace(0., bone, |_, _| true).unwrap();
+        let steps = trace.rig.unwrap();
+        if !reverse && mix > 0. {
+            assert_eq!(steps.sliders.len(), 2);
+            assert_eq!(steps.sliders[1].mix, mix);
+            assert_eq!(steps.sliders[1].input, f64::from(mix) * 0.5);
+            let entry = trace.contributions.last().unwrap();
+            assert_eq!(trace.sources[entry.source].target.as_ref(), Some(bone));
+            assert_eq!(entry.after, Some(x as f32));
+            assert_eq!(trace.sources[entry.source].path[0], "sample");
+        }
+        assert_eq!(
+            steps
+                .sliders
+                .iter()
+                .filter(|s| s.instance == zipzi_core::function::slider_instance(&face.id))
+                .count(),
+            usize::from(mix != 0.)
+        );
         json!([
             reverse,
             mix,

@@ -42,6 +42,10 @@ pub struct FunctionTrace {
     pub step: u32,
     pub sources: Vec<FunctionSource>,
     pub states: Vec<crate::CallState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rig: Option<zipzi_core::skeleton::RigFunctionTrace>,
+    #[serde(skip)]
+    pub(crate) defer_rig: bool,
     pub participation: Vec<Participation>,
     pub contributions: Vec<Contribution>,
     #[serde(skip)]
@@ -82,6 +86,8 @@ impl FunctionTrace {
             operation,
             step: 0,
             states: Vec::new(),
+            rig: None,
+            defer_rig: false,
             sources,
             participation,
             contributions: Vec::new(),
@@ -166,6 +172,30 @@ impl FunctionTrace {
         }
     }
 
+    pub(crate) fn needs_rig(&self) -> bool {
+        self.sources.iter().any(|s| s.kind == K::Slider)
+    }
+
+    pub(crate) fn rig_writes(&mut self, trace: zipzi_core::skeleton::RigFunctionTrace) {
+        for write in &trace.writes {
+            let step = &trace.sliders[write.step];
+            self.write(
+                K::Slider,
+                &step.instance,
+                &write.application,
+                Contribution {
+                    before: write.before,
+                    value: Some(write.value),
+                    after: Some(write.after),
+                    weight: Some(step.mix),
+                    ..Default::default()
+                },
+            );
+        }
+        self.rig = Some(trace);
+        self.addresses.clear();
+    }
+
     pub(crate) fn finish(
         &mut self,
         _doc: &DocumentState,
@@ -191,7 +221,9 @@ impl FunctionTrace {
                 _ => {}
             }
         }
-        self.addresses = HashMap::new();
+        if !self.defer_rig {
+            self.addresses = HashMap::new();
+        }
         self.expression_rows = HashMap::new();
         if self.contributions.len() > 100_000 {
             return Err(AnimationError::Evaluation(

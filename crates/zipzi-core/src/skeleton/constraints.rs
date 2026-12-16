@@ -346,6 +346,7 @@ impl Solver {
         selected: &[Option<usize>],
         active: &[bool],
         simulation: Option<&mut PhysicsStep>,
+        functions: Option<&mut RigFunctionTrace>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
         mut appearance: Option<&mut RigPoseChannels>,
@@ -383,13 +384,16 @@ impl Solver {
                     return Ok(());
                 }
                 let slider = self.slider.as_ref().expect("bound slider");
-                slider_time = slider.time(s, self.target, source, &values, *looping);
+                let (input, mapped) = slider.time(s, self.target, source, &values, *looping);
+                slider_time = mapped;
                 slider.apply(
                     s,
                     rig,
                     selected,
                     active,
                     appearance,
+                    functions,
+                    input,
                     slider_time,
                     mix,
                     *additive,

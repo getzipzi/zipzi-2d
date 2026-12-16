@@ -345,19 +345,23 @@ impl Runtime {
                     if let (Some(object), SampleInput::Animation { times, .. }) =
                         (&request.function_target, &request.input)
                     {
-                        function_trace = Some(
-                            preview
-                                .seek_with_trace(times[index], object, |_, _| {
-                                    !cancel.is_cancelled()
-                                })
-                                .map_err(animation_error)?,
-                        );
+                        let (frame, writes) = preview
+                            .observe_with_trace(
+                                times[index],
+                                object,
+                                |_, _| !cancel.is_cancelled(),
+                                rig_pose.as_mut(),
+                                vertex_trace.as_mut(),
+                            )
+                            .map_err(animation_error)?;
+                        function_trace = Some(writes);
+                        frame
                     } else {
                         seek(preview, &request.input, index, cancel)?;
+                        preview
+                            .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
+                            .map_err(animation_error)?
                     }
-                    preview
-                        .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
-                        .map_err(animation_error)?
                 } else if let SampleInput::Clip { clip, times, unit } = &request.input {
                     let doc = snapshot.snapshot.document();
                     let seconds = clip_seconds(doc, clip, *unit, times[index])?;

@@ -18,7 +18,7 @@ pub(super) struct Slider {
     program: Arc<FunctionProgram>,
     root: String,
     duration: f64,
-    writes: Vec<(String, Write)>,
+    writes: Vec<(String, String, Write)>,
     pub(super) appearance: bool,
 }
 impl Slider {
@@ -119,7 +119,7 @@ impl Slider {
             } else {
                 &mut writes
             };
-            group.push((app.output_id.clone(), write));
+            group.push((app.output_id.clone(), app.id.clone(), write));
         }
         writes.extend(nested);
         Ok(Self {
@@ -134,11 +134,11 @@ impl Slider {
     pub(super) fn writes_controls(&self) -> bool {
         self.writes
             .iter()
-            .any(|(_, w)| matches!(w, Write::Control(..)))
+            .any(|(_, _, w)| matches!(w, Write::Control(..)))
     }
     pub(super) fn mark_effects(&self, active: &[bool], effects: &mut [BoneConstraintEffect]) {
         use TransformProperty as P;
-        for (_, w) in &self.writes {
+        for (_, _, w) in &self.writes {
             if let Write::Bone(i, ch) = *w {
                 if !active[i] {
                     continue;
@@ -163,9 +163,12 @@ impl Slider {
         source: &SliderSource,
         values: &Values<'_>,
         looping: bool,
-    ) -> f64 {
+    ) -> (f64, f64) {
         match source {
-            SliderSource::Manual => values.get(ConstraintChannel::Time, 0.),
+            SliderSource::Manual => {
+                let t = values.get(ConstraintChannel::Time, 0.);
+                (t, t)
+            }
             SliderSource::Bone {
                 property,
                 local,
@@ -174,12 +177,16 @@ impl Slider {
                 scale,
                 ..
             } => {
-                let t = to + (s.property(driver, *property, *local, &[0.; 6]) - from) * scale;
-                if looping && self.duration > 0. {
-                    self.duration + t % self.duration
-                } else {
-                    t.max(0.)
-                }
+                let input = s.property(driver, *property, *local, &[0.; 6]);
+                let t = to + (input - from) * scale;
+                (
+                    input,
+                    if looping && self.duration > 0. {
+                        self.duration + t % self.duration
+                    } else {
+                        t.max(0.)
+                    },
+                )
             }
         }
     }
@@ -191,6 +198,8 @@ impl Slider {
         selected: &[Option<usize>],
         active: &[bool],
         mut appearance: Option<&mut RigPoseChannels>,
+        mut functions: Option<&mut RigFunctionTrace>,
+        input: f64,
         time: f64,
         mix: f32,
         additive: bool,
@@ -201,6 +210,7 @@ impl Slider {
         }
         // Round only after both signed remainders. A time just below the loop
         // boundary must still select the last discrete key, not the first.
+        let mapped_time = time;
         let time = if self.duration == 0. {
             0.
         } else if looping {
@@ -208,13 +218,22 @@ impl Slider {
         } else {
             time.min(self.duration)
         };
+        if let Some(t) = functions.as_deref_mut() {
+            t.slider(SliderStep {
+                instance: self.root.clone(),
+                input,
+                mapped_time,
+                sample_time: time,
+                mix,
+            })?;
+        }
         if time < 0. {
             return Ok(());
         }
         let outputs = self
             .writes
             .iter()
-            .map(|(id, _)| id.as_str())
+            .map(|(id, _, _)| id.as_str())
             .collect::<Vec<_>>();
         let samples = self.program.sample_outputs(
             &self.root,
@@ -222,7 +241,13 @@ impl Slider {
             &outputs,
         )?;
         let mut touched = Vec::new();
-        for (id, write) in &self.writes {
+        for (id, app, write) in &self.writes {
+            let mut observe = |before, value, after| -> Result<(), Status> {
+                if let Some(t) = functions.as_deref_mut() {
+                    t.write(app, before, value, after)?;
+                }
+                Ok(())
+            };
             let sample = &samples[id];
             match (write, sample.value) {
                 (_, SampleValue::Inactive) => continue,
@@ -250,6 +275,7 @@ impl Slider {
                         };
                         base + (target - base) * mix
                     };
+                    observe(Some(current), value, v)?;
                     ch.set(&mut s.locals[i], v);
                     if !touched.contains(&i) {
                         touched.push(i);
@@ -273,6 +299,7 @@ impl Slider {
                     if !result.is_finite() {
                         return Err(Status::error("INVALID_SLIDER_OUTPUT", id));
                     }
+                    observe(Some(*current), value, result)?;
                     channels.insert(*ch, result);
                 }
                 (Write::Color(slot, id, k), SampleValue::Scalar { value, .. }) => {
@@ -288,7 +315,9 @@ impl Slider {
                     } else {
                         &mut out.dark_colors.entry(id.clone()).or_insert(dark)[*k - 4]
                     };
-                    *component = (*component + (value - *component) * mix).clamp(0., 1.);
+                    let before = *component;
+                    *component = (before + (value - before) * mix).clamp(0., 1.);
+                    observe(Some(before), value, *component)?;
                 }
                 (Write::Sequence(id, n, slots), SampleValue::Timeline { seconds }) => {
                     let Some(out) = appearance.as_deref_mut() else {
@@ -308,7 +337,8 @@ impl Slider {
                         return Err(Status::error("INVALID_SLIDER_SEQUENCE", id));
                     };
                     if let Some(index) = crate::curve::sequence_frame(*n, keys, seconds) {
-                        out.sequences.insert(id.clone(), index);
+                        let before = out.sequences.insert(id.clone(), index);
+                        observe(before.map(|v| v as f32), index as f32, index as f32)?;
                     }
                 }
                 _ => return Err(Status::error("INVALID_SLIDER_OUTPUT", id)),

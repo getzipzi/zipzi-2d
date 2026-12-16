@@ -58,6 +58,8 @@ pub struct EvaluatedRigPose {
     >,
     /// Set to Some to capture the geometry consumed by each path solver.
     pub paths: Option<Vec<crate::skeleton::PosedControlPath>>,
+    /// Capture exact per-application values independently from the spatial API.
+    pub function_trace: Option<crate::skeleton::RigFunctionTrace>,
     /// Set to Some before evaluation to capture the executed constraint sequence.
     pub constraint_trace: Option<Vec<zipzi_contract::spatial::AppliedConstraint>>,
     pub active: Vec<bool>,
@@ -456,6 +458,10 @@ fn evaluate_into(
     } else {
         pose
     };
+    let mut functions = match &capture {
+        Some(Capture::Rig(rig)) if rig.function_trace.is_some() => Some(Default::default()),
+        _ => None,
+    };
     let mut trace = match &capture {
         Some(Capture::Rig(rig)) if rig.constraint_trace.is_some() => Some(Vec::new()),
         _ => None,
@@ -470,6 +476,7 @@ fn evaluate_into(
             pose,
             bone_worlds,
             rig_workspace,
+            functions.as_mut(),
             trace.as_mut(),
             paths.as_mut(),
             &mut appearance,
@@ -604,12 +611,14 @@ fn evaluate_into(
                 constraint_values: appearance
                     .map(|c| c.constraints.clone())
                     .unwrap_or_default(),
+                function_trace: functions,
                 constraint_trace: trace,
                 slot_members: rig_workspace.selected.clone(),
             }
         } else {
             EvaluatedRigPose {
                 paths,
+                function_trace: functions,
                 constraint_trace: trace,
                 ..Default::default()
             }
