@@ -713,6 +713,8 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
             w.render_frame(cx);
             w.double_click(format!("parameter-name-{eye}"), cx);
             w.render_frame(cx);
+            w.click("axis-add", cx);
+            w.render_frame(cx);
             w.click("function-control-create", cx);
             w.render_frame(cx);
             w.click("function-submit", cx);
@@ -772,6 +774,8 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
             w.click(format!("function-tab-{CHARACTER_INSTANCE}"), cx);
             w.render_frame(cx);
             w.click(format!("axis-row-{}", p.rows[0].binding), cx);
+            w.render_frame(cx);
+            w.click("axis-add", cx);
             w.render_frame(cx);
             w.click("function-extract", cx);
             w.render_frame(cx);
@@ -837,11 +841,13 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
+        w.click("axis-add", cx);
+        w.render_frame(cx);
         w.click("map-motion", cx);
         w.render_frame(cx);
         w.click("map-54000000-0000-4000-8000-000000000003-true", cx);
         w.render_frame(cx);
-        w.click("function-submit", cx);
+
         w.render_frame(cx);
         let doc = h.view.read(cx).editor.document().unwrap();
         let mapping = doc
@@ -1128,26 +1134,22 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
     })
     .unwrap();
-    for action in ["function-cancel", "function-submit"] {
-        cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
-            w.render_frame(cx);
-            w.click("control-link", cx);
-            w.render_frame(cx);
-            w.render_frame(cx);
-            assert!(w.try_find("popup-menu").is_some(), "no menu for {action}");
-            w.click(format!("control-link-{eye}-Overwrite-true"), cx);
-            w.render_frame(cx);
-            w.click(action, cx);
-            w.render_frame(cx);
-            let doc = h.view.read(cx).editor.document().unwrap();
-            assert_eq!(
-                doc.history_lengths(),
-                (usize::from(action == "function-submit"), 0)
-            );
-        })
-        .unwrap();
-    }
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("axis-add", cx);
+        w.render_frame(cx);
+        w.click("control-link", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(0usize, cx);
+        w.render_frame(cx);
+        w.click(format!("control-link-{eye}-Overwrite-true"), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (1, 0)
+        );
+    })
+    .unwrap();
     cx.run_until_parked();
     let value = |cx: &mut gpui_kit::App| {
         h.view.update(cx, |v, _| {
@@ -1230,6 +1232,8 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{smile}"), cx);
         w.render_frame(cx);
+        w.click("axis-add", cx);
+        w.render_frame(cx);
         w.click("map-motion", cx);
         w.render_frame(cx);
         w.click(
@@ -1237,7 +1241,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
             cx,
         );
         w.render_frame(cx);
-        w.click("function-submit", cx);
+
         w.render_frame(cx);
         let doc = h.view.read(cx).editor.document().unwrap();
         let timeline = doc.parameter_timeline().unwrap();

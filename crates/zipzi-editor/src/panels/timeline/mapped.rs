@@ -1,7 +1,7 @@
 //! Motion outputs displayed against a character control. Double-click and
 //! source writes resolve the same instance path as the playhead.
 use super::{
-    calls::{Address, Field, confirm, confirm_batch},
+    calls::{Address, Field, confirm},
     control_functions::grid_row,
     *,
 };
@@ -26,7 +26,7 @@ impl FunctionEditor {
         let at = at.clone();
         let view = view.clone();
         let host = self.owner.clone();
-        let Domain::Control(d) = view.context.axis.domain else {
+        let Domain::Control(_) = view.context.axis.domain else {
             return None;
         };
         Some(
@@ -42,26 +42,12 @@ impl FunctionEditor {
                                 }
                                 None => format!("map-{}-{reverse}", source.clip),
                             });
-                            let times = if reverse {
-                                (source.duration, 0.)
-                            } else {
-                                (0., source.duration)
-                            };
                             let caption = if reverse {
                                 format!("{} · {}", source.name, t!("timeline.call_reverse"))
                             } else {
                                 source.name.clone()
                             };
                             let label = caption.clone();
-                            let desc = format!(
-                                "{}  {} … {}  →  {} … {} s\n{}",
-                                view.context.axis.name,
-                                d.minimum,
-                                d.maximum,
-                                axis::number(times.0.into()),
-                                axis::number(times.1.into()),
-                                source.targets.join(", ")
-                            );
                             let edits = view.mapping_edits(source, reverse);
                             let (at, host) = (at.clone(), host.clone());
                             m = m.item(
@@ -70,16 +56,7 @@ impl FunctionEditor {
                                 })
                                 .on_click(move |_, w, cx| {
                                     let edits = edits.clone();
-                                    confirm_batch(
-                                        host.clone(),
-                                        at.clone(),
-                                        caption.clone(),
-                                        desc.clone(),
-                                        Field::Confirm,
-                                        move |_| Ok(edits.clone()),
-                                        w,
-                                        cx,
-                                    );
+                                    at.apply(&host, edits, w, cx);
                                 }),
                             );
                         }

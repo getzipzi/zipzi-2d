@@ -1,9 +1,5 @@
 //! Character control applications use the existing axis, scalar keys and Draft dialog.
-use super::{
-    calls::{Address, Field, confirm_batch},
-    control_functions::grid_row,
-    *,
-};
+use super::{calls::Address, control_functions::grid_row, *};
 use gpui_kit::{base::StyledExt as _, component::Icon};
 use uuid::Uuid;
 use zipzi_core::{
@@ -46,7 +42,7 @@ impl FunctionEditor {
         action_button(Button::new("control-link"), IconName::Link)
             .label(t!("timeline.control_link"))
             .disabled(model.parameter_order().len() < 2)
-            .dropdown_menu(move |menu, _, cx| {
+            .dropdown_menu(move |menu, window, cx| {
                 let mut menu = compact::menu(menu);
                 let Some(owner) = host.upgrade() else {
                     return menu;
@@ -63,47 +59,41 @@ impl FunctionEditor {
                     let Some(p) = model.parameter(id) else {
                         continue;
                     };
-                    let range = p.maximum - p.minimum;
-                    for (blend, reverse, lo, hi) in [
-                        (Blend::Overwrite, false, p.minimum, p.maximum),
-                        (Blend::Overwrite, true, p.maximum, p.minimum),
-                        (Blend::Add, false, 0., range),
-                        (Blend::Multiply, false, 1., 0.),
-                    ] {
-                        let name = if reverse {
-                            t!("timeline.call_reverse").into_owned()
-                        } else {
-                            mode(blend)
-                        };
-                        let title = format!("{} · {name}", p.name);
-                        let label = title.clone();
-                        let description = format!(
-                            "{}  {} … {}  →  {}  {} … {}",
-                            axis.name, domain.minimum, domain.maximum, p.name, lo, hi
-                        );
-                        let item =
-                            SharedString::from(format!("control-link-{id}-{blend:?}-{reverse}"));
-                        let (host, at, target) = (host.clone(), at.clone(), id.clone());
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(item.clone()).test_support().child(label.clone())
-                            })
-                            .on_click(move |_, w, cx| {
-                                let (target, axis) = (target.clone(), at.view.axis.id.clone());
-                                confirm_batch(
-                                    host.clone(),
-                                    at.clone(),
-                                    title.clone(),
-                                    description.clone(),
-                                    Field::Confirm,
-                                    move |_| {
-                                        let call = guid();
-                                        let unit = if blend == Blend::Multiply {
-                                            Unit::Ratio
-                                        } else {
-                                            Unit::Control
-                                        };
-                                        Ok(vec![
+                    let (host, at, id, p) = (host.clone(), at.clone(), id.clone(), p.clone());
+                    menu = menu.submenu(p.name.clone(), window, cx, move |menu, _, _| {
+                        let mut menu = compact::menu(menu);
+                        let range = p.maximum - p.minimum;
+                        for (blend, reverse, lo, hi) in [
+                            (Blend::Overwrite, false, p.minimum, p.maximum),
+                            (Blend::Overwrite, true, p.maximum, p.minimum),
+                            (Blend::Add, false, 0., range),
+                            (Blend::Multiply, false, 1., 0.),
+                        ] {
+                            let name = if reverse {
+                                t!("timeline.call_reverse").into_owned()
+                            } else {
+                                mode(blend)
+                            };
+                            let label = format!("{name}    {lo} → {hi}");
+                            let item = SharedString::from(format!(
+                                "control-link-{id}-{blend:?}-{reverse}"
+                            ));
+                            let (host, at, target) = (host.clone(), at.clone(), id.clone());
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, _| {
+                                    div().id(item.clone()).test_support().child(label.clone())
+                                })
+                                .on_click(move |_, w, cx| {
+                                    let (target, axis) = (target.clone(), at.view.axis.id.clone());
+                                    let call = guid();
+                                    let unit = if blend == Blend::Multiply {
+                                        Unit::Ratio
+                                    } else {
+                                        Unit::Control
+                                    };
+                                    at.apply(
+                                        &host,
+                                        vec![
                                             point(&call, &axis, unit, domain.minimum, lo),
                                             point(&call, &axis, unit, domain.maximum, hi),
                                             FunctionEdit::ApplyControl {
@@ -117,14 +107,15 @@ impl FunctionEditor {
                                                     value: 1.,
                                                 },
                                             },
-                                        ])
-                                    },
-                                    w,
-                                    cx,
-                                );
-                            }),
-                        );
-                    }
+                                        ],
+                                        w,
+                                        cx,
+                                    );
+                                }),
+                            );
+                        }
+                        menu
+                    });
                 }
                 menu
             })

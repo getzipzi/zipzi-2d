@@ -63,27 +63,35 @@ impl FunctionEditor {
             zipzi_core::function::Domain::Control(d) => d.decimal_places as usize,
             _ => 2,
         };
+        let display = |value: f32| {
+            let mut text = format!("{value:.decimals$}");
+            while text.ends_with('0')
+                && text.split_once('.').is_some_and(|(_, frac)| frac.len() > 2)
+            {
+                text.pop();
+            }
+            text
+        };
         let label = if view.linked_preview {
             format!(
-                "{}   {:.*} → {:.*}",
-                axis.name, decimals, view.input_cursor, decimals, view.cursor
+                "{}   {} → {}",
+                axis.name,
+                display(view.input_cursor),
+                display(view.cursor)
             )
         } else {
             format!(
-                "{}   {} = {:.*}",
+                "{}   {} = {}",
                 if view.isolated {
                     t!("timeline.shape_coordinate")
                 } else {
                     t!("timeline.axis_readout")
                 },
                 axis.name,
-                decimals,
-                view.cursor
+                display(view.cursor)
             )
         };
         let show_grid = !view.rows.is_empty();
-        let show_bar =
-            show_grid || !view.fixed_names.is_empty() || view.isolated || view.linked_preview;
         let mut bar = super::control_functions::grid_row(30.).child(
             div()
                 .id("function-input-readout")
@@ -147,10 +155,7 @@ impl FunctionEditor {
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
         }
-        if show_bar {
-            channels.tool(bar);
-            bar = super::control_functions::grid_row(30.).gap_1();
-        }
+        channels.tool(bar);
         let width = self.item_column_width();
         let range = self.view.time_range;
         let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
@@ -160,7 +165,7 @@ impl FunctionEditor {
             .upgrade()
             .map(|o| o.read(cx).editor.workspace_selection().to_vec())
             .unwrap_or_default();
-        self.control_rows(channels, document, view, &selection, bar, cx);
+        self.control_rows(channels, document, view, cx);
         let panel = cx.weak_entity();
         for n in 0..view.rows.len() {
             let row = &view.rows[n];

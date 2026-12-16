@@ -232,6 +232,7 @@ impl FunctionEditor {
                 return Some(
                     row.overflow_x_scroll()
                         .child(modes)
+                        .children(add)
                         .children(tools)
                         .into_any_element(),
                 );

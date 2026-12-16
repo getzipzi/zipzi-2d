@@ -103,12 +103,11 @@ pub(super) fn scale(domain: Domain) -> f32 {
 }
 
 impl FunctionEditor {
-    pub(super) fn template_menu(
+    pub(super) fn template_items(
         &self,
         model: &DocumentState,
         address: &Address,
-        enabled: bool,
-    ) -> Option<AnyElement> {
+    ) -> Option<impl Fn(PopupMenu) -> PopupMenu + use<>> {
         let program = model.function_program()?;
         let choices: Vec<_> = model
             .function_catalog()
@@ -145,47 +144,52 @@ impl FunctionEditor {
         }
         let address = address.clone();
         let owner = self.owner.clone();
+        Some(move |mut menu: PopupMenu| {
+            for (id, title, args, description) in &choices {
+                let address = address.clone();
+                let owner = owner.clone();
+                let (id, title, args, description) =
+                    (id.clone(), title.clone(), args.clone(), description.clone());
+                let item = SharedString::from(format!("add-definition-{id}"));
+                let name = format!(
+                    "{} · {}   {}",
+                    t!("timeline.insert_function"),
+                    title,
+                    description
+                );
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        div().id(item.clone()).test_support().child(name.clone())
+                    })
+                    .on_click(move |_, w, cx| {
+                        let command = FunctionEdit::AddCall {
+                            owner: address.view.definition.clone(),
+                            id: uuid::Uuid::new_v4().to_string(),
+                            function: id.clone(),
+                            arguments: args.clone(),
+                            outputs: None,
+                        };
+                        address.apply(&owner, vec![command], w, cx);
+                    }),
+                );
+            }
+            menu
+        })
+    }
+
+    pub(super) fn template_menu(
+        &self,
+        model: &DocumentState,
+        address: &Address,
+        enabled: bool,
+    ) -> Option<AnyElement> {
+        let items = self.template_items(model, address)?;
         Some(
             action_button(Button::new("function-add-definition"), IconName::GitBranch)
                 .label(t!("timeline.insert_function"))
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled)
-                .dropdown_menu(move |menu, _, _| {
-                    let mut menu = compact::menu(menu);
-                    for (id, title, args, description) in &choices {
-                        let address = address.clone();
-                        let owner = owner.clone();
-                        let (id, title, args, description) =
-                            (id.clone(), title.clone(), args.clone(), description.clone());
-                        let item = SharedString::from(format!("add-definition-{id}"));
-                        let name = title.clone();
-                        menu = menu.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(item.clone()).test_support().child(name.clone())
-                            })
-                            .on_click(move |_, w, cx| {
-                                let command = FunctionEdit::AddCall {
-                                    owner: address.view.definition.clone(),
-                                    id: uuid::Uuid::new_v4().to_string(),
-                                    function: id.clone(),
-                                    arguments: args.clone(),
-                                    outputs: None,
-                                };
-                                confirm(
-                                    owner.clone(),
-                                    address.clone(),
-                                    title.clone(),
-                                    description.clone(),
-                                    Field::Confirm,
-                                    move |_| Ok(command.clone()),
-                                    w,
-                                    cx,
-                                );
-                            }),
-                        );
-                    }
-                    menu
-                })
+                .dropdown_menu(move |menu, _, _| items(compact::menu(menu)))
                 .into_any_element(),
         )
     }

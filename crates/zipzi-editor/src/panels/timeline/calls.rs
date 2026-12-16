@@ -690,16 +690,17 @@ impl FunctionEditor {
         if has_context {
             channels.context = Some(bar.into_any_element());
         }
-        let mut bar = div().flex().flex_shrink_0().items_center().gap_1().child(
+        let templates = self.template_items(&model, &address);
+        let bar = div().flex().flex_shrink_0().items_center().gap_1().child(
             compact::button(Button::new("function-add"))
                 .primary()
                 .icon(IconName::Plus)
-                .accessibility_label(t!("timeline.insert_motion").into_owned())
+                .accessibility_label(t!("timeline.add_content").into_owned())
                 .when(!self.header_compact, |b| {
-                    b.label(t!("timeline.insert_motion"))
+                    b.label(t!("timeline.add_content"))
                 })
                 .tooltip(t!("timeline.call_add"))
-                .disabled(!enabled || choices.is_empty())
+                .disabled(!enabled || (choices.is_empty() && templates.is_none()))
                 .dropdown_menu(move |m, _, _| {
                     let mut m = compact::menu(m);
                     for (id, function, label, targets) in &choices {
@@ -708,7 +709,7 @@ impl FunctionEditor {
                             format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
                         let function = function.clone();
                         let item = SharedString::from(format!("function-add-{id}"));
-                        let name = label.clone();
+                        let name = format!("{} · {label}", t!("timeline.insert_motion"));
                         m = m.item(
                             PopupMenuItem::element(move |_, _| {
                                 div()
@@ -733,30 +734,17 @@ impl FunctionEditor {
                                         },
                                     }],
                                 };
-                                _ = owner.update(cx, |o, cx| {
-                                    if !here.valid(o)
-                                        || !o.prepare_property_inputs(here.document, w, cx)
-                                    {
-                                        return;
-                                    }
-                                    let result = o
-                                        .editor
-                                        .document()
-                                        .unwrap()
-                                        .plan_function(edit)
-                                        .and_then(|plan| {
-                                            o.editor.execute_function(here.document, &plan)
-                                        })
-                                        .map(|_| ());
-                                    o.complete_edit(result, cx);
-                                });
+                                here.apply(&owner, vec![edit], w, cx);
                             }),
                         );
                     }
-                    m
+                    if let Some(items) = &templates {
+                        items(m)
+                    } else {
+                        m
+                    }
                 }),
         );
-        bar = bar.children(self.template_menu(&model, &address, enabled));
         channels.add = Some(bar.into_any_element());
         for lane in rows {
             self.lane(channels, &model, lane, state, enabled, window, cx);

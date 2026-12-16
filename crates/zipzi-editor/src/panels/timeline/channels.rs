@@ -278,8 +278,7 @@ impl FunctionEditor {
             EditTarget::Character => {
                 let id = editor.active_id()?;
                 let axis = editor.document()?.parameter_timeline()?;
-                let selection = editor.workspace_selection().to_vec();
-                self.control_rows(&mut cards, id, &axis, &selection, div(), cx)?;
+                self.control_rows(&mut cards, id, &axis, cx)?;
             }
             EditTarget::Definition => {
                 let view = editor.definition_view()?.clone();

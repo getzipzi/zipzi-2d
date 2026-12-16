@@ -9,7 +9,7 @@ use zipzi_core::function::{
     Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
     FunctionValue, Target, Unit,
 };
-use zipzi_editor_core::{ObjectRef, ParameterTimeline};
+use zipzi_editor_core::ParameterTimeline;
 
 fn new_id() -> String {
     Uuid::new_v4().to_string()
@@ -28,13 +28,142 @@ pub(super) fn grid_row(height: f32) -> Div {
 }
 
 impl FunctionEditor {
+    fn parameter_actions(&self, cx: &App) -> Option<Div> {
+        let owner = self.owner.upgrade()?;
+        let editor = &owner.read(cx).editor;
+        let doc = editor.document()?;
+        let model = doc.skeletal_document();
+        let view = &doc.parameter_timeline()?;
+        let selection = editor.workspace_selection();
+        let axis = &view.context.axis;
+        let Domain::Control(domain) = axis.domain else {
+            return None;
+        };
+        let address = Address {
+            target: editor.inspection_context_token()?,
+            document: editor.active_id()?,
+            view: view.context.clone(),
+            at: view.cursor,
+            revision: model.content_id(),
+        };
+        let mut bar = div().flex().flex_col().gap_1().min_w(compact::rem(176.));
+        let create = self.owner.clone();
+        let create_address = address.clone();
+        let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
+        let create_input = axis.id.clone();
+        let default_name = format!("{} · {}", axis.name, t!("timeline.parameter_function"));
+        bar = bar.child(
+            compact::button(Button::new("function-control-create"))
+                .primary()
+                .icon(IconName::Plus)
+                .label(t!("timeline.call_control"))
+                .on_click(move |_, w, cx| {
+                    let port = create_input.clone();
+                    confirm_batch(
+                        create.clone(),
+                        create_address.clone(),
+                        t!("timeline.call_control").into_owned(),
+                        desc.clone(),
+                        Field::Name(default_name.clone()),
+                        move |name| {
+                            let id = new_id();
+                            Ok(vec![
+                                FunctionEdit::Create {
+                                    id: id.clone(),
+                                    name: name.into(),
+                                    domain,
+                                    unit: Unit::Control,
+                                },
+                                FunctionEdit::AddCall {
+                                    owner: CHARACTER_INSTANCE.into(),
+                                    id: new_id(),
+                                    function: id,
+                                    outputs: None,
+                                    arguments: vec![FunctionArgument {
+                                        port: "x".into(),
+                                        value: input(&port),
+                                    }],
+                                },
+                            ])
+                        },
+                        w,
+                        cx,
+                    )
+                }),
+        );
+        bar = bar.child(self.link_controls(&model, &address));
+        let targets = view
+            .rows
+            .iter()
+            .filter(|row| !row.extracted && selection.contains(&row.mesh))
+            .collect::<Vec<_>>();
+        let bindings = targets
+            .iter()
+            .map(|r| r.binding.clone())
+            .collect::<Vec<_>>();
+        let ports = targets
+            .iter()
+            .flat_map(|r| r.axes.iter().map(|a| a.parameter_id.as_str()))
+            .collect::<std::collections::BTreeSet<_>>();
+        let port_names = ports
+            .into_iter()
+            .filter_map(|id| model.parameter(id).map(|p| p.name.clone()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let description = format!(
+            "{port_names}  →  {}",
+            targets
+                .iter()
+                .map(|r| r.label.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let host = self.owner.clone();
+        let extract = address.clone();
+        if !bindings.is_empty() {
+            let default_name = targets[0].label.clone();
+            bar = bar.child(
+                action_button(Button::new("function-extract"), IconName::Layers)
+                    .label(format!(
+                        "{} ({})",
+                        t!("timeline.call_extract"),
+                        bindings.len()
+                    ))
+                    .tooltip(t!("timeline.call_multiple"))
+                    .on_click(move |_, w, cx| {
+                        let selected = bindings.clone();
+                        confirm(
+                            host.clone(),
+                            extract.clone(),
+                            t!("timeline.call_extract").into_owned(),
+                            description.clone(),
+                            Field::Name(default_name.clone()),
+                            move |name| {
+                                Ok(FunctionEdit::ExtractMeshes {
+                                    definition: new_id(),
+                                    name: name.into(),
+                                    call: new_id(),
+                                    bindings: selected.clone(),
+                                })
+                            },
+                            w,
+                            cx,
+                        )
+                    }),
+            );
+        }
+        if let Some(add) = self.mapping_menu(&model, view, &address) {
+            bar = bar.child(add);
+        }
+        bar = bar.children(self.template_menu(&model, &address, true));
+
+        Some(bar)
+    }
     pub(super) fn control_rows(
         &self,
         channels: &mut Channels,
         document: DocumentId,
         view: &ParameterTimeline,
-        selection: &[ObjectRef],
-        mut bar: Div,
         cx: &mut Context<Self>,
     ) -> Option<()> {
         let h = self.owner.upgrade()?;
@@ -43,7 +172,7 @@ impl FunctionEditor {
             return None;
         }
         let axis = &view.context.axis;
-        let Domain::Control(domain) = axis.domain else {
+        let Domain::Control(_) = axis.domain else {
             return None;
         };
         let address = Address {
@@ -55,116 +184,23 @@ impl FunctionEditor {
         };
         let axis_id = axis.id.clone();
         if !channels.inspector && !view.linked_preview {
-            let create = self.owner.clone();
-            let create_address = address.clone();
-            let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
-            let create_input = axis.id.clone();
-            let default_name = format!("{} · {}", axis.name, t!("timeline.parameter_function"));
-            bar = bar.child(
-                compact::button(Button::new("function-control-create"))
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label(t!("timeline.call_control"))
-                    .on_click(move |_, w, cx| {
-                        let port = create_input.clone();
-                        confirm_batch(
-                            create.clone(),
-                            create_address.clone(),
-                            t!("timeline.call_control").into_owned(),
-                            desc.clone(),
-                            Field::Name(default_name.clone()),
-                            move |name| {
-                                let id = new_id();
-                                Ok(vec![
-                                    FunctionEdit::Create {
-                                        id: id.clone(),
-                                        name: name.into(),
-                                        domain,
-                                        unit: Unit::Control,
-                                    },
-                                    FunctionEdit::AddCall {
-                                        owner: CHARACTER_INSTANCE.into(),
-                                        id: new_id(),
-                                        function: id,
-                                        outputs: None,
-                                        arguments: vec![FunctionArgument {
-                                            port: "x".into(),
-                                            value: input(&port),
-                                        }],
-                                    },
-                                ])
-                            },
-                            w,
-                            cx,
-                        )
-                    }),
+            let panel = cx.weak_entity();
+            channels.add = Some(
+                super::super::toolbar::PanelToolbarPopover::new(
+                    "axis-add-popover",
+                    Button::new("axis-add")
+                        .primary()
+                        .icon(IconName::Plus)
+                        .label(t!("timeline.add_content")),
+                )
+                .content(move |_, _, cx| {
+                    let actions = panel
+                        .upgrade()
+                        .and_then(|panel| panel.read(cx).parameter_actions(cx));
+                    div().flex().flex_col().gap_1().children(actions)
+                })
+                .into_any_element(),
             );
-            bar = bar.child(self.link_controls(&model, &address));
-            let targets = view
-                .rows
-                .iter()
-                .filter(|row| !row.extracted && selection.contains(&row.mesh))
-                .collect::<Vec<_>>();
-            let bindings = targets
-                .iter()
-                .map(|r| r.binding.clone())
-                .collect::<Vec<_>>();
-            let ports = targets
-                .iter()
-                .flat_map(|r| r.axes.iter().map(|a| a.parameter_id.as_str()))
-                .collect::<std::collections::BTreeSet<_>>();
-            let port_names = ports
-                .into_iter()
-                .filter_map(|id| model.parameter(id).map(|p| p.name.clone()))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let description = format!(
-                "{port_names}  →  {}",
-                targets
-                    .iter()
-                    .map(|r| r.label.clone())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-            let host = self.owner.clone();
-            let extract = address.clone();
-            if !bindings.is_empty() {
-                let default_name = targets[0].label.clone();
-                bar = bar.child(
-                    action_button(Button::new("function-extract"), IconName::Layers)
-                        .label(format!(
-                            "{} ({})",
-                            t!("timeline.call_extract"),
-                            bindings.len()
-                        ))
-                        .tooltip(t!("timeline.call_multiple"))
-                        .on_click(move |_, w, cx| {
-                            let selected = bindings.clone();
-                            confirm(
-                                host.clone(),
-                                extract.clone(),
-                                t!("timeline.call_extract").into_owned(),
-                                description.clone(),
-                                Field::Name(default_name.clone()),
-                                move |name| {
-                                    Ok(FunctionEdit::ExtractMeshes {
-                                        definition: new_id(),
-                                        name: name.into(),
-                                        call: new_id(),
-                                        bindings: selected.clone(),
-                                    })
-                                },
-                                w,
-                                cx,
-                            )
-                        }),
-                );
-            }
-            if let Some(add) = self.mapping_menu(&model, view, &address) {
-                bar = bar.child(add);
-            }
-            bar = bar.children(self.template_menu(&model, &address, true));
-            channels.tool(bar);
         }
         let Some(program) = model.function_program() else {
             return Some(());

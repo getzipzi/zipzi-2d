@@ -82,9 +82,7 @@ impl Tab {
             Source::Motion { motion, .. } => {
                 model.motion_source(&motion.clip_id).map(|m| m.name.clone())
             }
-            Source::Character(axis) => model
-                .parameter(axis)
-                .map(|p| format!("Character · {}", p.name)),
+            Source::Character(axis) => model.parameter(axis).map(|p| p.name.clone()),
             Source::Definition(_) => model
                 .function_catalog()
                 .get(&self.definition)
@@ -146,7 +144,7 @@ impl FunctionTabs {
     pub(crate) fn activate_character(&mut self, axis: &str, name: &str) {
         self.activate(Tab {
             definition: CHARACTER_INSTANCE.into(),
-            name: format!("Character · {name}"),
+            name: name.to_owned(),
             show_parent: false,
             source: Source::Character(axis.into()),
         });

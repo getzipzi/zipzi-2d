@@ -630,6 +630,7 @@ open_source_hint = "ソースを開きます。変更は共有するすべての
 change_sample = "現在の位置でこの呼び出しの参照フレームを設定"
 open_call_menu = "呼び出し設定"
 workbench = "ワークベンチ"
+add_content = "追加"
 insert_motion = "モーションを参照"
 edit_source_motion = "参照元を編集"
 edit_source_motion_hint = "参照元を開きます。変更はすべての参照に反映されます。"
