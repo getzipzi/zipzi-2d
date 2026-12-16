@@ -453,6 +453,18 @@ impl Editor {
         use crate::editor::CommandEffect as E;
         let target = self.edit_target();
         ensure!(self.active == Some(id), "Document changed");
+        if target == T::Character && self.document().is_some_and(|d| d.linked_preview()) {
+            ensure!(
+                !matches!(
+                    command,
+                    EditorCommand::AdjustDeformer { .. }
+                        | EditorCommand::AdjustWarp { .. }
+                        | EditorCommand::WarpShape { .. }
+                        | EditorCommand::EditSelectedParameterKeyforms { .. }
+                ),
+                "Switch to shape editing first"
+            );
+        }
         if let EditorCommand::OpenParameterTimeline(axis) = &command {
             return self.open_character_axis(id, axis);
         }

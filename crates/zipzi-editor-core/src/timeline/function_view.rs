@@ -236,10 +236,11 @@ impl Document {
     pub fn parameter_timeline(&self) -> Option<ParameterTimeline> {
         let session = self.parameter_timeline.as_ref()?;
         let version = self.session.version();
-        let model = self.session.document();
+        let snapshot = self.view();
+        let model = snapshot.model();
         let parameter = model.parameter(&session.parameter)?;
         let input_cursor = self.authoring_input_value(parameter);
-        let (values, controls) = self.authoring_parameters(&model).ok()?;
+        let (values, controls) = self.authoring_parameters(model).ok()?;
         let mut cache = session.rows.lock().ok()?;
         if cache
             .as_ref()

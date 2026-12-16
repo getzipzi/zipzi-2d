@@ -171,6 +171,88 @@ impl Editor {
         Ok(serial)
     }
 
+    /// A scalar driver field owns a single draft across the entire pointer gesture.
+    /// The plan can affect a local application or a key inside a shared definition.
+    pub fn begin_driver_value(
+        &mut self,
+        binding: TimelineBinding,
+        field: &str,
+    ) -> Result<crate::CurveCandidate> {
+        self.ensure_authoring_session(binding.document, "Driver")?;
+        ensure!(
+            self.timeline_binding_valid(binding)
+                && !self.editing_input_active()
+                && self.edit_target() == EditTarget::Character,
+            "Parameter axis changed"
+        );
+        let serial = Uuid::new_v4();
+        let d = &mut self.active_session_mut().unwrap().document;
+        let baseline = d.session.document().content_id();
+        d.active_candidate = Some(ActiveCandidate::Edit(PendingEdit {
+            kind: Gesture::ScalarCurve(binding, serial),
+            original: PendingOriginal::Driver(field.to_owned(), baseline),
+            edit: d
+                .session
+                .begin_draft("Edit driver value", None)?
+                .interactive()?,
+            preview: PreviewState::with_rig_pose(),
+            changed: Default::default(),
+            topology_changed: false,
+            draw_groups_changed: false,
+            property_write: None,
+        }));
+        Ok(crate::CurveCandidate::Pose(serial))
+    }
+
+    pub fn preview_driver_value(
+        &mut self,
+        binding: TimelineBinding,
+        token: crate::CurveCandidate,
+        field: &str,
+        edit: zipzi_core::function::FunctionEdit,
+    ) -> Result<()> {
+        use zipzi_core::function::{FunctionEdit, FunctionValue, Unit};
+        ensure!(
+            self.function_curve_owned(binding, token)
+                && self.edit_target() == EditTarget::Character,
+            "Driver changed"
+        );
+        ensure!(
+            matches!(
+                &edit,
+                FunctionEdit::ApplyControl {
+                    weight: FunctionValue::Constant {
+                        unit: Unit::Weight,
+                        ..
+                    },
+                    ..
+                } | FunctionEdit::ScalarKey { .. }
+            ),
+            "Expected a numeric driver"
+        );
+        let s = self.active_session_mut().unwrap();
+        let d = &mut s.document;
+        let pending = d
+            .active_candidate
+            .as_mut()
+            .and_then(ActiveCandidate::gesture_mut)
+            .ok_or_else(|| anyhow!("No driver gesture"))?;
+        ensure!(
+            matches!(&pending.original,PendingOriginal::Driver(key,_) if key==field),
+            "Field changed"
+        );
+        let before = pending.edit.read_snapshot()?.snapshot.content_id();
+        pending
+            .edit
+            .preview_from_baseline(|c| c.edit_function_batch(vec![edit]))?;
+        pending.changed.take();
+        let after = pending.edit.read_snapshot()?;
+        d.update_object_index(before, &after, |_, _| true);
+        s.invalidate_scene();
+        s.animation.playback.property_preview_changed();
+        Ok(())
+    }
+
     pub(crate) fn scalar_curve_owned(&self, binding: TimelineBinding, serial: Uuid) -> bool {
         self.timeline_binding_valid(binding)
             && self.document().and_then(Document::scalar_curve_owner) == Some((binding, serial))

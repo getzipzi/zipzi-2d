@@ -104,6 +104,7 @@ enum Gesture {
 }
 
 enum PendingOriginal {
+    Driver(String, zipzi_core::state::ContentId),
     ScalarCurve(String, Box<zipzi_core::function::Curve>),
     RotationLength(String, Option<f32>),
     GlueWeights(zipzi_core::Glue),
@@ -118,7 +119,7 @@ enum PendingOriginal {
 impl PendingOriginal {
     fn id(&self) -> &str {
         match self {
-            Self::ScalarCurve(id, _) | Self::RotationLength(id, _) => id,
+            Self::Driver(id, _) | Self::ScalarCurve(id, _) | Self::RotationLength(id, _) => id,
             Self::GlueWeights(glue) => &glue.id,
             Self::ExpressionEntry(address) => &address.id,
             Self::Controls(original) => original.id(),
@@ -127,6 +128,7 @@ impl PendingOriginal {
     }
     fn unchanged(&self, model: &zipzi_core::state::DocumentState) -> bool {
         match self {
+            Self::Driver(_, baseline) => model.content_id() == *baseline,
             Self::ScalarCurve(id, baseline) => matches!(
                 model.function_program().and_then(|p| p.definition(id)),
                 Some(zipzi_core::function::FunctionDef::Curve(curve)) if curve == baseline.as_ref()

@@ -1149,39 +1149,55 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         .unwrap();
     }
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
-        w.render_frame(cx);
-        let value = |cx: &mut gpui_kit::App| {
-            h.view.update(cx, |v, _| {
-                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
-            })
-        };
-        assert_eq!(value(cx), 0.75);
-        let doc = h.view.read(cx).editor.document().unwrap();
-        let app = doc
+    let value = |cx: &mut gpui_kit::App| {
+        h.view.update(cx, |v, _| {
+            v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
+        })
+    };
+    let app = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
             .skeletal_document()
             .function_applications(CHARACTER_INSTANCE)
             .find(|a| matches!(a.target, Target::Control { .. }))
             .unwrap()
             .id
-            .clone();
-        for (id, text, expected) in [
-            (format!("control-key-{app}"), "0.5", 0.5),
-            (format!("control-weight-{app}-false"), "0.5", 0.75),
-            (format!("control-weight-{app}-true"), "0.25", 0.875),
-        ] {
+            .clone()
+    });
+    for (id, text, expected) in [
+        (format!("control-key-{app}"), "0.5", 0.5),
+        (format!("control-weight-{app}-false"), "0.5", 0.75),
+        (format!("control-weight-{app}-true"), "0.25", 0.875),
+    ] {
+        let keyed = id.ends_with("-true");
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
             w.click(id, cx);
             w.render_frame(cx);
-            w.click("function-value", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            if keyed {
+                w.render_frame(cx);
+                w.click(format!("control-weight-{app}-curve"), cx);
+                w.render_frame(cx);
+            }
             w.press("cmd-a", cx);
             w.input(text, cx);
-            w.click("function-submit", cx);
+            w.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
             w.render_frame(cx);
-            assert_eq!(value(cx), expected);
-        }
+            assert_eq!(value(cx), expected, "{:?}", h.view.read(cx).feedback.error);
+        })
+        .unwrap();
+    }
+    cx.update_window(h.window, |_, w, cx| {
         w.click(format!("control-remove-{app}"), cx);
-        w.render_frame(cx);
-        w.click("function-submit", cx);
         w.render_frame(cx);
         assert_eq!(value(cx), 1.);
         h.view
@@ -2732,7 +2748,7 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         );
         assert_eq!(preview(cx), 0.3);
         assert!(axis(cx).cell(0).is_none());
-        assert!(h.view.read(cx).editor.read_only_preview());
+        assert!(axis(cx).linked_preview);
         w.click("axis-shape", cx);
         w.render_frame(cx);
         assert_eq!(axis(cx).cursor, 0.3);
@@ -2745,4 +2761,117 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         assert_eq!(axis(cx).rows[0].axes[0].keys, [0., 1.]);
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter("55000000-0000-4000-8000-000000000001", 1.)
+        .unwrap();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    let weight = cx
+        .update_window(h.window, |_, w, cx| {
+            w.activate_window();
+            h.view.update(cx, |v, cx| {
+                v.show_panel(PanelKind::Parameters, w, cx);
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.double_click(format!("parameter-name-{eye}"), cx);
+            w.render_frame(cx);
+            w.click("axis-linked", cx);
+            w.render_frame(cx);
+            let a = h
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap();
+            assert!(a.linked_preview);
+            let id = &a
+                .controls
+                .as_ref()
+                .unwrap()
+                .contributions
+                .iter()
+                .find(|c| c.parameter == eye)
+                .unwrap()
+                .application;
+            format!("control-weight-{id}-false")
+        })
+        .unwrap();
+    let value = |cx: &mut TestAppContext| {
+        h.view.update(cx, |v, _| {
+            v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
+        })
+    };
+    for cancel in [true, false] {
+        cx.run_until_parked();
+        let origin = cx
+            .update_window(h.window, |_, w, cx| {
+                w.render_frame(cx);
+                let pt = w.find(weight.clone()).bounds().center();
+                press(w, pt, cx);
+                pt
+            })
+            .unwrap();
+        let pos = |dx: f32| origin - point(px(dx), px(0.));
+        let notifications = Rc::new(Cell::new(0));
+        let n = notifications.clone();
+        let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
+        for (dx, e) in [(80., 0.32), (160., 0.34), (400., 0.40)] {
+            cx.update_window(h.window, |_, w, cx| {
+                slide(w, pos(dx), false, cx);
+                w.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            let v = value(cx);
+            assert!(
+                (v - e).abs() < 1e-5,
+                "{v} expected {e} {:?}",
+                h.view
+                    .read_with(cx, |v, _| format!("{:?}", v.feedback.error))
+            );
+            h.view.read_with(cx, |v, _| {
+                let doc = v.editor.document().unwrap();
+                assert_eq!(doc.history_lengths(), (0, 0));
+                assert!(doc.has_pending_edit());
+                assert_eq!(doc.parameter_timeline().unwrap().input_cursor, 0.5);
+            });
+        }
+        assert_eq!(notifications.get(), 0);
+        drop(guard);
+        cx.update_window(h.window, |_, w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, pos(400.), cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!((value(cx) - if cancel { 0.3 } else { 0.4 }).abs() < 1e-5);
+        h.view.read_with(cx, |v, _| {
+            assert_eq!(
+                v.editor.document().unwrap().history_lengths(),
+                (usize::from(!cancel), 0)
+            )
+        });
+    }
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+    });
+    assert_eq!(value(cx), 0.3);
 }

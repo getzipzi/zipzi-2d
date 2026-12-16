@@ -27,6 +27,29 @@ pub(super) struct Address {
 }
 
 impl Address {
+    pub(super) fn apply(
+        &self,
+        owner: &WeakEntity<EditorView>,
+        edits: Vec<FunctionEdit>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        _ = owner.update(cx, |o, cx| {
+            if !self.valid(o) || !o.prepare_property_inputs(self.document, w, cx) || !self.valid(o)
+            {
+                return;
+            }
+            let result = o
+                .editor
+                .document()
+                .unwrap()
+                .plan_functions(edits)
+                .and_then(|plan| o.editor.execute_function(self.document, &plan))
+                .map(|_| ());
+            o.complete_edit(result, cx);
+        });
+    }
+
     pub(super) fn open_definition(
         &self,
         owner: WeakEntity<EditorView>,

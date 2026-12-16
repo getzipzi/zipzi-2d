@@ -1,6 +1,6 @@
 //! Character control applications use the existing axis, scalar keys and Draft dialog.
 use super::{
-    calls::{Address, Field, confirm, confirm_batch},
+    calls::{Address, Field, confirm_batch},
     control_functions::grid_row,
     *,
 };
@@ -187,7 +187,7 @@ impl FunctionEditor {
                 axis::number(item.before.into()),
                 axis::number(item.after.into())
             );
-            let result = div()
+            let mut result = div()
                 .id(SharedString::from(format!("control-result-{}", app.id)))
                 .test_support()
                 .flex()
@@ -206,12 +206,6 @@ impl FunctionEditor {
                         .truncate()
                         .font_semibold()
                         .child(p.name.clone()),
-                )
-                .child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .text_size(compact::rem(11.))
-                        .child(mode(item.blend)),
                 )
                 .child(div().flex_1())
                 .child(
@@ -275,39 +269,23 @@ impl FunctionEditor {
                     Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
                     Blend::Multiply => (-f32::MAX, f32::MAX),
                 };
-                row = row.child(
-                    value_button(
-                        Button::new(SharedString::from(format!("control-key-{id}"))),
-                        format!("{}  {}", t!("timeline.keyform"), axis::number(value.into())),
-                        std::iter::once(&curve.initial)
-                            .chain(curve.segments.iter().map(|s| &s.end))
-                            .any(|k| k.time == x),
-                        cx,
-                    )
-                    .tooltip(caption.clone())
-                    .on_click(move |_, w, cx| {
-                        let (call, axis, owner) = (call.clone(), axis.clone(), owner.clone());
-                        confirm(
-                            host.clone(),
-                            at.clone(),
-                            caption.clone(),
-                            format!("{} = {}", at.view.axis.name, x),
-                            Field::Number(value, min, max),
-                            move |s| {
-                                Ok(FunctionEdit::ScalarKey {
-                                    owner: owner.clone(),
-                                    call: call.clone(),
-                                    axis: axis.clone(),
-                                    unit: sig.output,
-                                    coordinate: x,
-                                    value: s.parse()?,
-                                })
-                            },
-                            w,
-                            cx,
-                        );
+                row = row.child(super::driver_number::DriverNumber {
+                    owner: host,
+                    timeline: self.id,
+                    address: at,
+                    id: format!("control-key-{id}"),
+                    label: caption,
+                    value,
+                    range: (min, max),
+                    edit: Rc::new(move |value| FunctionEdit::ScalarKey {
+                        owner: owner.clone(),
+                        call: call.clone(),
+                        axis: axis.clone(),
+                        unit: sig.output,
+                        coordinate: x,
+                        value,
                     }),
-                );
+                });
             }
             if !reads
                 && let Some(input) = input
@@ -342,85 +320,144 @@ impl FunctionEditor {
                     value: w,
                 },
             };
-            for keyed in [false, true] {
-                if keyed && !reads || !keyed && dynamic.is_some() {
-                    continue;
-                }
-                let weight = dynamic.clone();
-                if let Some(call) = &weight
-                    && !root.calls.iter().any(|c| {
-                        c.id == *call
-                            && c.arguments.get("x").and_then(Argument::input) == Some(axis)
-                            && matches!(
-                                program.definition(&c.function_id),
-                                Some(FunctionDef::Curve(_))
-                            )
-                    })
+            if item.blend == Blend::Multiply {
+                result = result.child(div().child(mode(item.blend)));
+            } else {
+                let mut change = edit.clone();
+                if let FunctionEdit::ApplyControl { weight, .. } = &mut change
+                    && let Some(control) = &app.control
                 {
-                    continue;
+                    *weight = match &control.weight {
+                        Argument::Input(input) => FunctionValue::Input {
+                            input: input.clone(),
+                        },
+                        Argument::Output { call_id, output_id } => FunctionValue::Output {
+                            call: call_id.clone(),
+                            output: output_id.clone(),
+                        },
+                        Argument::Constant { unit, value } => FunctionValue::Constant {
+                            unit: *unit,
+                            value: *value,
+                        },
+                    };
                 }
-                let label = if keyed {
-                    t!("timeline.control_key_weight")
-                } else {
-                    t!("timeline.control_weight")
-                };
-                let (host, at, edit, caption) =
-                    (owner.clone(), at.clone(), edit.clone(), title.clone());
-                row = row.child(
+                let host = owner.clone();
+                let address = at.clone();
+                let blend = item.blend;
+                result = result.child(
                     compact::header_button(Button::new(SharedString::from(format!(
-                        "control-weight-{id}-{keyed}"
+                        "driver-blend-{id}"
                     ))))
                     .ghost()
-                    .label(if keyed && weight.is_none() {
-                        label.into_owned()
-                    } else {
-                        format!("{label}  {}", axis::number(w.into()))
-                    })
-                    .on_click(move |_, window, cx| {
-                        let (edit, axis, x, weight) =
-                            (edit.clone(), at.view.axis.id.clone(), at.at, weight.clone());
-                        confirm_batch(
-                            host.clone(),
-                            at.clone(),
-                            caption.clone(),
-                            t!("timeline.control_weight").into_owned(),
-                            Field::Number(w, 0., 1.),
-                            move |text| {
-                                let mut edit = edit.clone();
-                                let value = text.parse()?;
-                                let FunctionEdit::ApplyControl { weight: arg, .. } = &mut edit
-                                else {
-                                    unreachable!()
+                    .label(mode(blend))
+                    .dropdown_menu(move |menu, _, _| {
+                        let mut menu = compact::menu(menu);
+                        for choice in [Blend::Overwrite, Blend::Add] {
+                            let mut change = change.clone();
+                            if let FunctionEdit::ApplyControl { blend, .. } = &mut change {
+                                *blend = choice;
+                            }
+                            let (address, host) = (address.clone(), host.clone());
+                            menu = menu.item(
+                                PopupMenuItem::new(mode(choice))
+                                    .checked(choice == blend)
+                                    .on_click(move |_, w, cx| {
+                                        if choice != blend {
+                                            address.apply(&host, vec![change.clone()], w, cx);
+                                        }
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+                );
+            }
+            let direct = app
+                .control
+                .as_ref()
+                .is_some_and(|mix| matches!(mix.weight, Argument::Constant { .. }));
+            let local = dynamic.as_ref().filter(|call| {
+                root.calls.iter().any(|c| {
+                    c.id == **call
+                        && c.arguments.get("x").and_then(Argument::input) == Some(axis)
+                        && program.caller_count(&c.function_id) == 1
+                        && matches!(
+                            program.definition(&c.function_id),
+                            Some(FunctionDef::Curve(_))
+                        )
+                })
+            });
+            if direct || local.is_some() {
+                let base = edit.clone();
+                let curve = local.cloned();
+                let port = axis.clone();
+                let x = at.at;
+                row = row.child(div().child(t!("timeline.control_weight"))).child(
+                    super::driver_number::DriverNumber {
+                        owner: owner.clone(),
+                        timeline: self.id,
+                        address: at.clone(),
+                        id: format!(
+                            "control-weight-{id}-{}",
+                            if direct { "false" } else { "curve" }
+                        ),
+                        label: t!("timeline.control_weight").into_owned(),
+                        value: w,
+                        range: (0., 1.),
+                        edit: Rc::new(move |value| {
+                            if let Some(call) = &curve {
+                                return point(call, &port, Unit::Weight, x, value);
+                            }
+                            let mut edit = base.clone();
+                            if let FunctionEdit::ApplyControl { weight, .. } = &mut edit {
+                                *weight = FunctionValue::Constant {
+                                    unit: Unit::Weight,
+                                    value,
                                 };
-                                if keyed {
-                                    let call = weight.clone().unwrap_or_else(guid);
-                                    *arg = FunctionValue::Output {
-                                        call: call.clone(),
-                                        output: "value".into(),
-                                    };
-                                    Ok(vec![point(&call, &axis, Unit::Weight, x, value), edit])
-                                } else {
-                                    *arg = FunctionValue::Constant {
-                                        unit: Unit::Weight,
-                                        value,
-                                    };
-                                    Ok(vec![edit])
-                                }
-                            },
-                            window,
-                            cx,
-                        );
+                            }
+                            edit
+                        }),
+                    },
+                );
+            } else {
+                row = row.child(div().child(format!(
+                    "{}  {}  ↗ {}",
+                    t!("timeline.control_weight"),
+                    axis::number(w.into()),
+                    dynamic.as_deref().unwrap_or("")
+                )));
+            }
+            if reads && (direct || local.is_some()) {
+                let weight = local.cloned();
+                let (host, at) = (owner.clone(), at.clone());
+                row = row.child(
+                    compact::header_button(Button::new(SharedString::from(format!(
+                        "control-weight-{id}-true"
+                    ))))
+                    .ghost()
+                    .icon(IconName::Diamond)
+                    .tooltip(t!("timeline.control_key_weight"))
+                    .on_click(move |_, window, cx| {
+                        let call = weight.clone().unwrap_or_else(guid);
+                        let mut edits =
+                            vec![point(&call, &at.view.axis.id, Unit::Weight, at.at, w)];
+                        if weight.is_none() {
+                            let mut edit = edit.clone();
+                            if let FunctionEdit::ApplyControl { weight, .. } = &mut edit {
+                                *weight = FunctionValue::Output {
+                                    call,
+                                    output: "value".into(),
+                                };
+                            }
+                            edits.push(edit);
+                        }
+                        at.apply(&host, edits, window, cx);
                     }),
                 );
             }
             if let Some(before) = prior {
-                let (host, at, id, before, desc) = (
-                    owner.clone(),
-                    at.clone(),
-                    id.clone(),
-                    before.clone(),
-                    desc.clone(),
-                );
+                let (host, at, id, before) =
+                    (owner.clone(), at.clone(), id.clone(), before.clone());
                 row = row.child(
                     compact::header_button(Button::new(SharedString::from(format!(
                         "control-up-{id}"
@@ -429,19 +466,12 @@ impl FunctionEditor {
                     .icon(IconName::ArrowUp)
                     .tooltip(t!("authoring.move_up"))
                     .on_click(move |_, w, cx| {
-                        let (id, before) = (id.clone(), before.clone());
-                        confirm(
-                            host.clone(),
-                            at.clone(),
-                            t!("authoring.move_up").into_owned(),
-                            desc.clone(),
-                            Field::Confirm,
-                            move |_| {
-                                Ok(FunctionEdit::MoveControl {
-                                    id: id.clone(),
-                                    before: Some(before.clone()),
-                                })
-                            },
+                        at.apply(
+                            &host,
+                            vec![FunctionEdit::MoveControl {
+                                id: id.clone(),
+                                before: Some(before.clone()),
+                            }],
                             w,
                             cx,
                         );
@@ -459,14 +489,9 @@ impl FunctionEditor {
                 .accessibility_label(t!("timeline.control_disconnect").into_owned())
                 .tooltip(t!("timeline.control_disconnect"))
                 .on_click(move |_, w, cx| {
-                    let id = id.clone();
-                    confirm(
-                        owner.clone(),
-                        remove_at.clone(),
-                        t!("timeline.control_disconnect").into_owned(),
-                        desc.clone(),
-                        Field::Confirm,
-                        move |_| Ok(FunctionEdit::RemoveControl { id: id.clone() }),
+                    remove_at.apply(
+                        &owner,
+                        vec![FunctionEdit::RemoveControl { id: id.clone() }],
                         w,
                         cx,
                     );
