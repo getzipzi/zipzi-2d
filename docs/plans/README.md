@@ -1,6 +1,7 @@
 # 计划索引
 
-- **[Function v2.6](function-v2.6.md)**（交互与重写方案，待讨论）。将 Timeline 重写为 Function Editor，沿时间或控制输入编辑函数，区分调用实参、共享源键和实例结果。
+- **[Function v3](function-v3.md)**（迁移方案，待评审）。分批迁移表情、角色物理、Pose、交互驱动和骨骼约束。保留原有编辑入口，明确有状态调用的回放规则和工程升级退路。
+- **[Function v2.6](function-v2.6.md)**（分阶段迁移方案，工程 v55）。统一工作区和视口，分开布局、Setup / Function 编辑目标与结果预览。用函数标签页替换 Timeline，分阶段迁移参数、动作和画布工具。
 - **[Function v2.5](function-v2.5.md)**（已实现，工程 v55）。参数联动与 Slider 共用 Call，支持有序混合、动态权重和约束串联。[试用 Joy 小猫](../../fixtures/function_v2_5/README.md)。
 - **[Function v2](function-v2.md)**（已实现，工程 v54）。让函数调用其他函数，在同一条 Timeline 编辑调用节奏、子函数和多维参数形态。以眨眼、转脸和 Spine Slider 为验收场景。
 - **[Function v1](function-v1.md)**（已实现）。角色输入、形态和动作共用 Function 数据模型。记录 v53 工程升级、跨动作共享曲线、独立复制和回退演练。
