@@ -15,7 +15,6 @@ enum Destination {
     Tab(String),
     Close(String),
     Sample(f32),
-    Preview(AnimationPreviewMode),
 }
 
 impl Destination {
@@ -42,7 +41,6 @@ impl Destination {
                 Self::Definition(id) => o.editor.open_function_definition(doc, id),
                 Self::Tab(id) => o.editor.activate_function_tab(doc, id),
                 Self::Close(id) => o.editor.close_function_tab(doc, id),
-                Self::Preview(mode) => o.editor.set_animation_preview_mode(doc, *mode),
                 Self::Sample(value) => o.editor.seek_timeline(doc, *value),
             };
             if result.is_ok()
@@ -387,48 +385,6 @@ impl FunctionEditor {
             );
         }
         nav.child(strip).into_any_element()
-    }
-
-    pub(super) fn preview_actions(&self, cx: &App) -> AnyElement {
-        let Some(host) = self.owner.upgrade() else {
-            return div().into_any_element();
-        };
-        let editor = &host.read(cx).editor;
-        let Some(token) = editor.editing_context_token() else {
-            return div().into_any_element();
-        };
-        let mut nav = div().flex().items_center().flex_shrink_0();
-        if matches!(
-            editor.edit_target(),
-            EditTarget::Motion | EditTarget::Result
-        ) {
-            let preview = editor.edit_target() == EditTarget::Result;
-            let (icon, label, mode) = if preview {
-                (
-                    IconName::EyeOff,
-                    t!("timeline.exit_result"),
-                    AnimationPreviewMode::Editing,
-                )
-            } else {
-                (
-                    IconName::Eye,
-                    t!("timeline.preview_result"),
-                    AnimationPreviewMode::Result,
-                )
-            };
-            let owner = self.owner.clone();
-            nav = nav.child(
-                compact::toggle(Button::new("edit-result"), preview)
-                    .ghost()
-                    .icon(icon)
-                    .tooltip(label.clone())
-                    .accessibility_label(label.into_owned())
-                    .on_click(move |_, w, cx| {
-                        Destination::Preview(mode).open(&owner, token, w, cx)
-                    }),
-            );
-        }
-        nav.into_any_element()
     }
 
     pub(super) fn source_bar(&self, context: Option<AnyElement>, cx: &App) -> Option<AnyElement> {

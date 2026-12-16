@@ -1538,6 +1538,21 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
         let parent = h.view.read(cx).editor.parent_preview().unwrap();
+        assert!(w.within("workspace-titlebar").find("edit-result").visible());
+        assert!(
+            w.within("function-editor")
+                .try_find("edit-result")
+                .is_none()
+        );
+        assert_eq!(w.find("edit-function").label(), Some("Read-only parent"));
+        h.view.update(cx, |v, _| {
+            let doc = v.editor.active_id().unwrap();
+            assert!(v.editor.read_only_preview());
+            assert!(!v.editor.motion_head_editable());
+            assert!(v.editor.begin_timeline_edit(doc, "read only").is_err());
+            assert!(v.editor.create_timeline_motion(doc).is_err());
+            assert!(v.editor.execute(EditorCommand::Undo).is_err());
+        });
         assert_eq!(parent.parent_values["time"], 48. / 30.);
         assert_eq!(parent.inputs["time"], 3.25 / 30.);
         w.click("edit-result", cx);

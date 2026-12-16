@@ -70,7 +70,11 @@ impl Editor {
     }
 
     pub fn motion_head_editable(&self) -> bool {
-        self.motion_target_writable()
+        self.motion_target_writable() && self.paused_motion()
+    }
+
+    pub fn paused_motion(&self) -> bool {
+        self.edit_target() == crate::EditTarget::Motion
             && self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.motion.is_some() && !a.playing && !a.is_scrubbing() && !a.physics_preview.manual

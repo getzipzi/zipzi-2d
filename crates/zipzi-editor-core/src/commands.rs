@@ -320,7 +320,7 @@ impl Editor {
             return Err(disabled());
         }
         use crate::EditTarget;
-        if (matches!(command.id, Undo | Redo) && self.edit_target() == EditTarget::Result)
+        if (matches!(command.id, Undo | Redo) && self.read_only_preview())
             || (command.id.scene_creation_type().is_some()
                 && self.edit_target() != EditTarget::Setup)
         {

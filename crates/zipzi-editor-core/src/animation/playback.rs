@@ -772,7 +772,7 @@ impl Editor {
     pub fn toggle_parent_preview(&mut self, document: DocumentId) -> Result<()> {
         self.ensure_animation_target(document)?;
         ensure!(
-            self.motion_head_editable()
+            self.paused_motion()
                 && self
                     .timeline_projection()
                     .is_some_and(|p| p.context.instance.is_some() && !p.context.path.is_empty()),

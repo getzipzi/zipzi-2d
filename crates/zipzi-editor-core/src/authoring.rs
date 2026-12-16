@@ -150,6 +150,7 @@ impl Document {
 impl crate::Editor {
     pub(crate) fn ensure_resource_edit(&self, id: crate::DocumentId) -> anyhow::Result<()> {
         self.ensure_animation_target(id)?;
+        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
         anyhow::ensure!(
             matches!(
                 self.edit_target(),
@@ -185,6 +186,7 @@ impl crate::Editor {
             self.active_id() == Some(id) && !self.is_busy() && !self.exiting(),
             "{context} context changed"
         );
+        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
         self.active_session().unwrap().ensure_authoring_idle()
     }
 }

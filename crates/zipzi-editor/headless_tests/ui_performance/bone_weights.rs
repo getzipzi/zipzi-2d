@@ -2528,7 +2528,7 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         });
         w.render_frame(cx);
         let label = w.find("edit-function").label().unwrap().to_owned();
-        assert_eq!(label, "Animate");
+        assert_eq!(label, "Idle");
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.current_function_name().as_deref(), Some("Idle"));
         assert_eq!(

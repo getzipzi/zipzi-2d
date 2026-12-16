@@ -1344,10 +1344,8 @@ impl Editor {
             self.active_id() == Some(document)
                 && !self.is_busy()
                 && !self.exiting()
-                && !matches!(
-                    self.edit_target(),
-                    crate::EditTarget::Result | crate::EditTarget::SetupWeights
-                ),
+                && !self.read_only_preview()
+                && self.edit_target() != crate::EditTarget::SetupWeights,
             "Exit preview before creating a motion"
         );
         self.end_editing(document, crate::EditingLifecycle::ContextChange)?;

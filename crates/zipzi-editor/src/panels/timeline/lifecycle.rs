@@ -239,8 +239,7 @@ impl FunctionEditor {
         self.target(cx).is_some()
             && self.owner.upgrade().is_some_and(|owner| {
                 let view = owner.read(cx);
-                (view.editor.edit_target() == zipzi_editor_core::EditTarget::Motion)
-                    && !view.editor.animation().unwrap().playing
+                view.editor.motion_head_editable()
                     && view
                         .editor
                         .timeline_projection()

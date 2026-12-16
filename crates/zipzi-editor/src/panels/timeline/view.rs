@@ -400,7 +400,7 @@ impl Render for FunctionEditor {
             let controls = self.editing_tools(None, window, cx);
             return panel
                 .when_some(controls, |panel, controls| {
-                    panel.child(toolbar.child(controls).child(self.preview_actions(cx)))
+                    panel.child(toolbar.child(controls))
                 })
                 .child(self.start_view(target, hint.into_owned(), cx))
                 .into_any_element();
@@ -445,9 +445,7 @@ impl Render for FunctionEditor {
         let mut state = self.view.clone();
         state.scroll = (scroll - channels.height).max(0.) as f64;
         let visible = (channels.height - scroll).max(0.);
-        let mut toolbar = toolbar
-            .children(self.editing_tools(channels.add, window, cx))
-            .child(self.preview_actions(cx));
+        let mut toolbar = toolbar.children(self.editing_tools(channels.add, window, cx));
         let mut tools = channels.tools.into_iter();
         if !self.header_compact
             && let Some(tool) = tools.next()

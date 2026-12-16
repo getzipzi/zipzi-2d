@@ -638,7 +638,7 @@ impl FunctionEditor {
                         .label(label.clone().into_owned())
                         .accessibility_label(label)
                         .tooltip(tip)
-                        .disabled(!e.motion_head_editable())
+                        .disabled(!e.paused_motion())
                         .on_click(move |_, _, cx| {
                             _ = weak.update(cx, |o, cx| {
                                 let Some(token) =

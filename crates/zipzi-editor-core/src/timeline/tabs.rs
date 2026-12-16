@@ -242,6 +242,9 @@ impl Editor {
         scope: &crate::PropertyScope,
     ) -> bool {
         use crate::ObjectKind as K;
+        if self.read_only_preview() {
+            return false;
+        }
         if object.kind == K::MotionGroup {
             return matches!(
                 self.edit_target(),
@@ -296,8 +299,19 @@ impl Editor {
         }
     }
 
+    /// Both previews allow time navigation and selection, never authoring.
+    pub fn read_only_preview(&self) -> bool {
+        match self.edit_target() {
+            EditTarget::Result => true,
+            EditTarget::Motion => self
+                .active_session()
+                .is_some_and(|s| s.document.tabs.showing_parent()),
+            _ => false,
+        }
+    }
+
     pub(crate) fn motion_target_writable(&self) -> bool {
-        self.edit_target() == EditTarget::Motion
+        self.edit_target() == EditTarget::Motion && !self.read_only_preview()
     }
 
     pub fn function_tabs(&self) -> Vec<FunctionTab> {

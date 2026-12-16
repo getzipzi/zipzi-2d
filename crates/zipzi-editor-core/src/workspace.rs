@@ -500,7 +500,7 @@ impl Editor {
         ) {
             ensure!(target == T::Setup, "Enter Setup to change base data");
         }
-        if target == T::Result {
+        if self.read_only_preview() {
             ensure!(
                 !matches!(policy.effect, E::History),
                 "Exit read-only preview before editing"

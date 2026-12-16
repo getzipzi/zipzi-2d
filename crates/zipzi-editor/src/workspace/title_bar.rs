@@ -9,7 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 use zipzi_editor_core::{CommandId, EditTarget, EditingContext, PanelKind};
 
-const MODE_WIDTH: f32 = 160.;
+const MODE_WIDTH: f32 = 248.;
 const MODE_HEIGHT: f32 = 24.;
 
 /// Extend the client area into the native title bar while retaining macOS controls.
@@ -92,6 +92,74 @@ pub fn render_title_bar(
                 ),
         )
         .when(show_switch, |bar| bar.child(div().flex_1().h_full()))
+        .when(
+            show_switch
+                && matches!(
+                    view.editor.edit_target(),
+                    EditTarget::Motion | EditTarget::Result
+                ),
+            |bar| {
+                let preview = view.editor.edit_target() == EditTarget::Result;
+                let label = if preview {
+                    t!("timeline.exit_result")
+                } else {
+                    t!("timeline.preview_result")
+                };
+                let weak = owner.downgrade();
+                let token = view.editor.editing_context_token();
+                bar.child(
+                    control_region("global-preview")
+                        .test_support()
+                        .mr_1()
+                        .child(
+                            compact::toggle(Button::new("edit-result"), preview)
+                                .ghost()
+                                .icon(if preview {
+                                    IconName::EyeOff
+                                } else {
+                                    IconName::Eye
+                                })
+                                .accessibility_label(label.clone().into_owned())
+                                .tooltip(label.clone())
+                                .when(
+                                    window.viewport_size().width >= compact::scaled(820., cx),
+                                    |b| b.label(label),
+                                )
+                                .disabled(
+                                    modal
+                                        || token.is_none()
+                                        || view
+                                            .editor
+                                            .animation()
+                                            .is_none_or(|a| a.motion.is_none()),
+                                )
+                                .on_click(move |_, w, cx| {
+                                    let Some(token) = token else {
+                                        return;
+                                    };
+                                    _ = weak.update(cx, |o, cx| {
+                                        if o.modal
+                                            || !o.editor.editing_context_token_valid(token)
+                                            || !o.prepare_property_inputs(token.document, w, cx)
+                                        {
+                                            return;
+                                        }
+                                        use zipzi_editor_core::AnimationPreviewMode;
+                                        let mode = if preview {
+                                            AnimationPreviewMode::Editing
+                                        } else {
+                                            AnimationPreviewMode::Result
+                                        };
+                                        let result = o
+                                            .editor
+                                            .set_animation_preview_mode(token.document, mode);
+                                        o.complete_edit(result, cx);
+                                    });
+                                }),
+                        ),
+                )
+            },
+        )
         .when(crate::updates::ready(cx), |bar| {
             bar.child(
                 control_region("workspace-update-control").child(
@@ -157,17 +225,24 @@ fn mode_switcher(
     const SEGMENT_WIDTH: f32 = (MODE_WIDTH - 6.) / 2.;
     const SEGMENT_STEP: f32 = SEGMENT_WIDTH + 2.;
     let token = view.editor.editing_context_token();
+    let target = view.editor.edit_target();
+    let setup = if target == EditTarget::SetupWeights {
+        t!("timeline.setup_weights")
+    } else {
+        t!("workspace.mode_setup")
+    };
+    let name = view.editor.current_function_name();
+    let destination = match target {
+        EditTarget::Result => t!("workspace.result_read_only").into_owned(),
+        EditTarget::Motion if view.editor.read_only_preview() => {
+            t!("workspace.parent_read_only").into_owned()
+        }
+        EditTarget::Unavailable => t!("workspace.target_unavailable").into_owned(),
+        _ => name.unwrap_or_else(|| t!("workspace.choose_target").into_owned()),
+    };
     let modes = [
-        (
-            EditingContext::Modeling,
-            "edit-setup",
-            "workspace.mode_setup",
-        ),
-        (
-            EditingContext::Animation,
-            "edit-function",
-            "workspace.mode_animate",
-        ),
+        (EditingContext::Modeling, "edit-setup", setup.into_owned()),
+        (EditingContext::Animation, "edit-function", destination),
     ];
     let active = usize::from(!matches!(
         view.editor.edit_target(),
@@ -211,8 +286,7 @@ fn mode_switcher(
             modes
                 .into_iter()
                 .enumerate()
-                .map(|(index, (context, id, key))| {
-                    let label = t!(key);
+                .map(|(index, (context, id, label))| {
                     let selected = index == active;
                     let owner = owner.clone();
                     Tab::new(id)
@@ -229,14 +303,15 @@ fn mode_switcher(
                         })
                         .selected(selected)
                         .disabled(disabled)
-                        .accessibility_label(label.clone().into_owned())
-                        .set_position(index + 1, modes.len())
+                        .min_w_0()
+                        .accessibility_label(label.clone())
+                        .set_position(index + 1, 2)
                         .when(!selected && !disabled, |tab| {
                             tab.cursor_pointer().hover(|style| {
                                 style.bg(foreground.opacity(0.06)).text_color(foreground)
                             })
                         })
-                        .child(label)
+                        .child(div().min_w_0().truncate().child(label))
                         .on_click(move |event, w, cx| {
                             let Some(token) = token else { return };
                             let _ = owner.update(cx, |o, cx| {

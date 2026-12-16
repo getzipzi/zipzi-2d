@@ -14,8 +14,8 @@ fn titlebar_combines_projects_and_more(cx: &mut TestAppContext) {
         let drag = window.find("window-titlebar-drag-region").bounds();
         assert_eq!(title.top(), px(0.));
         assert_eq!(window.find("edit-setup").label(), Some("Setup"));
-        assert_eq!(window.find("edit-function").label(), Some("Animate"));
-        assert_eq!(window.find("edit-target").bounds().size.width, px(160.));
+        assert_eq!(window.find("edit-function").label(), Some("Choose target"));
+        assert_eq!(window.find("edit-target").bounds().size.width, px(248.));
         if cfg!(target_os = "macos") {
             assert!(
                 project.left() >= px(80.),
