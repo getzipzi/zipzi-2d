@@ -692,6 +692,169 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
 }
 
 #[test]
+fn standalone_definition_and_character_occurrence_share_source_without_a_motion()
+-> anyhow::Result<()> {
+    use zipzi_core::function::{
+        CHARACTER_INSTANCE, ControlDomain, FunctionArgument, FunctionEdit, FunctionValue, Unit,
+    };
+    let (mut doc, dir) = open_fixture("blink-v54")?;
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let plan = doc.plan_functions(vec![
+        FunctionEdit::Create {
+            id: "turn".into(),
+            name: "Turn".into(),
+            domain: ControlDomain {
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                decimal_places: 2,
+                repeat: false,
+            },
+            unit: Unit::Control,
+        },
+        FunctionEdit::RotationKey {
+            owner: "turn".into(),
+            bone: LID.into(),
+            coordinate: 0.,
+            value: 7.,
+        },
+        FunctionEdit::AddCall {
+            owner: CHARACTER_INSTANCE.into(),
+            id: "ear".into(),
+            function: "turn".into(),
+            outputs: None,
+            arguments: vec![FunctionArgument {
+                port: "x".into(),
+                value: FunctionValue::Input { input: eye.clone() },
+            }],
+        },
+    ])?;
+    doc.execute_function(&plan)?;
+    let mut e = Editor::from_document(doc);
+    e.enable_function_editor()?;
+    let id = e.active_id().unwrap();
+    e.open_function_definition(id, "turn")?;
+    assert_eq!(e.edit_target(), EditTarget::Definition);
+    assert!(!e.animation_playable());
+    assert!(e.timeline_projection().is_none());
+    assert!(
+        e.definition_view()
+            .unwrap()
+            .axis_view()
+            .unwrap()
+            .0
+            .instance
+            .is_none()
+    );
+    assert!(e.set_function_input(id, "x", -1., true).is_err());
+    e.set_function_input(id, "x", 0.25, true)?;
+    let sample = e.definition_samples(false)?.remove(0).1;
+    assert_eq!(sample.scalar(), Some(7.));
+    let edit = e.definition_key(&sample.path[0], 15.)?;
+    let plan = e.document().unwrap().plan_function(edit)?;
+    e.execute_function(id, &plan)?;
+    e.open_character_axis(id, &eye)?;
+    let mut cursor = e.parameter_preview_input().unwrap();
+    e.apply_parameter_preview_input(&mut cursor, vec![(eye.clone(), 0.25)])?;
+    e.open_definition_call(id, "ear")?;
+    assert_eq!(e.function_tabs().len(), 2);
+    let view = e.definition_view().unwrap();
+    assert_eq!(view.values["x"], 0.25);
+    assert_eq!(view.path, ["ear"]);
+    assert!(
+        e.definition_samples(true)?
+            .iter()
+            .any(|(_, s)| s.scalar() == Some(15.))
+    );
+    let model = e.document().unwrap().skeletal_document();
+    let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
+    preview.sample_template("turn", &view.values)?;
+    assert_eq!(
+        preview.evaluate_drawables_with_pose()?.1.locals[0].rotation,
+        15.
+    );
+    let entry = zipzi_core::function::Arguments::from([(eye.clone(), 0.25)]);
+    let local = zipzi_core::function::Arguments::from([("x".into(), 0.)]);
+    let shown = preview.sample_character_call(&entry, &view.path, &local)?;
+    assert_eq!(shown.parameters[&eye], 0.25);
+    assert!(shown.active_motions.is_empty() && shown.fired_events.is_empty());
+    assert_eq!(
+        preview.evaluate_drawables_with_pose()?.1.locals[0].rotation,
+        7.
+    );
+    preview.sample_character_call(&entry, &view.path, &view.values)?;
+    assert_eq!(
+        preview.evaluate_drawables_with_pose()?.1.locals[0].rotation,
+        15.
+    );
+    let Some(zipzi_core::function::FunctionDef::Composite(body)) =
+        model.function_program().unwrap().definition("turn")
+    else {
+        panic!()
+    };
+    let source = &body.calls[0].function_id;
+    let Some(zipzi_core::function::FunctionDef::Curve(curve)) =
+        model.function_program().unwrap().definition(source)
+    else {
+        panic!()
+    };
+    let panel = TimelineId::new();
+    e.set_timeline_visible(panel, true);
+    let binding = e.timeline_binding(panel).unwrap();
+    {
+        let token = e.begin_scalar_curve(binding, source)?;
+        e.update_scalar_curve(
+            binding,
+            token,
+            &[curve.segments[0].end.id.clone()],
+            FunctionCurveEdit::Move {
+                coordinate: 0.25,
+                value: 21.,
+            },
+        )?;
+        assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(21.));
+        e.set_timeline_visible(panel, false);
+        e.set_timeline_visible(panel, true);
+        assert!(e.finish_scalar_curve(binding, token).is_err());
+        assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(15.));
+    }
+    let binding = e.timeline_binding(panel).unwrap();
+    let token = e.begin_scalar_curve(binding, source)?;
+    e.update_scalar_curve(
+        binding,
+        token,
+        &[curve.segments[0].end.id.clone()],
+        FunctionCurveEdit::Move {
+            coordinate: 0.25,
+            value: 22.,
+        },
+    )?;
+    let save = e.prepare_save(id, &dir.path().join("turn.zipzi"), false)?;
+    let second = e.new_document()?;
+    assert_eq!(e.edit_target(), EditTarget::ChooseFunction);
+    e.enter_setup(second)?;
+    e.set_workspace(WorkspaceKind::Animation)?;
+    let saved = e.finish_save(&mut save.run())?;
+    assert_eq!(e.edit_target(), EditTarget::Setup);
+    assert_eq!(e.workspace(), WorkspaceKind::Animation);
+    e.activate(id)?;
+    assert_eq!(e.edit_target(), EditTarget::Definition);
+    assert_eq!(e.definition_view().unwrap().values["x"], 0.25);
+    assert!(e.finish_scalar_curve(binding, token).is_err());
+    assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(15.));
+    let mut reopened = Editor::from_document(Document::open(&saved.path)?);
+    reopened.enable_function_editor()?;
+    assert_eq!(reopened.edit_target(), EditTarget::ChooseFunction);
+    let doc = reopened.active_id().unwrap();
+    reopened.open_function_definition(doc, "turn")?;
+    reopened.set_function_input(doc, "x", 0.25, true)?;
+    assert_eq!(reopened.definition_samples(false)?[0].1.scalar(), Some(15.));
+    e.execute(EditorCommand::Undo)?;
+    assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(7.));
+    Ok(())
+}
+
+#[test]
 fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -> anyhow::Result<()>
 {
     let (doc, dir) = open_fixture("blink-v54")?;
@@ -742,6 +905,106 @@ fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -
     assert_eq!(editor.animation().unwrap().edit_time, 10. / 30.);
     assert_eq!(editor.function_tabs().len(), 2);
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() -> anyhow::Result<()>
+{
+    use FunctionCurveEdit as Edit;
+    use zipzi_contract::kernel_commands::MotionInterpolation;
+    use zipzi_core::{document::MotionPoint, function::FunctionDef};
+    let (doc, dir) = open_fixture("blink-v54")?;
+    let mut editor = Editor::from_document(doc);
+    editor.enable_function_editor()?;
+    let id = editor.active_id().unwrap();
+    editor.select_motion(
+        id,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    let source = format!("pace/{HAPPY}");
+    let model = editor.document().unwrap().skeletal_document();
+    let Some(FunctionDef::Curve(curve)) = model.function_program().unwrap().definition(&source)
+    else {
+        panic!()
+    };
+    let key = curve
+        .segments
+        .iter()
+        .find(|s| s.end.time == 44. / 30.)
+        .unwrap()
+        .end
+        .id
+        .clone();
+    let sample = |doc: &Document, frame: f32| {
+        doc.skeletal_document()
+            .sample_motion_calls(HAPPY, frame / 30.)
+            .unwrap()[1]
+            .1
+            .scalar()
+            .unwrap()
+    };
+    editor.edit_function_curve(
+        id,
+        &source,
+        &key,
+        Edit::Interpolation(MotionInterpolation::Stepped),
+    )?;
+    assert_eq!(sample(editor.document().unwrap(), 46.), 0.);
+    editor.edit_function_curve(
+        id,
+        &source,
+        &key,
+        Edit::Interpolation(MotionInterpolation::Bezier),
+    )?;
+    editor.edit_function_curve(
+        id,
+        &source,
+        &key,
+        Edit::Handle {
+            second: false,
+            point: MotionPoint {
+                time: (44. + 4. / 3.) / 30.,
+                value: 0.,
+            },
+        },
+    )?;
+    let middle = sample(editor.document().unwrap(), 46.);
+    assert!(middle > 0. && middle < 9.);
+    editor.edit_function_curve(id, &source, &key, Edit::FrameStep(3))?;
+    assert_eq!(sample(editor.document().unwrap(), 46.), 0.);
+    let history = editor.document().unwrap().history_lengths();
+    assert!(
+        editor
+            .edit_function_curve(
+                id,
+                &source,
+                &key,
+                Edit::Move {
+                    coordinate: 48. / 30.,
+                    value: 0.
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(sample(editor.document().unwrap(), 46.), middle);
+    let save = editor.prepare_save(id, &dir.path().join("curve.zipzi"), false)?;
+    let saved = editor.finish_save(&mut save.run())?;
+    assert_eq!(sample(&Document::open(&saved.path)?, 46.), middle);
+    editor.edit_function_curve(id, &source, &key, Edit::Delete)?;
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(sample(editor.document().unwrap(), 46.), middle);
+    editor.enter_function(id, "blink")?;
+    assert!(
+        editor
+            .edit_function_curve(id, &source, &key, Edit::Delete)
+            .is_err()
+    );
     Ok(())
 }
 

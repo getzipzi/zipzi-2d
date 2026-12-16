@@ -479,6 +479,7 @@ pub(crate) struct TimelineSession {
     pub active: Option<String>,
     pub edit: Option<TimelineEdit>,
     pub clipboard: Option<clipboard::TimelineClipboard>,
+    pub call_selection: Option<CallKeySelection>,
     pub next_edit: u64,
     pub binding_generation: u64,
 }
@@ -504,6 +505,7 @@ impl TimelineSession {
             if let Some(state) = self.current_mut() {
                 state.set_located_object(None, false);
             }
+            self.call_selection = None;
             self.binding_generation += 1;
         }
         self.active = active;

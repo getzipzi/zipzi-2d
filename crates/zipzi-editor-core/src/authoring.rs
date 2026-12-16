@@ -1,8 +1,11 @@
 //! UI-independent adaptation of SDK authoring results. Selection and location
 //! suggestions are transient; they never activate an expression or enter history.
 use super::*;
+#[path = "authoring/function_curve.rs"]
+pub(crate) mod function_curve;
 #[path = "authoring/functions.rs"]
 mod functions;
+pub use function_curve::FunctionCurveEdit;
 pub use functions::FunctionTarget;
 #[path = "authoring/grid_cell.rs"]
 mod grid_cell;

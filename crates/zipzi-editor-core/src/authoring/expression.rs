@@ -88,11 +88,13 @@ impl Document {
     }
 
     pub(crate) fn has_inspector_edit(&self) -> bool {
-        self.property_edit_serial().is_some() || self.expression_edit_token().is_some()
+        self.property_edit_serial().is_some()
+            || self.expression_edit_token().is_some()
+            || self.scalar_curve_owner().is_some()
     }
 
     pub(in crate::document) fn finish_context_edit(&mut self) -> Result<()> {
-        if self.expression_edit_token().is_some() {
+        if self.expression_edit_token().is_some() || self.scalar_curve_owner().is_some() {
             self.cancel_edit();
             Ok(())
         } else {

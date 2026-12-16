@@ -122,7 +122,10 @@ impl Document {
             Gesture::Opacity => "Change opacity",
             Gesture::BoneWeights => "Edit bone weights",
             Gesture::Controls => "Edit canvas controls",
-            Gesture::Properties(_) | Gesture::ExpressionEntry(_) | Gesture::GlueWeights => {
+            Gesture::Properties(_)
+            | Gesture::ExpressionEntry(_)
+            | Gesture::ScalarCurve(..)
+            | Gesture::GlueWeights => {
                 unreachable!()
             }
         };
@@ -463,6 +466,7 @@ impl Document {
             return;
         };
         if pending.property_write == Some(crate::property::PropertyWrite::DisplayColor)
+            || matches!(pending.kind, Gesture::ScalarCurve(..))
             || pending.edits_bone_keyform_values()
         {
             self.update_object_index(draft, &after, |_, _| true);

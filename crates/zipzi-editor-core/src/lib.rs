@@ -51,7 +51,7 @@ pub use document::{
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, ConstraintSelectionError, Document, DocumentChange, DocumentEffect,
     DocumentView, EditPreview, ExpressionAuthoringCapabilities, ExpressionEntryEditToken,
-    FieldCapture, FunctionTarget, IkControlPosition, Layer, ManualMeshTarget,
+    FieldCapture, FunctionCurveEdit, FunctionTarget, IkControlPosition, Layer, ManualMeshTarget,
     MeshGenerationOptions, MeshGenerationPreview, MeshGenerationSource, MeshGridOptions,
     MeshSettings, MotionCopyKind, MotionCopyPlan, NewParameter, ObjectAuthoringCapabilities,
     ObjectPastePlan, ObjectState, ObjectStateIndex, OperationResult, OrdinaryBindingAction,

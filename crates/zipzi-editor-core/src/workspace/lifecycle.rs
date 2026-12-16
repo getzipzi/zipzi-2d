@@ -161,7 +161,9 @@ impl Editor {
             } else {
                 session.animation.playback.pause();
             }
-            if reason != EditingLifecycle::Save && session.document.has_inspector_edit() {
+            if session.document.scalar_curve_owner().is_some()
+                || (reason != EditingLifecycle::Save && session.document.has_inspector_edit())
+            {
                 session.document.cancel_edit();
                 session.animation.playback.property_preview_changed();
                 session.invalidate_scene();

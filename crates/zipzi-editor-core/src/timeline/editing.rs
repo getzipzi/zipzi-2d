@@ -11,6 +11,59 @@ pub struct TimelineCandidateIdentity {
     pub revision: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallKeySelection {
+    pub binding: crate::TimelineBinding,
+    pub source: String,
+    pub keys: Vec<String>,
+}
+
+impl Editor {
+    pub fn call_key_selection(&self) -> Option<&CallKeySelection> {
+        let selection = self
+            .active_session()?
+            .animation
+            .timeline
+            .call_selection
+            .as_ref()?;
+        (self.timeline_binding_valid(selection.binding)
+            && matches!(
+                self.edit_target(),
+                crate::EditTarget::Motion
+                    | crate::EditTarget::Definition
+                    | crate::EditTarget::Character
+            ))
+        .then_some(selection)
+    }
+    pub fn set_call_key_selection(
+        &mut self,
+        binding: crate::TimelineBinding,
+        selection: Option<CallKeySelection>,
+    ) {
+        if !self.timeline_binding_valid(binding) || !self.function_editor_enabled() {
+            return;
+        }
+        if selection
+            .as_ref()
+            .is_some_and(|s| s.binding != binding || s.keys.is_empty())
+        {
+            return;
+        }
+        let timeline = &mut self.active_session_mut().unwrap().animation.timeline;
+        if timeline.call_selection == selection {
+            return;
+        }
+        if selection.is_some()
+            && let Some(state) = timeline.current_mut()
+        {
+            state.view.selection_revision += 1;
+            state.view.keys.clear();
+            state.view.events.clear();
+        }
+        timeline.call_selection = selection;
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum TimelineCommand {
     /// Absolute field values and vertex positions evaluated against one gesture baseline.
@@ -217,6 +270,7 @@ pub struct TimelineEdit {
     original_projection: Arc<TimelineProjection>,
     source: Arc<AnimationSource>,
     first_command: Option<TimelineCommand>,
+    function_key: Option<(String, Vec<String>)>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
     // A gesture always writes against the original clip, even after a preview.
     mesh_poses: HashMap<String, (f32, zipzi_animation::MeshDeformPose)>,
@@ -1086,13 +1140,26 @@ impl Editor {
         self.active_session()?.animation.timeline.edit.as_ref()
     }
 
+    /// Mapping lanes only need the sampled program, not a complete object index.
+    pub fn call_curve_model(&self) -> Option<zipzi_core::state::DocumentState> {
+        let session = self.active_session()?;
+        if let Some(edit) = &session.animation.timeline.edit
+            && edit.function_key.is_some()
+            && let Some(source) = &session.animation.playback.frames.source
+        {
+            return Some(source.evaluation_snapshot().document().clone());
+        }
+        Some(session.document.skeletal_document())
+    }
+
     /// Inspect the exact model used by the current Timeline projection.
     pub fn timeline_document_view(&self) -> Option<crate::DocumentView> {
         let session = self.active_session()?;
         let document = &session.document;
         if let Some(edit) = &session.animation.timeline.edit
             && let Some(source) = &session.animation.playback.frames.source
-            && source.snapshot.source == edit.source.snapshot.source
+            && (edit.function_key.is_some()
+                || source.snapshot.source == edit.source.snapshot.source)
             && let Some(candidate) = &source.candidate
         {
             return Some(document.view_of_motion_edit(
@@ -1161,6 +1228,11 @@ impl Editor {
         );
         self.cancel_timeline_edit();
         if selection_changed {
+            self.active_session_mut()
+                .unwrap()
+                .animation
+                .timeline
+                .call_selection = None;
             self.active_session_mut()
                 .unwrap()
                 .animation
@@ -1363,12 +1435,89 @@ impl Editor {
             candidate,
             local_time: f64::from(session.animation.playback.edit_time),
             first_command: None,
+            function_key: None,
             channel_ids: Default::default(),
             mesh_poses: Default::default(),
         });
         session.animation.playback.set_candidate(Some(identity));
         Ok(identity)
     }
+    /// Call mappings have no MotionTrack. They still use the owning panel's
+    /// Timeline draft, cancellation barriers and single publication on release.
+    pub fn update_call_curve(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+        source: &str,
+        keys: &[String],
+        change: crate::FunctionCurveEdit,
+    ) -> Result<TimelineCandidateIdentity> {
+        use zipzi_core::function::FunctionDef;
+        self.ensure_animation_target(document)?;
+        ensure!(
+            self.function_editor_enabled() && self.motion_target_writable(),
+            "Function changed"
+        );
+        let session = self.active_session_mut().unwrap();
+        let edit = session
+            .animation
+            .timeline
+            .edit
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("No timeline edit"))?;
+        ensure!(
+            edit.identity.edit == gesture.edit
+                && edit.base_version == session.document.session.version()
+                && edit.first_command.is_none()
+                && edit
+                    .function_key
+                    .as_ref()
+                    .is_none_or(|(s, k)| s == source && k == keys),
+            "Gesture target changed"
+        );
+        let owner = &edit.original_projection.context.definition;
+        let program = edit
+            .source
+            .document()
+            .function_program()
+            .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
+        let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+            anyhow::bail!("Missing owner");
+        };
+        ensure!(
+            body.calls.iter().any(|call| call.function_id == source)
+                && program.caller_count(source) == 1,
+            "Select a local mapping"
+        );
+        let (_, next) = crate::document::changed_curve(program, source, keys, change)?;
+        edit.draft.preview_from_baseline(|commands| {
+            commands.edit_functions(|graph, _| {
+                let Some(FunctionDef::Curve(stored)) = graph.functions.get_mut(source) else {
+                    return Err(zipzi_sdk::Status::error("MISSING_FUNCTION", source));
+                };
+                *stored = next;
+                Ok(())
+            })
+        })?;
+        let candidate = Arc::new(edit.draft.read_snapshot()?);
+        edit.function_key
+            .get_or_insert_with(|| (source.into(), keys.to_vec()));
+        edit.identity.revision += 1;
+        session
+            .animation
+            .playback
+            .set_candidate(Some(edit.identity));
+        // Both the compiled function program and its clip must come from the
+        // candidate. The published program still has the old argument curve.
+        session.animation.playback.frames.source = Some(Arc::new(AnimationSource {
+            physics_edit: None,
+            snapshot: candidate.clone(),
+            textures: edit.source.textures.clone(),
+            candidate: Some(candidate),
+        }));
+        Ok(edit.identity)
+    }
+
     /// Keep the gesture token returned by begin across updates. Only its edit ID
     /// is matched here; the returned revision identifies each immutable candidate.
     pub fn update_timeline_edit(
@@ -1411,9 +1560,11 @@ impl Editor {
             "Timeline edit is stale"
         );
         ensure!(
-            edit.first_command
-                .as_ref()
-                .is_none_or(|first| first.same_target(&command)),
+            edit.function_key.is_none()
+                && edit
+                    .first_command
+                    .as_ref()
+                    .is_none_or(|first| first.same_target(&command)),
             "Gesture target changed"
         );
         let clip_id = edit.original_candidate.id.clone();

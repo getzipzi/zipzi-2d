@@ -100,9 +100,11 @@ enum Gesture {
     BoneWeights,
     Properties(u64),
     ExpressionEntry(Uuid),
+    ScalarCurve(crate::TimelineBinding, Uuid),
 }
 
 enum PendingOriginal {
+    ScalarCurve(String, Box<zipzi_core::function::Curve>),
     RotationLength(String, Option<f32>),
     GlueWeights(zipzi_core::Glue),
     ExpressionEntry(crate::FieldCapture<zipzi_contract::document::ExpressionEntryFields>),
@@ -116,7 +118,7 @@ enum PendingOriginal {
 impl PendingOriginal {
     fn id(&self) -> &str {
         match self {
-            Self::RotationLength(id, _) => id,
+            Self::ScalarCurve(id, _) | Self::RotationLength(id, _) => id,
             Self::GlueWeights(glue) => &glue.id,
             Self::ExpressionEntry(address) => &address.id,
             Self::Controls(original) => original.id(),
@@ -125,6 +127,10 @@ impl PendingOriginal {
     }
     fn unchanged(&self, model: &zipzi_core::state::DocumentState) -> bool {
         match self {
+            Self::ScalarCurve(id, baseline) => matches!(
+                model.function_program().and_then(|p| p.definition(id)),
+                Some(zipzi_core::function::FunctionDef::Curve(curve)) if curve == baseline.as_ref()
+            ),
             Self::RotationLength(id, value) => {
                 model.editor_state().rotation_bone_lengths.get(id).copied() == *value
             }
@@ -251,13 +257,14 @@ pub struct Document {
 
 #[path = "authoring.rs"]
 mod authoring;
+pub(crate) use authoring::function_curve::changed_curve;
 pub use authoring::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,
     AuthoringCollectionCapabilities, AuthoringPlanningError, AuthoringSessionReason,
     BoneReparentImpact, BoneReparentPlan, BusinessAction, BusinessDestination, BusinessPlan,
     CollectionTarget, ConstraintSelectionError, DocumentChange, DocumentEffect, EditPreview,
-    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, FunctionTarget,
-    IkControlPosition, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
+    ExpressionAuthoringCapabilities, ExpressionEntryEditToken, FieldCapture, FunctionCurveEdit,
+    FunctionTarget, IkControlPosition, MotionCopyKind, MotionCopyPlan, ObjectAuthoringCapabilities,
     ObjectPastePlan, OperationResult, OrdinaryBindingAction, OrdinaryBindingCapture,
     OrdinaryBindingPlan, OrganizationAuthoringCapabilities, PaletteMove, PaletteMoveDestination,
     PaletteMovePlan, PaletteMovePlanningError, PalettePosition, PalettePreservation,

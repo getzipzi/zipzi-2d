@@ -128,8 +128,9 @@ impl Editor {
     }
     pub fn timeline_command_target(&self) -> Option<TimelineCommandTarget> {
         let session = self.active_session()?;
-        (self.editing_context() == Some(crate::EditingContext::Animation)
+        ((self.editing_context() == Some(crate::EditingContext::Animation)
             && session.animation.timeline.current().is_some())
+            || self.call_key_selection().is_some())
         .then(|| TimelineCommandTarget {
             panel: None,
             document: self.active_id().unwrap(),

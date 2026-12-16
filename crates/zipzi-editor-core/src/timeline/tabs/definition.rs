@@ -222,7 +222,14 @@ impl Editor {
             "Input outside function domain"
         );
         let session = self.active_session_mut().unwrap();
+        if session.document.scalar_curve_owner().is_some() {
+            session.document.cancel_edit();
+            session.invalidate_scene();
+        }
         session.animation.playback.rebuild();
+        if select_axis {
+            session.animation.timeline.call_selection = None;
+        }
         let tabs = &mut session.document.tabs;
         if let Source::Definition(view) = &mut tabs.current_mut().unwrap().source {
             view.values.insert(input.into(), value);

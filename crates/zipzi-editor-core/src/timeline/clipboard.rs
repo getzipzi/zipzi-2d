@@ -26,6 +26,7 @@ pub(crate) struct TimelineClipboard {
     clip_id: String,
     anchor: f64,
     tracks: Vec<CopiedTrack>,
+    mapping: Option<(String, zipzi_core::function::CurveSignature, Vec<CopiedKey>)>,
     events: Vec<MotionEvent>,
 }
 
@@ -102,6 +103,7 @@ impl TimelineClipboard {
             events,
             document,
             clip_id: clip.id.clone(),
+            mapping: None,
             anchor,
             tracks,
         })
@@ -225,7 +227,92 @@ impl crate::Editor {
             .is_some_and(|clipboard| clipboard.tracks.len() == 1)
     }
 
+    pub(crate) fn scalar_key_context(&self) -> Option<(String, f32)> {
+        match self.edit_target() {
+            crate::EditTarget::Definition => {
+                let view = self.definition_view()?;
+                Some((
+                    view.definition.clone(),
+                    *view.values.get(view.axis.as_ref()?)?,
+                ))
+            }
+            crate::EditTarget::Character => Some((
+                zipzi_core::function::CHARACTER_INSTANCE.into(),
+                self.character_input_cursor()?,
+            )),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn mapping_on_clipboard(&self) -> bool {
+        let Some(clipboard) = self
+            .active_session()
+            .and_then(|s| s.animation.timeline.clipboard.as_ref())
+        else {
+            return false;
+        };
+        clipboard.mapping.is_some()
+            && self.active_id() == Some(clipboard.document)
+            && self.scalar_key_context().map_or_else(
+                || self.timeline_clipboard_available(),
+                |(owner, _)| owner == clipboard.clip_id,
+            )
+    }
+
+    fn copy_call_keys(&mut self, selection: CallKeySelection) -> Result<usize> {
+        let model = self.document().unwrap().skeletal_document();
+        let Some(zipzi_core::function::FunctionDef::Curve(curve)) = model
+            .function_program()
+            .and_then(|p| p.definition(&selection.source))
+        else {
+            anyhow::bail!("Missing source")
+        };
+        let ids: HashSet<_> = selection.keys.iter().collect();
+        let mut keys = Vec::new();
+        let mut contiguous = false;
+        for (i, key) in std::iter::once(&curve.initial)
+            .chain(curve.segments.iter().map(|s| &s.end))
+            .enumerate()
+        {
+            if ids.contains(&key.id) {
+                keys.push(CopiedKey {
+                    key: key.clone(),
+                    incoming: contiguous.then(|| curve.segments[i - 1].clone()),
+                });
+                contiguous = true;
+            } else {
+                contiguous = false;
+            }
+        }
+        let count = keys.len();
+        ensure!(count > 0 && count == ids.len(), "Mapping selection changed");
+        let clip_id = self
+            .scalar_key_context()
+            .map(|(id, _)| id)
+            .unwrap_or_else(|| self.timeline_projection().unwrap().clip_id.clone());
+        let signature = curve
+            .signature
+            .ok_or_else(|| anyhow::anyhow!("Choose a local curve"))?;
+        self.active_session_mut()
+            .unwrap()
+            .animation
+            .timeline
+            .clipboard = Some(TimelineClipboard {
+            document: selection.binding.document,
+            clip_id,
+            anchor: f64::from(keys[0].key.time),
+            mapping: Some((selection.source, signature, keys)),
+            tracks: vec![],
+            events: vec![],
+        });
+        Ok(count)
+    }
+
     pub fn copy_timeline_selection(&mut self, document: crate::DocumentId) -> Result<usize> {
+        if let Some(selection) = self.call_key_selection().cloned() {
+            self.ensure_authoring_session(document, "Function")?;
+            return self.copy_call_keys(selection);
+        }
         self.ensure_animation_target(document)?;
         self.cancel_timeline_edit();
         let session = self.active_session_mut().unwrap();
@@ -268,8 +355,14 @@ impl crate::Editor {
         document: crate::DocumentId,
         target: Option<TimelinePasteTarget>,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
-        self.cancel_timeline_edit();
+        let context = self.scalar_key_context();
+        if context.is_some() {
+            self.ensure_authoring_session(document, "Function")?;
+            ensure!(self.call_key_selection().is_some(), "Choose a curve");
+        } else {
+            self.ensure_animation_target(document)?;
+            self.cancel_timeline_edit();
+        }
         let session = self.active_session().unwrap();
         let clipboard = session
             .animation
@@ -277,6 +370,99 @@ impl crate::Editor {
             .clipboard
             .clone()
             .ok_or_else(|| anyhow::anyhow!("Timeline clipboard is empty"))?;
+        if let Some((original, signature, keys)) = clipboard.mapping {
+            let selection = self.call_key_selection();
+            let (owner, coordinate) = match context {
+                Some(v) => v,
+                None => (
+                    self.timeline_projection()
+                        .ok_or_else(|| anyhow::anyhow!("Select a motion"))?
+                        .clip_id
+                        .clone(),
+                    session.animation.playback.edit_time,
+                ),
+            };
+            ensure!(
+                document == clipboard.document && owner == clipboard.clip_id && target.is_none(),
+                "Choose a mapping in the same function"
+            );
+            let source = selection.map(|s| s.source.clone()).unwrap_or(original);
+            let offset = f64::from(coordinate) - clipboard.anchor;
+            let binding = self.call_key_selection().map(|s| s.binding);
+            let mut pasted = Vec::new();
+            self.modify_function_curve(document, &source, |program| {
+                use zipzi_core::{document::MotionCurve, function::FunctionDef};
+                let Some(FunctionDef::Curve(curve)) = program.definition(&source) else {
+                    anyhow::bail!("Missing mapping")
+                };
+                ensure!(
+                    curve.signature == Some(signature),
+                    "The destination curve has a different domain or output unit"
+                );
+                ensure!(program.caller_count(&source) == 1, "Select a local mapping");
+                let mut next = curve.clone();
+                let mut all: Vec<_> = std::iter::once(&curve.initial)
+                    .chain(curve.segments.iter().map(|s| &s.end))
+                    .cloned()
+                    .collect();
+                let mut incoming = std::collections::BTreeMap::new();
+                let shifted = |v: f32| (f64::from(v) + offset) as f32;
+                let mut previous: Option<MotionKey> = None;
+                for copied in keys {
+                    let key = MotionKey {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        time: shifted(copied.key.time),
+                        value: copied.key.value,
+                    };
+                    ensure!(
+                        signature.domain.contains(key.time),
+                        "Paste outside mapping domain"
+                    );
+                    if let (Some(start), Some(mut segment)) = (&previous, copied.incoming) {
+                        if let MotionCurve::Bezier {
+                            control1,
+                            control2,
+                            preset,
+                        } = &mut segment.curve
+                        {
+                            if let Some(preset) = preset {
+                                [*control1, *control2] = preset
+                                    .mapped_controls(start.point(), key.point())
+                                    .ok_or_else(|| anyhow::anyhow!("Invalid preset"))?;
+                            } else {
+                                control1.time = shifted(control1.time);
+                                control2.time = shifted(control2.time);
+                            }
+                        }
+                        segment.end = key.clone();
+                        incoming.insert((start.id.clone(), key.id.clone()), segment);
+                    }
+                    pasted.push(key.id.clone());
+                    all.push(key.clone());
+                    previous = Some(key);
+                }
+                all.sort_by(|a, b| a.time.total_cmp(&b.time));
+                zipzi_core::document::rebuild_curve_connections(
+                    &mut next.initial,
+                    &mut next.segments,
+                    all,
+                    &incoming,
+                )?;
+                Ok(next)
+            })?;
+            if let Some(binding) = binding {
+                self.set_call_key_selection(
+                    binding,
+                    Some(CallKeySelection {
+                        binding,
+                        source,
+                        keys: pasted,
+                    }),
+                );
+            }
+            return Ok(());
+        }
+        ensure!(context.is_none(), "Choose a compatible curve");
         let state = session
             .animation
             .timeline
