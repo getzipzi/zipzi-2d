@@ -507,6 +507,22 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
+        Query::FunctionControls { inputs, outputs } => {
+            let program = s.function_snapshot()?;
+            let mut parameters = inputs.into_iter().collect();
+            let frame = program.apply_controls(&mut parameters)?;
+            let mut entry = parameters.clone();
+            for contribution in frame.contributions.iter().rev() {
+                entry.insert(contribution.parameter.clone(), contribution.before);
+            }
+            let samples = program.control_outputs(&parameters, &outputs, &frame)?;
+            json!({
+                "parameters": bounded(&parameters, &mut remaining)?,
+                "entry": bounded(&entry, &mut remaining)?,
+                "contributions": bounded(&frame.contributions, &mut remaining)?,
+                "outputs": bounded(&samples, &mut remaining)?,
+            })
+        }
         Query::MotionSummaries {
             clip,
             offset,

@@ -206,7 +206,7 @@ fn two_rates_one_motion_and_one_history_step() {
     let io = io(dir.path());
     let mut s = setup(&io);
     let path = dir.path().join("blink.zipzi");
-    assert_eq!(s.save_document_version(), 54);
+    assert_eq!(s.save_document_version(), 55);
     s.save_as(&io, &path, None, || true).unwrap();
     if let Some(copy) = std::env::var_os("ZIPZI_TEST_BLINK_COPY") {
         fs::copy(&path, copy).unwrap();

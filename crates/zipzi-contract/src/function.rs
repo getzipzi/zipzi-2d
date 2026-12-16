@@ -364,6 +364,10 @@ pub struct Instance {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Application {
+    /// Optional for compatibility with v54 motion and scene applications.
+    /// Only a character control application can carry a mix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ControlMix>,
     pub id: String,
     pub output_id: String,
     pub target: Target,
@@ -408,4 +412,13 @@ pub enum Target {
     Mesh {
         mesh_id: String,
     },
+}
+
+/// Interpolate an ordered contribution to a public input of this character.
+/// Output references for weights are local to the character composite.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlMix {
+    pub blend: crate::document::ExpressionBlend,
+    pub weight: Argument,
 }

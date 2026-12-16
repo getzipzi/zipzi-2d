@@ -105,10 +105,19 @@ pub(crate) fn constraint_menu(
             continue;
         }
         let motion = ObjectRef::new(ObjectKind::Motion, id);
-        choices.push((source.name.clone(), vec![motion.clone()]));
+        let name = if source.curves.iter().next().is_some()
+            || model
+                .function_applications(id)
+                .any(|a| matches!(a.target, zipzi_core::function::Target::Control { .. }))
+        {
+            format!("{} · {}", source.name, t!("skeletal.slider_rig_only"))
+        } else {
+            source.name.clone()
+        };
+        choices.push((name.clone(), vec![motion.clone()]));
         if let Some(driver) = driver {
             choices.push((
-                format!("{}  ·  {} ↻", source.name, driver.name),
+                format!("{}  ·  {} ↻", name, driver.name),
                 vec![motion, ObjectRef::new(ObjectKind::Bone, &driver.id)],
             ));
         }

@@ -27,6 +27,11 @@ Import from `zipzi.values.common` or `zipzi.values`; both expose the same classe
 - [zipzi.values.FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs)
 - [zipzi.values.FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument)
 - [zipzi.values.FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey)
+- [zipzi.values.FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey)
+- [zipzi.values.FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput)
+- [zipzi.values.FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol)
+- [zipzi.values.FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol)
+- [zipzi.values.FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol)
 - [zipzi.values.FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey)
 - [zipzi.values.FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey)
 - [zipzi.values.FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes)
@@ -296,7 +301,7 @@ class FunctionEdit(Value)
 
 FunctionEdit variants; inspect subclasses for constructors.
 
-Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall)
+Variants: [FunctionEditCreate](values-common.md#zipzi-values-functioneditcreate), [FunctionEditAddCall](values-common.md#zipzi-values-functioneditaddcall), [FunctionEditExposeOutputs](values-common.md#zipzi-values-functioneditexposeoutputs), [FunctionEditSetArgument](values-common.md#zipzi-values-functioneditsetargument), [FunctionEditArgumentKey](values-common.md#zipzi-values-functioneditargumentkey), [FunctionEditScalarKey](values-common.md#zipzi-values-functioneditscalarkey), [FunctionEditExportOutput](values-common.md#zipzi-values-functioneditexportoutput), [FunctionEditApplyControl](values-common.md#zipzi-values-functioneditapplycontrol), [FunctionEditMoveControl](values-common.md#zipzi-values-functioneditmovecontrol), [FunctionEditRemoveControl](values-common.md#zipzi-values-functioneditremovecontrol), [FunctionEditRotationKey](values-common.md#zipzi-values-functioneditrotationkey), [FunctionEditMoveKey](values-common.md#zipzi-values-functioneditmovekey), [FunctionEditExtractMeshes](values-common.md#zipzi-values-functioneditextractmeshes), [FunctionEditIndependentKey](values-common.md#zipzi-values-functioneditindependentkey), [FunctionEditRemoveCall](values-common.md#zipzi-values-functioneditremovecall)
 
 <a id="zipzi-values-functioneditcreate"></a>
 
@@ -394,6 +399,100 @@ connection may be edited only by naming its actual source curve.
 | `create` | `bool` | Required |  |
 | `coordinate` | `float` | Required |  |
 | `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditscalarkey"></a>
+
+## zipzi.values.FunctionEditScalarKey
+
+```python
+class FunctionEditScalarKey(FunctionEdit)
+```
+
+Key a named scalar output on a reusable definition or a local character curve.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `axis` | `str` | Required |  |
+| `unit` | `Unit` | Required |  |
+| `coordinate` | `float` | Required |  |
+| `value` | `float` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.Unit](values-common.md#zipzi-values-unit)
+
+<a id="zipzi-values-functioneditexportoutput"></a>
+
+## zipzi.values.FunctionEditExportOutput
+
+```python
+class FunctionEditExportOutput(FunctionEdit)
+```
+
+Re-export a child output from a reusable composite, without binding a scene target.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `owner` | `str` | Required |  |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditapplycontrol"></a>
+
+## zipzi.values.FunctionEditApplyControl
+
+```python
+class FunctionEditApplyControl(FunctionEdit)
+```
+
+Create or retarget one application of a character call's scalar result.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `call` | `str` | Required |  |
+| `output` | `str` | Required |  |
+| `parameter` | `str` | Required |  |
+| `blend` | `expressions.ExpressionBlend` | Required |  |
+| `weight` | `FunctionValue` | Required |  |
+
+Related: [zipzi.values.ExpressionBlend](values-expressions.md#zipzi-values-expressionblend), [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit), [zipzi.values.FunctionValue](values-common.md#zipzi-values-functionvalue)
+
+<a id="zipzi-values-functioneditmovecontrol"></a>
+
+## zipzi.values.FunctionEditMoveControl
+
+```python
+class FunctionEditMoveControl(FunctionEdit)
+```
+
+Reorder contributions to the same parameter. None places the entry last.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
+| `before` | `str \| None` | `null` (`None`) |  |
+
+Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
+
+<a id="zipzi-values-functioneditremovecontrol"></a>
+
+## zipzi.values.FunctionEditRemoveControl
+
+```python
+class FunctionEditRemoveControl(FunctionEdit)
+```
+
+Disconnect one application without deleting its reusable source.
+
+| Field | Type | Constructor default (wire JSON) | Description |
+| --- | --- | --- | --- |
+| `id` | `str` | Required |  |
 
 Related: [zipzi.values.FunctionEdit](values-common.md#zipzi-values-functionedit)
 

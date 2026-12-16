@@ -643,5 +643,8 @@ impl ParametersPanel {
             }
             row.sync_value_display(false, window, cx);
         }
+        if changed && applied && !self.animation {
+            self.sync_linked_values(cx);
+        }
     }
 }

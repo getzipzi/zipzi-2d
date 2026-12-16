@@ -223,3 +223,65 @@ fn skin_enablement_and_unresolved_or_unsupported_targets_are_atomic() {
         assert!(b.freeze().unwrap().state.rig().is_none());
     }
 }
+
+#[test]
+fn slider_call_writes_later_time_and_mix_only_once() {
+    use zipzi_core::{
+        function::{slider_instance, FunctionDef},
+        skeleton::ConstraintChannel as C,
+    };
+    let mut s = source();
+    s["constraints"] = json!([
+        {"type":"slider","name":"face","animation":"drive","time":0.5},
+        {"type":"slider","name":"pose","animation":"target","time":0,"mix":0}
+    ]);
+    s["animations"]["drive"] = json!({"slider":{"pose":{
+        "time":[{"value":0},{"time":1,"value":1}],
+        "mix":[{"value":1}]
+    }}});
+    let verify = |doc: &DocumentState| {
+        assert_eq!(x(doc), 15.);
+        let constraint = &doc.rig().unwrap().constraints[1];
+        let program = doc.function_snapshot().unwrap();
+        let instance = &program.instances()[&slider_instance(&constraint.id)];
+        let Some(FunctionDef::Composite(body)) = program.definition(&instance.function_id) else {
+            panic!()
+        };
+        assert_eq!(
+            body.calls[0].function_id,
+            program.instances()[&constraint.target].function_id
+        );
+        let rig = doc.prepared_rig().unwrap().unwrap();
+        assert!(rig.bone_constraint_effects(Default::default()).unwrap()[2].active);
+        let mut result = zipzi_core::evaluation::EvaluatedRigPose {
+            constraint_trace: Some(vec![]),
+            ..Default::default()
+        };
+        let mut frame = zipzi_core::DrawableFrame::default();
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            doc,
+            &Default::default(),
+            Default::default(),
+            &mut frame,
+            &mut result,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        assert_eq!(result.constraint_values[&constraint.id][&C::Time], 0.5);
+        assert_eq!(result.constraint_values[&constraint.id][&C::Mix], 1.);
+        assert_eq!(result.constraint_trace.unwrap().len(), 2);
+        assert!(result.constraint_effects[2].active);
+    };
+    let doc = load(&s);
+    verify(&doc);
+    let exported = zipzi_spine::export::build(&doc).unwrap();
+    verify(&load(&serde_json::from_str(&exported.skeleton).unwrap()));
+    s["constraints"].as_array_mut().unwrap().reverse();
+    assert_eq!(x(&load(&s)), 0.);
+    s["constraints"].as_array_mut().unwrap().reverse();
+    s["constraints"][0]["mix"] = json!(0);
+    assert_eq!(x(&load(&s)), 0.);
+    s["constraints"][0]["mix"] = json!(0.5);
+    assert_eq!(x(&load(&s)), 6.25);
+    s["constraints"][0] = json!({"type":"slider","name":"face","animation":"drive","bone":"driver","property":"x","scale":-2});
+    assert_eq!(x(&load(&s)), 15.);
+}

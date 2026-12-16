@@ -69,12 +69,12 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, 53 and 54.
+`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 55.
 The v25–37 exception for legacy skeletal attachments still applies.
 Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v54. Keep a copy of the original for use with older builds.
+atomically write v55. Keep a copy of the original for use with older builds.
 
-The [v53 and v54 codec](src/codec/functions.rs) stores definitions and instances in
+The [v53–v55 codec](src/codec/functions.rs) stores definitions and instances in
 `function_graph`. The character exposes controls as inputs. Motion instances
 connect clocks to curves and timelines. The scene holds static geometry,
 materials, rig and constraints. The library preserves unused definitions
@@ -85,6 +85,13 @@ composites. v53 keeps its input-only wire contract. The legacy reader has a fixe
 bound of v48. The [v48 writer](tests/support/v48/encode.rs) only builds test
 inputs for migration tests.
 
+In v55 a character application can contribute to a public control. Its
+optional `control` field carries a blend mode and a typed weight argument.
+A Slider constraint references its own instance. Its root calls the motion
+definition and lists the applications used at that position in solver order.
+The reader verifies the complete binding before projecting the motion ID
+for rig authoring. Derived values and evaluation order are never serialized.
+
 Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
 and imported motion3 provenance. Frame stepping defaults to Off.
@@ -93,7 +100,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
 The v39–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v54 writer stores these samples in the corresponding functions.
+`keyforms`. The v55 writer stores these samples in the corresponding functions.
 
 Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.

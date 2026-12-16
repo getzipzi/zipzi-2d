@@ -73,6 +73,9 @@ impl Solver {
     pub(super) fn writes_appearance(&self) -> bool {
         self.slider.as_ref().is_some_and(|s| s.appearance)
     }
+    pub(super) fn writes_controls(&self) -> bool {
+        self.slider.as_ref().is_some_and(|s| s.writes_controls())
+    }
     pub(super) fn is_path(&self) -> bool {
         matches!(self.data.kind, ConstraintKind::Path { .. })
     }
@@ -232,6 +235,7 @@ impl Solver {
         rig: &PreparedRig,
         selected: &[Option<usize>],
         active: &[bool],
+        resolved: Option<&RigPoseChannels>,
     ) -> BoneConstraintEffect {
         let mut effect = BoneConstraintEffect::default();
         if !self.active(pose, rig, active) {
@@ -239,7 +243,9 @@ impl Solver {
         }
         let values = Values {
             setup: &self.data.setup,
-            animated: pose.channels.and_then(|c| c.constraints.get(&self.data.id)),
+            animated: resolved
+                .or(pose.channels)
+                .and_then(|c| c.constraints.get(&self.data.id)),
         };
         let mixed = |channel| values.get(channel, 1.) != 0.;
         use ConstraintChannel as C;
@@ -285,8 +291,9 @@ impl Solver {
         selected: &[Option<usize>],
         active: &[bool],
         effects: &mut [BoneConstraintEffect],
+        resolved: Option<&RigPoseChannels>,
     ) {
-        let effect = self.bone_effect(pose, rig, selected, active);
+        let effect = self.bone_effect(pose, rig, selected, active, resolved);
         if let Some(slider) = &self.slider {
             if effect.active {
                 slider.mark_effects(active, effects);
@@ -310,7 +317,7 @@ impl Solver {
         if matches!(self.data.kind, ConstraintKind::Physics(_))
             || !self.bones.iter().any(|&i| needed[i])
             || !self
-                .bone_effect(Default::default(), rig, selected, active)
+                .bone_effect(Default::default(), rig, selected, active, None)
                 .active
         {
             return;
@@ -341,7 +348,7 @@ impl Solver {
         simulation: Option<&mut PhysicsStep>,
         trace: Option<&mut Vec<zipzi_contract::spatial::AppliedConstraint>>,
         paths: Option<&mut Vec<PosedControlPath>>,
-        appearance: Option<&mut RigPoseChannels>,
+        mut appearance: Option<&mut RigPoseChannels>,
     ) -> Result<(), Status> {
         if !self.active(pose, rig, active) {
             if let (Some(step), ConstraintKind::Physics(_)) = (simulation, &self.data.kind) {
@@ -349,9 +356,16 @@ impl Solver {
             }
             return Ok(());
         }
-        let input = pose
-            .channels
-            .and_then(|ch| ch.constraints.get(&self.data.id));
+        // Consume this position once. Later writes cannot rerun an earlier
+        // solver or leak into the next sample.
+        let pending = s.pending.remove(&self.data.id);
+        if let (Some(values), Some(out)) = (&pending, appearance.as_deref_mut()) {
+            out.constraints.insert(self.data.id.clone(), values.clone());
+        }
+        let input = pending.as_ref().or_else(|| {
+            pose.channels
+                .and_then(|ch| ch.constraints.get(&self.data.id))
+        });
         let values = Values {
             setup: &self.data.setup,
             animated: input,
@@ -646,6 +660,8 @@ impl Values<'_> {
 }
 
 pub(super) struct Pose<'a> {
+    pub incoming: Option<&'a RigPoseChannels>,
+    pub pending: HashMap<String, BTreeMap<ConstraintChannel, f32>>,
     pub tree: &'a BoneTree,
     pub lengths: &'a [f32],
     pub authored_locals: &'a [BoneLocal],

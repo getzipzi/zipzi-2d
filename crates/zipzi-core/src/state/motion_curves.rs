@@ -92,6 +92,7 @@ impl MotionCurveUse {
             definition,
             key_aliases,
             application: Application {
+                control: None,
                 id: track.id.clone(),
                 output_id: track.id,
                 target,

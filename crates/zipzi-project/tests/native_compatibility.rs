@@ -294,7 +294,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
         50,
         51,
         52,
-        zipzi_project::codec::CALLABLE_DOCUMENT_VERSION + 1,
+        zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1,
     ] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();

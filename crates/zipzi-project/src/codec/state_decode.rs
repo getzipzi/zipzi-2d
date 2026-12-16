@@ -27,9 +27,9 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     match version {
-        super::FUNCTION_DOCUMENT_VERSION | super::CALLABLE_DOCUMENT_VERSION => {
-            super::functions::decode(text)
-        }
+        super::FUNCTION_DOCUMENT_VERSION
+        | super::CALLABLE_DOCUMENT_VERSION
+        | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23..=38 => super::legacy_layout::decode::<MotionClip>(text),
         39 | 41..=42 => decode_wire(

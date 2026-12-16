@@ -21,6 +21,7 @@ pub struct MotionMapping {
     pub duration: f32,
     pub outputs: Vec<String>,
     pub targets: Vec<String>,
+    pub control: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +108,7 @@ impl Map {
     }
 }
 
-fn choice(model: &DocumentState, id: &str) -> Option<MotionMapping> {
+fn choices(model: &DocumentState, id: &str) -> Option<Vec<MotionMapping>> {
     let source = model.motion_source(id)?;
     let mut result = MotionMapping {
         clip: id.into(),
@@ -116,12 +117,29 @@ fn choice(model: &DocumentState, id: &str) -> Option<MotionMapping> {
         duration: source.duration(),
         outputs: vec![],
         targets: vec![],
+        control: None,
     };
+    let mut controls = vec![];
     let native = source
         .skeletal
         .iter()
         .flat_map(|s| s.timelines.iter().map(|t| &t.application));
-    for a in native.chain(model.function_applications(id)) {
+    for a in native
+        .chain(source.curves.iter().map(|c| &c.application))
+        .chain(model.function_applications(id))
+    {
+        if let Target::Control { input_id, .. } = &a.target {
+            let name = model.parameter(input_id)?.name.clone();
+            controls.push(MotionMapping {
+                control: Some(input_id.clone()),
+                name: format!("{} → {}", source.name, name),
+                outputs: vec![a.output_id.clone()],
+                targets: vec![name],
+                clip: id.into(),
+                function: source.function_id.clone(),
+                duration: source.duration(),
+            });
+        }
         if let Target::Timeline {
             channel:
                 TimelineTarget::Scalar {
@@ -136,7 +154,10 @@ fn choice(model: &DocumentState, id: &str) -> Option<MotionMapping> {
                 .push(format!("{} · {channel:?}", model.bone(target)?.name));
         }
     }
-    (!result.outputs.is_empty()).then_some(result)
+    if !result.outputs.is_empty() {
+        controls.insert(0, result);
+    }
+    Some(controls)
 }
 
 impl ParameterTimeline {
@@ -144,7 +165,9 @@ impl ParameterTimeline {
         model
             .motion_order()
             .iter()
-            .filter_map(|id| choice(model, id))
+            .filter_map(|id| choices(model, id))
+            .flatten()
+            .filter(|m| m.control.as_ref() != Some(&self.context.axis.id))
             .collect()
     }
 
@@ -220,7 +243,11 @@ impl ParameterTimeline {
                         .motion_source(id)
                         .is_some_and(|s| s.function_id == edge.function_id)
                 })?;
-                let source = choice(model, id)?;
+                let source = choices(model, id)?.into_iter().find(|m| {
+                    root.outputs
+                        .iter()
+                        .any(|out| out.call_id == edge.id && m.outputs.contains(&out.output_id))
+                })?;
                 let seconds = program
                     .arguments_at(CHARACTER_INSTANCE, &args, std::slice::from_ref(&edge.id))
                     .ok()?["time"];

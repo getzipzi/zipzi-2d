@@ -160,6 +160,7 @@ pub fn from_blink(baseline: &DocumentState) -> Document {
                 output_id: "value".into(),
             });
             applications.push(Application {
+                control: None,
                 id: track.application.id.clone(),
                 output_id: "eye".into(),
                 target: Target::Control {

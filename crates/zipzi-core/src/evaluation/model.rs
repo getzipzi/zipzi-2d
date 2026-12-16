@@ -79,6 +79,11 @@ pub trait EvaluationModel {
     fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
         Ok(None)
     }
+    /// A validation view contains only direct tracks. Its missing nested
+    /// outputs can only be checked after the function graph is assembled.
+    fn slider_motion_is_projection(&self) -> bool {
+        false
+    }
     fn has_character_bone_calls(&self) -> bool {
         use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
         self.character_calls().is_some_and(|model| {
@@ -319,6 +324,9 @@ pub trait EvaluationModel {
     }
 }
 impl EvaluationModel for crate::model_validation::Model<'_> {
+    fn slider_motion_is_projection(&self) -> bool {
+        true
+    }
     fn slider_motion(&self, id: &str) -> Option<&crate::document::MotionClip> {
         self.get_motion(id)
     }
@@ -598,6 +606,9 @@ macro_rules! forward_evaluation_model {
         }
         fn slider_program(&self) -> Result<Option<Arc<crate::function::FunctionProgram>>, Status> {
             self.as_ref().slider_program()
+        }
+        fn slider_motion_is_projection(&self) -> bool {
+            self.as_ref().slider_motion_is_projection()
         }
         fn character_calls(&self) -> Option<&crate::state::DocumentState> {
             self.as_ref().character_calls()

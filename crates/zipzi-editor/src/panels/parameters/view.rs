@@ -33,6 +33,7 @@ pub(super) struct ParameterRowView {
     pub(super) panel: WeakEntity<ParametersPanel>,
     pub(super) document_id: Option<DocumentId>,
     pub(super) parameter: ParameterValue,
+    pub(super) applied: Option<f32>,
     pub(super) visual: ParameterVisual,
     pub(super) slider: Entity<SliderState>,
     pub(super) input: Entity<InputState>,
@@ -73,7 +74,7 @@ impl Render for ParameterRowView {
         let parameter_id = parameter.id.clone();
         let focus_parameter_id = parameter_id.clone();
         let focus_panel = self.panel.clone();
-        let tooltip = format!(
+        let mut tooltip = format!(
             "{} {}\n{} – {}\n{}",
             parameter.name,
             self.summary,
@@ -81,6 +82,14 @@ impl Render for ParameterRowView {
             parameter.maximum,
             t!("timeline.open_axis")
         );
+        if let Some(result) = self.applied {
+            tooltip.push_str(&format!(
+                "\n{}   {} → {}",
+                t!("timeline.control_applied"),
+                format_value(value),
+                format_value(result)
+            ));
+        }
         div()
             .id(SharedString::from(format!("parameter-row-{parameter_id}")))
             .test_support()
@@ -188,6 +197,18 @@ impl Render for ParameterRowView {
                             .text_ellipsis()
                             .child(parameter.name.clone()),
                     )
+                    .when_some(self.applied, |name, result| {
+                        name.child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "parameter-applied-{parameter_id}"
+                                )))
+                                .test_support()
+                                .flex_shrink_0()
+                                .text_color(theme.primary)
+                                .child(format!("→ {}", format_value(result))),
+                        )
+                    })
                     .when(self.indirectly_related, |name| {
                         name.child(
                             crate::ui::compact::header_button(

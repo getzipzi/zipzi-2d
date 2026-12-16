@@ -2,6 +2,7 @@
 mod axis;
 mod calls;
 mod control_functions;
+mod control_links;
 mod controls;
 mod curve_settings;
 mod drawing;

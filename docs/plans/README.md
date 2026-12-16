@@ -1,5 +1,7 @@
 # 计划索引
 
+- **[Function v2.6](function-v2.6.md)**（交互与重写方案，待讨论）。将 Timeline 重写为 Function Editor，沿时间或控制输入编辑函数，区分调用实参、共享源键和实例结果。
+- **[Function v2.5](function-v2.5.md)**（已实现，工程 v55）。参数联动与 Slider 共用 Call，支持有序混合、动态权重和约束串联。[试用 Joy 小猫](../../fixtures/function_v2_5/README.md)。
 - **[Function v2](function-v2.md)**（已实现，工程 v54）。让函数调用其他函数，在同一条 Timeline 编辑调用节奏、子函数和多维参数形态。以眨眼、转脸和 Spine Slider 为验收场景。
 - **[Function v1](function-v1.md)**（已实现）。角色输入、形态和动作共用 Function 数据模型。记录 v53 工程升级、跨动作共享曲线、独立复制和回退演练。
 - **编辑器对象复制与粘贴**（已实现）。说明单选与多选的复制范围、对象间的引用、粘贴位置和撤销行为。[对象复制与粘贴方案](editor-object-clipboard.md)

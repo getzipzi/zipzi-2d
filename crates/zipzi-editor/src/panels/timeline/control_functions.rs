@@ -94,6 +94,7 @@ impl Timeline {
                     )
                 }),
         );
+        bar = bar.child(self.link_controls(&model, &address));
         let targets = view
             .rows
             .iter()
@@ -168,6 +169,11 @@ impl Timeline {
             .flex_col()
             .max_h(compact::rem(136.))
             .overflow_y_scroll();
+        if let Some(frame) = &view.controls {
+            for row in self.control_link_rows(&model, &address, frame) {
+                list = list.child(row);
+            }
+        }
         for mapped in view.mapped_motions(&model) {
             list = list.child(self.mapping_rows(view, &address, mapped, cx));
         }

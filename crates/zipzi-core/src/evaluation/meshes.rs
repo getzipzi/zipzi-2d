@@ -13,6 +13,7 @@ pub(super) fn evaluate(
     bone_worlds: &[crate::skeleton::BoneWorld],
     channels: Option<&crate::skeleton::RigPoseChannels>,
     slot_appearance: Option<&crate::skeleton::RigPoseChannels>,
+    controls: Option<&crate::function::ControlFrame>,
     state: &mut EvalContext<'_>,
 ) -> Status {
     let layout = &prepared.layout;
@@ -32,10 +33,11 @@ pub(super) fn evaluate(
                 .iter()
                 .map(|v| (v.id.clone(), v.value))
                 .collect();
-            let samples = match model.sample_calls(CHARACTER_INSTANCE, &args) {
-                Ok(s) => s,
-                Err(e) => return e,
-            };
+            let samples =
+                match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls) {
+                    Ok(s) => s,
+                    Err(e) => return e,
+                };
             for (a, sample) in samples {
                 if let (Target::Mesh { mesh_id }, SampleValue::Shape) = (&a.target, sample.value) {
                     coordinates.insert(mesh_id, sample.arguments);

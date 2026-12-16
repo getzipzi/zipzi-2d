@@ -6,9 +6,9 @@ use std::{
 };
 
 use zipzi_core::{
-    DrawableFrame, FrameEvaluator, PreviewValues,
     evaluation::{EvaluatedRigPose, EvaluationTimings},
     state::DocumentState,
+    DrawableFrame, FrameEvaluator, PreviewValues,
 };
 
 use crate::expression::{ExpressionRuntime, ExpressionTransition};
@@ -111,6 +111,7 @@ pub struct MotionPreview {
     source_identity: Option<zipzi_contract::kernel::QuerySource>,
     base: BTreeMap<String, f32>,
     snapshot: MotionSnapshot,
+    controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pose: PoseRuntime,
     physics: PhysicsRuntime,
     physics_enabled: bool,
@@ -212,6 +213,7 @@ impl MotionPreview {
             expressions: ExpressionRuntime::default(),
             breath_targets: Arc::default(),
             base,
+            controls: None,
             snapshot: MotionSnapshot {
                 physics: Vec::new(),
                 time: 0.0,
@@ -446,6 +448,7 @@ impl MotionPreview {
         // Include Arc and cache-entry allocation overhead in each estimate.
         std::mem::size_of::<Checkpoint>()
             + 128
+            + self.controls.as_ref().map_or(0, |c| c.estimated_bytes())
             + map_bytes(&self.snapshot.parameters)
             + map_bytes(&self.snapshot.part_opacity_channels)
             + map_bytes(&self.snapshot.part_opacities)
@@ -544,6 +547,7 @@ impl MotionPreview {
             self.fractional_base = None;
             if let Some(state) = self.cache.nearest(changed_at) {
                 self.snapshot.clone_from(&state.snapshot);
+                self.controls = state.controls.clone();
                 self.motion.clone_from(&state.motion);
                 self.expressions.clone_from(&state.expressions);
                 self.physics.clone_from(&state.physics);
@@ -657,10 +661,8 @@ impl MotionPreview {
         // physics stage and must disappear when its group is switched off.
         self.motion.reset(parameters.clone());
         self.physics.reset(&self.document);
-        if self.physics_enabled && self.physics_stabilized_start {
-            self.physics.stabilize(&self.document, &mut parameters);
-        }
         self.expressions.reset();
+        self.controls = None;
         self.snapshot = MotionSnapshot {
             physics: Vec::new(),
             time: 0.0,
@@ -675,6 +677,9 @@ impl MotionPreview {
             diagnostics: Vec::new(),
             motion_positions: Vec::new(),
         };
+        if self.physics_enabled && self.physics_stabilized_start {
+            self.stabilize_snapshot();
+        }
     }
 
     /// Advance Motion → Expression → Physics → Pose by finite, nonnegative seconds.
@@ -756,6 +761,10 @@ impl MotionPreview {
                     .clamp(parameter.minimum, parameter.maximum);
             }
         }
+        self.controls = self
+            .document
+            .apply_character_controls(&mut self.snapshot.parameters)
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
         if self.physics_enabled {
             self.physics.evaluate_with_diagnostics(
                 &self.document,
@@ -775,9 +784,11 @@ impl MotionPreview {
                 .get_mut()
                 .map_err(|_| AnimationError::Evaluation("Geometry workspace lock poisoned".into()))?
                 .skeletal;
-            let base = zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
-                self.snapshot.parameters.get(id).copied()
-            })
+            let base = zipzi_core::evaluation::sample_bone_base_with_controls(
+                self.document.as_ref(),
+                |id| self.snapshot.parameters.get(id).copied(),
+                self.controls.as_deref(),
+            )
             .map_err(|s| AnimationError::Evaluation(s.message))?;
             let sample = library
                 .sample(
@@ -865,9 +876,29 @@ impl MotionPreview {
             return;
         }
         self.canonical_step = None;
+        self.stabilize_snapshot();
+        self.commit_operation(MotionOperationKind::StabilizePhysics);
+    }
+
+    fn stabilize_snapshot(&mut self) {
+        // Before the first advance only the motion baseline is available.
+        // Keep that baseline untouched and reuse an already resolved snapshot.
+        if self.controls.is_none() {
+            match self
+                .document
+                .apply_character_controls(&mut self.snapshot.parameters)
+            {
+                Ok(frame) => self.controls = frame,
+                Err(error) => {
+                    // Reset is infallible. Leave the solver unseeded and report
+                    // the error on this snapshot instead of using raw inputs.
+                    self.snapshot.coverage.push(error.to_string());
+                    return;
+                }
+            }
+        }
         self.physics
             .stabilize(&self.document, &mut self.snapshot.parameters);
-        self.commit_operation(MotionOperationKind::StabilizePhysics);
     }
 
     /// Seek to absolute seconds using canonical checkpoints or the initial state.
@@ -913,6 +944,7 @@ impl MotionPreview {
         if let Some(state) = checkpoint {
             candidate.live_physics = self.live_physics;
             candidate.snapshot.clone_from(&state.snapshot);
+            candidate.controls = state.controls.clone();
             candidate.motion.clone_from(&state.motion);
             candidate.motion.copy_schedule_from(&self.motion);
             candidate.expressions.clone_from(&state.expressions);
@@ -941,6 +973,7 @@ impl MotionPreview {
                 cache.insert(candidate.checkpoint_bytes(), || Checkpoint {
                     step,
                     snapshot: candidate.snapshot.clone(),
+                    controls: candidate.controls.clone(),
                     motion: candidate.motion.clone(),
                     expressions: candidate.expressions.clone(),
                     physics: candidate.physics.clone(),
@@ -1015,6 +1048,7 @@ impl MotionPreview {
         Checkpoint {
             step,
             snapshot: self.snapshot.clone(),
+            controls: self.controls.clone(),
             motion: self.motion.clone(),
             expressions: self.expressions.clone(),
             physics: self.physics.clone(),
@@ -1026,6 +1060,7 @@ impl MotionPreview {
         self.cache.insert(self.checkpoint_bytes(), || Checkpoint {
             step,
             snapshot: self.snapshot.clone(),
+            controls: self.controls.clone(),
             motion: self.motion.clone(),
             expressions: self.expressions.clone(),
             physics: self.physics.clone(),
@@ -1038,6 +1073,7 @@ impl MotionPreview {
         // its fractional tail. Keep the live schedule and the saved cursors.
         state.motion.copy_schedule_from(&self.motion);
         self.snapshot = state.snapshot;
+        self.controls = state.controls;
         self.motion = state.motion;
         self.expressions = state.expressions;
         self.physics = state.physics;
@@ -1115,9 +1151,11 @@ impl MotionPreview {
         if let Some(timings) = timings.as_deref_mut() {
             timings.workspace_setup = setup_start.unwrap().elapsed();
         }
-        let base = zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
-            values.get(id).copied()
-        })
+        let base = zipzi_core::evaluation::sample_bone_base_with_controls(
+            self.document.as_ref(),
+            |id| values.get(id).copied(),
+            self.controls.as_deref(),
+        )
         .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut sampled = skeletal
             .sample(
@@ -1134,8 +1172,9 @@ impl MotionPreview {
                 .physics
                 .clone_from(&self.motion.spring_pose);
         }
+        let mut pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
+        pose.controls = self.controls.as_deref();
         let status = if include_hidden {
-            let pose = sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default();
             evaluator.evaluate_observation_pose(
                 &self.document,
                 values,
@@ -1144,13 +1183,13 @@ impl MotionPreview {
                 capture,
                 vertex_trace,
             )
-        } else if sampled.is_some() || capture.is_some() {
+        } else if sampled.is_some() || capture.is_some() || self.controls.is_some() {
             evaluator.evaluate_with_pose_capture(
                 &self.document,
                 values,
                 &mut frame,
                 include_hidden,
-                sampled.as_ref().map(|s| s.pose(None)).unwrap_or_default(),
+                pose,
                 timings.as_deref_mut().map(|t| &mut t.core),
                 capture,
                 vertex_trace,

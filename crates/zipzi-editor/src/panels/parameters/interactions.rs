@@ -340,6 +340,7 @@ impl ParametersPanel {
                     row.sync_value_display(false, window, cx);
                 }
             }
+            self.sync_linked_values(cx);
         }
     }
 

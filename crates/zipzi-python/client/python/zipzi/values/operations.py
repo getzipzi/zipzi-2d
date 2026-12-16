@@ -618,6 +618,16 @@ class QueryFunctionSamples(Query):
     outputs: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionControls(Query):
+    """Apply the character's ordered contributions, without running physics or playback.
+    Omitted inputs use their declared defaults. Read parameters, contributions and
+    any explicitly requested character outputs at the resulting coordinates.
+    """
+    _variant = 'function_controls'
+    inputs: Mapping[str, float]
+    outputs: tuple[str, ...]
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryMotionSummaries(Query):
     """Page lightweight MotionSummary records in document order, optionally for one clip ID.
     """
@@ -817,10 +827,10 @@ __all__ = [
     'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionSamples',
-    'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement',
-    'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample',
-    'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals',
-    'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics',
-    'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata', 'QueryObjects',
-    'QueryCollection',
+    'QueryFunctionControls', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
+    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
+    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
+    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
+    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
+    'QueryObjects', 'QueryCollection',
 ]

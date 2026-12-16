@@ -60,6 +60,40 @@ pub enum FunctionEdit {
         coordinate: f32,
         value: f32,
     },
+    /// Key a named scalar output on a reusable definition or a local character curve.
+    ScalarKey {
+        owner: String,
+        call: String,
+        axis: String,
+        unit: Unit,
+        coordinate: f32,
+        value: f32,
+    },
+    /// Re-export a child output from a reusable composite, without binding a scene target.
+    ExportOutput {
+        owner: String,
+        id: String,
+        call: String,
+        output: String,
+    },
+    /// Create or retarget one application of a character call's scalar result.
+    ApplyControl {
+        id: String,
+        call: String,
+        output: String,
+        parameter: String,
+        blend: crate::document::ExpressionBlend,
+        weight: FunctionValue,
+    },
+    /// Reorder contributions to the same parameter. None places the entry last.
+    MoveControl {
+        id: String,
+        before: Option<String>,
+    },
+    /// Disconnect one application without deleting its reusable source.
+    RemoveControl {
+        id: String,
+    },
     /// Create or update one independently sampled rotation channel.
     RotationKey {
         owner: String,

@@ -353,6 +353,11 @@ fn evaluate_into(
     if !doc.initialized() {
         return Status::error("NOT_INITIALIZED", "Initialize Document first");
     }
+    if let Some(controls) = pose.controls {
+        if let Err(e) = controls.validate(super::parameters::control_program(doc)) {
+            return e;
+        }
+    }
     if doc.mesh_order().len() > 16777216 || doc.asset_order().len() > (i32::MAX as usize) {
         return Status::error("CAPACITY", "Object count");
     }
@@ -388,6 +393,27 @@ fn evaluate_into(
     if !status.is_ok() {
         return status;
     }
+    let resolved;
+    let controls = if let Some(frame) = pose.controls {
+        Some(frame)
+    } else if let Some(program) = super::parameters::control_program(doc) {
+        let mut args = state
+            .frame
+            .parameters
+            .iter()
+            .map(|p| (p.id.clone(), p.value))
+            .collect();
+        resolved = match program.apply_controls(&mut args) {
+            Ok(frame) => frame,
+            Err(e) => return e,
+        };
+        for p in &mut state.frame.parameters {
+            p.value = args[&p.id];
+        }
+        Some(&resolved)
+    } else {
+        None
+    };
     record_stage!(parameters);
     state
         .selections
@@ -416,6 +442,7 @@ fn evaluate_into(
             doc,
             state.frame.parameters.iter().map(|p| p.value),
             bone_locals,
+            controls,
         ) {
             return status;
         }
@@ -488,8 +515,15 @@ fn evaluate_into(
             return error;
         }
     }
-    let status =
-        super::meshes::evaluate(doc, prepared, worlds, pose.channels, appearance, &mut state);
+    let status = super::meshes::evaluate(
+        doc,
+        prepared,
+        worlds,
+        pose.channels,
+        appearance,
+        controls,
+        &mut state,
+    );
     if !status.is_ok() {
         return status;
     }
@@ -537,7 +571,7 @@ fn evaluate_into(
     record_stage!(render);
     if let (true, Some(Capture::Rig(capture))) = (status.is_ok(), capture) {
         *capture = if let Some(rig) = &prepared.rig {
-            let constraint_effects = match rig.bone_constraint_effects(pose) {
+            let constraint_effects = match rig.resolved_effects(pose, appearance) {
                 Ok(effects) => effects,
                 Err(error) => return error,
             };
@@ -564,8 +598,7 @@ fn evaluate_into(
                     .to_vec(),
                 constraint_effects,
                 sequences: appearance.map(|c| c.sequences.clone()).unwrap_or_default(),
-                constraint_values: pose
-                    .channels
+                constraint_values: appearance
                     .map(|c| c.constraints.clone())
                     .unwrap_or_default(),
                 constraint_trace: trace,

@@ -243,6 +243,17 @@ impl DocumentState {
     pub fn function_program(&self) -> Option<&FunctionProgram> {
         self.content.program.as_deref()
     }
+    /// Apply character contributions once, before the host steps physics.
+    pub fn apply_character_controls(
+        &self,
+        values: &mut Arguments,
+    ) -> Result<Option<Arc<ControlFrame>>, Status> {
+        self.function_program()
+            .filter(|p| p.drives_controls())
+            .map(|program| program.apply_controls(values).map(Arc::new))
+            .transpose()
+    }
+
     pub fn function_definition(&self, id: &str) -> Option<&FunctionDef> {
         self.content.function_library.get(id).map(AsRef::as_ref)
     }
@@ -271,7 +282,10 @@ impl DocumentState {
         self.compile_data(self.function_data()?).map(Arc::new)
     }
 
-    fn compile_data(&self, data: FunctionData) -> Result<FunctionProgram, Status> {
+    fn compile_data(&self, mut data: FunctionData) -> Result<FunctionProgram, Status> {
+        if let Some(rig) = self.rig() {
+            crate::function::bind_slider_calls(&mut data.function_graph, &rig.constraints)?;
+        }
         let ranges = data
             .motion_properties
             .iter()
@@ -399,7 +413,8 @@ impl DocumentState {
             let Some(FunctionDef::Composite(def)) = data.function_graph.functions.get(id) else {
                 return Err(Status::error("MISSING_COMPOSITE", id));
             };
-            if t.name.trim().is_empty()
+            if t.applications.iter().any(|a| a.control.is_some())
+                || t.name.trim().is_empty()
                 || t.name.contains('\0')
                 || t.applications
                     .iter()
@@ -412,7 +427,8 @@ impl DocumentState {
         for app in self.function_applications(CHARACTER_INSTANCE) {
             if !matches!(
                 &app.target,
-                Target::Mesh { .. }
+                Target::Control { .. }
+                    | Target::Mesh { .. }
                     | Target::Timeline {
                         channel: TimelineTarget::Scalar {
                             channel: crate::skeleton::Channel::Bone(_),
@@ -519,6 +535,15 @@ impl DocumentState {
         instance: &str,
         inputs: &Arguments,
     ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
+        self.sample_calls_with_controls(instance, inputs, None)
+    }
+
+    pub(crate) fn sample_calls_with_controls(
+        &self,
+        instance: &str,
+        inputs: &Arguments,
+        controls: Option<&ControlFrame>,
+    ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
         let Some(wiring) = self.content.function_wiring.roots.get(instance) else {
             return Ok(Vec::new());
         };
@@ -531,7 +556,7 @@ impl DocumentState {
             .values()
             .map(|a| a.output_id.as_str())
             .collect::<Vec<_>>();
-        let samples = program.sample_outputs(root, inputs, &outputs)?;
+        let samples = program.sample_after_controls(root, inputs, &outputs, controls)?;
         Ok(wiring
             .applications
             .values()
@@ -616,6 +641,21 @@ fn target_id(target: &Target) -> Option<&str> {
 }
 
 impl DocumentState {
+    pub(in crate::state) fn same_character_outputs(&self, next: &Self) -> bool {
+        let Some(root) = self.content.function_wiring.roots.get(CHARACTER_INSTANCE) else {
+            return true;
+        };
+        let Some((a, b)) = self.function_program().zip(next.function_program()) else {
+            return false;
+        };
+        let owner = &a.instances()[CHARACTER_INSTANCE].function_id;
+        std::ptr::eq(a, b)
+            || root
+                .applications
+                .values()
+                .all(|app| a.same_output(b, owner, &app.output_id, app.control.as_ref()))
+    }
+
     pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {
         // An archive is admitted as a whole, including its locks. On edits
         // compare both endpoints so removal and retargeting also check locks.
@@ -638,8 +678,9 @@ impl DocumentState {
                         .get(id)
                         .and_then(|w| w.applications.get(&pos))
                         == Some(app)
-                        && b.function_program()
-                            .is_some_and(|other| program.same_output(other, owner, &app.output_id))
+                        && b.function_program().is_some_and(|other| {
+                            program.same_output(other, owner, &app.output_id, app.control.as_ref())
+                        })
                     {
                         continue;
                     }

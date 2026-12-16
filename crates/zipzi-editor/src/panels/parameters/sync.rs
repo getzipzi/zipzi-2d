@@ -164,7 +164,53 @@ impl ParametersPanel {
                 }
             }
         }
+        self.sync_linked_values(cx);
         self.sync_navigation(cx);
+    }
+
+    // Keep the editable thumb on the incoming value. A separate label shows
+    // the final value, so dragging a driven parameter never bakes in a mix.
+    pub(super) fn sync_linked_values(&mut self, cx: &mut Context<Self>) {
+        let mut next = HashMap::new();
+        if !self.animation
+            && let Some(owner) = self.owner.upgrade()
+            && let Some(doc) = owner.read(cx).editor.document()
+        {
+            let model = doc.skeletal_document();
+            if let Some(program) = model.function_program().filter(|p| p.drives_controls()) {
+                let mut args = self
+                    .rows
+                    .iter()
+                    .map(|row| (row.parameter.id.clone(), row.parameter.value))
+                    .collect();
+                if let Ok(frame) = program.apply_controls(&mut args) {
+                    for row in frame.contributions {
+                        next.insert(row.parameter, row.after);
+                    }
+                }
+            }
+        }
+        if next == self.linked_values {
+            return;
+        }
+        self.linked_values = next;
+        for &i in &self.active_rows {
+            let row = &self.rows[i];
+            let applied = self.linked_values.get(&row.parameter.id).copied();
+            if let Some(controls) = &row.controls
+                && controls.view.read(cx).applied != applied
+            {
+                controls.view.update(cx, |v, cx| {
+                    v.applied = applied;
+                    cx.notify();
+                });
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn linked_value_in_test(&self, id: &str) -> Option<f32> {
+        self.linked_values.get(id).copied()
     }
 
     pub(super) fn sync_motion_values(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -252,6 +298,7 @@ impl ParametersPanel {
             panel: panel.clone(),
             document_id,
             parameter: parameter.clone(),
+            applied: self.linked_values.get(&parameter.id).copied(),
             visual: visual.clone(),
             slider: slider.clone(),
             input: input.clone(),

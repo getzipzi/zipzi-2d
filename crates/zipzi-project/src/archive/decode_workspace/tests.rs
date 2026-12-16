@@ -471,7 +471,7 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
 
     // The typed legacy layout only applies to accepted versions. Files with a
     // newer header cannot claim its discount by embedding legacy track arrays.
-    for version in [40, 49, 50, 51, 52, 53, 54] {
+    for version in [40, 49, 50, 51, 52, 53, 54, 55] {
         let mut unknown_layout = document.clone();
         unknown_layout["format_version"] = version.into();
         assert_eq!(estimate(&unknown_layout), initial_generic, "v{version}");

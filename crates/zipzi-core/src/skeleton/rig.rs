@@ -7,6 +7,8 @@ use crate::{evaluation::EvaluationModel, DrawableFrame, Status, Vec2};
 /// Optional inputs for a single evaluation. Omitted channels use their setup values.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RigPoseInput<'a> {
+    /// Present when the animation host has already applied character controls.
+    pub controls: Option<&'a crate::function::ControlFrame>,
     /// Per-bone local values in Skeleton::bones order. None selects the setup pose.
     pub channels: Option<&'a RigPoseChannels>,
     pub locals: Option<&'a [BoneLocal]>,
@@ -602,7 +604,11 @@ impl PreparedRig {
                 })?;
                 let program = match doc.slider_program()? {
                     Some(program) => program,
-                    None => crate::state::function_data::slider_program(clip)?,
+                    None => crate::state::function_data::slider_program(
+                        clip,
+                        rig,
+                        doc.slider_motion_is_projection(),
+                    )?,
                 };
                 slider_programs.insert(
                     c.target.clone(),
@@ -817,12 +823,42 @@ impl PreparedRig {
         &self,
         pose: RigPoseInput<'_>,
     ) -> Result<Vec<BoneConstraintEffect>, Status> {
+        if self.layout.solvers.iter().any(|s| s.writes_controls()) {
+            let mut out = RigPoseChannels::default();
+            if let Some(input) = pose.channels {
+                out.constraints.clone_from(&input.constraints);
+            }
+            self.solve(
+                pose,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                None,
+                None,
+                None,
+                Some(&mut out),
+            )?;
+            return self.resolved_effects(pose, Some(&out));
+        }
+        self.resolved_effects(pose, None)
+    }
+    pub(crate) fn resolved_effects(
+        &self,
+        pose: RigPoseInput<'_>,
+        resolved: Option<&RigPoseChannels>,
+    ) -> Result<Vec<BoneConstraintEffect>, Status> {
         let mut effects = vec![BoneConstraintEffect::default(); self.lengths.len()];
         if !self.layout.solvers.is_empty() {
             let selected = self.pose_members(pose)?;
             let active = self.active_bones(pose)?;
             for solver in &self.layout.solvers {
-                solver.mark_bone_constraint_effects(pose, self, &selected, &active, &mut effects);
+                solver.mark_bone_constraint_effects(
+                    pose,
+                    self,
+                    &selected,
+                    &active,
+                    &mut effects,
+                    resolved,
+                );
             }
         }
         Ok(effects)
@@ -846,6 +882,10 @@ impl PreparedRig {
 
     /// Local poses read by a bone's world matrix in Modeling, before motion.
     pub(crate) fn setup_world_inputs(&self, bone: usize) -> Result<Vec<bool>, Status> {
+        // An earlier bone-driven slider may enable a later zero-mix slider.
+        if self.layout.solvers.iter().any(|s| s.writes_controls()) {
+            return Ok(vec![true; self.lengths.len()]);
+        }
         let mut needed = vec![false; self.lengths.len()];
         self.mark_ancestors(bone, &mut needed);
         if !self.layout.solvers.is_empty() {
@@ -1125,6 +1165,8 @@ impl PreparedRig {
             locals.clear();
             locals.extend_from_slice(base);
             let mut pose = super::constraints::Pose {
+                incoming: input.channels,
+                pending: Default::default(),
                 tree: &self.bones,
                 lengths: &self.lengths,
                 authored_locals: base,
@@ -1220,6 +1262,7 @@ impl PreparedRig {
         if self.layout.solvers.iter().any(|s| s.writes_appearance()) {
             let out = appearance.get_or_insert_with(Default::default);
             if let Some(input) = input.channels {
+                out.constraints.clone_from(&input.constraints);
                 out.colors.clone_from(&input.colors);
                 out.dark_colors.clone_from(&input.dark_colors);
                 out.sequences.clone_from(&input.sequences);

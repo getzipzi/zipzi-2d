@@ -263,6 +263,118 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
 }
 
 #[test]
+fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let base = doc.skeletal_document();
+    let eye = &base.parameter_order()[0];
+    let smile = &base.parameter_order()[1];
+    doc.open_parameter_timeline(smile)?;
+    let view = doc.parameter_timeline().unwrap();
+    let source = view
+        .mapping_choices(&base)
+        .into_iter()
+        .find(|s| s.clip == BLINK && s.control.as_ref() == Some(eye))
+        .unwrap();
+    let plan = doc.plan_functions(view.mapping_edits(&source, false))?;
+    doc.execute_function(&plan)?;
+    let call = doc
+        .parameter_timeline()
+        .unwrap()
+        .mapped_motions(&doc.skeletal_document())
+        .remove(0)
+        .call;
+    let mut editor = Editor::from_document(doc);
+    for kind in [ViewportKind::Modeling, ViewportKind::Animation] {
+        editor.register_primary_viewport(ViewportId::new(), kind)?;
+    }
+    let id = editor.active_id().unwrap();
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.parameters[0].value,
+        1.
+    );
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.enter_mapped_motion(id, &call)?;
+    let cmd =
+        editor.motion_field_command(&TimelineChannelId::Parameter(eye.clone()), Some(0.375))?;
+    editor.execute_timeline(id, cmd)?;
+    editor.leave_function(id)?;
+    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    let axis = editor.document().unwrap().parameter_timeline().unwrap();
+    assert_eq!(axis.context.fixed[eye], 0.375);
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.parameters[0].value,
+        0.375
+    );
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.parameters[0].value,
+        1.
+    );
+    editor.execute(EditorCommand::Redo)?;
+    assert_eq!(
+        editor.preview()?.scene.runtime_frame.parameters[0].value,
+        0.375
+    );
+    Ok(())
+}
+
+#[test]
+fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2_5/joy-v55.zipzi"),
+    )?;
+    let mut doc = Document::open(&path)?;
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter("55000000-0000-4000-8000-000000000001", 1.)?;
+    doc.open_parameter_timeline(&eye)?;
+    let view = doc.parameter_timeline().unwrap();
+    assert_eq!((view.input_cursor, view.cursor), (1., 0.6));
+    let mesh = &view.rows[0].mesh;
+    assert_eq!(doc.property_scope(mesh), PropertyScope::Interpolated);
+    doc.select_object(mesh.clone())?;
+    doc.edit_selected_parameter_keyforms(&eye, ParameterKeyformAction::AddCurrent)?;
+    assert!(matches!(
+        doc.property_scope(mesh),
+        PropertyScope::MeshKeyform { .. }
+    ));
+    let view = doc.parameter_timeline().unwrap();
+    assert_eq!(view.rows[0].axes[0].keys, [0., 0.6, 1.]);
+    doc.edit_selected_parameter_keyforms(&eye, ParameterKeyformAction::DeleteCurrent)?;
+    assert_eq!(doc.property_scope(mesh), PropertyScope::Interpolated);
+    assert_eq!(
+        doc.parameter_timeline().unwrap().rows[0].axes[0].keys,
+        [0., 1.]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unlinked_repeat_axis_keeps_its_authored_upper_endpoint() -> anyhow::Result<()> {
+    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
+    let axis = doc.create_parameter(NewParameter {
+        repeat: true,
+        minimum: 0.,
+        maximum: 1.,
+        ..Default::default()
+    })?;
+    doc.select_object(mesh.clone())?;
+    doc.set_preview_parameter(&axis, 1.)?;
+    doc.edit_selected_parameter_keyforms(&axis, ParameterKeyformAction::AddCurrent)?;
+    let binding = doc.ordinary_binding(&mesh).unwrap();
+    let keyed = binding
+        .axes
+        .iter()
+        .find(|a| a.parameter_id == axis)
+        .unwrap();
+    assert_eq!(keyed.keys, [1.]);
+    Ok(())
+}
+
+#[test]
 fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
     use zipzi_core::function::{CHARACTER_INSTANCE, FunctionEdit};
     for reverse in [false, true] {

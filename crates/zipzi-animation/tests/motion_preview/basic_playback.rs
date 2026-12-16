@@ -365,3 +365,111 @@ fn canonical_output_bound_covers_repeated_short_loops_and_large_diagnostics() {
         }
     }
 }
+
+const LINK_OUTPUT: &str = "00000000-0000-4000-8000-000000000d0c";
+const LINK_EXPRESSION: &str = "00000000-0000-4000-8000-000000000d0d";
+
+fn physics_with_character_link() -> (DocumentState, DocumentState) {
+    use zipzi_core::{document::ExpressionBlend, function::*};
+    const JOY: &str = "00000000-0000-4000-8000-000000000d0f";
+    let mut b = document().builder();
+    for (id, name, minimum) in [(JOY, "Joy", 0.), (LINK_OUTPUT, "ParamY", -1.)] {
+        b.create_parameter(Parameter {
+            id: id.into(),
+            runtime_id: name.into(),
+            name: name.into(),
+            minimum,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    let doc = b.freeze().unwrap().state;
+    let doc=import_expression3(&doc,LINK_EXPRESSION,"Base",r#"{"Type":"Live2D Expression","FadeInTime":0,"Parameters":[{"Id":"ParamX","Value":0.5,"Blend":"Overwrite"}]}"#).unwrap().candidate;
+    let doc = import_physics3(
+        &doc,
+        "00000000-0000-4000-8000-000000000d0e",
+        MISSING_PHYSICS3,
+    )
+    .unwrap()
+    .candidate;
+    let mut b = doc.builder();
+    b.edit_function_batch(vec![
+        FunctionEdit::ScalarKey {
+            owner: CHARACTER_INSTANCE.into(),
+            call: "add".into(),
+            axis: JOY.into(),
+            unit: Unit::Control,
+            coordinate: 0.,
+            value: 0.25,
+        },
+        FunctionEdit::ApplyControl {
+            id: "result".into(),
+            call: "add".into(),
+            output: "value".into(),
+            parameter: PARAM.into(),
+            blend: ExpressionBlend::Add,
+            weight: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        },
+    ])
+    .unwrap();
+    let linked = b.freeze().unwrap().state;
+    (doc, linked)
+}
+
+#[test]
+fn character_controls_read_expressions_before_physics_and_replay_once() {
+    let (doc, linked) = physics_with_character_link();
+    let mut actual = MotionPreview::new(&linked);
+    actual.schedule_expression(LINK_EXPRESSION, 0.).unwrap();
+    let mut reference = MotionPreview::new(&doc);
+    reference.set_base_parameter(PARAM, 0.75).unwrap();
+    let mut moved = false;
+    for time in [0.05, 0.25, 1., 0.05, 0.25] {
+        let state = actual.seek(time).unwrap();
+        let expected = reference.seek(time).unwrap();
+        assert_eq!(state.parameters[PARAM], 0.75);
+        assert_eq!(
+            state.parameters[LINK_OUTPUT],
+            expected.parameters[LINK_OUTPUT]
+        );
+        moved |= state.parameters[LINK_OUTPUT].abs() > 0.01;
+    }
+    assert!(moved);
+}
+
+#[test]
+fn stabilization_uses_linked_inputs_once_before_and_after_advancing() {
+    let (doc, linked) = physics_with_character_link();
+    let mut actual = MotionPreview::new(&linked);
+    let mut reference = MotionPreview::new(&doc);
+    reference.set_base_parameter(PARAM, 0.25).unwrap();
+    for _ in 0..2 {
+        actual.stabilize_physics();
+        reference.stabilize_physics();
+        assert_eq!(
+            actual.snapshot().parameters,
+            reference.snapshot().parameters
+        );
+        assert_eq!(
+            actual.advance(0.05).unwrap().parameters,
+            reference.advance(0.05).unwrap().parameters
+        );
+    }
+    actual.set_physics_stabilized_start(true);
+    reference.set_physics_stabilized_start(true);
+    for t in [0., 0.05, 0.1, 0., 0.05] {
+        assert_eq!(
+            actual.seek(t).unwrap().parameters,
+            reference.seek(t).unwrap().parameters
+        );
+        assert_eq!(
+            actual.evaluate_drawables().unwrap().parameters[0].value,
+            0.25
+        );
+    }
+}

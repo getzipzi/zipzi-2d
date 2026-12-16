@@ -2,22 +2,46 @@ use super::*;
 use crate::property::{PropertyAdapter, PropertyDomain};
 
 impl Document {
-    pub(crate) fn property_parameter_values(
+    pub(crate) fn authoring_input_value(&self, p: &zipzi_core::Parameter) -> f32 {
+        let requested = self
+            .session
+            .preview_values()
+            .get(&p.id)
+            .copied()
+            .unwrap_or(p.default_value);
+        zipzi_core::evaluation::normalize_authoring_parameter(p, requested)
+    }
+
+    /// Property targets and grid cursors use the same resolved coordinates
+    /// as Modeling. The input thumb still edits the original public value.
+    pub(crate) fn authoring_parameters(
         &self,
         model: &zipzi_core::state::DocumentState,
-    ) -> zipzi_core::PreviewValues {
-        // Match Modeling's parameter normalization without evaluating geometry.
-        let requested = self.session.preview_values();
-        model
+    ) -> Result<(
+        zipzi_core::PreviewValues,
+        Option<Arc<zipzi_core::function::ControlFrame>>,
+    )> {
+        let values = model
             .parameter_order()
             .iter()
             .filter_map(|id| model.parameter(id))
-            .map(|p| {
-                let requested = requested.get(&p.id).copied().unwrap_or(p.default_value);
-                let value = zipzi_core::evaluation::normalize_authoring_parameter(p, requested);
-                (p.id.clone(), value)
-            })
-            .collect()
+            .map(|p| (p.id.clone(), self.authoring_input_value(p)));
+        if !model
+            .function_program()
+            .is_some_and(|p| p.drives_controls())
+        {
+            return Ok((values.collect(), None));
+        }
+        let mut args = values.collect();
+        let controls = model.apply_character_controls(&mut args)?;
+        Ok((args.into_iter().collect(), controls))
+    }
+
+    pub(crate) fn property_parameter_values(
+        &self,
+        model: &zipzi_core::state::DocumentState,
+    ) -> Result<zipzi_core::PreviewValues> {
+        Ok(self.authoring_parameters(model)?.0)
     }
 
     fn scene_property_scope(
@@ -26,17 +50,22 @@ impl Document {
         id: &str,
         blend_id: &str,
     ) -> PropertyScope {
-        let values = std::cell::LazyCell::new(|| self.property_parameter_values(model));
-        if model
-            .blend_bindings_for_target(blend_id)
+        let binding = model
+            .binding_for_scene(id)
+            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()));
+        let mut blends = model.blend_bindings_for_target(blend_id).peekable();
+        if binding.is_none() && blends.peek().is_none() {
+            return PropertyScope::Object;
+        }
+        let Ok(values) = self.property_parameter_values(model) else {
+            return PropertyScope::Interpolated;
+        };
+        if blends
             .any(|b| !zipzi_core::evaluation::evaluate_blend_binding(model, &values, b).is_empty())
         {
             return PropertyScope::BlendShapeBaseRequired;
         }
-        let Some(binding) = model
-            .binding_for_scene(id)
-            .filter(|b| b.axes.iter().any(|a| !a.parameter_id.is_empty()))
-        else {
+        let Some(binding) = binding else {
             return PropertyScope::Object;
         };
         let slot = zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes);
@@ -82,7 +111,7 @@ impl Document {
                 crate::property::glue::INTENSITY.key,
                 crate::PropertyValue::Float(zipzi_core::evaluation::evaluated_glue_intensity(
                     &*model,
-                    &self.property_parameter_values(&model),
+                    &self.property_parameter_values(&model)?,
                     glue,
                 )),
             );
@@ -114,7 +143,9 @@ impl Document {
         else {
             return PropertyScope::Object;
         };
-        let values = self.property_parameter_values(model);
+        let Ok(values) = self.property_parameter_values(model) else {
+            return PropertyScope::Interpolated;
+        };
         zipzi_core::evaluation::stored_keyform_slot(model, &values, &binding.axes).map_or(
             PropertyScope::Interpolated,
             |slot| PropertyScope::MeshKeyform {
@@ -175,12 +206,11 @@ impl PropertyAdapter {
             PropertyDomain::Resource => PropertyScope::Resource {
                 revision: document.model_generation(),
             },
-            PropertyDomain::Glue => crate::property::glue::scope(
-                document,
-                model,
-                object,
-                &document.property_parameter_values(model),
-            ),
+            PropertyDomain::Glue => document
+                .property_parameter_values(model)
+                .map_or(PropertyScope::Interpolated, |values| {
+                    crate::property::glue::scope(document, model, object, &values)
+                }),
             PropertyDomain::Part => {
                 let Some(os) = model.offscreen_for_part(id) else {
                     return document.scene_property_scope(model, id, id);

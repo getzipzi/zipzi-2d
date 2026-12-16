@@ -784,3 +784,279 @@ fn add_blink_to_two_empty_motions_and_key_distinct_paces(cx: &mut TestAppContext
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppContext) {
+    use zipzi_core::function::{CHARACTER_INSTANCE, Target};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("drive.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let smile = doc.skeletal_document().parameter_order()[1].clone();
+    doc.set_preview_parameter(&smile, 0.25).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{smile}"), cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    for action in ["function-cancel", "function-submit"] {
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            w.click("control-link", cx);
+            w.render_frame(cx);
+            w.render_frame(cx);
+            assert!(w.try_find("popup-menu").is_some(), "no menu for {action}");
+            w.click(format!("control-link-{eye}-Overwrite-true"), cx);
+            w.render_frame(cx);
+            w.click(action, cx);
+            w.render_frame(cx);
+            let doc = h.view.read(cx).editor.document().unwrap();
+            assert_eq!(
+                doc.history_lengths(),
+                (usize::from(action == "function-submit"), 0)
+            );
+        })
+        .unwrap();
+    }
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let value = |cx: &mut gpui_kit::App| {
+            h.view.update(cx, |v, _| {
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
+            })
+        };
+        assert_eq!(value(cx), 0.75);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let app = doc
+            .skeletal_document()
+            .function_applications(CHARACTER_INSTANCE)
+            .find(|a| matches!(a.target, Target::Control { .. }))
+            .unwrap()
+            .id
+            .clone();
+        for (id, text, expected) in [
+            (format!("control-key-{app}"), "0.5", 0.5),
+            (format!("control-weight-{app}-false"), "0.5", 0.75),
+            (format!("control-weight-{app}-true"), "0.25", 0.875),
+        ] {
+            w.click(id, cx);
+            w.render_frame(cx);
+            w.click("function-value", cx);
+            w.press("cmd-a", cx);
+            w.input(text, cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+            assert_eq!(value(cx), expected);
+        }
+        w.click(format!("control-remove-{app}"), cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        assert_eq!(value(cx), 1.);
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert_eq!(value(cx), 0.875);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("link.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let smile = doc.skeletal_document().parameter_order()[1].clone();
+    doc.set_preview_parameter(&smile, 0.5).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{smile}"), cx);
+        w.render_frame(cx);
+        w.click("map-motion", cx);
+        w.render_frame(cx);
+        w.click(
+            format!("map-54000000-0000-4000-8000-000000000003-{eye}-false"),
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        let timeline = doc.parameter_timeline().unwrap();
+        assert_eq!(doc.history_lengths(), (1, 0));
+        assert_eq!(timeline.context.fixed[&eye], 0.5);
+        let mapped = timeline.mapped_motions(&doc.skeletal_document());
+        assert_eq!(mapped[0].source.control.as_ref(), Some(&eye));
+        assert!(mapped[0].tracks.is_empty());
+        let app = timeline.controls.unwrap().contributions[0]
+            .application
+            .clone();
+        assert!(w.try_find(format!("control-result-{app}")).is_some());
+        h.view.update(cx, |v, _| {
+            assert_eq!(
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value,
+                0.5
+            );
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_eq!(
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value,
+                1.
+            );
+        });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn joy_drag_updates_both_links_and_cancels_without_baking_results(cx: &mut TestAppContext) {
+    const JOY: &str = "55000000-0000-4000-8000-000000000001";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2_5/joy-v55.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let smile = doc.skeletal_document().parameter_order()[1].clone();
+    let h = setup_with_document(cx, doc, dir);
+    let bounds = cx
+        .update_window(h.window, |_, w, cx| {
+            w.activate_window();
+            h.view.update(cx, |v, cx| {
+                v.show_panel(PanelKind::Parameters, w, cx);
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.double_click(format!("parameter-name-{JOY}"), cx);
+            w.render_frame(cx);
+            w.find("parameter-ruler").bounds()
+        })
+        .unwrap();
+    let pos = |f: f32| point(bounds.left() + bounds.size.width * f, bounds.center().y);
+    let rows = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .rows
+    });
+    cx.update_window(h.window, |_, w, cx| {
+        press(w, pos(0.), cx);
+        slide(w, pos(0.5), false, cx);
+        w.press("escape", cx);
+        release(w, pos(0.5), cx);
+        let t = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap();
+        assert_eq!((t.cursor, t.context.fixed[&eye]), (0., 1.));
+        press(w, pos(0.), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let notifications = Rc::new(Cell::new(0));
+    let seen = notifications.clone();
+    let observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
+    for (f, s, e) in [(0.25, 0.2, 0.9), (0.75, 0.6, 0.7)] {
+        cx.update_window(h.window, |_, w, cx| {
+            slide(w, pos(f), false, cx);
+            w.render_frame(cx);
+            assert!(w.try_find("control-key-apply-HappyFace").is_some());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.document().unwrap();
+            let axis = doc.parameter_timeline().unwrap();
+            assert_eq!(axis.cursor, f);
+            assert_eq!(
+                (axis.context.fixed[&smile], axis.context.fixed[&eye]),
+                (s, e)
+            );
+            assert!(Arc::ptr_eq(&rows, &axis.rows));
+            assert_eq!(doc.history_lengths(), (0, 0));
+            let panel = v.dock.as_ref().unwrap().parameters.read(cx);
+            assert_eq!(panel.linked_value_in_test(&eye), Some(e));
+            assert_eq!(panel.linked_value_in_test(&smile), Some(s));
+            assert_eq!(
+                panel
+                    .row_input_in_test(JOY)
+                    .read(cx)
+                    .value()
+                    .parse::<f32>()
+                    .unwrap(),
+                f
+            );
+            let frame = &v.editor.preview().unwrap().scene.runtime_frame;
+            assert_eq!(
+                (frame.parameters[1].value, frame.parameters[0].value),
+                (s, e)
+            );
+        });
+    }
+    assert_eq!(notifications.get(), 0);
+    drop(observe);
+    cx.update_window(h.window, |_, w, cx| {
+        release(w, pos(0.75), cx);
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{smile}"), cx);
+        w.render_frame(cx);
+        let t = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap();
+        assert_eq!((t.input_cursor, t.cursor), (0., 0.6));
+        let r = w.find("parameter-ruler").bounds();
+        let center = r.center();
+        press(w, center, cx);
+        w.press("escape", cx);
+        release(w, center, cx);
+        let t = h
+            .view
+            .read(cx)
+            .editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap();
+        assert_eq!((t.input_cursor, t.cursor), (0., 0.6));
+        assert_eq!(t.context.fixed[&eye], 0.7);
+    })
+    .unwrap();
+}

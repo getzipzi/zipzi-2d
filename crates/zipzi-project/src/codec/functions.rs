@@ -71,7 +71,7 @@ fn invalid(error: serde_json::Error) -> Status {
 }
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
-    let data = state.function_data()?;
+    let mut data = state.function_data()?;
     let version = super::CURRENT_DOCUMENT_VERSION;
     let parts: Vec<_> = state
         .part_order()
@@ -89,11 +89,21 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         .map(|id| state.mesh(id).unwrap().clone())
         .collect();
     data.validate_scene(&meshes, &parts, &transforms, state.rig())?;
+    let mut skeletal = state.skeletal_records();
+    zipzi_core::function::bind_slider_calls(
+        &mut data.function_graph,
+        &skeletal.skeletal_constraints,
+    )?;
+    for c in &mut skeletal.skeletal_constraints {
+        if matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Slider { .. }) {
+            c.target = zipzi_core::function::slider_instance(&c.id);
+        }
+    }
     let scene = Scene {
         meshes,
         parts,
         transforms,
-        skeletal: state.skeletal_records(),
+        skeletal,
         draw_order_groups: state.draw_order_groups().clone(),
         glues: data.glues,
         offscreens: data.offscreens,
@@ -135,11 +145,29 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 /// The common header parser checked syntax, duplicate keys, format and version.
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
-    let doc = root.document;
-    if root.format_version == super::CALLABLE_DOCUMENT_VERSION && doc.function_catalog.is_none() {
+    let mut doc = root.document;
+    if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
+        zipzi_core::function::restore_slider_calls(
+            &mut doc.function_graph,
+            &doc.motion_instances,
+            &mut doc.scene.skeletal.skeletal_constraints,
+        )?;
+    }
+    if root.format_version >= super::CALLABLE_DOCUMENT_VERSION && doc.function_catalog.is_none() {
+        return Err(Status::error("INVALID_PROJECT", "Missing function catalog"));
+    }
+    if root.format_version < super::CONTROL_DOCUMENT_VERSION
+        && doc.function_graph.instances.iter().any(|(id, instance)| {
+            instance.applications.iter().any(|a| {
+                a.control.is_some()
+                    || (id == &doc.character_instance
+                        && matches!(a.target, zipzi_core::function::Target::Control { .. }))
+            })
+        })
+    {
         return Err(Status::error(
             "INVALID_PROJECT",
-            "Missing v54 function catalog",
+            "Character applications require v55",
         ));
     }
     if root.format_version == FUNCTION_DOCUMENT_VERSION

@@ -4,6 +4,10 @@
 use super::*;
 use crate::curve::{sample_motion_curve, sample_scalar_curve, CompiledCurve};
 use std::sync::Arc;
+#[path = "controls.rs"]
+mod controls;
+pub(super) use controls::ControlPlan;
+pub use controls::{ControlContribution, ControlFrame};
 
 pub type Arguments = BTreeMap<String, f32>;
 pub type Samples = BTreeMap<String, FunctionSample>;
@@ -43,6 +47,7 @@ impl FunctionSample {
 #[derive(Debug)]
 pub struct FunctionProgram {
     graph: Arc<FunctionGraph>,
+    controls: Arc<ControlPlan>,
     // A drag keeps the already validated call topology. Only changed numeric
     // leaves and their compiled samplers differ from the base snapshot.
     numeric: BTreeMap<String, Arc<FunctionDef>>,
@@ -96,6 +101,7 @@ struct Trace<'a> {
     path: &'a [String],
     override_inputs: Option<&'a Arguments>,
     found: Option<Arguments>,
+    controls: Option<&'a ControlFrame>,
 }
 
 impl FunctionProgram {
@@ -108,7 +114,10 @@ impl FunctionProgram {
         previous: Option<&Self>,
     ) -> Result<Self, Status> {
         let LinkedGraph {
-            schedules, units, ..
+            schedules,
+            units,
+            controls,
+            ..
         } = routes(&graph, ranges)?;
         let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
@@ -151,6 +160,7 @@ impl FunctionProgram {
         }
         Ok(Self {
             graph,
+            controls: Arc::new(controls),
             schedules: Arc::new(schedules),
             callers: Arc::new(callers),
             numeric: Default::default(),
@@ -246,6 +256,8 @@ impl FunctionProgram {
         }
         Some(Self {
             graph: self.graph.clone(),
+            // Share steps, but reject any results sampled before this numeric edit.
+            controls: Arc::new((*self.controls).clone()),
             numeric,
             resolved: Default::default(),
             schedules: self.schedules.clone(),
@@ -329,6 +341,7 @@ impl FunctionProgram {
             path,
             override_inputs: Some(local),
             found: None,
+            controls: None,
         };
         let result = self.eval(root, inputs, outputs, &mut vec![], &mut trace)?;
         if trace.found.is_none() {
@@ -429,67 +442,94 @@ impl FunctionProgram {
             if demand[i].is_empty() && Some(i) != trace_call {
                 continue;
             }
-            let call = &c.calls[i];
-            let mut args = Arguments::new();
-            let mut active = true;
-            for (formal, arg) in &call.arguments {
-                let v = match arg {
-                    Argument::Input(p) => local[p],
-                    Argument::Constant { value, .. } => *value,
-                    Argument::Output { call_id, output_id } => {
-                        let Some(v) = results[schedule.calls[call_id]][output_id].scalar() else {
-                            active = false;
-                            break;
-                        };
-                        v
-                    }
-                };
-                args.insert(formal.clone(), v);
+            if path.is_empty() {
+                if let Some(previous) = trace.controls.and_then(|f| f.samples.get(&i)) {
+                    results[i] = previous.clone();
+                    continue;
+                }
             }
-            path.push(call.id.clone());
-            let callee = &call.function_id;
-            let def = self.definition(callee).expect("scheduled definition");
             let ports: Vec<_> = demand[i].iter().copied().collect();
-            if active && matches!(def, FunctionDef::Composite(_)) {
-                results[i] = self.eval(callee, &args, &ports, path, trace)?;
-            } else {
-                if active && trace.path == path.as_slice() {
-                    if let Some(replacement) = trace.override_inputs {
-                        if !replacement.keys().eq(args.keys())
-                            || replacement.values().any(|v| !v.is_finite())
-                        {
-                            return Err(Status::error(
-                                "INVALID_FUNCTION_ARGUMENTS",
-                                path.join("/"),
-                            ));
-                        }
-                        args.clone_from(replacement);
-                    }
-                    trace.found = Some(args.clone());
-                }
-                let value = if active {
-                    self.leaf(c, call, def, &mut args)?
-                } else {
-                    SampleValue::Inactive
-                };
-                for port in ports {
-                    results[i].insert(
-                        port.to_owned(),
-                        FunctionSample {
-                            definition: callee.clone(),
-                            path: path.clone(),
-                            arguments: args.clone(),
-                            value,
-                        },
-                    );
-                }
-            }
-            path.pop();
+            results[i] = self.invoke(
+                c,
+                &c.calls[i],
+                &local,
+                &ports,
+                path,
+                trace,
+                |call, output| results[schedule.calls[call]][output].scalar(),
+            )?;
         }
         Ok(selected
             .into_iter()
             .map(|(e, i)| (e.id.clone(), results[i][&e.output_id].clone()))
             .collect())
+    }
+
+    /// Shared by pure sampling and the ordered character applications.
+    fn invoke(
+        &self,
+        c: &Composite,
+        call: &Call,
+        local: &Arguments,
+        ports: &[&str],
+        path: &mut Vec<String>,
+        trace: &mut Trace<'_>,
+        read: impl Fn(&str, &str) -> Option<f32>,
+    ) -> Result<Samples, Status> {
+        let mut sampled = Samples::new();
+        let mut args = Arguments::new();
+        let mut active = true;
+        for (formal, arg) in &call.arguments {
+            let v = match arg {
+                Argument::Input(p) => local[p],
+                Argument::Constant { value, .. } => *value,
+                Argument::Output { call_id, output_id } => {
+                    let Some(v) = read(call_id, output_id) else {
+                        active = false;
+                        break;
+                    };
+                    v
+                }
+            };
+            args.insert(formal.clone(), v);
+        }
+        path.push(call.id.clone());
+        let callee = &call.function_id;
+        let def = self.definition(callee).expect("scheduled definition");
+
+        if active && matches!(def, FunctionDef::Composite(_)) {
+            sampled = self.eval(callee, &args, ports, path, trace)?;
+        } else {
+            if active && trace.path == path.as_slice() {
+                if let Some(replacement) = trace.override_inputs {
+                    if !replacement.keys().eq(args.keys())
+                        || replacement.values().any(|v| !v.is_finite())
+                    {
+                        return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", path.join("/")));
+                    }
+                    args.clone_from(replacement);
+                }
+                trace.found = Some(args.clone());
+            }
+            let value = if active {
+                self.leaf(c, call, def, &mut args)?
+            } else {
+                SampleValue::Inactive
+            };
+            for &port in ports {
+                sampled.insert(
+                    port.to_owned(),
+                    FunctionSample {
+                        definition: callee.clone(),
+                        path: path.clone(),
+                        arguments: args.clone(),
+                        value,
+                    },
+                );
+            }
+        }
+        path.pop();
+        Ok(sampled)
     }
 
     fn leaf(
@@ -599,7 +639,13 @@ impl FunctionProgram {
 impl FunctionProgram {
     /// Compare exactly the branches that can affect one output, including its
     /// argument producers. Shared definitions are visited once per output.
-    pub(crate) fn same_output(&self, other: &Self, owner: &str, output: &str) -> bool {
+    pub(crate) fn same_output(
+        &self,
+        other: &Self,
+        owner: &str,
+        output: &str,
+        mix: Option<&ControlMix>,
+    ) -> bool {
         let mut pending = vec![(owner, output)];
         let mut seen = HashSet::new();
         while let Some((id, port)) = pending.pop() {
@@ -626,6 +672,15 @@ impl FunctionProgram {
                 return false;
             }
             let mut edges = vec![(&e.call_id, &e.output_id)];
+            if id == owner {
+                if let Some(ControlMix {
+                    weight: Argument::Output { call_id, output_id },
+                    ..
+                }) = mix
+                {
+                    edges.push((call_id, output_id));
+                }
+            }
             let mut expanded = HashSet::new();
             while let Some((key, output)) = edges.pop() {
                 let call = &a.calls[sa.calls[key]];

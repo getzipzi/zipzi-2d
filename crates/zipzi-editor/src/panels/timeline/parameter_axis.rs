@@ -85,11 +85,21 @@ impl Timeline {
         };
         let view = Arc::new(view);
         let axis = &view.context.axis;
+        let reading = if view.input_cursor != view.cursor {
+            format!(
+                "{}   →   {} {}",
+                view.input_cursor,
+                t!("timeline.control_applied"),
+                view.cursor
+            )
+        } else {
+            view.cursor.to_string()
+        };
         let label = format!(
             "{}  ›  {}   {}",
             t!("timeline.character"),
             axis.name,
-            view.cursor
+            reading
         );
         let mut bar = div()
             .flex()
@@ -417,7 +427,7 @@ impl Timeline {
         self.axis_drag = Some(AxisDrag {
             input,
             axis: view.context.axis.id,
-            start: view.cursor,
+            start: view.input_cursor,
             bounds,
         });
         self.move_axis(pos, w, cx);
@@ -431,7 +441,7 @@ impl Timeline {
             return;
         };
         let value = view.value_at((pos.x - drag.bounds.left()) / drag.bounds.size.width);
-        if value != view.cursor {
+        if value != view.input_cursor {
             self.apply_axis(value, w, cx);
         }
     }

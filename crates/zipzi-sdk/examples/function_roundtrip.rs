@@ -1,6 +1,6 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [edit-blink]
+//! function_roundtrip input.zipzi new-output.zipzi [edit-blink|edit-joy]
 use std::{path::PathBuf, sync::Arc};
 use zipzi_sdk::{AuthoringSession, ProjectIo};
 
@@ -53,7 +53,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             draft.batch(draft.source(), |c| c.replace_motion(blink))?;
             session.publish(draft.prepare("Change Blink eyelid angle")?)?;
         }
-        Some(_) => return Err("expected trial or edit-blink".into()),
+        Some("edit-joy") => {
+            use zipzi_core::function::{FunctionEdit, Unit};
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| {
+                c.edit_function(FunctionEdit::ScalarKey {
+                    owner: "HappyFace".into(),
+                    call: "delta".into(),
+                    axis: "x".into(),
+                    unit: Unit::Control,
+                    coordinate: 1.,
+                    value: 0.4,
+                })
+            })?;
+            session.publish(draft.prepare("Halve the smile at maximum Joy")?)?;
+        }
+        Some(_) => return Err("expected edit-blink or edit-joy".into()),
     }
     let expected = session.snapshot().document().function_data()?;
     session.save_as(&io, &output, None, || true)?;
@@ -66,6 +81,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         reopened.project().unwrap().document_version(),
         output.display()
     );
+    if doc.function_program().is_some_and(|p| p.drives_controls()) {
+        let mut inputs = doc
+            .parameter_order()
+            .iter()
+            .filter(|id| doc.parameter(id).unwrap().name == "Joy")
+            .map(|id| (id.clone(), 1.))
+            .collect();
+        let frame = doc.apply_character_controls(&mut inputs)?.unwrap();
+        for row in &frame.contributions {
+            println!(
+                "{} {:?} {} -> {}",
+                doc.parameter(&row.parameter).unwrap().name,
+                row.source.path,
+                row.before,
+                row.after
+            );
+        }
+    }
     for id in doc.motion_order() {
         let motion = doc.motion(id).unwrap();
         if doc.function_calls(id).next().is_none() {

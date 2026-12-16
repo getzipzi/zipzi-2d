@@ -9579,6 +9579,224 @@
           "rust_name": "ArgumentKey"
         },
         {
+          "doc": "Key a named scalar output on a reusable definition or a local character curve.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "axis",
+              "rust_name": "axis",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "unit",
+              "rust_name": "unit",
+              "shape": {
+                "kind": "ref",
+                "name": "Unit"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "coordinate",
+              "rust_name": "coordinate",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "value",
+              "rust_name": "value",
+              "shape": {
+                "kind": "f32"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "scalar_key",
+          "rust_name": "ScalarKey"
+        },
+        {
+          "doc": "Re-export a child output from a reusable composite, without binding a scene target.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "owner",
+              "rust_name": "owner",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "export_output",
+          "rust_name": "ExportOutput"
+        },
+        {
+          "doc": "Create or retarget one application of a character call's scalar result.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "call",
+              "rust_name": "call",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "output",
+              "rust_name": "output",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "parameter",
+              "rust_name": "parameter",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "blend",
+              "rust_name": "blend",
+              "shape": {
+                "kind": "ref",
+                "name": "ExpressionBlend"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "weight",
+              "rust_name": "weight",
+              "shape": {
+                "kind": "ref",
+                "name": "FunctionValue"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "apply_control",
+          "rust_name": "ApplyControl"
+        },
+        {
+          "doc": "Reorder contributions to the same parameter. None places the entry last.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            },
+            {
+              "default": null,
+              "doc": "",
+              "name": "before",
+              "rust_name": "before",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "optional"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "move_control",
+          "rust_name": "MoveControl"
+        },
+        {
+          "doc": "Disconnect one application without deleting its reusable source.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "id",
+              "rust_name": "id",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "remove_control",
+          "rust_name": "RemoveControl"
+        },
+        {
           "doc": "Create or update one independently sampled rotation channel.",
           "fields": [
             {
@@ -22828,6 +23046,38 @@
           "rust_name": "FunctionSamples"
         },
         {
+          "doc": "Apply the character's ordered contributions, without running physics or playback.\nOmitted inputs use their declared defaults. Read parameters, contributions and\nany explicitly requested character outputs at the resulting coordinates.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "inputs",
+              "rust_name": "inputs",
+              "shape": {
+                "kind": "string_map",
+                "value": {
+                  "kind": "f32"
+                }
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "outputs",
+              "rust_name": "outputs",
+              "shape": {
+                "item": {
+                  "kind": "string"
+                },
+                "kind": "sequence"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_controls",
+          "rust_name": "FunctionControls"
+        },
+        {
           "doc": "Page lightweight MotionSummary records in document order, optionally for one clip ID.",
           "fields": [
             {
@@ -32441,6 +32691,12 @@
       ],
       [
         "FunctionSamples",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionControls",
         {
           "shape": "record"
         }

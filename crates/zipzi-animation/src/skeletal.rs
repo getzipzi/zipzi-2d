@@ -89,6 +89,7 @@ pub struct SkeletalSample<'a> {
 impl SkeletalSample<'_> {
     pub fn pose<'a>(&'a self, skin_id: Option<&'a str>) -> RigPoseInput<'a> {
         RigPoseInput {
+            controls: None,
             locals: (!self.locals.is_empty()).then_some(&self.locals),
             skin_id,
             slots: &self.slots,

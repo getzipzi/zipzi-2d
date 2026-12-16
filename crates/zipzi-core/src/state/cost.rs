@@ -1091,7 +1091,8 @@ fields! {
     crate::function::SampleWeights => [input_id, output_id, samples, base_sample_id];
     crate::function::WeightConstraint => [input_id, output_id, samples];
     crate::function::DeltaGrid => [output_id, rows];
-    crate::function::Application => [id, output_id, target];
+    crate::function::Application => [id, output_id, target, control];
+    crate::function::ControlMix => [weight];
     crate::function::MeshGrid => [output_id, axes, vertex_ids, keyforms];
     glue_functions::GlueSource => [id, runtime_id, name, mesh_a_id, mesh_b_id, pairs, function];
     crate::function::GridAxis => [id, samples];

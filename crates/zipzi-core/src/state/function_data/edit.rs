@@ -88,6 +88,23 @@ struct BatchWrites {
 }
 
 impl BatchWrites {
+    fn release_control_source(&mut self, call: &str) {
+        self.released
+            .entry(CHARACTER_INSTANCE.into())
+            .or_default()
+            .insert(call.into());
+    }
+
+    fn release_weight(&mut self, app: &Application) {
+        if let Some(ControlMix {
+            weight: Argument::Output { call_id, .. },
+            ..
+        }) = &app.control
+        {
+            self.release_control_source(call_id);
+        }
+    }
+
     // A later edit in the same batch can reconnect a producer or explicitly
     // remove it. Only prune local curve calls that have no final reader or
     // export. Their reusable definitions stay in the library.
@@ -105,6 +122,17 @@ impl BatchWrites {
                     )
                 {
                     unused.remove(&call.id);
+                }
+            }
+            if owner == CHARACTER_INSTANCE {
+                for app in &graph.instances[CHARACTER_INSTANCE].applications {
+                    if let Some(ControlMix {
+                        weight: Argument::Output { call_id, .. },
+                        ..
+                    }) = &app.control
+                    {
+                        unused.remove(call_id);
+                    }
                 }
             }
             for export in &c.outputs {
@@ -207,6 +235,7 @@ fn apply(
                     output_id: app.output_id.clone(),
                 });
                 apps.push(Application {
+                    control: None,
                     id: output.clone(),
                     output_id: output,
                     target: app.target.clone(),
@@ -259,6 +288,7 @@ fn apply(
                     output_id: app.output_id,
                 });
                 targets_mut(graph, catalog, &owner)?.push(Application {
+                    control: None,
                     id: output.clone(),
                     output_id: output,
                     target: app.target,
@@ -347,6 +377,172 @@ fn apply(
                 key(writes, graph, &curve, None, coordinate, value)?;
             }
         }
+        ScalarKey {
+            owner,
+            call,
+            axis,
+            unit,
+            coordinate,
+            value,
+        } => {
+            if owner != CHARACTER_INSTANCE && !catalog.contains_key(&owner) {
+                return Err(Status::error("MISSING_FUNCTION_TEMPLATE", &owner));
+            }
+            let c = definition(graph, &owner)?;
+            let domain = c
+                .inputs
+                .iter()
+                .find(|i| i.id == axis)
+                .ok_or_else(|| Status::error("MISSING_FUNCTION_INPUT", &axis))?
+                .domain;
+            if !domain.contains(coordinate) || !value.is_finite() {
+                return Err(Status::error("INVALID_FUNCTION_COORDINATE", &call));
+            }
+            if let Some(old) = c.calls.iter().find(|p| p.id == call) {
+                let source = old.function_id.clone();
+                let Some(FunctionDef::Curve(body)) = graph.functions.get(&source) else {
+                    return Err(Status::error("FUNCTION_SOURCE_REQUIRED", &call));
+                };
+                // The axis default and display precision can change without
+                // rebinding the call. Both domains still check the coordinate.
+                if body
+                    .signature
+                    .is_none_or(|sig| sig.domain.unit() != domain.unit() || sig.output != unit)
+                    || old.arguments.get(&body.input_id).and_then(Argument::input)
+                        != Some(axis.as_str())
+                {
+                    return Err(Status::error("STALE_FUNCTION_SOURCE", &call));
+                }
+                key(writes, graph, &source, None, coordinate, value)?;
+            } else {
+                let source = id();
+                let body = new_curve(domain, unit, coordinate, value);
+                writes.record(&source, &body.initial.id, coordinate, value)?;
+                insert(graph, source.clone(), FunctionDef::Curve(body))?;
+                let c = definition_mut(graph, &owner)?;
+                c.calls.push(curve_call(call.clone(), source, axis));
+                // Local root producers stay internal until explicitly applied.
+                if owner != CHARACTER_INSTANCE {
+                    c.outputs.push(Export {
+                        id: call.clone(),
+                        call_id: call,
+                        output_id: "value".into(),
+                    });
+                }
+            }
+        }
+        ExportOutput {
+            owner,
+            id,
+            call,
+            output,
+        } => {
+            if !catalog.contains_key(&owner) {
+                return Err(Status::error("MISSING_FUNCTION_TEMPLATE", &owner));
+            }
+            definition_mut(graph, &owner)?.outputs.push(Export {
+                id,
+                call_id: call,
+                output_id: output,
+            });
+        }
+        ApplyControl {
+            id: app_id,
+            call,
+            output,
+            parameter,
+            blend,
+            weight,
+        } => {
+            let (apps, exports) = character_links(graph)?;
+            let previous = apps.iter().position(|a| a.id == app_id);
+            let mut output_id = None;
+            if let Some(i) = previous {
+                control_index(apps, &app_id)?;
+                let old = &apps[i];
+                writes.release_weight(old);
+                let export = exports
+                    .iter_mut()
+                    .find(|e| e.id == old.output_id)
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &old.output_id))?;
+                if export.call_id == call && export.output_id == output {
+                    output_id = Some(export.id.clone());
+                } else if !apps
+                    .iter()
+                    .any(|a| a.id != app_id && a.output_id == old.output_id)
+                {
+                    writes.release_control_source(&export.call_id);
+                    export.call_id.clone_from(&call);
+                    export.output_id.clone_from(&output);
+                    output_id = Some(export.id.clone());
+                }
+            }
+            // A shared export belongs to all its readers. Split only the
+            // application being rewired, leaving its siblings on the old port.
+            let output_id = output_id.unwrap_or_else(|| {
+                let key = if exports.iter().any(|e| e.id == app_id) {
+                    id()
+                } else {
+                    app_id.clone()
+                };
+                exports.push(Export {
+                    id: key.clone(),
+                    call_id: call,
+                    output_id: output,
+                });
+                key
+            });
+            let app = Application {
+                id: app_id,
+                output_id,
+                control: Some(ControlMix {
+                    blend,
+                    weight: argument(weight),
+                }),
+                target: Target::Control {
+                    instance_id: CHARACTER_INSTANCE.into(),
+                    input_id: parameter,
+                },
+            };
+            if let Some(i) = previous {
+                apps[i] = app;
+            } else {
+                apps.push(app);
+            }
+        }
+        MoveControl { id, before } => {
+            let apps = targets_mut(graph, catalog, CHARACTER_INSTANCE)?;
+            let index = control_index(apps, &id)?;
+            if before.as_deref() == Some(id.as_str()) {
+                return Ok(());
+            }
+            let app = apps.remove(index);
+            let at = if let Some(before) = before {
+                let at = control_index(apps, &before)?;
+                if apps[at].target != app.target {
+                    return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &before));
+                }
+                at
+            } else {
+                apps.iter()
+                    .rposition(|a| a.target == app.target)
+                    .map_or(index, |i| i + 1)
+            };
+            apps.insert(at, app);
+        }
+        RemoveControl { id } => {
+            let (apps, exports) = character_links(graph)?;
+            let index = control_index(apps, &id)?;
+            let app = apps.remove(index);
+            writes.release_weight(&app);
+            if !apps.iter().any(|a| a.output_id == app.output_id) {
+                let slot = exports
+                    .iter()
+                    .position(|e| e.id == app.output_id)
+                    .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+                writes.release_control_source(&exports.remove(slot).call_id);
+            }
+        }
         RotationKey {
             owner,
             bone,
@@ -390,6 +586,7 @@ fn apply(
                     output_id: "value".into(),
                 });
                 targets_mut(graph, catalog, &owner)?.push(Application {
+                    control: None,
                     id: track.clone(),
                     output_id: track,
                     target,
@@ -441,7 +638,14 @@ fn apply(
                 .map(|e| e.id.clone())
                 .collect();
             c.outputs.retain(|e| e.call_id != call);
-            targets_mut(graph, catalog, &owner)?.retain(|a| !outputs.contains(&a.output_id));
+            targets_mut(graph, catalog, &owner)?.retain(|app| {
+                if outputs.contains(&app.output_id) {
+                    writes.release_weight(app);
+                    false
+                } else {
+                    true
+                }
+            });
         }
     }
     Ok(())
@@ -452,6 +656,25 @@ pub(super) fn argument_sources(call: &Call) -> impl Iterator<Item = &str> {
         Argument::Output { call_id, .. } => Some(call_id.as_str()),
         _ => None,
     })
+}
+
+fn character_links(
+    graph: &mut FunctionGraph,
+) -> Result<(&mut Vec<Application>, &mut Vec<Export>), Status> {
+    let actor = graph
+        .instances
+        .get_mut(CHARACTER_INSTANCE)
+        .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
+    let Some(FunctionDef::Composite(root)) = graph.functions.get_mut(&actor.function_id) else {
+        return Err(Status::error("MISSING_COMPOSITE", &actor.function_id));
+    };
+    Ok((&mut actor.applications, &mut root.outputs))
+}
+
+fn control_index(apps: &[Application], id: &str) -> Result<usize, Status> {
+    apps.iter()
+        .position(|a| a.id == id && matches!(a.target, Target::Control { .. }))
+        .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))
 }
 
 fn new_curve(domain: Domain, output: Unit, time: f32, value: f32) -> Curve {

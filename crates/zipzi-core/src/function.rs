@@ -8,6 +8,9 @@ use crate::{Mesh, SceneSamples, Status};
 use std::collections::{BTreeMap, HashMap, HashSet};
 pub use zipzi_contract::function::*;
 mod program;
+mod slider;
+pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
+
 mod schedule;
 pub use program::*;
 mod weights;
@@ -69,6 +72,7 @@ struct Route<'a> {
 type Routes<'a> = HashMap<(&'a str, &'a str), Route<'a>>;
 
 struct LinkedGraph<'a> {
+    controls: program::ControlPlan,
     routes: Routes<'a>,
     schedules: HashMap<String, Schedule>,
     units: HashMap<&'a str, Unit>,
@@ -320,6 +324,7 @@ fn routes<'a>(
         validate_curve(id, curve, limits.end, limits.restricted)?;
     }
     Ok(LinkedGraph {
+        controls: program::ControlPlan::compile(graph, &schedules, &routes, &units)?,
         routes,
         schedules,
         units,
@@ -749,7 +754,7 @@ impl<'a> FunctionPlan<'a> {
                     Ok(route.inputs.clone())
                 };
                 let leaf = &graph.functions[route.source_id];
-                if let Some(expected) = schedule::target_unit(&app.target) {
+                if let Some(expected) = schedule::application_unit(app) {
                     if let FunctionDef::Curve(Curve {
                         signature: Some(signature),
                         ..

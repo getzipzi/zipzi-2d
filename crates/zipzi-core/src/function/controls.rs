@@ -1,0 +1,431 @@
+//! One pre-physics pass. Control writes are dependencies of readers of the
+//! corresponding input, never recursive calls into the character.
+use super::*;
+use crate::document::ExpressionBlend;
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Debug, Default, Clone)]
+pub(in crate::function) struct ControlPlan {
+    steps: Arc<[Step]>,
+}
+
+#[derive(Debug)]
+enum Step {
+    Call(usize, Vec<String>),
+    Apply(usize, ControlDomain),
+}
+
+/// The pre-physics samples of a specific occurrence survive for its later
+/// mesh/bone consumers. This is evaluation state, not persistent document data.
+#[derive(Debug, Default, Clone)]
+pub struct ControlFrame {
+    pub(super) samples: HashMap<usize, Samples>,
+    plan: Arc<ControlPlan>,
+    pub contributions: Vec<ControlContribution>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ControlContribution {
+    pub application: String,
+    pub parameter: String,
+    pub blend: ExpressionBlend,
+    pub source: FunctionSample,
+    pub weight: Option<f32>,
+    pub weight_source: Option<FunctionSample>,
+    pub before: f32,
+    pub after: f32,
+}
+
+impl ControlFrame {
+    pub(crate) fn validate(&self, program: Option<&FunctionProgram>) -> Result<(), Status> {
+        if program.is_some_and(|p| Arc::ptr_eq(&self.plan, &p.controls)) {
+            Ok(())
+        } else {
+            Err(Status::error("STALE_CONTROL_FRAME", CHARACTER_INSTANCE))
+        }
+    }
+
+    /// Charge the per-occurrence samples, arguments and provenance to seek
+    /// checkpoints. The immutable plan is shared with the document.
+    pub fn estimated_bytes(&self) -> usize {
+        fn sample(s: &FunctionSample) -> usize {
+            std::mem::size_of::<FunctionSample>()
+                + s.definition.capacity()
+                + s.path.capacity() * std::mem::size_of::<String>()
+                + s.path.iter().map(String::capacity).sum::<usize>()
+                + s.arguments.keys().map(|k| k.capacity() + 64).sum::<usize>()
+        }
+        std::mem::size_of::<Self>()
+            + 64
+            + self.samples.capacity() * 64
+            + self
+                .samples
+                .values()
+                .flat_map(|r| r.iter())
+                .map(|(k, v)| 64 + k.capacity() + sample(v))
+                .sum::<usize>()
+            + self.contributions.capacity() * std::mem::size_of::<ControlContribution>()
+            + self
+                .contributions
+                .iter()
+                .map(|c| {
+                    c.application.capacity()
+                        + c.parameter.capacity()
+                        + sample(&c.source)
+                        + c.weight_source.as_ref().map_or(0, sample)
+                })
+                .sum::<usize>()
+    }
+}
+
+impl ControlPlan {
+    pub(in crate::function) fn compile(
+        graph: &FunctionGraph,
+        schedules: &HashMap<String, Schedule>,
+        routes: &Routes<'_>,
+        units: &HashMap<&str, Unit>,
+    ) -> Result<Self, Status> {
+        for (id, instance) in &graph.instances {
+            for a in &instance.applications {
+                if a.control.is_some()
+                    && (id != CHARACTER_INSTANCE || !matches!(&a.target, Target::Control { .. }))
+                {
+                    return Err(Status::error("INVALID_CONTROL_APPLICATION", &a.id));
+                }
+            }
+        }
+        let Some(instance) = graph.instances.get(CHARACTER_INSTANCE) else {
+            return Ok(Self::default());
+        };
+        let apps = &instance.applications;
+        if !apps
+            .iter()
+            .any(|a| matches!(a.target, Target::Control { .. }))
+        {
+            return Ok(Self::default());
+        }
+        let root = &instance.function_id;
+        let Some(FunctionDef::Composite(c)) = graph.functions.get(root) else {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        };
+        let schedule = &schedules[root];
+        let domains: HashMap<_, _> = c
+            .inputs
+            .iter()
+            .filter_map(|p| match p.domain {
+                Domain::Control(d) => Some((p.id.as_str(), d)),
+                _ => None,
+            })
+            .collect();
+        // Calls and applications share one DAG. An application depends on
+        // its producers and the preceding contribution to the same target.
+        let n = c.calls.len();
+        let mut deps = vec![Vec::new(); n + apps.len()];
+        let mut previous = HashMap::new();
+        let mut ports = vec![BTreeSet::new(); n];
+        let mut pending = Vec::new();
+        for (i, app) in apps.iter().enumerate() {
+            let Target::Control {
+                instance_id,
+                input_id,
+            } = &app.target
+            else {
+                continue;
+            };
+            if instance_id != CHARACTER_INSTANCE || !domains.contains_key(input_id.as_str()) {
+                return Err(Status::error("MISSING_CONTROL", input_id));
+            }
+            let (producer, export) = schedule.export(c, &app.output_id)?;
+            let from = schedule.calls[&producer.id];
+            let unit = schedule::output_unit(
+                graph,
+                routes,
+                units,
+                &producer.function_id,
+                &export.output_id,
+            )?;
+            if Some(unit) != schedule::application_unit(app) {
+                return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
+            }
+            let node = n + i;
+            pending.push(node);
+            deps[node].push(from);
+            if let Some(prior) = previous.insert(input_id.as_str(), node) {
+                deps[node].push(prior);
+            }
+            if let Some(mix) = &app.control {
+                match &mix.weight {
+                    Argument::Constant {
+                        unit: Unit::Weight,
+                        value,
+                    } if (0.0..=1.0).contains(value) => {}
+                    Argument::Output { call_id, output_id } => {
+                        let j = *schedule
+                            .calls
+                            .get(call_id)
+                            .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", call_id))?;
+                        if schedule::output_unit(
+                            graph,
+                            routes,
+                            units,
+                            &c.calls[j].function_id,
+                            output_id,
+                        )? != Unit::Weight
+                        {
+                            return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id));
+                        }
+                        ports[j].insert(output_id.clone());
+                        deps[node].push(j);
+                    }
+                    _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
+                }
+            }
+        }
+        for out in &c.outputs {
+            ports[schedule.calls[&out.call_id]].insert(out.output_id.clone());
+        }
+        for (i, call) in c.calls.iter().enumerate() {
+            for arg in call.arguments.values() {
+                match arg {
+                    Argument::Input(p) => {
+                        if let Some(&writer) = previous.get(p.as_str()) {
+                            deps[i].push(writer);
+                        }
+                    }
+                    Argument::Output { call_id, output_id } => {
+                        let j = schedule.calls[call_id];
+                        ports[j].insert(output_id.clone());
+                        deps[i].push(j);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Visit only predecessors of control applications. Ordinary shape
+        // calls and their dependencies remain in the geometry pass.
+        let mut used = vec![false; deps.len()];
+        let mut readers = vec![Vec::new(); deps.len()];
+        let mut count = vec![0usize; deps.len()];
+        let mut ready = VecDeque::new();
+        while let Some(i) = pending.pop() {
+            if std::mem::replace(&mut used[i], true) {
+                continue;
+            }
+            count[i] = deps[i].len();
+            if count[i] == 0 {
+                ready.push_back(i);
+            }
+            for &j in &deps[i] {
+                readers[j].push(i);
+                pending.push(j);
+            }
+        }
+        let mut steps = Vec::new();
+        while let Some(i) = ready.pop_front() {
+            if i < n {
+                steps.push(Step::Call(
+                    i,
+                    std::mem::take(&mut ports[i]).into_iter().collect(),
+                ));
+            } else if let Target::Control { input_id, .. } = &apps[i - n].target {
+                steps.push(Step::Apply(i - n, domains[input_id.as_str()]));
+            }
+            for &reader in &readers[i] {
+                count[reader] -= 1;
+                if count[reader] == 0 {
+                    ready.push_back(reader);
+                }
+            }
+        }
+        if let Some(mut node) = count.iter().position(|&k| k != 0) {
+            let mut seen = HashMap::new();
+            let mut chain = Vec::new();
+            loop {
+                let label = if node < n {
+                    c.calls[node].id.clone()
+                } else {
+                    let app = &apps[node - n];
+                    let Target::Control { input_id, .. } = &app.target else {
+                        unreachable!()
+                    };
+                    format!("{}({input_id})", app.id)
+                };
+                if let Some(start) = seen.insert(node, chain.len()) {
+                    chain.push(label);
+                    return Err(Status::error(
+                        "CONTROL_CYCLE",
+                        format!("{root}/{}", chain[start..].join(" ← ")),
+                    ));
+                }
+                chain.push(label);
+                node = *deps[node].iter().find(|&&j| count[j] > 0).unwrap();
+            }
+        }
+        Ok(Self {
+            steps: steps.into(),
+        })
+    }
+}
+
+impl FunctionProgram {
+    // A curve can be sampled at any coordinate, but a sparse application
+    // contributes only from its first key. Do not change sampling for other uses.
+    fn contribution_sample(&self, sample: &FunctionSample) -> FunctionSample {
+        let mut result = sample.clone();
+        if let Some(FunctionDef::Curve(curve)) = self.definition(&result.definition) {
+            if result
+                .arguments
+                .get(&curve.input_id)
+                .is_some_and(|v| *v < curve.initial.time)
+            {
+                result.value = SampleValue::Inactive;
+            }
+        }
+        result
+    }
+
+    pub fn drives_controls(&self) -> bool {
+        !self.controls.steps.is_empty()
+    }
+
+    /// Resolve the role's public inputs atomically. Unlike sample_outputs,
+    /// this runs the instance's ordered applications and records their provenance.
+    pub fn apply_controls(&self, values: &mut Arguments) -> Result<ControlFrame, Status> {
+        let instance = self
+            .graph
+            .instances
+            .get(CHARACTER_INSTANCE)
+            .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
+        for id in values.keys() {
+            if !instance.drivers.contains_key(id) {
+                return Err(Status::error("MISSING_PARAMETER", id));
+            }
+        }
+        let root = &instance.function_id;
+        let Some(FunctionDef::Composite(c)) = self.graph.functions.get(root) else {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        };
+        let schedule = &self.schedules[root];
+        let mut local = Arguments::new();
+        for p in &c.inputs {
+            let Domain::Control(d) = p.domain else {
+                return Err(Status::error("INVALID_FUNCTION_DRIVERS", &p.id));
+            };
+            let value = values.get(&p.id).copied().unwrap_or(d.default_value);
+            if !value.is_finite() {
+                return Err(Status::error("NON_FINITE", &p.id));
+            }
+            local.insert(p.id.clone(), coordinate(p.domain, value));
+        }
+        let mut frame = ControlFrame {
+            plan: self.controls.clone(),
+            ..Default::default()
+        };
+        for step in self.controls.steps.iter() {
+            let sample = |call: &str, output: &str| &frame.samples[&schedule.calls[call]][output];
+            match step {
+                Step::Call(i, ports) => {
+                    let ports = ports.iter().map(String::as_str).collect::<Vec<_>>();
+                    let results = self.invoke(
+                        c,
+                        &c.calls[*i],
+                        &local,
+                        &ports,
+                        &mut vec![],
+                        &mut Trace::default(),
+                        |id, port| sample(id, port).scalar(),
+                    )?;
+                    frame.samples.insert(*i, results);
+                }
+                Step::Apply(i, domain) => {
+                    let app = &instance.applications[*i];
+                    let Target::Control { input_id, .. } = &app.target else {
+                        unreachable!()
+                    };
+                    let export = &c.outputs[schedule.outputs[&app.output_id]];
+                    let source =
+                        self.contribution_sample(sample(&export.call_id, &export.output_id));
+                    let (blend, weight, weight_source) = match &app.control {
+                        None => (ExpressionBlend::Overwrite, Some(1.), None),
+                        Some(mix) => match &mix.weight {
+                            Argument::Constant { value, .. } => (mix.blend, Some(*value), None),
+                            Argument::Output { call_id, output_id } => {
+                                let result = self.contribution_sample(sample(call_id, output_id));
+                                (mix.blend, result.scalar(), Some(result))
+                            }
+                            _ => unreachable!(),
+                        },
+                    };
+                    let before = local[input_id];
+                    let mut after = before;
+                    if let (Some(x), Some(w)) = (source.scalar(), weight) {
+                        if !x.is_finite() || !(0.0..=1.0).contains(&w) {
+                            return Err(Status::error("INVALID_CONTROL_VALUE", &app.id));
+                        }
+                        if w != 0. {
+                            let next = match blend {
+                                ExpressionBlend::Overwrite if w == 1. => x,
+                                ExpressionBlend::Overwrite => before + (x - before) * w,
+                                ExpressionBlend::Add => before + x * w,
+                                ExpressionBlend::Multiply => before * (1. + (x - 1.) * w),
+                            };
+                            if !next.is_finite() {
+                                return Err(Status::error("NON_FINITE", &app.id));
+                            }
+                            after = coordinate(Domain::Control(*domain), next);
+                            local.insert(input_id.clone(), after);
+                        }
+                    }
+                    frame.contributions.push(ControlContribution {
+                        application: app.id.clone(),
+                        parameter: input_id.clone(),
+                        blend,
+                        source,
+                        weight,
+                        weight_source,
+                        before,
+                        after,
+                    });
+                }
+            }
+        }
+        *values = local;
+        Ok(frame)
+    }
+
+    pub fn control_outputs(
+        &self,
+        inputs: &Arguments,
+        outputs: &[String],
+        frame: &ControlFrame,
+    ) -> Result<Samples, Status> {
+        if outputs.is_empty() {
+            frame.validate(Some(self))?;
+            return Ok(Samples::new());
+        }
+        let actor = self
+            .graph
+            .instances
+            .get(CHARACTER_INSTANCE)
+            .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
+        let ids = outputs.iter().map(String::as_str).collect::<Vec<_>>();
+        self.sample_after_controls(&actor.function_id, inputs, &ids, Some(frame))
+    }
+
+    pub(crate) fn sample_after_controls(
+        &self,
+        root: &str,
+        inputs: &Arguments,
+        outputs: &[&str],
+        frame: Option<&ControlFrame>,
+    ) -> Result<Samples, Status> {
+        if let Some(frame) = frame {
+            frame.validate(Some(self))?;
+        }
+        let mut trace = Trace {
+            controls: frame,
+            ..Default::default()
+        };
+        self.eval(root, inputs, outputs, &mut vec![], &mut trace)
+    }
+}

@@ -116,6 +116,13 @@ pub enum Query {
         inputs: crate::evaluation::PreviewValues,
         outputs: Vec<String>,
     },
+    /// Apply the character's ordered contributions, without running physics or playback.
+    /// Omitted inputs use their declared defaults. Read parameters, contributions and
+    /// any explicitly requested character outputs at the resulting coordinates.
+    FunctionControls {
+        inputs: crate::evaluation::PreviewValues,
+        outputs: Vec<String>,
+    },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
         clip: Option<String>,
@@ -264,6 +271,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("FunctionCatalog", Record),
         ("FunctionDefinition", Record),
         ("FunctionSamples", Record),
+        ("FunctionControls", Record),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),

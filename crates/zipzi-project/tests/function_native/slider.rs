@@ -104,9 +104,36 @@ fn diamond(ext: &str) {
     assert_eq!(doc.motion_order().len(), 8);
     observe(&doc, ext == "skel");
     let mut bytes = upgrade(&doc, &imported.resources);
+    let slider = doc
+        .rig()
+        .unwrap()
+        .constraints
+        .iter()
+        .find(|c| matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Slider { .. }))
+        .unwrap();
+    let instance = zipzi_core::function::slider_instance(&slider.id);
+    let expected = doc.function_snapshot().unwrap();
+    let mut broken = project_json(&bytes);
+    let graph = &mut broken["document"]["function_graph"];
+    assert_eq!(
+        graph["functions"][&instance]["calls"][0]["function_id"],
+        expected.instances()[&slider.target].function_id
+    );
+    graph["functions"][&instance]["calls"][0]["arguments"]["time"] = json!("missing");
+    assert_eq!(
+        load_native(&replace_project_json(&bytes, &broken))
+            .err()
+            .unwrap()
+            .code,
+        "INVALID_SLIDER_CALL"
+    );
     for _ in 0..2 {
         let copy = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(copy.document_version, 54);
+        assert_eq!(copy.document_version, 55);
+        assert_eq!(
+            expected.graph(),
+            copy.document.function_snapshot().unwrap().graph()
+        );
         observe(&copy.document, ext == "skel");
         bytes = upgrade(&copy.document, &copy.resources);
     }

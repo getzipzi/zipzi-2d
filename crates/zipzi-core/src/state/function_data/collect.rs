@@ -95,23 +95,35 @@ impl<'a> Root<'a> {
 }
 
 /// Validation models and ordinary clips only need this motion's timeline leaves.
-pub(crate) fn slider_program(clip: &MotionClip) -> Result<Arc<FunctionProgram>, Status> {
+pub(crate) fn slider_program(
+    clip: &MotionClip,
+    rig: &crate::skeleton::Skeleton,
+    projection: bool,
+) -> Result<Arc<FunctionProgram>, Status> {
     let source = MotionSource::from_clip(clip.clone(), None, None);
-    if source.curves.iter().next().is_some() {
-        return Err(Status::error(
-            "UNSUPPORTED_SLIDER_TARGET",
-            format!(
-                "{} / {}",
-                clip.name,
-                source.curves.iter().next().unwrap().application.id
-            ),
-        ));
-    }
     let mut graph = FunctionGraph::default();
     let mut root = Root::new(&mut graph, &source.function_id);
     root.input(&source.time, &source.driver);
+    for usage in source.curves.iter() {
+        // Controls are never consumed by a slider. A projection cannot
+        // distinguish a control-only clip from one with nested bone tracks.
+        // The complete program still rejects control-only targets.
+        if projection && matches!(usage.application.target, Target::Control { .. }) {
+            continue;
+        }
+        root.output(
+            &usage.call,
+            FunctionDef::Curve((*usage.definition).clone()),
+            usage.export(),
+            &usage.application,
+        )?;
+    }
     root.timelines(&source)?;
     root.finish(&source.id)?;
+    crate::function::bind_slider_calls(
+        &mut graph,
+        rig.constraints.iter().filter(|c| c.target == clip.id),
+    )?;
     let ranges = source
         .meta_extensions
         .source_key_range()

@@ -22,6 +22,7 @@ pub struct MotionEditingPreview {
     #[cfg(test)]
     curve_compilations: usize,
     snapshot: MotionSnapshot,
+    controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     geometry: Mutex<(PreviewValues, FrameEvaluator)>,
     skeletal: Option<crate::skeletal::SkeletalClip>,
     base_parameters: BTreeMap<String, f32>,
@@ -49,6 +50,7 @@ impl MotionEditingPreview {
             curves: BTreeMap::new(),
             #[cfg(test)]
             curve_compilations: 0,
+            controls: None,
             snapshot: MotionSnapshot {
                 physics: Vec::new(),
                 time: 0.,
@@ -68,6 +70,10 @@ impl MotionEditingPreview {
         }
     }
 
+    pub fn control_frame(&self) -> Option<&zipzi_core::function::ControlFrame> {
+        self.controls.as_deref()
+    }
+
     pub fn snapshot(&self) -> &MotionSnapshot {
         &self.snapshot
     }
@@ -84,7 +90,7 @@ impl MotionEditingPreview {
         time: f32,
     ) -> Result<PreviewValues, AnimationError> {
         let mut preview = Self::new(document);
-        let snapshot = preview.sample_controls(Some(clip), time)?;
+        let snapshot = preview.sample_controls(Some(clip), time, false)?;
         Ok(snapshot
             .parameters
             .iter()
@@ -171,13 +177,14 @@ impl MotionEditingPreview {
         } else {
             self.skeletal = None;
         }
-        self.sample_controls(clip, time)
+        self.sample_controls(clip, time, true)
     }
 
     fn sample_controls(
         &mut self,
         clip: Option<&MotionClip>,
         time: f32,
+        apply: bool,
     ) -> Result<&MotionSnapshot, AnimationError> {
         if !time.is_finite() || time < 0. {
             return Err(AnimationError::InvalidTime);
@@ -242,6 +249,13 @@ impl MotionEditingPreview {
                 cycle_origin: 0.,
             });
         }
+        self.controls = if apply {
+            document
+                .apply_character_controls(&mut snapshot.parameters)
+                .map_err(|s| AnimationError::Evaluation(s.message))?
+        } else {
+            None
+        };
         // Editing resolves the currently sampled pose rather than replaying its fade.
         self.pose.update(
             document,
@@ -302,15 +316,17 @@ impl MotionEditingPreview {
             .skeletal
             .as_ref()
             .map(|clip| {
-                let base =
-                    zipzi_core::evaluation::sample_bone_base(self.document.as_ref(), |id| {
-                        values.get(id).copied()
-                    })?;
+                let base = zipzi_core::evaluation::sample_bone_base_with_controls(
+                    self.document.as_ref(),
+                    |id| values.get(id).copied(),
+                    self.controls.as_deref(),
+                )?;
                 clip.sample_on_base(self.snapshot.time, &base)
             })
             .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
-        let pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
+        let mut pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
+        pose.controls = self.controls.as_deref();
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(
                 &self.document,

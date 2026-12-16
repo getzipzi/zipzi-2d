@@ -1,4 +1,6 @@
 //! Exercise the production graph reader and writer via the archive boundary.
+#[path = "function_native/controls.rs"]
+mod controls;
 #[path = "function_native/edits.rs"]
 mod edits;
 #[path = "function_native/slider.rs"]
@@ -38,6 +40,7 @@ fn frozen_projects_keep_graph_resources_and_order_through_two_saves() {
         v53::SHARED,
         v53::CAT,
         v53::FACE,
+        include_bytes!("../../../fixtures/function_v2/blink-v54.zipzi"),
     ] {
         let base = load_native_with_resources(source).unwrap();
         let graph = base.document.function_data().unwrap();
@@ -169,7 +172,7 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             .unwrap();
         let first = io
             .load(&copy, || true)
-            .unwrap_or_else(|e| panic!("v{version} -> v54 {e:?}"));
+            .unwrap_or_else(|e| panic!("v{version} -> v{CURRENT_DOCUMENT_VERSION} {e:?}"));
         assert_eq!(first.document_version, CURRENT_DOCUMENT_VERSION);
         io.save(
             &first.document,

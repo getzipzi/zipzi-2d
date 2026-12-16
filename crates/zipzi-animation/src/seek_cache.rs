@@ -34,6 +34,7 @@ pub struct SeekCacheStats {
 pub(crate) struct Checkpoint {
     pub step: u32,
     pub snapshot: MotionSnapshot,
+    pub controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pub motion: MotionRuntime,
     pub expressions: ExpressionRuntime,
     pub physics: PhysicsRuntime,

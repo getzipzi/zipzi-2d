@@ -966,14 +966,20 @@ impl DocumentSession {
     }
     pub(crate) fn finish_timeline_edit(&mut self) -> Result<()> {
         if let Some(mut edit) = self.animation.timeline.edit.take() {
+            let previous_frame = self.document.committed_model().frame_input_id();
             let result = self.document.commit_timeline_draft(&mut edit.draft);
             if result.is_err() && edit.draft.is_active() {
                 self.animation.timeline.edit = Some(edit);
                 return result.map(|_| ());
             }
             self.animation.playback.set_candidate(None);
+            // A mapped motion can drive Modeling even while Animation owns
+            // the active viewport. Retire its cached scene on publication.
+            let published = self.document.committed_model();
+            if published.frame_input_id() != previous_frame {
+                self.invalidate_scene();
+            }
             if let Some(state) = self.animation.timeline.current_mut() {
-                let published = self.document.committed_model();
                 let clip_id = &edit.original_candidate.id;
                 let current = state.projection.clip_id == *clip_id;
                 match &result {

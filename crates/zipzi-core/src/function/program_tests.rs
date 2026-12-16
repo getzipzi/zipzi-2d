@@ -377,9 +377,9 @@ fn ordinary_numeric_updates_keep_the_call_schedule_and_do_not_mutate_old_samples
         Some(24.)
     );
     assert_eq!(&third.graph().functions["lid"], &before);
-    assert!(first.same_output(&second, "Happy", "open"));
-    assert!(!first.same_output(&second, "Happy", "lid"));
-    assert!(second.same_output(&third, "Happy", "lid"));
+    assert!(first.same_output(&second, "Happy", "open", None));
+    assert!(!first.same_output(&second, "Happy", "lid", None));
+    assert!(second.same_output(&third, "Happy", "lid", None));
     assert_eq!(third.instances(), first.instances());
 
     fn curve_at_half() -> FunctionDef {

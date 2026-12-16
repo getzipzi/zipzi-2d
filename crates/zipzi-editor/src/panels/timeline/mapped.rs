@@ -35,7 +35,12 @@ impl Timeline {
                     let mut m = compact::menu(m);
                     for source in &choices {
                         for reverse in [false, true] {
-                            let id = SharedString::from(format!("map-{}-{reverse}", source.clip));
+                            let id = SharedString::from(match &source.control {
+                                Some(parameter) => {
+                                    format!("map-{}-{parameter}-{reverse}", source.clip)
+                                }
+                                None => format!("map-{}-{reverse}", source.clip),
+                            });
                             let times = if reverse {
                                 (source.duration, 0.)
                             } else {

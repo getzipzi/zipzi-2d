@@ -83,3 +83,11 @@ pub(crate) fn normalize(p: &crate::function::ControlDomain, requested: f32) -> (
         (clamped_val, requested != clamped_val)
     }
 }
+
+pub(super) fn control_program(
+    doc: &impl EvaluationModel,
+) -> Option<&crate::function::FunctionProgram> {
+    doc.character_calls()?
+        .function_program()
+        .filter(|p| p.drives_controls())
+}

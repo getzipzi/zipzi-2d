@@ -84,6 +84,10 @@ impl GridCellEdit {
 #[derive(Debug, Clone)]
 pub struct ParameterTimeline {
     pub context: FunctionView,
+    /// The ruler edits the incoming value. Grid coordinates and Call arguments
+    /// always use the resolved cursor, including when a link overrides it.
+    pub input_cursor: f32,
+    pub controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pub cursor: f32,
     pub rows: Arc<[GridRow]>,
     pub selected: Option<usize>,
@@ -163,7 +167,8 @@ impl Document {
         let version = self.session.version();
         let model = self.session.document();
         let parameter = model.parameter(&session.parameter)?;
-        let values = self.property_parameter_values(&model);
+        let input_cursor = self.authoring_input_value(parameter);
+        let (values, controls) = self.authoring_parameters(&model).ok()?;
         let mut cache = session.rows.lock().ok()?;
         if cache
             .as_ref()
@@ -272,6 +277,8 @@ impl Document {
                 axis: Input::from_parameter(parameter.clone()).0,
                 fixed,
             },
+            input_cursor,
+            controls,
             cursor: values[&session.parameter],
             rows,
             selected,

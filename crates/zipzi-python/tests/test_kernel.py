@@ -1481,6 +1481,46 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertAlmostEqual(lid(session), 9)
 
+    def test_character_contributions_and_pure_call_samples_are_distinct(self):
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            with session.open(ROOT / 'fixtures/function_v2_5/joy-v55.zipzi') as job:
+                job.wait(timeout=15)
+            root = session.query(v.QueryFunctionDefinition(definition='character')).value['body']
+            ids = {p['name']: p['id'] for p in root['inputs']}
+            joy, smile, eye = (ids[k] for k in ('Joy', 'Smile', 'EyeOpen'))
+            inputs = {joy: 1., smile: 0., eye: 1.}
+            outputs = ('apply-NarrowEyes',)
+            query = v.QueryFunctionControls(inputs=inputs, outputs=outputs)
+
+            def check(reader, delta):
+                result = reader.query(query).value
+                self.assertEqual(result['entry'], inputs)
+                self.assertAlmostEqual(result['parameters'][smile], delta)
+                self.assertAlmostEqual(result['parameters'][eye], 1 - delta / 2)
+                self.assertEqual([c['parameter'] for c in result['contributions']], [smile, eye])
+                self.assertAlmostEqual(result['outputs'][outputs[0]]['arguments']['x'], delta)
+
+            check(session, .8)
+            raw = session.query(v.QueryFunctionSamples(definition='character',
+                                inputs=inputs, outputs=outputs)).value
+            self.assertEqual(raw[outputs[0]]['arguments']['x'], 0.)
+            edit = v.FunctionEditScalarKey(owner='HappyFace', call='delta',
+                axis='x', coordinate=1., value=.4, unit=v.Unit.CONTROL)
+            with session.draft('Edit shared smile curve') as draft:
+                draft.apply(v.CommandFunction(edits=(edit,)))
+                check(draft, .4)
+            check(session, .4)
+            session.undo()
+            check(session, .8)
+            session.redo()
+            path = Path(folder) / 'joy.zipzi'
+            with session.save(path) as job:
+                job.wait(timeout=15)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            check(session, .4)
+
     def test_motion_pages_and_local_slot_edits(self):
         fixture = ROOT / 'fixtures/spine_compat/dating/timed-tracks.json'
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from .._value_codec import Value
 from . import bindings as bindings
+from . import expressions as expressions
 from . import rig as rig
 
 @dataclass(frozen=True, kw_only=True, repr=False)
@@ -191,6 +192,55 @@ class FunctionEditArgumentKey(FunctionEdit):
     create: bool
     coordinate: float
     value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditScalarKey(FunctionEdit):
+    """Key a named scalar output on a reusable definition or a local character curve.
+    """
+    _variant = 'scalar_key'
+    owner: str
+    call: str
+    axis: str
+    unit: Unit
+    coordinate: float
+    value: float
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditExportOutput(FunctionEdit):
+    """Re-export a child output from a reusable composite, without binding a scene target.
+    """
+    _variant = 'export_output'
+    owner: str
+    id: str
+    call: str
+    output: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditApplyControl(FunctionEdit):
+    """Create or retarget one application of a character call's scalar result.
+    """
+    _variant = 'apply_control'
+    id: str
+    call: str
+    output: str
+    parameter: str
+    blend: expressions.ExpressionBlend
+    weight: FunctionValue
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditMoveControl(FunctionEdit):
+    """Reorder contributions to the same parameter. None places the entry last.
+    """
+    _variant = 'move_control'
+    id: str
+    before: str | None = None
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class FunctionEditRemoveControl(FunctionEdit):
+    """Disconnect one application without deleting its reusable source.
+    """
+    _variant = 'remove_control'
+    id: str
 
 @dataclass(frozen=True, kw_only=True, repr=False)
 class FunctionEditRotationKey(FunctionEdit):
@@ -516,15 +566,16 @@ __all__ = [
     'DependencyEdge', 'DependencyNode', 'DependencyRelation', 'DependencyRole',
     'DependencyRoleObject', 'DependencyRoleSpecial', 'DependencySpecial', 'DraftSource',
     'FunctionArgument', 'FunctionEdit', 'FunctionEditCreate', 'FunctionEditAddCall',
-    'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditRotationKey',
-    'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey', 'FunctionEditRemoveCall',
-    'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant', 'FunctionValueOutput',
-    'InfluencePath', 'InfluenceReport', 'ObjectAddress', 'ObjectKind',
-    'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart', 'PreciseVec2',
-    'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft', 'SliderSource',
-    'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel', 'Status',
-    'Unit', 'Vec2', 'Version', 'ConstraintKind',
-    'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk', 'ConstraintKindTransform',
-    'ConstraintKindSlider', 'PathRotation', 'PathSpacing', 'ScaleYMode',
-    'SequenceFrame',
+    'FunctionEditExposeOutputs', 'FunctionEditSetArgument', 'FunctionEditArgumentKey', 'FunctionEditScalarKey',
+    'FunctionEditExportOutput', 'FunctionEditApplyControl', 'FunctionEditMoveControl', 'FunctionEditRemoveControl',
+    'FunctionEditRotationKey', 'FunctionEditMoveKey', 'FunctionEditExtractMeshes', 'FunctionEditIndependentKey',
+    'FunctionEditRemoveCall', 'FunctionValue', 'FunctionValueInput', 'FunctionValueConstant',
+    'FunctionValueOutput', 'InfluencePath', 'InfluenceReport', 'ObjectAddress',
+    'ObjectKind', 'ObjectTarget', 'ObjectTargetMesh', 'ObjectTargetPart',
+    'PreciseVec2', 'QuerySource', 'QuerySourcePublished', 'QuerySourceDraft',
+    'SliderSource', 'SliderSourceManual', 'SliderSourceBone', 'SlotColorChannel',
+    'Status', 'Unit', 'Vec2', 'Version',
+    'ConstraintKind', 'ConstraintKindPhysics', 'ConstraintKindPath', 'ConstraintKindIk',
+    'ConstraintKindTransform', 'ConstraintKindSlider', 'PathRotation', 'PathSpacing',
+    'ScaleYMode', 'SequenceFrame',
 ]

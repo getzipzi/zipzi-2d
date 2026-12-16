@@ -55,9 +55,13 @@ impl Document {
                 DeltaKeyforms::Part(f) => f[i].draw_order,
                 _ => 0.,
             };
-            if zipzi_core::evaluation::evaluate_blend_binding(&model, &values, binding)
-                .iter()
-                .any(|&(i, weight)| weight != 0. && order_sample(i) != 0.)
+            if zipzi_core::evaluation::evaluate_blend_binding(
+                &model,
+                values.as_ref().ok()?,
+                binding,
+            )
+            .iter()
+            .any(|&(i, weight)| weight != 0. && order_sample(i) != 0.)
             {
                 return None;
             }

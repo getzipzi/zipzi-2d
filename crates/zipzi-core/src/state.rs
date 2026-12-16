@@ -237,7 +237,7 @@ impl DocumentState {
 
     /// Identity of the inputs to static frame evaluation. Formal content and
     /// query sources continue to use their full, independent identities.
-    pub(crate) fn frame_input_id(&self) -> ContentId {
+    pub fn frame_input_id(&self) -> ContentId {
         self.frame_input_id
     }
     /// Identity of the prepared evaluation, including the setup rig.
@@ -691,6 +691,18 @@ impl DocumentBuilder {
             state.check_deleted_callees(&self.base, &writes)?;
             if state.update_numeric_motion(&self.base, &writes).is_none() {
                 state.prepare_functions()?;
+            }
+            // A motion key can feed a character call without changing the
+            // wiring itself. Compare the compiled branches after numeric edits.
+            if !frame_changed
+                && writes
+                    .records
+                    .iter()
+                    .any(|r| r.domain == RecordDomain::Motion)
+                && !self.base.same_character_outputs(&state)
+            {
+                state.frame_input_id = state.content_id;
+                writes.animation_inputs_changed = true;
             }
             state.check_function_writes(&self.base)?;
         }

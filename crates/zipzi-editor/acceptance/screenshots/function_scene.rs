@@ -108,5 +108,46 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             0.
         );
     })?;
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/function_v2_5/joy-v55.zipzi");
+    let document = Document::open(&file)?;
+    let joy = document.skeletal_document().parameter_order()[2].clone();
+    h.cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            v.replace_editor(Editor::from_document(document), cx);
+            v.show_panel(zipzi_editor_core::PanelKind::Parameters, w, cx);
+            v.set_status_message("joy-v55.zipzi", cx);
+            v.run_command(CommandId::FitView, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{joy}"), cx);
+        w.render_frame(cx);
+        w.find("control-key-apply-HappyFace");
+    })?;
+    let initial = h.capture()?;
+    save(&initial, directory, "Joy-0.png")?;
+    let initial = h.canvas_image(&initial)?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            let mut input = v.editor.parameter_preview_input().unwrap();
+            assert!(
+                v.editor
+                    .apply_parameter_preview_input(&mut input, vec![(joy, 1.)])
+                    .unwrap()
+            );
+            v.complete_preview_edit(Ok(()), cx);
+            let axis = v.editor.document().unwrap().parameter_timeline().unwrap();
+            assert_eq!(axis.context.fixed[&eye_id], 0.6);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+    })?;
+    let smiling = h.capture()?;
+    anyhow::ensure!(
+        initial != h.canvas_image(&smiling)?,
+        "Joy did not change the rendered character"
+    );
+    save(&smiling, directory, "Joy-1.png")?;
     Ok(())
 }

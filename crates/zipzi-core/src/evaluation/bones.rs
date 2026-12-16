@@ -94,7 +94,7 @@ pub(crate) fn world_parameters(
         }
     }
     // A remap may read any of the character inputs through intermediate calls.
-    if doc.has_character_bone_calls() {
+    if doc.has_character_bone_calls() || super::parameters::control_program(doc).is_some() {
         parameters.extend_from_slice(doc.parameter_order());
     }
     parameters.sort();
@@ -108,6 +108,19 @@ pub fn sample_bone_base(
     doc: &impl EvaluationModel,
     values: impl Fn(&str) -> Option<f32>,
 ) -> Result<Vec<BoneLocal>, Status> {
+    sample_bone_base_with_controls(doc, values, None)
+}
+
+/// A playback snapshot carries its pre-physics calls. Direct authoring
+/// inputs still need the parameter pass before the bone selections.
+pub fn sample_bone_base_with_controls(
+    doc: &impl EvaluationModel,
+    values: impl Fn(&str) -> Option<f32>,
+    controls: Option<&crate::function::ControlFrame>,
+) -> Result<Vec<BoneLocal>, Status> {
+    if let Some(frame) = controls {
+        frame.validate(super::parameters::control_program(doc))?;
+    }
     let mut locals = Vec::new();
     setup(doc, &mut locals);
     if locals.is_empty()
@@ -119,7 +132,7 @@ pub fn sample_bone_base(
     if prepared.layout.bone_selections.is_empty() && !doc.has_character_bone_calls() {
         return Ok(locals);
     }
-    let parameters = doc
+    let mut parameters = doc
         .parameter_order()
         .iter()
         .map(|id| {
@@ -131,6 +144,24 @@ pub fn sample_bone_base(
             Ok(super::parameters::normalize(parameter, value).0)
         })
         .collect::<Result<Vec<_>, Status>>()?;
+    let resolved;
+    let controls = if let Some(frame) = controls {
+        Some(frame)
+    } else if let Some(program) = super::parameters::control_program(doc) {
+        let mut args = doc
+            .parameter_order()
+            .iter()
+            .cloned()
+            .zip(parameters.iter().copied())
+            .collect();
+        resolved = program.apply_controls(&mut args)?;
+        for (p, id) in parameters.iter_mut().zip(doc.parameter_order()) {
+            *p = args[id];
+        }
+        Some(&resolved)
+    } else {
+        None
+    };
     let mut selections = std::collections::HashMap::new();
     for (bone, target, slot) in &prepared.layout.bone_selections {
         let selection = selections.entry(*slot).or_insert_with(|| {
@@ -144,7 +175,7 @@ pub fn sample_bone_base(
         });
         apply(doc, target, selection, &mut locals[*bone]);
     }
-    apply_calls(doc, parameters.into_iter(), &mut locals)?;
+    apply_calls(doc, parameters.into_iter(), &mut locals, controls)?;
     Ok(locals)
 }
 
@@ -154,6 +185,7 @@ pub(super) fn apply_calls(
     doc: &impl EvaluationModel,
     values: impl Iterator<Item = f32>,
     locals: &mut [BoneLocal],
+    controls: Option<&crate::function::ControlFrame>,
 ) -> Result<(), Status> {
     use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
     use crate::skeleton::Channel;
@@ -163,7 +195,9 @@ pub(super) fn apply_calls(
     let Some(rig) = doc.rig() else { return Ok(()) };
     let inputs = doc.parameter_order().iter().cloned().zip(values).collect();
     let mut bases = std::collections::HashMap::new();
-    for (application, sample) in state.sample_calls(CHARACTER_INSTANCE, &inputs)? {
+    for (application, sample) in
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, &inputs, controls)?
+    {
         let (
             Target::Timeline {
                 channel:

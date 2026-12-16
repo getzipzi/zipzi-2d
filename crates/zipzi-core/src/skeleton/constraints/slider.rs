@@ -9,6 +9,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 enum Write {
     Bone(usize, BoneChannel),
+    Control(String, ConstraintChannel, f32),
     Color(usize, String, usize),
     Sequence(String, usize, Vec<usize>),
 }
@@ -29,10 +30,15 @@ impl Slider {
         program: Arc<FunctionProgram>,
         duration: f32,
     ) -> Result<Self, Status> {
-        let inst = program
+        let motion = program
             .instances()
             .get(&data.target)
             .ok_or_else(|| Status::error("MISSING_SLIDER_MOTION", &data.target))?;
+        let id = crate::function::slider_instance(&data.id);
+        let inst = program
+            .instances()
+            .get(&id)
+            .ok_or_else(|| Status::error("MISSING_SLIDER_INSTANCE", &id))?;
         let mut writes = Vec::new();
         let mut nested = Vec::new();
         let mut appearance = false;
@@ -58,6 +64,25 @@ impl Slider {
                             data.bones.push(target.clone());
                         }
                         Write::Bone(i, *ch)
+                    }
+                    Channel::Constraint(
+                        ch @ (ConstraintChannel::Time | ConstraintChannel::Mix),
+                    ) => {
+                        let dest = rig
+                            .constraints
+                            .iter()
+                            .find(|c| {
+                                c.id == *target
+                                    && c.id != data.id
+                                    && matches!(c.kind, ConstraintKind::Slider { .. })
+                            })
+                            .ok_or_else(invalid)?;
+                        appearance = true;
+                        Write::Control(
+                            target.clone(),
+                            *ch,
+                            dest.setup.get(ch).copied().unwrap_or_default(),
+                        )
                     }
                     Channel::Constraint(_) => return Err(invalid()),
                     ch => {
@@ -89,7 +114,7 @@ impl Slider {
                 }
                 _ => return Err(invalid()),
             };
-            let group = if program.is_nested_output(&inst.function_id, &app.output_id)? {
+            let group = if program.is_nested_output(&motion.function_id, &app.output_id)? {
                 &mut nested
             } else {
                 &mut writes
@@ -106,6 +131,11 @@ impl Slider {
         })
     }
 
+    pub(super) fn writes_controls(&self) -> bool {
+        self.writes
+            .iter()
+            .any(|(_, w)| matches!(w, Write::Control(..)))
+    }
     pub(super) fn mark_effects(&self, active: &[bool], effects: &mut [BoneConstraintEffect]) {
         use TransformProperty as P;
         for (_, w) in &self.writes {
@@ -224,6 +254,26 @@ impl Slider {
                     if !touched.contains(&i) {
                         touched.push(i);
                     }
+                }
+                (Write::Control(target, ch, setup), SampleValue::Scalar { value, .. }) => {
+                    let channels = s.pending.entry(target.clone()).or_insert_with(|| {
+                        s.incoming
+                            .and_then(|c| c.constraints.get(target))
+                            .cloned()
+                            .unwrap_or_default()
+                    });
+                    let current = channels.get(ch).unwrap_or(setup);
+                    let result = if additive {
+                        current + mix * value
+                    } else if mix == 1. {
+                        value
+                    } else {
+                        current + mix * (value - current)
+                    };
+                    if !result.is_finite() {
+                        return Err(Status::error("INVALID_SLIDER_OUTPUT", id));
+                    }
+                    channels.insert(*ch, result);
                 }
                 (Write::Color(slot, id, k), SampleValue::Scalar { value, .. }) => {
                     let Some(out) = appearance.as_deref_mut() else {

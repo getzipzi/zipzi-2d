@@ -84,6 +84,18 @@ pub(super) fn curve_limits(id: &str, c: &Curve) -> Result<CurveLimits, Status> {
     })
 }
 
+pub(super) fn application_unit(app: &Application) -> Option<Unit> {
+    if app
+        .control
+        .as_ref()
+        .is_some_and(|m| m.blend == crate::document::ExpressionBlend::Multiply)
+    {
+        Some(Unit::Ratio)
+    } else {
+        target_unit(&app.target)
+    }
+}
+
 pub(super) fn target_unit(t: &Target) -> Option<Unit> {
     use crate::skeleton::{BoneChannel as B, Channel as C};
     match t {
@@ -112,7 +124,7 @@ pub(super) fn legacy_units<'a>(
     let mut units = HashMap::new();
     for instance in graph.instances.values() {
         for app in &instance.applications {
-            let Some(unit) = target_unit(&app.target) else {
+            let Some(unit) = application_unit(app) else {
                 continue;
             };
             // A forked timeline may only be reachable through a parent export.

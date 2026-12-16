@@ -403,6 +403,7 @@ class Session:
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
             | v.QueryFunctionSamples
+            | v.QueryFunctionControls
             | v.QueryMeshDeformSample
             | v.QueryMotionRangeEvents
             | v.QueryWarpGridMetrics
@@ -900,6 +901,7 @@ class Draft:
             v.QueryFunctionCatalog
             | v.QueryFunctionDefinition
             | v.QueryFunctionSamples
+            | v.QueryFunctionControls
             | v.QueryMeshDeformSample
             | v.QueryMotionRangeEvents
             | v.QueryWarpGridMetrics

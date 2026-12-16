@@ -383,10 +383,12 @@ impl TimelineBonePreview {
             .lock()
             .map_err(|_| anyhow::anyhow!("Bone preview lock poisoned"))?;
         if sample.time != Some(time) {
-            let snapshot = sample.preview.sample_clip(Some(&self.clip), time)?;
-            sample.locals = zipzi_core::evaluation::sample_bone_base(&self.model, |id| {
-                snapshot.parameters.get(id).copied()
-            })?;
+            sample.preview.sample_clip(Some(&self.clip), time)?;
+            sample.locals = zipzi_core::evaluation::sample_bone_base_with_controls(
+                &self.model,
+                |id| sample.preview.snapshot().parameters.get(id).copied(),
+                sample.preview.control_frame(),
+            )?;
             sample.time = Some(time);
         }
         Ok(sample.locals[self.bone_slots[bone]])
