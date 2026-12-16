@@ -2285,7 +2285,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             h.view.read(cx).editor.current_function_name().as_deref(),
             Some("Happy")
         );
-        w.find("function-sample-readout");
+        assert!(w.try_find("function-sample-readout").is_none());
     })
     .unwrap();
     // Dock beside the inspector to exercise the compact navigation and actions.

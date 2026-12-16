@@ -469,12 +469,20 @@ fn transport_buttons_and_shortcuts_share_endpoints_and_key_navigation(cx: &mut T
             harness.view.read(cx).editor.animation().unwrap().edit_time,
             0.
         );
-        window.click("timeline-end", cx);
+        crate::headless_tests::timeline::tool(window, "timeline-end", cx);
         assert_eq!(
             harness.view.read(cx).editor.animation().unwrap().edit_time,
             2.
         );
-        window.click("timeline-start", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, window, cx| {
+        crate::headless_tests::timeline::tool(window, "timeline-start", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, window, cx| {
         crate::headless_tests::timeline::tool(window, "timeline-next-frame", cx);
         assert!(
             (harness.view.read(cx).editor.animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6
@@ -854,4 +862,117 @@ fn search_clear_restores_channels_and_expression_selection_keeps_preview_mode(
         );
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn transport_slots_stay_fixed_across_frame_digits_and_subframes(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        for seconds in [false, true] {
+            if seconds {
+                super::timeline::tool(w, "timeline-seconds", cx);
+            }
+            let mut samples = Vec::new();
+            for frame in [9., 10., 19.125, 99., 100., 110.0625] {
+                h.view.update(cx, |v, cx| {
+                    v.editor
+                        .seek_animation(v.editor.active_id().unwrap(), frame / 60.)
+                        .unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                let play = w.find("animation-play-pause").bounds();
+                let time = w.find("timeline-time");
+                let slot = time.bounds();
+                let label = time.label().unwrap().to_owned();
+                let speed = w.find("timeline-playback-speed").bounds();
+                let positions = [play.center().x, slot.left(), slot.right(), speed.left()];
+                assert!(slot.right() <= speed.left());
+                samples.push((label, positions));
+            }
+            for (label, positions) in &samples[1..] {
+                assert_ne!(label, &samples[0].0);
+                for (a, b) in positions.iter().zip(samples[0].1) {
+                    assert!((*a - b).abs() <= px(0.5), "{samples:?}");
+                }
+            }
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn transport_stays_aligned_during_playback_and_wrap(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    cx.run_until_parked();
+    for seconds in [false, true] {
+        cx.update_window(h.window, |_, w, cx| {
+            if seconds {
+                super::timeline::tool(w, "timeline-seconds", cx);
+            }
+            let bounds = |w: &gpui_kit::Window| {
+                [
+                    "animation-play-pause",
+                    "timeline-time",
+                    "timeline-playback-speed",
+                    "timeline-more",
+                ]
+                .map(|id| w.find(id).bounds())
+            };
+            let initial = bounds(w);
+            w.click("animation-play-pause", cx);
+            let mut evaluator = zipzi_editor_core::AnimationEvaluator::default();
+            let mut labels = std::collections::HashSet::new();
+            for start in [0.13, 0.16, 1.64, 1.67, 1.999] {
+                h.view.update(cx, |view, cx| {
+                    let anchor = std::time::Instant::now() - Duration::from_millis(12);
+                    view.presentation.animation_anchor = Some((anchor, start));
+                    view.schedule_animation_frame(w, cx);
+                });
+                w.simulate_next_frame(cx);
+                h.view.update(cx, |view, cx| {
+                    super::canvas::common::present_motion(view, cx, &mut evaluator);
+                });
+                w.render_frame(cx);
+                assert_eq!(bounds(w), initial);
+                labels.insert(w.find("timeline-time").label().unwrap().to_owned());
+            }
+            assert!(labels.len() >= 3, "{labels:?}");
+            assert!(h.view.read(cx).editor.animation().unwrap().playing);
+            w.click("animation-play-pause", cx);
+            w.render_frame(cx);
+            assert_eq!(bounds(w), initial);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn transport_fits_the_visible_panel_as_dock_width_changes(cx: &mut TestAppContext) {
+    let h = animation(cx);
+    for width in [640., 780., 1024., 1440.] {
+        cx.simulate_window_resize(h.window.into(), gpui_kit::size(px(width), px(680.)));
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            let outer = w.find("timeline-toolbar").bounds();
+            let mut edge = outer.left();
+            for id in [
+                "timeline-curve-tools",
+                "animation-play-pause",
+                "timeline-time",
+                "timeline-more",
+            ] {
+                let b = w.find(id).bounds();
+                assert!(
+                    b.left() >= edge && b.right() <= outer.right() + px(0.5),
+                    "{width} {outer:?} {id} {b:?} {edge:?}"
+                );
+                edge = b.right();
+            }
+        })
+        .unwrap();
+    }
 }

@@ -556,32 +556,6 @@ impl FunctionEditor {
             .flex_shrink_0();
 
         let rows = lanes(&model, &address);
-        let current = match rows.as_slice() {
-            [only] => Some(only),
-            _ => rows
-                .iter()
-                .find(|lane| state.focused_call.as_ref() == Some(&lane.call)),
-        };
-        if let Some(lane) = current
-            && !self.header_compact
-        {
-            let unit = t!("timeline.frames_label");
-            bar = bar.child(
-                div()
-                    .id("function-sample-readout")
-                    .test_support()
-                    .max_w(compact::rem(255.))
-                    .mr_2()
-                    .truncate()
-                    .child(format!(
-                        "{}  {} {unit}   →   {}  {} {unit}",
-                        lane.caller,
-                        axis::frame_label(address.at, projection.fps),
-                        lane.name,
-                        axis::frame_label(lane.value, lane.fps)
-                    )),
-            );
-        }
         if !projection.context.path.is_empty() {
             let host = self.owner.clone();
             bar = bar.child(

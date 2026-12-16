@@ -223,7 +223,7 @@ impl FunctionEditor {
         if let Some(host) = self.owner.upgrade() {
             if self.numeric(cx) {
                 self.sync(window, cx);
-                let (modes, tools) = self.header_tools(window, cx);
+                let (modes, tools) = self.header_tools(None, window, cx);
                 return Some(
                     row.overflow_x_scroll()
                         .child(modes)

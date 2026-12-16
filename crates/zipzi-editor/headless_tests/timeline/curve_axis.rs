@@ -159,6 +159,10 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 .abs()
                 > px(20.)
         );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(harness.window, |_, window, cx| {
         super::tool(window, "timeline-normalized", cx);
         window.render_frame(cx);
     })

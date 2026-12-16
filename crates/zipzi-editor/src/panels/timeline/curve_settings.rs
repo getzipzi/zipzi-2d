@@ -460,49 +460,6 @@ impl FunctionEditor {
         )
     }
 
-    pub(super) fn header_frame_step_popup(
-        &mut self,
-        settings: Option<TimelineCurveSettings>,
-        editable: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open = self.header_curve_settings_open();
-        let enabled = editable
-            && settings.as_ref().is_some_and(|settings| {
-                self.can_open_curve_settings(CurvePopoverTarget::Header, settings)
-            });
-        let label = t!("timeline.frame_step_short").into_owned();
-        let tooltip = if enabled {
-            label.clone()
-        } else {
-            format!(
-                "{label} · {}",
-                self.curve_settings_hint(settings.as_ref(), cx)
-            )
-        };
-        let button = compact::header_button(Button::new("timeline-frame-step-menu"))
-            .icon(IconName::Ellipsis)
-            .accessibility_label(label)
-            .tooltip(tooltip)
-            .disabled(!enabled)
-            .open(open)
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.header_curve_settings_open() {
-                    this.close_curve_settings(window, cx);
-                } else {
-                    this.show_curve_settings(CurvePopoverTarget::Header, window, cx);
-                }
-            }));
-        self.curve_settings_popup(button, settings, CurvePopoverTarget::Header, window, cx)
-    }
-
-    fn header_curve_settings_open(&self) -> bool {
-        self.curve_popover
-            .as_ref()
-            .is_some_and(|open| open.target == CurvePopoverTarget::Header)
-    }
-
     fn can_open_curve_settings(
         &self,
         target: CurvePopoverTarget,
@@ -510,7 +467,7 @@ impl FunctionEditor {
     ) -> bool {
         settings.enabled()
             && match target {
-                CurvePopoverTarget::Header => self.header_compact || settings.supports_frame_step(),
+                CurvePopoverTarget::Header => true,
                 CurvePopoverTarget::Graph => settings.handle_tools(),
             }
     }
@@ -581,26 +538,13 @@ impl FunctionEditor {
                 .as_ref()
                 .is_some_and(|open| open.target == target)
         {
-            let trigger_bounds = Rc::new(Cell::new(Bounds::default()));
-            popup = popup
-                .on_position({
-                    let trigger_bounds = trigger_bounds.clone();
-                    move |_, bounds| trigger_bounds.set(bounds)
-                })
-                .content(
-                    self.render_curve_settings(settings, window, cx)
-                        .on_mouse_down_out(cx.listener(
-                            move |this, event: &MouseDownEvent, window, cx| {
-                                if target == CurvePopoverTarget::Graph
-                                    || this.header_compact
-                                    || !trigger_bounds.get().contains(&event.position)
-                                {
-                                    this.close_curve_settings(window, cx);
-                                }
-                            },
-                        ))
-                        .test_support(),
-                );
+            popup = popup.content(
+                self.render_curve_settings(settings, window, cx)
+                    .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        this.close_curve_settings(window, cx);
+                    }))
+                    .test_support(),
+            );
         }
         popup.into_any_element()
     }
@@ -621,20 +565,12 @@ impl FunctionEditor {
             button.on_click(move |_, window, cx| apply(window, cx))
         };
         let hint = labels::settings_hint(&settings);
-        let width = if target == CurvePopoverTarget::Graph || self.header_compact {
-            356.
-        } else {
-            234.
-        };
-        let width = compact::scaled(width, cx).min(window.viewport_size().width - px(16.));
+        let width = compact::scaled(356., cx).min(window.viewport_size().width - px(16.));
         let mut popover = div()
             .id("timeline-curve-settings-popover")
             .role(Role::Dialog)
             .aria_label(match target {
-                CurvePopoverTarget::Header if self.header_compact => {
-                    t!("timeline.curve_settings").into_owned()
-                }
-                CurvePopoverTarget::Header => t!("timeline.frame_step_short").into_owned(),
+                CurvePopoverTarget::Header => t!("timeline.curve_settings").into_owned(),
                 CurvePopoverTarget::Graph => t!("timeline.interval_curve").into_owned(),
             })
             .track_focus(&self.curve_focus)
@@ -655,14 +591,12 @@ impl FunctionEditor {
             .gap(compact::rem(5.))
             .text_size(compact::rem(compact::BODY));
         if target == CurvePopoverTarget::Header {
-            if self.header_compact {
-                popover = popover.child(setting_row(
-                    t!("timeline.interpolation_short").into_owned(),
-                    false,
-                    self.curve_options(CurveOptionGroup::Interpolation, Some(&settings), true, cx),
-                    cx,
-                ));
-            }
+            popover = popover.child(setting_row(
+                t!("timeline.interpolation_short").into_owned(),
+                false,
+                self.curve_options(CurveOptionGroup::Interpolation, Some(&settings), true, cx),
+                cx,
+            ));
             if !settings.supports_frame_step() {
                 return popover;
             }

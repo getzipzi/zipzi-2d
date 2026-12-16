@@ -41,14 +41,19 @@ fn select(h: &Harness, w: &mut Window, c: &mut App) -> TimelineKeyRef {
     w.render_frame(c);
     key
 }
+fn open_settings(w: &mut Window, c: &mut App) {
+    w.click("timeline-more", c);
+    w.render_frame(c);
+    w.click("timeline-menu-curve-settings", c);
+    w.render_frame(c);
+}
 fn assert_curve_buttons_inactive(h: &Harness, w: &mut Window, c: &mut App) {
     let history = h.view.read(c).editor.document().unwrap().history_lengths();
-    for id in ["timeline-interpolation-bezier", "timeline-frame-step-menu"] {
-        assert!(w.within("timeline-header").find(id).visible());
-        w.click(id, c);
-        w.render_frame(c);
-        assert_ne!(w.find(id).focused(), Some(true));
-    }
+    assert!(w.try_find("timeline-interpolation-bezier").is_none());
+    open_settings(w, c);
+    assert!(w.try_find("timeline-curve-settings-popover").is_none());
+    w.press("escape", c);
+    w.render_frame(c);
     assert!(w.try_find("timeline-curve-settings-popover").is_none());
     assert_eq!(
         h.view.read(c).editor.document().unwrap().history_lengths(),
@@ -59,30 +64,23 @@ fn assert_curve_buttons_inactive(h: &Harness, w: &mut Window, c: &mut App) {
 #[gpui_kit::test]
 fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &mut TestAppContext) {
     let h = setup(cx);
+    cx.update_window(h.window, |_, w, c| assert_curve_buttons_inactive(&h, w, c))
+        .unwrap();
+    cx.run_until_parked();
     let key = cx
         .update_window(h.window, |_, w, c| {
-            assert_curve_buttons_inactive(&h, w, c);
             let tools = w.within("timeline-curve-tools");
             let overview = tools.find("timeline-view-overview");
             let curves = tools.find("timeline-view");
-            let interpolation = tools.find("timeline-interpolation-linear");
-            let step_menu = tools.find("timeline-frame-step-menu");
             assert_eq!(overview.label(), Some("Overview"));
             assert_eq!(curves.label(), Some("Curves"));
             assert_eq!(overview.checked(), Some(true));
-            assert!(curves.bounds().right() <= interpolation.bounds().left());
-            assert!(interpolation.bounds().right() <= step_menu.bounds().left());
-            assert!(w.try_find("timeline-frame-step-1").is_none());
-            let name = w.find("timeline-motion-name");
+            assert!(w.try_find("timeline-motion-name").is_none());
             let curve_tools = w.find("timeline-curve-tools").bounds();
-            assert_eq!(
-                name.bounds().left(),
-                w.find("timeline-toolbar").bounds().left()
-            );
-            assert!(name.bounds().right() <= curve_tools.left());
             assert!(curve_tools.right() <= w.find("animation-play-pause").bounds().left());
             let key = select(&h, w, c);
             let graph = w.find("timeline-graph").bounds();
+            open_settings(w, c);
             for id in [
                 "timeline-interpolation-auto_smooth",
                 "timeline-interpolation-bezier",
@@ -102,6 +100,8 @@ fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &m
                 h.view.read(c).editor.timeline_view().unwrap().mode,
                 zipzi_editor_core::TimelineDisplayMode::Overview
             );
+            w.press("escape", c);
+            w.render_frame(c);
             w.click_with_options(
                 "timeline-graph",
                 ClickOptions::new().with_button(MouseButton::Right),
@@ -142,7 +142,7 @@ fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &m
         w.press("escape", c);
         w.render_frame(c);
         assert!(w.try_find("timeline-easing").is_none());
-        w.click("timeline-frame-step-menu", c);
+        open_settings(w, c);
         w.render_frame(c);
         assert!(w.find("timeline-curve-settings-popover").visible());
         w.click("timeline-frame-step-3", c);
@@ -182,7 +182,7 @@ fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &m
             .update(c, |v, c| v.run_command(CommandId::Redo, w, c));
         w.render_frame(c);
         assert_eq!(w.find("timeline-frame-step-3").checked(), Some(true));
-        w.click("timeline-frame-step-menu", c);
+        w.press("escape", c);
         w.render_frame(c);
         assert!(w.try_find("timeline-frame-step-3").is_none());
         w.click("timeline-view", c);
@@ -192,7 +192,11 @@ fn curve_authoring_toolbar_and_graph_options_share_selected_keys_and_undo(cx: &m
         assert!(state.keys.contains(&key));
         assert_eq!(w.find("timeline-view").checked(), Some(true));
         assert_eq!(w.find("timeline-view-overview").checked(), Some(false));
-        w.click("timeline-frame-step-menu", c);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, c| {
+        open_settings(w, c);
         w.render_frame(c);
         assert_eq!(w.find("timeline-frame-step-3").checked(), Some(true));
         w.click("timeline-view", c);
@@ -214,7 +218,7 @@ fn curve_authoring_n_uses_draft_cancel_single_commit_and_integer_validation(
         .update_window(h.window, |_, w, c| {
             let key = select(&h, w, c);
             assert!(w.try_find("timeline-frame-step-number").is_none());
-            w.click("timeline-frame-step-menu", c);
+            open_settings(w, c);
             w.render_frame(c);
             w.click("timeline-frame-step-4", c);
             w.render_frame(c);
@@ -309,23 +313,29 @@ fn curve_authoring_n_uses_draft_cancel_single_commit_and_integer_validation(
 #[gpui_kit::test]
 fn curve_authoring_disables_toolbar_for_terminal_events_and_playback(cx: &mut TestAppContext) {
     let h = setup(cx);
+    let (first, last) = cx
+        .update_window(h.window, |_, w, c| {
+            let first = select(&h, w, c);
+            let p = h.view.read(c).editor.timeline_projection().unwrap();
+            let last = p.tracks[&first.track_id]
+                .keys
+                .last()
+                .unwrap()
+                .reference
+                .clone();
+            h.view.update(c, |v, c| {
+                v.editor
+                    .reveal_timeline_keys(v.editor.active_id().unwrap(), &[last.clone()])
+                    .unwrap();
+                v.redraw(c);
+            });
+            w.render_frame(c);
+            assert_curve_buttons_inactive(&h, w, c);
+            (first, last)
+        })
+        .unwrap();
+    cx.run_until_parked();
     cx.update_window(h.window, |_, w, c| {
-        let first = select(&h, w, c);
-        let p = h.view.read(c).editor.timeline_projection().unwrap();
-        let last = p.tracks[&first.track_id]
-            .keys
-            .last()
-            .unwrap()
-            .reference
-            .clone();
-        h.view.update(c, |v, c| {
-            v.editor
-                .reveal_timeline_keys(v.editor.active_id().unwrap(), &[last.clone()])
-                .unwrap();
-            v.redraw(c);
-        });
-        w.render_frame(c);
-        assert_curve_buttons_inactive(&h, w, c);
         w.click("timeline-view", c);
         w.render_frame(c);
         assert_eq!(
@@ -339,16 +349,27 @@ fn curve_authoring_disables_toolbar_for_terminal_events_and_playback(cx: &mut Te
             v.redraw(c);
         });
         w.render_frame(c);
+        open_settings(w, c);
         w.click("timeline-interpolation-auto_smooth", c);
         w.render_frame(c);
         assert_eq!(
             w.find("timeline-interpolation-auto_smooth").checked(),
             Some(true)
         );
+        w.press("escape", c);
+        w.render_frame(c);
         w.click("animation-play-pause", c);
         w.render_frame(c);
         assert!(h.view.read(c).editor.animation().unwrap().playing);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, c| {
         assert_curve_buttons_inactive(&h, w, c);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, c| {
         w.click("animation-play-pause", c);
         w.render_frame(c);
         h.view.update(c, |view, cx| {
@@ -398,12 +419,11 @@ fn curve_authoring_narrow_panel_keeps_a_labeled_menu_and_custom_n(cx: &mut TestA
         let tools = w.within("timeline-curve-tools");
         let curves = tools.find("timeline-view");
         assert_eq!(curves.label(), Some("Curves"));
-        assert!(curves.bounds().right() <= tools.find("timeline-more").bounds().left());
+        let edge = curves.bounds().right();
         assert!(tools.try_find("timeline-view-overview").is_none());
-        let name = w.find("timeline-motion-name");
+        assert!(edge <= w.find("timeline-more").bounds().left());
+        assert!(w.try_find("timeline-motion-name").is_none());
         let curve_tools = w.find("timeline-curve-tools").bounds();
-        assert!(name.visible());
-        assert!(name.bounds().right() <= curve_tools.left());
         assert!(curve_tools.right() <= w.find("animation-play-pause").bounds().left());
         w.click("timeline-view", c);
         w.render_frame(c);

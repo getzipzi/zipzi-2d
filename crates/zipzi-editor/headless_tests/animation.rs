@@ -276,7 +276,7 @@ fn motion_selection_space_button_and_menu_share_transport_and_repeat_guard(
         );
         window.click("animation-play-pause", cx);
         window.render_frame(cx);
-        window.click("timeline-start", cx);
+        crate::headless_tests::timeline::tool(window, "timeline-start", cx);
         assert_eq!(harness.view.read(cx).editor.animation().unwrap().time, 0.);
         assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
         assert!(!harness.view.read(cx).editor.document().unwrap().modified());

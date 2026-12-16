@@ -719,7 +719,7 @@ pub(super) fn diamond(window: &mut Window, p: Point<Pixels>, r: f32, color: Hsla
         window.paint_path(path, color);
     }
 }
-fn shape_label(
+pub(super) fn shape_label(
     window: &mut Window,
     font: Font,
     size: Pixels,

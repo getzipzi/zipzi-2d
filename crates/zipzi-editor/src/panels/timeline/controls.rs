@@ -1,13 +1,11 @@
-use super::{
-    curve_settings::{CurveOptionGroup, CurvePopoverTarget},
-    *,
-};
+use super::{curve_settings::CurvePopoverTarget, *};
 use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
 use gpui_kit::base::StyledExt as _;
 
 impl FunctionEditor {
     pub(super) fn header_tools(
         &mut self,
+        layout: Option<transport::Layout>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
@@ -87,13 +85,13 @@ impl FunctionEditor {
                         .enabled;
             }
         }
-        let numeric = self.numeric(cx);
-        let compact_header = self.header_compact && !numeric;
+        let numeric = layout.is_none();
+        let compact_header = layout.is_some_and(|l| !l.modes);
         let mut view_buttons = Vec::new();
         for (id, icon, label, selected, enabled) in &actions {
             if (numeric && *id != "timeline-fit")
-                || compact_header
-                || matches!(*id, "timeline-previous-frame" | "timeline-next-frame")
+                || layout.is_some_and(|l| !l.speed)
+                || !matches!(*id, "timeline-snap" | "timeline-fit")
             {
                 continue;
             }
@@ -134,7 +132,7 @@ impl FunctionEditor {
                 )
                 .accessibility_label(curves_label)
                 .disabled(!allowed);
-        if !compact_header {
+        let curve_tools = if !compact_header {
             let overview_label = t!("timeline.overview");
             let overview_button = compact::header_button(compact::toggle(
                 Button::new("timeline-view-overview"),
@@ -156,48 +154,42 @@ impl FunctionEditor {
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.select_display_mode(TimelineDisplayMode::Curves, window, cx);
                 }));
-            let curve_tools = curve_tools
-                .child(compact::group(
-                    "timeline-display-modes",
-                    t!("timeline.view_group"),
-                    Axis::Horizontal,
-                    vec![overview_button, curves_button],
-                ))
-                .when(
-                    !numeric
-                        && (settings.is_some()
-                            || owner
-                                .read(cx)
-                                .editor
-                                .timeline_projection()
-                                .is_some_and(|p| !p.tracks.is_empty())),
-                    |group| {
-                        group
-                            .child(self.curve_options(
-                                CurveOptionGroup::Interpolation,
-                                settings.as_ref(),
-                                editable,
-                                cx,
-                            ))
-                            .child(self.header_frame_step_popup(settings, editable, window, cx))
-                    },
-                );
-            let view_tools = div()
-                .flex_shrink_0()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(compact::group(
-                    "timeline-view-tools",
-                    t!("timeline.view_group"),
-                    Axis::Horizontal,
-                    view_buttons,
-                ));
-            (
-                curve_tools.into_any_element(),
-                Some(view_tools.into_any_element()),
-            )
+            curve_tools.child(compact::group(
+                "timeline-display-modes",
+                t!("timeline.view_group"),
+                Axis::Horizontal,
+                vec![overview_button, curves_button],
+            ))
         } else {
+            let next = if curves {
+                TimelineDisplayMode::Overview
+            } else {
+                TimelineDisplayMode::Curves
+            };
+            curve_tools.child(
+                curves_button.on_click(cx.listener(move |this, _, window, cx| {
+                    this.select_display_mode(next, window, cx);
+                })),
+            )
+        };
+        let mut right = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(compact::rem(4.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if !view_buttons.is_empty() {
+            right = right.child(compact::group(
+                "timeline-view-tools",
+                t!("timeline.view_group"),
+                Axis::Horizontal,
+                view_buttons,
+            ));
+        }
+        if let Some(layout) = layout {
+            let context = owner.read(cx).editor.editing_context_token();
+            let speed = owner.read(cx).editor.animation().map(|a| a.playback_speed);
             let weak = cx.weak_entity();
-            let tiny = self.header_tiny;
             let more = compact::header_button(Button::new("timeline-more"))
                 .icon(IconName::Ellipsis)
                 .accessibility_label(t!("timeline.more_tools").into_owned())
@@ -213,6 +205,9 @@ impl FunctionEditor {
                         ))
                         .separator();
                     for (id, icon, label, selected, enabled) in &actions {
+                        if layout.speed && matches!(*id, "timeline-snap" | "timeline-fit") {
+                            continue;
+                        }
                         let id = *id;
                         let label = label.clone();
                         let tool_panel = weak.clone();
@@ -235,22 +230,27 @@ impl FunctionEditor {
                             }),
                         );
                     }
-                    if tiny {
+                    {
                         for (id, label, command) in [
-                            ("timeline-start", t!("timeline.jump_start"), "start"),
+                            ("timeline-menu-start", t!("timeline.jump_start"), "start"),
                             (
-                                "timeline-previous-key",
+                                "timeline-menu-previous-key",
                                 t!("timeline.previous_key"),
                                 "previous",
                             ),
-                            ("timeline-next-key", t!("timeline.next_key"), "next"),
-                            ("timeline-end", t!("timeline.jump_end"), "end"),
+                            ("timeline-menu-next-key", t!("timeline.next_key"), "next"),
+                            ("timeline-menu-end", t!("timeline.jump_end"), "end"),
                             (
-                                "animation-preview-loop",
+                                "timeline-menu-animation-preview-loop",
                                 t!("timeline.loop_playback"),
                                 "loop",
                             ),
                         ] {
+                            if (layout.keys && matches!(command, "previous" | "next"))
+                                || (layout.looping && command == "loop")
+                            {
+                                continue;
+                            }
                             let weak = weak.clone();
                             let label = label.into_owned();
                             menu = menu.item(
@@ -276,28 +276,45 @@ impl FunctionEditor {
                             );
                         }
                     }
+                    if !layout.speed
+                        && let (Some(context), Some(speed)) = (context, speed)
+                    {
+                        let panel = weak.clone();
+                        menu = menu.submenu(
+                            t!("timeline.playback_speed"),
+                            window,
+                            cx,
+                            move |mut m, _, _| {
+                                for value in playback_speed::CHOICES {
+                                    let panel = panel.clone();
+                                    m = m.item(
+                                        PopupMenuItem::new(format!("{value}×"))
+                                            .checked(value == speed)
+                                            .on_click(move |_, window, cx| {
+                                                _ = panel.update(cx, |this, cx| {
+                                                    this.choose_speed(context, value, window, cx)
+                                                });
+                                            }),
+                                    );
+                                }
+                                m
+                            },
+                        );
+                    }
                     menu
                 });
-            let next = if curves {
-                TimelineDisplayMode::Overview
-            } else {
-                TimelineDisplayMode::Curves
-            };
-            let curve_tools = curve_tools
-                .child(
-                    curves_button.on_click(cx.listener(move |this, _, window, cx| {
-                        this.select_display_mode(next, window, cx);
-                    })),
-                )
-                .child(self.curve_settings_popup(
-                    more,
-                    settings,
-                    CurvePopoverTarget::Header,
-                    window,
-                    cx,
-                ));
-            (curve_tools.into_any_element(), None)
+            right = right.child(self.curve_settings_popup(
+                more,
+                settings,
+                CurvePopoverTarget::Header,
+                window,
+                cx,
+            ));
         }
+        (
+            curve_tools.into_any_element(),
+            Some(right.into_any_element()),
+        )
     }
 
     fn select_display_mode(
