@@ -24,6 +24,13 @@ pub(crate) fn inspect_with_animation(
         ));
     }
     let mut report = Cmo3Report::default();
+    report.check_function(
+        doc.id(),
+        doc.check_flat_export(Some(zipzi_core::function::CHARACTER_INSTANCE)),
+    );
+    if let Some(asset) = doc.physics() {
+        report.check_function(&asset.id, doc.check_physics_export());
+    }
     report.diagnostics.extend(
         zipzi_core::cubism::model_blockers(doc)
             .into_iter()

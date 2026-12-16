@@ -210,6 +210,20 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                if let Target::Motion {
+                    channel: MotionTrackTarget::PartOpacity { part_id },
+                } = &app.target
+                {
+                    if let Some(parameter) = doc.real_parameter_for_part(part_id) {
+                        // Keep the authored part address searchable. Upstream
+                        // traversal must follow the actual parameter write.
+                        self.addresses
+                            .entry(part_id.clone())
+                            .or_default()
+                            .push(self.records.len());
+                        row.target = Some(parameter.id.clone());
+                    }
+                }
                 row.instance = Some(id.clone());
                 row.status = if kind == SourceKind::Cursor
                     && matches!(
@@ -423,9 +437,7 @@ impl Index {
                     };
                     let mut row = part(SourceKind::PoseEntry, &e.id, &e.part);
                     if let Some(id) = &row.target {
-                        let control = doc
-                            .part(id)
-                            .and_then(|p| doc.parameter_by_runtime_id(&p.runtime_id));
+                        let control = doc.real_parameter_for_part(id);
                         row.inputs.push(control.map_or(id, |p| &p.id).clone());
                     }
                     let source = row.target.clone();

@@ -3,10 +3,14 @@
 use super::*;
 use crate::document::ExpressionBlend;
 use std::collections::{BTreeSet, VecDeque};
+#[path = "playback.rs"]
+mod playback;
+pub use playback::ControlWorkspace;
 
 #[derive(Debug, Default, Clone)]
 pub(in crate::function) struct ControlPlan {
     steps: Arc<[Step]>,
+    layout: Arc<std::sync::OnceLock<Option<playback::Layout>>>,
 }
 
 #[derive(Debug)]
@@ -21,6 +25,7 @@ enum Step {
 pub struct ControlFrame {
     pub(super) samples: HashMap<usize, Samples>,
     plan: Arc<ControlPlan>,
+    compact: Option<playback::Results>,
     // An editor override is scoped to this evaluation, including late mesh
     // and bone channels that are not sampled in the control pass.
     occurrence: Option<Arc<(Vec<String>, Arguments)>>,
@@ -40,6 +45,16 @@ pub struct ControlContribution {
 }
 
 impl ControlFrame {
+    fn new(plan: &Arc<ControlPlan>) -> Self {
+        Self {
+            plan: plan.clone(),
+            occurrence: None,
+            samples: HashMap::new(),
+            compact: None,
+            contributions: Vec::new(),
+        }
+    }
+
     fn trace(&self) -> Trace<'_> {
         let mut trace = Trace::default();
         if let Some(occurrence) = &self.occurrence {
@@ -69,6 +84,10 @@ impl ControlFrame {
         }
         std::mem::size_of::<Self>()
             + 64
+            + self
+                .compact
+                .as_ref()
+                .map_or(0, playback::Results::estimated_bytes)
             + self.samples.capacity() * 64
             + self
                 .samples
@@ -159,6 +178,16 @@ impl ControlPlan {
             if Some(unit) != schedule::application_unit(app) {
                 return Err(Status::error("INCOMPATIBLE_FUNCTION_TARGET", &app.id));
             }
+            if schedule.requires_session(&app.output_id) {
+                return Err(session_error(
+                    graph,
+                    schedules,
+                    root,
+                    &app.output_id,
+                    producer,
+                    &export.output_id,
+                ));
+            }
             let node = n + i;
             pending.push(node);
             deps[node].push(from);
@@ -186,6 +215,16 @@ impl ControlPlan {
                         {
                             return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id));
                         }
+                        if schedule.blocked_call(graph, schedules, &c.calls[j], output_id) {
+                            return Err(session_error(
+                                graph,
+                                schedules,
+                                root,
+                                &format!("{}.weight", app.id),
+                                &c.calls[j],
+                                output_id,
+                            ));
+                        }
                         ports[j].insert(output_id.clone());
                         deps[node].push(j);
                     }
@@ -194,7 +233,9 @@ impl ControlPlan {
             }
         }
         for out in &c.outputs {
-            ports[schedule.calls[&out.call_id]].insert(out.output_id.clone());
+            if !schedule.requires_session(&out.id) {
+                ports[schedule.calls[&out.call_id]].insert(out.output_id.clone());
+            }
         }
         for (i, call) in c.calls.iter().enumerate() {
             for arg in call.arguments.values() {
@@ -206,7 +247,9 @@ impl ControlPlan {
                     }
                     Argument::Output { call_id, output_id } => {
                         let j = schedule.calls[call_id];
-                        ports[j].insert(output_id.clone());
+                        if !schedule.blocked_call(graph, schedules, &c.calls[j], output_id) {
+                            ports[j].insert(output_id.clone());
+                        }
                         deps[i].push(j);
                     }
                     _ => {}
@@ -275,6 +318,7 @@ impl ControlPlan {
         }
         Ok(Self {
             steps: steps.into(),
+            layout: Default::default(),
         })
     }
 }
@@ -323,7 +367,7 @@ impl FunctionProgram {
         if path.is_empty() {
             return Err(Status::error("MISSING_FUNCTION_CALL", CHARACTER_INSTANCE));
         }
-        self.sample(callee, inputs)?;
+        self.sample_outputs(callee, inputs, &[])?;
         self.resolve_controls(values, Some(Arc::new((path.to_vec(), inputs.clone()))))
     }
 
@@ -349,20 +393,10 @@ impl FunctionProgram {
         let schedule = &self.schedules[root];
         let mut local = Arguments::new();
         for p in &c.inputs {
-            let Domain::Control(d) = p.domain else {
-                return Err(Status::error("INVALID_FUNCTION_DRIVERS", &p.id));
-            };
-            let value = values.get(&p.id).copied().unwrap_or(d.default_value);
-            if !value.is_finite() {
-                return Err(Status::error("NON_FINITE", &p.id));
-            }
-            local.insert(p.id.clone(), coordinate(p.domain, value));
+            local.insert(p.id.clone(), control_input(p, values)?);
         }
-        let mut frame = ControlFrame {
-            plan: self.controls.clone(),
-            occurrence,
-            ..Default::default()
-        };
+        let mut frame = ControlFrame::new(&self.controls);
+        frame.occurrence = occurrence;
         for step in self.controls.steps.iter() {
             let sample = |call: &str, output: &str| &frame.samples[&schedule.calls[call]][output];
             match step {
@@ -399,25 +433,8 @@ impl FunctionProgram {
                         },
                     };
                     let before = local[input_id];
-                    let mut after = before;
-                    if let (Some(x), Some(w)) = (source.scalar(), weight) {
-                        if !x.is_finite() || !(0.0..=1.0).contains(&w) {
-                            return Err(Status::error("INVALID_CONTROL_VALUE", &app.id));
-                        }
-                        if w != 0. {
-                            let next = match blend {
-                                ExpressionBlend::Overwrite if w == 1. => x,
-                                ExpressionBlend::Overwrite => before + (x - before) * w,
-                                ExpressionBlend::Add => before + x * w,
-                                ExpressionBlend::Multiply => before * (1. + (x - 1.) * w),
-                            };
-                            if !next.is_finite() {
-                                return Err(Status::error("NON_FINITE", &app.id));
-                            }
-                            after = coordinate(Domain::Control(*domain), next);
-                            local.insert(input_id.clone(), after);
-                        }
-                    }
+                    let after = blend_control(app, *domain, before, source.scalar(), weight)?;
+                    *local.get_mut(input_id).unwrap() = after;
                     frame.contributions.push(ControlContribution {
                         application: app.id.clone(),
                         parameter: input_id.clone(),
@@ -464,10 +481,54 @@ impl FunctionProgram {
         if let Some(frame) = frame {
             frame.validate(Some(self))?;
         }
+        self.check_outputs(root, outputs)?;
         let mut trace = Trace {
             controls: frame,
             ..frame.map(ControlFrame::trace).unwrap_or_default()
         };
         self.eval(root, inputs, outputs, &mut vec![], &mut trace)
     }
+}
+
+fn control_input(p: &Input, values: &Arguments) -> Result<f32, Status> {
+    let Domain::Control(d) = p.domain else {
+        return Err(Status::error("INVALID_FUNCTION_DRIVERS", &p.id));
+    };
+    let value = values.get(&p.id).copied().unwrap_or(d.default_value);
+    if !value.is_finite() {
+        return Err(Status::error("NON_FINITE", &p.id));
+    }
+    Ok(coordinate(p.domain, value))
+}
+
+fn blend_control(
+    app: &Application,
+    domain: ControlDomain,
+    before: f32,
+    source: Option<f32>,
+    weight: Option<f32>,
+) -> Result<f32, Status> {
+    let (Some(x), Some(w)) = (source, weight) else {
+        return Ok(before);
+    };
+    if !x.is_finite() || !(0.0..=1.0).contains(&w) {
+        return Err(Status::error("INVALID_CONTROL_VALUE", &app.id));
+    }
+    if w == 0. {
+        return Ok(before);
+    }
+    let next = match app
+        .control
+        .as_ref()
+        .map_or(ExpressionBlend::Overwrite, |m| m.blend)
+    {
+        ExpressionBlend::Overwrite if w == 1. => x,
+        ExpressionBlend::Overwrite => before + (x - before) * w,
+        ExpressionBlend::Add => before + x * w,
+        ExpressionBlend::Multiply => before * (1. + (x - 1.) * w),
+    };
+    if !next.is_finite() {
+        return Err(Status::error("NON_FINITE", &app.id));
+    }
+    Ok(coordinate(Domain::Control(domain), next))
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[path = "controls.rs"]
 mod controls;
 pub(super) use controls::ControlPlan;
-pub use controls::{ControlContribution, ControlFrame};
+pub use controls::{ControlContribution, ControlFrame, ControlWorkspace};
 
 pub type Arguments = BTreeMap<String, f32>;
 pub type Samples = BTreeMap<String, FunctionSample>;
@@ -36,7 +36,12 @@ pub enum SampleValue {
 }
 impl FunctionSample {
     pub fn scalar(&self) -> Option<f32> {
-        if let SampleValue::Scalar { value, .. } = self.value {
+        self.value.scalar()
+    }
+}
+impl SampleValue {
+    fn scalar(self) -> Option<f32> {
+        if let SampleValue::Scalar { value, .. } = self {
             Some(value)
         } else {
             None
@@ -48,7 +53,6 @@ impl FunctionSample {
 pub struct FunctionProgram {
     graph: Arc<FunctionGraph>,
     controls: Arc<ControlPlan>,
-    session_outputs: Arc<HashMap<String, HashSet<String>>>,
     // A drag keeps the already validated call topology. Only changed numeric
     // leaves and their compiled samplers differ from the base snapshot.
     numeric: BTreeMap<String, Arc<FunctionDef>>,
@@ -118,23 +122,8 @@ impl FunctionProgram {
             schedules,
             units,
             controls,
-            routes,
+            ..
         } = routes(&graph, ranges)?;
-        let mut session_outputs = HashMap::<String, HashSet<String>>::new();
-        for ((root, output), route) in routes {
-            if matches!(
-                &graph.functions[route.source_id],
-                FunctionDef::PhysicsRig(_)
-                    | FunctionDef::PoseGroup(_)
-                    | FunctionDef::RigSolver(_)
-                    | FunctionDef::AutoEyeBlink(_)
-            ) {
-                session_outputs
-                    .entry(root.into())
-                    .or_default()
-                    .insert(output.into());
-            }
-        }
         let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
         let mut callers = HashMap::new();
@@ -177,7 +166,6 @@ impl FunctionProgram {
         Ok(Self {
             graph,
             controls: Arc::new(controls),
-            session_outputs: Arc::new(session_outputs),
             schedules: Arc::new(schedules),
             callers: Arc::new(callers),
             numeric: Default::default(),
@@ -214,36 +202,41 @@ impl FunctionProgram {
         self.callers.get(id).copied().unwrap_or_default()
     }
 
-    /// Typed scalar outputs that can be wired to another call in the same scope.
+    /// Scalar type alone does not imply that the output can run at a given site.
     pub fn scalar_outputs(&self, id: &str) -> Vec<(&str, Unit)> {
-        let unit = |leaf: &str| match self.definition(leaf)? {
-            FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_) => Some(Unit::Control),
-            FunctionDef::Constant(c) => Some(c.unit),
-            FunctionDef::Curve(c) => Some(c.signature.map_or(Unit::Control, |s| s.output)),
-            FunctionDef::Timeline(Timeline::Scalar { .. }) => {
-                Some(self.units.get(leaf).copied().unwrap_or(Unit::Control))
-            }
-            _ => None,
-        };
+        let scalar =
+            |id: &str| Leaf::of(self.definition(id)?, self.units.get(id).copied()).scalar();
         match self.definition(id) {
             Some(FunctionDef::Composite(c)) => c
                 .outputs
                 .iter()
                 .filter_map(|e| {
                     let path = self.output_path(id, &e.id).ok()?;
-                    Some((e.id.as_str(), unit(self.definition_at(id, &path).ok()?)?))
+                    Some((
+                        e.id.as_str(),
+                        scalar(self.definition_at(id, &path).ok()?)?.1,
+                    ))
                 })
                 .collect(),
-            Some(FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_)) => {
-                vec![(Constant::OUTPUT, Unit::Control)]
-            }
-            Some(FunctionDef::Constant(c)) => vec![(Constant::OUTPUT, c.unit)],
-            Some(FunctionDef::Curve(c)) => vec![(&c.output_id, unit(id).unwrap())],
-            Some(FunctionDef::Timeline(Timeline::Scalar { .. })) => {
-                vec![(Timeline::OUTPUT, unit(id).unwrap())]
-            }
-            _ => vec![],
+            _ => scalar(id).into_iter().collect(),
         }
+    }
+
+    /// A wiring menu must check the arguments of this occurrence as well as
+    /// the exported port on its definition.
+    pub fn sampleable_scalar_outputs(&self, owner: &str, call_id: &str) -> Vec<(&str, Unit)> {
+        let Some(FunctionDef::Composite(c)) = self.definition(owner) else {
+            return vec![];
+        };
+        let s = &self.schedules[owner];
+        let Some(&i) = s.calls.get(call_id) else {
+            return vec![];
+        };
+        let call = &c.calls[i];
+        self.scalar_outputs(&call.function_id)
+            .into_iter()
+            .filter(|(port, _)| !s.blocked_call(&self.graph, &self.schedules, call, port))
+            .collect()
     }
 
     /// Called only for validated, structure-preserving ordinary motion writes.
@@ -281,7 +274,6 @@ impl FunctionProgram {
             graph: self.graph.clone(),
             // Share steps, but reject any results sampled before this numeric edit.
             controls: Arc::new((*self.controls).clone()),
-            session_outputs: self.session_outputs.clone(),
             numeric,
             resolved: Default::default(),
             schedules: self.schedules.clone(),
@@ -326,9 +318,42 @@ impl FunctionProgram {
     }
 
     pub fn requires_session(&self, root: &str, output: &str) -> bool {
-        self.session_outputs
+        self.schedules
             .get(root)
-            .is_some_and(|set| set.contains(output))
+            .is_some_and(|s| s.requires_session(output))
+    }
+
+    fn check_outputs(&self, root: &str, outputs: &[&str]) -> Result<(), Status> {
+        let Some(FunctionDef::Composite(c)) = self.definition(root) else {
+            return Err(Status::error("MISSING_COMPOSITE", root));
+        };
+        let schedule = &self.schedules[root];
+        if !schedule.has_session_outputs() {
+            // eval checks port IDs before invoking the first call.
+            return Ok(());
+        }
+        for &output in outputs {
+            if !schedule.outputs.contains_key(output) {
+                return Err(Status::error(
+                    "MISSING_FUNCTION_OUTPUT",
+                    format!("{root}/{output}"),
+                ));
+            }
+        }
+        for &output in outputs {
+            if schedule.requires_session(output) {
+                let (call, e) = schedule.export(c, output)?;
+                return Err(session_error(
+                    &self.graph,
+                    &self.schedules,
+                    root,
+                    output,
+                    call,
+                    &e.output_id,
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn sample_outputs(
@@ -337,15 +362,7 @@ impl FunctionProgram {
         inputs: &Arguments,
         outputs: &[&str],
     ) -> Result<Samples, Status> {
-        if let Some(stateful) = self.session_outputs.get(root) {
-            if let Some(output) = outputs.iter().find(|&&o| stateful.contains(o)) {
-                let path = self.output_path(root, output)?;
-                return Err(Status::error(
-                    "FUNCTION_SESSION_REQUIRED",
-                    format!("{root}/{}/{}", path.join("/"), output),
-                ));
-            }
-        }
+        self.check_outputs(root, outputs)?;
         self.eval(root, inputs, outputs, &mut vec![], &mut Trace::default())
     }
 
@@ -376,6 +393,7 @@ impl FunctionProgram {
         local: &Arguments,
     ) -> Result<Samples, Status> {
         self.definition_at(root, path)?;
+        self.check_outputs(root, outputs)?;
         let mut trace = Trace {
             path,
             override_inputs: Some(local),
@@ -466,24 +484,27 @@ impl FunctionProgram {
             .and_then(|p| p.first())
             .and_then(|step| schedule.calls.get(step))
             .copied();
-        for &i in schedule.order.iter().rev() {
-            if demand[i].is_empty() && Some(i) != trace_call {
-                continue;
-            }
-            for arg in c.calls[i].arguments.values() {
-                if let Argument::Output { call_id, output_id } = arg {
-                    demand[schedule.calls[call_id]].insert(output_id.as_str());
-                }
-            }
+        if let Some(i) = trace_call.filter(|&i| schedule.blocked_arguments(i)) {
+            let call = &c.calls[i];
+            return Err(session_error(
+                &self.graph,
+                &self.schedules,
+                id,
+                &call.id,
+                call,
+                "",
+            ));
         }
+        schedule.propagate_demand(c, &mut demand, trace_call);
         let mut results = vec![Samples::new(); c.calls.len()];
         for &i in &schedule.order {
             if demand[i].is_empty() && Some(i) != trace_call {
                 continue;
             }
             if path.is_empty() {
-                if let Some(previous) = trace.controls.and_then(|f| f.samples.get(&i)) {
-                    results[i] = previous.clone();
+                if let Some(previous) = trace.controls.and_then(|f| f.retained(self, i, &demand[i]))
+                {
+                    results[i] = previous;
                     continue;
                 }
             }
@@ -550,20 +571,19 @@ impl FunctionProgram {
                 }
                 trace.found = Some(args.clone());
             }
+            // Inspecting the arguments of a hosted leaf needs no solver.
+            if ports.is_empty() {
+                path.pop();
+                return Ok(sampled);
+            }
             let value = if active {
-                if matches!(
-                    def,
-                    FunctionDef::PhysicsRig(_)
-                        | FunctionDef::PoseGroup(_)
-                        | FunctionDef::RigSolver(_)
-                        | FunctionDef::AutoEyeBlink(_)
-                ) {
-                    return Err(Status::error(
-                        "FUNCTION_SESSION_REQUIRED",
-                        format!("{callee}/{}: {}", path.join("/"), ports.join(",")),
-                    ));
+                if let FunctionDef::Curve(curve) = def {
+                    if let Some(sig) = curve.signature {
+                        let x = args.get_mut(&curve.input_id).unwrap();
+                        *x = coordinate(sig.domain, *x);
+                    }
                 }
-                self.leaf(c, call, def, &mut args)?
+                self.leaf(c, call, def, |port| args[port])?
             } else {
                 SampleValue::Inactive
             };
@@ -588,7 +608,7 @@ impl FunctionProgram {
         c: &Composite,
         call: &Call,
         def: &FunctionDef,
-        args: &mut Arguments,
+        input: impl Fn(&str) -> f32,
     ) -> Result<SampleValue, Status> {
         let source = &call.function_id;
         let scalar = |unit, value: f32| {
@@ -599,19 +619,19 @@ impl FunctionProgram {
             }
         };
         match def {
-            FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(|port| args[port])),
+            FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(&input)),
             FunctionDef::Constant(c) => scalar(c.unit, c.value),
             FunctionDef::Curve(curve) => {
                 let (fps, restricted) = timing(c, call, curve);
-                let x = args.get_mut(&curve.input_id).unwrap();
-                if let Some(sig) = curve.signature {
-                    *x = coordinate(sig.domain, *x);
-                }
-                let v = sample_motion_curve(&self.curves[source][&fps.to_bits()], *x, restricted);
+                let v = sample_motion_curve(
+                    &self.curves[source][&fps.to_bits()],
+                    input(&curve.input_id),
+                    restricted,
+                );
                 scalar(curve.signature.map_or(Unit::Control, |s| s.output), v)
             }
             FunctionDef::Timeline(body) => {
-                let seconds = args[Timeline::INPUT];
+                let seconds = input(Timeline::INPUT);
                 match body {
                     Timeline::Events(_) | Timeline::PhysicsReset(_) => Ok(SampleValue::Inactive),
                     Timeline::Scalar { curve, .. } if seconds < curve.initial.time => {
@@ -624,7 +644,13 @@ impl FunctionProgram {
                     _ => Ok(SampleValue::Timeline { seconds }),
                 }
             }
-            _ => Ok(SampleValue::Shape),
+            _ => match Leaf::of(def, None).context() {
+                Some(context) => Err(Status::error(
+                    "FUNCTION_SESSION_REQUIRED",
+                    format!("{source} requires {context}"),
+                )),
+                None => Ok(SampleValue::Shape),
+            },
         }
     }
 }

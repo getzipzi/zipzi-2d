@@ -1,5 +1,4 @@
 use crate::parameter_values::{repeat_value, set_value};
-use crate::pose::real_parameter_for_part;
 use crate::MotionSnapshot;
 use zipzi_core::{
     document::{MotionClip, MotionTrack, MotionTrackTarget, MOTION_EFFECT_GROUPS},
@@ -302,7 +301,7 @@ fn apply_part_opacity(
     record: &str,
     trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
 ) {
-    let (values, id, after) = if let Some(parameter) = real_parameter_for_part(document, part_id) {
+    let (values, id, after) = if let Some(parameter) = document.real_parameter_for_part(part_id) {
         (
             &mut snapshot.parameters,
             parameter.id.as_str(),

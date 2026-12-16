@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use crate::parameter_values::set_value;
 use zipzi_core::document::PosePartRef;
 use zipzi_core::state::DocumentState;
-use zipzi_core::Parameter;
 
 #[derive(Clone)]
 pub(crate) struct PoseRuntime {
@@ -195,21 +194,13 @@ impl PoseRuntime {
     }
 }
 
-pub(crate) fn real_parameter_for_part<'a>(
-    document: &'a DocumentState,
-    part_id: &str,
-) -> Option<&'a Parameter> {
-    let part = document.part(part_id)?;
-    document.parameter_by_runtime_id(&part.runtime_id)
-}
-
 fn control(
     document: &DocumentState,
     real: &BTreeMap<String, f32>,
     virtual_controls: &BTreeMap<String, f32>,
     part_id: &str,
 ) -> f32 {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
+    if let Some(parameter) = document.real_parameter_for_part(part_id) {
         real.get(&parameter.id).copied().unwrap_or(0.0)
     } else {
         virtual_controls.get(part_id).copied().unwrap_or(0.0)
@@ -223,7 +214,7 @@ fn set_control(
     part_id: &str,
     value: f32,
 ) {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
+    if let Some(parameter) = document.real_parameter_for_part(part_id) {
         set_value(real, &parameter.id, value);
     } else {
         set_value(virtual_controls, part_id, value);

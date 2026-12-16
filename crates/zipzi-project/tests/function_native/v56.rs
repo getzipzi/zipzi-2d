@@ -243,3 +243,85 @@ fn rollback_copy_and_current_writer_keep_stage_bindings_and_block_lossy_publicat
     wire["format_version"] = json!(54);
     assert!(load_native(&replace_project_json(joy, &wire)).is_err());
 }
+
+#[test]
+fn standalone_encoders_cannot_flatten_stages_even_when_loss_is_allowed() {
+    use zipzi_cmo3::{Can3Options, Cmo3Error, DiagnosticSeverity, LossPolicy};
+    let doc = load_native(include_bytes!(
+        "../../../../fixtures/function_v3/strands-v56.zipzi"
+    ))
+    .unwrap();
+    let blocked = |report: &zipzi_cmo3::Cmo3Report, id: &str| {
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "FUNCTION_EXPORT_UNSUPPORTED"
+                    && d.severity == DiagnosticSeverity::Blocker
+                    && d.object_id == id),
+            "{report:?}"
+        );
+    };
+    let expression = &doc.expression_order()[0];
+    let physics = &doc.physics().as_ref().unwrap().id;
+    blocked(&zipzi_cmo3::inspect_export(&doc).unwrap(), physics);
+    blocked(&zipzi_cmo3::inspect_can3(&doc).unwrap(), expression);
+    let err = zipzi_cmo3::encode_can3(
+        &doc,
+        &Can3Options {
+            loss_policy: LossPolicy::Allow,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    let Cmo3Error::Unsupported(report) = err else {
+        panic!("{err}")
+    };
+    blocked(&report, expression);
+    let Err(issues) = zipzi_spine::export::plan(&doc) else {
+        panic!("lossy Spine export")
+    };
+    for id in [expression, physics] {
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.code == "FUNCTION_EXPORT_UNSUPPORTED" && i.object_id == *id),
+            "{issues:?}"
+        );
+    }
+}
+
+#[test]
+fn ordinary_drafts_cannot_publish_stage_definitions_or_shadow_registered_sources() {
+    use zipzi_core::function::*;
+    let doc = load_native(include_bytes!(
+        "../../../../fixtures/function_v3/strands-v56.zipzi"
+    ))
+    .unwrap();
+    let root = &doc.physics_binding().unwrap().instance_id;
+    let mut b = doc.builder();
+    b.edit_function(FunctionEdit::Create {
+        id: root.clone(),
+        name: "Shadow".into(),
+        domain: doc.parameter(&doc.parameter_order()[0]).unwrap().into(),
+        unit: Unit::Control,
+    })
+    .unwrap();
+    let Err(error) = b.freeze() else {
+        panic!("duplicate stage name accepted")
+    };
+    assert_eq!(error.code, "CONFLICTING_FUNCTION");
+    let mut b = doc.builder();
+    let error = b
+        .edit_functions(|g, _| {
+            g.functions.insert(
+                "orphan".into(),
+                FunctionDef::AutoEyeBlink(AutoEyeBlinkDef::STANDARD),
+            );
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "INVALID_PROJECT");
+    assert!(b.freeze().is_err());
+    doc.function_snapshot().unwrap();
+}

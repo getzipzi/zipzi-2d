@@ -70,13 +70,30 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
         .output_id
         .clone();
     let mut args = Arguments::from([(smile.clone(), 0.5)]);
+    let mut workspace = ControlWorkspace::default();
+    let mut compact = None;
+    let mut playback = args.clone();
+    workspace
+        .advance(&program, &mut playback, &mut compact)
+        .unwrap();
     let resolved = program.apply_controls(&mut args).unwrap();
+    assert_eq!(playback, args);
+    let checkpoint = compact.clone().unwrap();
+    workspace
+        .advance(&program, &mut Arguments::new(), &mut compact)
+        .unwrap();
     // A physics group may alter Smile before the rig uses the other output.
     args.insert(smile.clone(), 1.);
     let stored = program
         .control_outputs(&args, std::slice::from_ref(&lid), &resolved)
         .unwrap();
     assert_eq!(stored[&lid].scalar(), Some(9.));
+    assert_eq!(
+        stored,
+        program
+            .control_outputs(&args, std::slice::from_ref(&lid), &checkpoint)
+            .unwrap()
+    );
     assert_eq!(
         program
             .sample_outputs(CHARACTER_INSTANCE, &args, &[&lid])
@@ -577,9 +594,16 @@ fn repeat_and_sparse_controls_use_the_actual_sample_coordinate() {
             change,
         ])
     });
-    for (s, want) in [(0., 0.75), (0.4, 0.75), (0.5, 0.25)] {
+    let mut workspace = ControlWorkspace::default();
+    let mut compact = None;
+    for (s, want) in [(0., 0.75), (0.4, 0.75), (0.5, 0.25), (0., 0.75)] {
         let mut values = Arguments::from([(eye.clone(), 0.75), (smile.clone(), s)]);
+        let mut playback = values.clone();
+        workspace
+            .advance(doc.function_program().unwrap(), &mut playback, &mut compact)
+            .unwrap();
         let controls = doc.apply_character_controls(&mut values).unwrap().unwrap();
+        assert_eq!(playback, values);
         let contribution = &controls.contributions[0];
         assert_eq!(contribution.source.scalar().is_some(), s >= 0.25);
         assert_eq!(contribution.weight.is_some(), s >= 0.5);

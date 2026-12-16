@@ -21,13 +21,6 @@ pub struct ExpressionProjection {
     pub disabled: Vec<DisabledExpressionEntry>,
 }
 impl Model<'_> {
-    pub(crate) fn expression_projection(&self, id: &str) -> Result<ExpressionProjection, Status> {
-        let asset = self
-            .get_expression(id)
-            .ok_or_else(|| Status::error("MISSING_EXPRESSION", id))?;
-        self.project_contributions(asset.entries.iter().cloned())
-    }
-
     pub(crate) fn project_contributions(
         &self,
         entries: impl Iterator<Item = ExpressionEntry>,

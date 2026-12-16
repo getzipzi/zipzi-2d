@@ -55,7 +55,14 @@ impl DocumentState {
 }
 impl DocumentBuilder {
     pub fn expression_projection(&self, id: &str) -> Result<ExpressionProjection, Status> {
-        self.content.model().expression_projection(id)
+        // A domain-shaped candidate has only the initial values. Resolve the
+        // same pending curves (including removals and moves) as publication.
+        if self.touched.contains_key(&RecordDomain::Expression)
+            || !self.touched_parameters.is_empty()
+        {
+            return self.preview()?.expression_projection(id);
+        }
+        self.base.expression_projection(id)
     }
 
     pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {
@@ -141,6 +148,28 @@ impl DocumentBuilder {
     pub fn edit_expression(&mut self, edit: ExpressionEdit) -> Result<(), Status> {
         self.write(|this| {
             let changes = this.content.model().expression_changes(edit)?;
+            if !changes.copied_entries.is_empty() {
+                // The edit planner pairs IDs in document order, which can
+                // differ from selection order. Include earlier edits in this draft.
+                let originals: HashMap<_, _> = this
+                    .base
+                    .expression_order()
+                    .iter()
+                    .filter_map(|id| this.base.expression_function(id))
+                    .flat_map(|s| &s.calls)
+                    .filter_map(|c| Some((c.call.id.as_str(), c.curve()?)))
+                    .collect();
+                for (old, new) in changes.copied_entries {
+                    let curve = match this.contribution_edits.get(&old) {
+                        Some(pending) => pending.as_ref(),
+                        None => originals.get(old.as_str()).copied(),
+                    };
+                    if let Some(mut copy) = curve.cloned() {
+                        copy.initial.id.clone_from(&new);
+                        this.contribution_edits.insert(new, Some(copy));
+                    }
+                }
+            }
             if let ExpressionEdit::PatchEntry { id, fields, .. } = changes.edit {
                 let (asset, _) = this.expression_entry(&id).unwrap();
                 let mut asset = asset.clone();

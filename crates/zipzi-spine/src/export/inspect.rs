@@ -131,6 +131,9 @@ pub(super) fn collect(
     }
     for id in doc.expression_order() {
         check()?;
+        if let Err(error) = doc.check_expression_export(id) {
+            add(id, "FUNCTION_EXPORT_UNSUPPORTED", error.message, flatten);
+        }
         for entry in &doc.expression(id).unwrap().entries {
             if let zipzi_core::document::ExpressionTarget::Resolved { parameter_id } = &entry.target
             {
@@ -146,6 +149,14 @@ pub(super) fn collect(
         }
     }
     if let Some(physics) = doc.physics() {
+        if let Err(error) = doc.check_physics_export() {
+            add(
+                &physics.id,
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                error.message,
+                flatten,
+            );
+        }
         for rig in physics.data.enabled_settings() {
             for output in &rig.outputs {
                 if let Some((parameter, targets)) = output

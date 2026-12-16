@@ -75,77 +75,12 @@ struct Scene<S = SkeletalRecords> {
     offscreens: Vec<StaticOffscreen>,
 }
 
-// V53–55 have no stage definitions. Even uncalled definitions and unused
-// templates must be readable by the corresponding historical program.
-fn check_legacy_functions(
-    graph: &FunctionGraph,
-    catalog: Option<&zipzi_core::state::function_data::FunctionCatalog>,
-) -> Result<(), Status> {
-    use zipzi_core::function::{FunctionDef, Target};
-    if graph
-        .instances
-        .values()
-        .flat_map(|i| i.drivers.values())
-        .any(|d| {
-            matches!(
-                d,
-                zipzi_core::function::Driver::Cursor { .. }
-                    | zipzi_core::function::Driver::MotionEffect { .. }
-                    | zipzi_core::function::Driver::KeyedValue
-                    | zipzi_core::function::Driver::PhysicsInput { .. }
-                    | zipzi_core::function::Driver::PoseControl { .. }
-            )
-        })
-        || graph.functions.values().any(|d| {
-            matches!(
-                d,
-                FunctionDef::Mapping(_)
-                    | FunctionDef::Constant(_)
-                    | FunctionDef::PhysicsRig(_)
-                    | FunctionDef::PoseGroup(_)
-                    | FunctionDef::AutoEyeBlink(_)
-                    | FunctionDef::RigSolver(_)
-            )
-        })
-        || graph
-            .instances
-            .values()
-            .flat_map(|i| &i.applications)
-            .chain(
-                catalog
-                    .into_iter()
-                    .flat_map(|c| c.values())
-                    .flat_map(|t| &t.applications),
-            )
-            .any(|a| {
-                matches!(
-                    a.target,
-                    Target::Rig { .. }
-                        | Target::Cursor { .. }
-                        | Target::Breath { .. }
-                        | Target::EffectMember { .. }
-                        | Target::Expression { .. }
-                        | Target::Physics { .. }
-                        | Target::Pose { .. }
-                        | Target::PoseLink { .. }
-                )
-            })
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Stage functions require v56",
-        ));
-    }
-    Ok(())
-}
-
 fn invalid(error: serde_json::Error) -> Status {
     Status::error("INVALID_PROJECT", error.to_string())
 }
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let mut data = state.function_data()?;
-    check_legacy_functions(&data.function_graph, Some(&data.catalog))?;
     let parts: Vec<_> = state
         .part_order()
         .iter()
@@ -244,7 +179,6 @@ pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
 
 fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
     let mut doc = root.document;
-    check_legacy_functions(&doc.function_graph, doc.function_catalog.as_ref())?;
     if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
         zipzi_core::function::restore_slider_calls(
             &mut doc.function_graph,

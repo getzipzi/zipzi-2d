@@ -34,7 +34,9 @@ pub(super) fn evaluate(
                 .map(|v| (v.id.clone(), v.value))
                 .collect();
             let samples =
-                match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls) {
+                match model.sample_calls_with_controls(CHARACTER_INSTANCE, &args, controls, |a| {
+                    matches!(a.target, Target::Mesh { .. })
+                }) {
                     Ok(s) => s,
                     Err(e) => return e,
                 };

@@ -289,6 +289,11 @@ impl DocumentState {
     pub fn parameter_by_runtime_id(&self, id: &str) -> Option<&Parameter> {
         self.parameter(self.content.parameter_runtime_ids.get(id)?)
     }
+    /// PartOpacity and Pose use the parameter with the part's runtime ID
+    /// when present, or the virtual part channel otherwise.
+    pub fn real_parameter_for_part(&self, part_id: &str) -> Option<&Parameter> {
+        self.parameter_by_runtime_id(&self.part(part_id)?.runtime_id)
+    }
     /// Effective interactive breath targets. An explicit empty list disables breathing.
     pub fn breath_preview_parameters(&self) -> &[String] {
         self.editor_state()
@@ -715,6 +720,7 @@ impl DocumentBuilder {
             }
             state.check_function_writes(&self.base)?;
         }
+        state.check_stage_names()?;
         if slider_changed {
             state.prepared_rig().map_err(Clone::clone)?;
         }

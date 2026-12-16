@@ -182,6 +182,19 @@ pub fn sample_bone_base_with_controls(
     Ok(locals)
 }
 
+pub(super) fn is_bone_application(a: &crate::function::Application) -> bool {
+    use crate::function::{Target, TimelineTarget};
+    matches!(
+        a.target,
+        Target::Timeline {
+            channel: TimelineTarget::Scalar {
+                channel: crate::skeleton::Channel::Bone(_),
+                ..
+            }
+        }
+    )
+}
+
 /// Parameter-driven bone channels are offsets on the authored local pose.
 /// A call samples no solver state; constraints run once after composition.
 pub(super) fn apply_calls(
@@ -191,6 +204,9 @@ pub(super) fn apply_calls(
     controls: Option<&crate::function::ControlFrame>,
 ) -> Result<(), Status> {
     use crate::function::CHARACTER_INSTANCE;
+    if !doc.has_character_bone_calls() {
+        return Ok(());
+    }
     let Some(state) = doc.character_calls() else {
         return Ok(());
     };
@@ -198,7 +214,12 @@ pub(super) fn apply_calls(
     apply_bone_outputs(
         doc,
         locals,
-        state.sample_calls_with_controls(CHARACTER_INSTANCE, &inputs, controls)?,
+        state.sample_calls_with_controls(
+            CHARACTER_INSTANCE,
+            &inputs,
+            controls,
+            is_bone_application,
+        )?,
     )
 }
 

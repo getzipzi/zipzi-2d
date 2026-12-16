@@ -73,6 +73,16 @@ pub struct Cmo3Report {
     pub diagnostics: Vec<Cmo3Diagnostic>,
 }
 impl Cmo3Report {
+    fn check_function(&mut self, id: &str, result: Result<(), zipzi_core::Status>) {
+        if let Err(error) = result {
+            self.diagnostics.push(Cmo3Diagnostic {
+                severity: DiagnosticSeverity::Blocker,
+                code: error.code,
+                object_id: id.to_owned(),
+                message: error.message,
+            });
+        }
+    }
     pub fn conversion_issues(&self) -> impl Iterator<Item = &Cmo3Diagnostic> {
         self.diagnostics
             .iter()

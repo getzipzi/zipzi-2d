@@ -9,6 +9,7 @@ pub const MAX_EXPANDED_CALLS: usize = 100_000;
 #[derive(Default, Debug)]
 pub(super) struct Schedule {
     pub order: Vec<usize>,
+    pub needs: requirements::Requirements,
     pub calls: HashMap<String, usize>,
     pub outputs: BTreeMap<String, usize>,
     pub depth: usize,
@@ -169,27 +170,10 @@ pub(super) fn output_unit(
         }
         leaf => (callee, leaf, false),
     };
-    match leaf {
-        FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_)
-            if exported || output == Constant::OUTPUT =>
-        {
-            Ok(Unit::Control)
-        }
-        FunctionDef::Constant(c) if exported || output == Constant::OUTPUT => Ok(c.unit),
-        FunctionDef::Curve(curve) if exported || curve.output_id == output => {
-            Ok(curve.signature.map_or(Unit::Control, |s| s.output))
-        }
-        FunctionDef::Timeline(Timeline::Scalar { .. })
-            if exported || output == Timeline::OUTPUT =>
-        {
-            Ok(units.get(source).copied().unwrap_or(Unit::Control))
-        }
-        FunctionDef::Constant(_)
-        | FunctionDef::Curve(_)
-        | FunctionDef::Timeline(Timeline::Scalar { .. }) => {
-            Err(Status::error("MISSING_FUNCTION_OUTPUT", output))
-        }
-        _ => Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", output)),
+    match Leaf::of(leaf, units.get(source).copied()).scalar() {
+        Some((port, unit)) if exported || port == output => Ok(unit),
+        Some(_) => Err(Status::error("MISSING_FUNCTION_OUTPUT", output)),
+        None => Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", output)),
     }
 }
 
@@ -209,6 +193,26 @@ impl Schedule {
             .get(&export.call_id)
             .ok_or_else(|| Status::error("MISSING_FUNCTION_CALL", &export.call_id))?;
         Ok((&c.calls[*call], export))
+    }
+
+    /// Call arguments are eager. Both the fixed playback layout and a
+    /// one-off query must include every producer used to enter a call.
+    pub(super) fn propagate_demand<'a>(
+        &self,
+        c: &'a Composite,
+        demand: &mut [HashSet<&'a str>],
+        trace_call: Option<usize>,
+    ) {
+        for &i in self.order.iter().rev() {
+            if demand[i].is_empty() && Some(i) != trace_call {
+                continue;
+            }
+            for arg in c.calls[i].arguments.values() {
+                if let Argument::Output { call_id, output_id } = arg {
+                    demand[self.calls[call_id]].insert(output_id.as_str());
+                }
+            }
+        }
     }
 
     pub(super) fn build(

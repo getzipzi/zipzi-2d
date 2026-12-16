@@ -1,0 +1,334 @@
+//! Run with --release -- --nocapture. Only the calling thread is measured.
+//! Timed passes never run inside the allocation window.
+mod support;
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    hint::black_box,
+    sync::Arc,
+    time::Instant,
+};
+use zipzi_animation::MotionPreview;
+use zipzi_core::function::*;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Cost {
+    calls: usize,
+    bytes: usize,
+}
+thread_local! {
+    static COST: Cell<Option<Cost>> = const { Cell::new(None) };
+}
+struct Counter;
+fn charge(bytes: usize) {
+    let _ = COST.try_with(|c| {
+        if let Some(mut n) = c.get() {
+            n.calls += 1;
+            n.bytes += bytes;
+            c.set(Some(n));
+        }
+    });
+}
+unsafe impl GlobalAlloc for Counter {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        charge(layout.size());
+        System.alloc(layout)
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        charge(layout.size());
+        System.alloc_zeroed(layout)
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, bytes: usize) -> *mut u8 {
+        charge(bytes);
+        System.realloc(ptr, layout, bytes)
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        System.dealloc(ptr, layout)
+    }
+}
+#[global_allocator]
+static ALLOCATOR: Counter = Counter;
+
+fn count(f: impl FnOnce()) -> Cost {
+    COST.with(|c| c.set(Some(Cost::default())));
+    f();
+    COST.with(|c| c.replace(None).unwrap())
+}
+
+fn report(label: &str, mut f: impl FnMut()) {
+    f();
+    let cost = count(&mut f);
+    let mut times = [std::time::Duration::ZERO; 120];
+    for t in &mut times {
+        let start = Instant::now();
+        f();
+        *t = start.elapsed();
+    }
+    times.sort();
+    println!(
+        "{label} {cost:?} median {:?} p95 {:?}",
+        times[60], times[113]
+    );
+}
+
+#[test]
+fn shared_constant() {
+    for n in [1, 10, 100] {
+        let mut graph = FunctionGraph::default();
+        graph.functions.insert(
+            "fixed".into(),
+            FunctionDef::Constant(Constant {
+                unit: Unit::Control,
+                value: 0.8,
+            }),
+        );
+        let mut root = Composite::default();
+        for i in 0..n {
+            let id = format!("out_{i}");
+            root.calls.push(Call {
+                id: id.clone(),
+                function_id: "fixed".into(),
+                ..Default::default()
+            });
+            root.outputs.push(Export {
+                id: id.clone(),
+                call_id: id,
+                output_id: "value".into(),
+            });
+        }
+        let ports: Vec<_> = root.outputs.iter().map(|e| e.id.clone()).collect();
+        graph
+            .functions
+            .insert("root".into(), FunctionDef::Composite(root));
+        let p = FunctionProgram::compile(Arc::new(graph)).unwrap();
+        let all: Vec<_> = ports.iter().map(String::as_str).collect();
+        for ids in [&all[..1], &all[..]] {
+            report(&format!("sample {}/{n}", ids.len()), || {
+                black_box(p.sample_outputs("root", &Arguments::new(), ids).unwrap());
+            });
+        }
+    }
+}
+
+#[test]
+fn joy() {
+    let doc = support::load_native(include_bytes!(
+        "../../../fixtures/function_v3/joy-v55.zipzi"
+    ))
+    .unwrap();
+    let direct = support::prepare(&doc, |b| {
+        b.edit_function_batch(
+            ["apply-NarrowEyes", "apply-HappyFace"]
+                .map(|id| FunctionEdit::RemoveControl { id: id.into() })
+                .to_vec(),
+        )
+    });
+    let parameter = |name: &str| {
+        doc.parameter_order()
+            .iter()
+            .find(|id| doc.parameter(id).unwrap().runtime_id == name)
+            .unwrap()
+    };
+    let eye = parameter("EyeOpen");
+    let make = |linked| {
+        let mut p = MotionPreview::new(if linked { &doc } else { &direct });
+        p.schedule_parameter_input(parameter("Joy"), 0.5, 1.)
+            .unwrap();
+        if !linked {
+            p.schedule_parameter_input(parameter("Smile"), 0.5, 0.8)
+                .unwrap();
+            p.schedule_parameter_input(eye, 0.5, 0.6).unwrap();
+        }
+        p
+    };
+    let advance = |p: &mut MotionPreview| {
+        p.advance(1. / 60.).unwrap();
+    };
+    let (mut a, mut b) = (make(true), make(false));
+    let mut costs = vec![];
+    for _ in 0..120 {
+        costs.push([count(|| advance(&mut a)), count(|| advance(&mut b))]);
+        assert_eq!(a.snapshot().parameters, b.snapshot().parameters);
+        assert_eq!(a.physics_snapshot(), b.physics_snapshot());
+    }
+    println!("first {:?}, steady {:?}", costs[0], costs[1]);
+    assert!(costs[1..].iter().all(|c| c[0] == c[1]), "{:?}", &costs[..4]);
+    for linked in [true, false] {
+        let mut p = make(linked);
+        report(&format!("advance links={linked}"), || advance(&mut p));
+        report(&format!("advance + draw links={linked}"), || {
+            advance(&mut p);
+            black_box(p.evaluate_drawables().unwrap());
+        });
+        report(&format!("cold seek links={linked}"), || {
+            p.clear_seek_cache();
+            p.seek(3.37).unwrap();
+        });
+        report(&format!("warm seek links={linked}"), || {
+            p.seek(3.37).unwrap();
+        });
+        println!("cache {:?}", p.seek_cache_stats());
+    }
+    let program = doc.function_program().unwrap();
+    report("detailed controls", || {
+        black_box(program.apply_controls(&mut Arguments::new()).unwrap());
+    });
+    report("sources", || {
+        black_box(doc.function_sources(eye).unwrap());
+    });
+}
+
+#[test]
+fn shared_controls() {
+    for n in [1, 10, 100] {
+        let mut graph = FunctionGraph::default();
+        graph.functions.insert(
+            "fixed".into(),
+            FunctionDef::Constant(Constant {
+                unit: Unit::Control,
+                value: 0.8,
+            }),
+        );
+        let mut definition = "fixed".to_owned();
+        for layer in ["inner", "outer"] {
+            let nested = Composite {
+                calls: vec![Call {
+                    id: "child".into(),
+                    function_id: definition,
+                    ..Default::default()
+                }],
+                outputs: vec![Export {
+                    id: "value".into(),
+                    call_id: "child".into(),
+                    output_id: "value".into(),
+                }],
+                ..Default::default()
+            };
+            graph
+                .functions
+                .insert(layer.into(), FunctionDef::Composite(nested));
+            definition = layer.into();
+        }
+        let mut root = Composite::default();
+        root.inputs.push(Input {
+            id: "x".into(),
+            name: "x".into(),
+            domain: Domain::Control(ControlDomain {
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                decimal_places: 2,
+                repeat: false,
+            }),
+        });
+        let mut actor = Instance {
+            function_id: CHARACTER_INSTANCE.into(),
+            drivers: [("x".into(), Driver::KeyedValue)].into(),
+            applications: vec![],
+        };
+        for i in 0..n {
+            let id = format!("out_{i}");
+            root.calls.push(Call {
+                id: id.clone(),
+                function_id: definition.clone(),
+                ..Default::default()
+            });
+            root.outputs.push(Export {
+                id: id.clone(),
+                call_id: id.clone(),
+                output_id: "value".into(),
+            });
+            actor.applications.push(Application {
+                id: id.clone(),
+                output_id: id,
+                target: Target::Control {
+                    instance_id: CHARACTER_INSTANCE.into(),
+                    input_id: "x".into(),
+                },
+                control: None,
+            });
+        }
+        let ports: Vec<_> = root.outputs.iter().map(|e| e.id.clone()).collect();
+        graph
+            .functions
+            .insert(CHARACTER_INSTANCE.into(), FunctionDef::Composite(root));
+        graph.instances.insert(CHARACTER_INSTANCE.into(), actor);
+        let graph = Arc::new(graph);
+        let start = Instant::now();
+        let p = FunctionProgram::compile(graph).unwrap();
+        let compile = start.elapsed();
+        let mut workspace = ControlWorkspace::default();
+        let mut frame = None;
+        let mut args = Arguments::new();
+        let start = Instant::now();
+        workspace.advance(&p, &mut args, &mut frame).unwrap();
+        let first = start.elapsed();
+        let mut expected = Arguments::new();
+        let detailed = p.apply_controls(&mut expected).unwrap();
+        assert_eq!(detailed.contributions.len(), n);
+        assert_eq!(args, expected);
+        let retained = frame.as_ref().unwrap();
+        println!(
+            "controls {n} compile {compile:?}, first {first:?}, retained {} bytes",
+            retained.estimated_bytes()
+        );
+        for outputs in [&ports[..1], &ports[..], &ports[n - 1..]] {
+            assert_eq!(
+                p.control_outputs(&args, outputs, retained).unwrap(),
+                p.control_outputs(&args, outputs, &detailed).unwrap()
+            );
+        }
+        let mut advance = || workspace.advance(&p, &mut args, &mut frame).unwrap();
+        assert_eq!(count(&mut advance), Cost::default());
+        report(&format!("controls {n}"), advance);
+    }
+}
+
+#[test]
+fn joy_replay_agrees_with_tracing_after_eviction_and_cancellation() {
+    let doc = support::load_native(include_bytes!(
+        "../../../fixtures/function_v3/joy-v55.zipzi"
+    ))
+    .unwrap();
+    let joy = &doc.parameter_by_runtime_id("Joy").unwrap().id;
+    let eye = &doc.parameter_by_runtime_id("EyeOpen").unwrap().id;
+    let make = || {
+        let mut p = MotionPreview::new(&doc);
+        for (time, value) in [(0.5, 1.), (1.2, 0.), (2.4, 0.75)] {
+            p.schedule_parameter_input(joy, time, value).unwrap();
+        }
+        p
+    };
+    let (mut warm, mut cold, mut traced) = (make(), make(), make());
+    cold.set_seek_cache_budget(0);
+    warm.seek(1.).unwrap();
+    let budget = warm.seek_cache_stats().estimated_bytes * 2;
+    warm.set_seek_cache_budget(budget);
+    for t in [5.37, 1., 1.2, 0.75, 3., 3., 2.4, 3.37] {
+        assert_eq!(warm.seek(t).unwrap(), cold.seek(t).unwrap());
+        let trace = traced.seek_with_trace(t, eye, |_, _| true).unwrap();
+        assert_eq!(warm.snapshot(), traced.snapshot());
+        assert_eq!(warm.physics_snapshot(), traced.physics_snapshot());
+        let writes: Vec<_> = trace
+            .contributions
+            .iter()
+            .filter(|c| trace.sources[c.source].kind == SourceKind::Control)
+            .collect();
+        assert_eq!(writes.len(), 2);
+        assert_eq!(writes[1].after, Some(warm.snapshot().parameters[eye]));
+        let before = warm.seek_cache_stats();
+        assert!(before.estimated_bytes <= budget);
+        assert!(before.evictions > 0);
+        assert!(warm.seek_with_progress(8., |i, _| i < 100).is_err());
+        assert_eq!(before, warm.seek_cache_stats());
+        assert_eq!(warm.snapshot(), cold.snapshot());
+        assert_eq!(warm.physics_snapshot(), cold.physics_snapshot());
+        for _ in 0..2 {
+            assert_eq!(
+                warm.evaluate_drawables().unwrap().parameters,
+                traced.evaluate_drawables().unwrap().parameters
+            );
+        }
+        assert_eq!(warm.physics_snapshot(), cold.physics_snapshot());
+    }
+}

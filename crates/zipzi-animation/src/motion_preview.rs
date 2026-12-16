@@ -112,6 +112,7 @@ pub struct MotionPreview {
     base: BTreeMap<String, f32>,
     snapshot: MotionSnapshot,
     controls: Option<Arc<zipzi_core::function::ControlFrame>>,
+    control_workspace: zipzi_core::function::ControlWorkspace,
     pose: PoseRuntime,
     physics: PhysicsStage,
     physics_enabled: bool,
@@ -214,6 +215,7 @@ impl MotionPreview {
             breath_targets: Arc::default(),
             base,
             controls: None,
+            control_workspace: Default::default(),
             snapshot: MotionSnapshot {
                 physics: Vec::new(),
                 time: 0.0,
@@ -847,12 +849,20 @@ impl MotionPreview {
                 }
             }
         }
-        self.controls = self
-            .document
-            .apply_character_controls(&mut self.snapshot.parameters)
-            .map_err(|s| AnimationError::Evaluation(s.message))?;
-        if let (Some(t), Some(frame)) = (trace.as_deref_mut(), &self.controls) {
-            t.controls(frame);
+        if let Some(t) = trace.as_deref_mut() {
+            self.controls = self
+                .document
+                .apply_character_controls(&mut self.snapshot.parameters)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+            if let Some(frame) = &self.controls {
+                t.controls(frame);
+            }
+        } else if let Some(program) = self.document.function_program() {
+            self.control_workspace
+                .advance(program, &mut self.snapshot.parameters, &mut self.controls)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+        } else {
+            self.controls = None;
         }
         if self.physics_enabled {
             self.physics.step(

@@ -11,6 +11,8 @@ mod program;
 mod slider;
 pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
 
+mod requirements;
+use requirements::{session_error, Leaf};
 mod schedule;
 pub use program::*;
 mod weights;
@@ -351,6 +353,8 @@ fn routes<'a>(
             active.contains(id),
         )
         .map_err(|e| Status::error(&e.code, format!("{id}/{}", e.message)))?;
+        let needs = requirements::Requirements::build(graph, &schedules, id, c);
+        schedules.get_mut(id).unwrap().needs = needs;
     }
     // Check all keys once per source, including curves without a caller.
     for (id, (curve, limits)) in curves {
@@ -752,7 +756,9 @@ impl<'a> FunctionPlan<'a> {
             transforms,
             rig,
         } = targets;
-        let LinkedGraph { routes, .. } = routes(graph, ranges)?;
+        let LinkedGraph {
+            routes, schedules, ..
+        } = routes(graph, ranges)?;
         unique(transforms.iter().map(|t| t.id.as_str()))?;
         let transforms: HashMap<_, _> = transforms.iter().map(|t| (t.id.as_str(), t)).collect();
         let mut scene_uses = HashSet::new();
@@ -846,6 +852,18 @@ impl<'a> FunctionPlan<'a> {
                 let route = routes
                     .get(&(instance.function_id.as_str(), app.output_id.as_str()))
                     .ok_or_else(|| Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id))?;
+                let schedule = &schedules[&instance.function_id];
+                if schedule.requires_session(&app.output_id) {
+                    let (call, e) = schedule.export(def, &app.output_id)?;
+                    return Err(session_error(
+                        graph,
+                        &schedules,
+                        &instance.function_id,
+                        &e.id,
+                        call,
+                        &e.output_id,
+                    ));
+                }
                 let mut bind_inputs = |target: &'a str| {
                     if !scene_uses.insert(target) {
                         return Err(Status::error("BINDING_CONFLICT", target));

@@ -1076,3 +1076,115 @@ fn stage_edits_preserve_clipboard_links_locks_and_preview_clocks() {
         patched.native_stage_graph().unwrap()
     );
 }
+
+#[test]
+fn expression_commands_copy_the_draft_curve_and_use_document_order() {
+    use zipzi_core::document::ExpressionEdit;
+    let loaded = load_native_with_resources(&fixture("strands-v56.zipzi")).unwrap();
+    let doc = &loaded.document;
+    let entry = &doc.expression(ADD).unwrap().entries[0].id;
+    let duplicate = "00000000-0000-4000-8000-000000000e90";
+    let copied = "00000000-0000-4000-8000-000000000e91";
+    let first = "00000000-0000-4000-8000-000000000e92";
+    let second = "00000000-0000-4000-8000-000000000e93";
+    let mut b = doc.builder();
+    b.edit_expression(ExpressionEdit::Duplicate {
+        source: ADD.into(),
+        id: duplicate.into(),
+        name: "Duplicate".into(),
+        entry_ids: vec![copied.into()],
+    })
+    .unwrap();
+    let snapshot = b.preview().unwrap();
+    assert_eq!(
+        snapshot
+            .expression_curve(duplicate, copied)
+            .unwrap()
+            .segments,
+        doc.expression_curve(ADD, entry).unwrap().segments
+    );
+    let mut segments = doc
+        .expression_curve(ADD, entry)
+        .unwrap()
+        .segments
+        .as_ref()
+        .clone();
+    segments.last_mut().unwrap().end.value = 0.75;
+    b.edit_function(FunctionEdit::ExpressionCurve {
+        entry: entry.clone(),
+        fps: 30.,
+        segments: segments.clone(),
+    })
+    .unwrap();
+    b.edit_expression(ExpressionEdit::DuplicateEntries {
+        ids: vec![copied.into(), entry.clone()],
+        new_ids: vec![first.into(), second.into()],
+        destination: duplicate.into(),
+        before: None,
+    })
+    .unwrap();
+    let projection = b.expression_projection(duplicate).unwrap();
+    assert_eq!(projection.contribution(&projection.entries[1], 2.), 0.75);
+    let mut state = b.freeze().unwrap().state;
+    let mut resources = loaded.resources;
+    for _ in 0..2 {
+        let reopened =
+            load_native_with_resources(&native_bytes_with_resources(&state, &resources)).unwrap();
+        state = reopened.document;
+        resources = reopened.resources;
+        let cloned = state.expression_curve(duplicate, first).unwrap();
+        assert_eq!(cloned.initial.id, first);
+        assert_eq!(cloned.segments.as_ref(), &segments);
+        assert_eq!(
+            state.expression_curve(duplicate, second).unwrap().segments,
+            doc.expression_curve(ADD, entry).unwrap().segments
+        );
+        assert_eq!(
+            state.check_expression_export(duplicate).unwrap_err().code,
+            "FUNCTION_EXPORT_UNSUPPORTED"
+        );
+    }
+}
+
+#[test]
+fn opacity_sources_follow_the_real_parameter_used_by_playback() {
+    use zipzi_core::function::SourceKind;
+    const PART: &str = "00000000-0000-4000-8000-000000000e03";
+    const REAL: &str = "00000000-0000-4000-8000-000000000e88";
+    let doc = cache::combined_cache_document();
+    let with_control = prepare(&doc, |builder| {
+        builder.create_parameter(zipzi_core::Parameter {
+            id: REAL.into(),
+            runtime_id: "Part1".into(),
+            name: "Opacity".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })
+    });
+    for (scene, id) in [(&doc, PART), (&with_control, REAL)] {
+        let mut preview = MotionPreview::new(scene);
+        preview.schedule_motion(MOTION, 0.).unwrap();
+        let trace = preview.seek_with_trace(1., id, |_, _| true).unwrap();
+        let writer = trace
+            .sources
+            .iter()
+            .position(|row| row.kind == SourceKind::Motion && row.target.as_deref() == Some(id))
+            .unwrap();
+        let contribution = trace
+            .contributions
+            .iter()
+            .find(|entry| entry.source == writer)
+            .unwrap();
+        let parameters = if id == REAL {
+            &preview.snapshot().parameters
+        } else {
+            &preview.snapshot().part_opacity_channels
+        };
+        assert_eq!(contribution.after, Some(parameters[id]));
+        assert!(scene
+            .function_sources(PART)
+            .unwrap()
+            .contains(&trace.sources[writer]));
+    }
+}

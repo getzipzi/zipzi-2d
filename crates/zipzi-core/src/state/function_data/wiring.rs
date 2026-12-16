@@ -293,6 +293,37 @@ impl DocumentState {
         self.compile_data(data).map(Arc::new)
     }
 
+    // User-supplied function IDs can overlap derived stage names. Check
+    // actual registrations, so unused names stay legal on old projects.
+    pub(in crate::state) fn check_stage_names(&self) -> Result<(), Status> {
+        let library = &self.content.function_library;
+        use std::ops::Bound::{Included, Unbounded};
+        if !library.is_empty()
+            && [
+                "expression/",
+                "physics/",
+                "pose/",
+                "interactive/",
+                "effect/",
+                "rig/",
+            ]
+            .into_iter()
+            .any(|prefix| {
+                library
+                    .range::<str, _>((Included(prefix), Unbounded))
+                    .next()
+                    .is_some_and(|(id, _)| id.starts_with(prefix))
+            })
+        {
+            let mut stages = FunctionGraph::default();
+            self.append_stages(&mut stages, false)?;
+            if let Some(id) = stages.functions.keys().find(|id| library.contains_key(*id)) {
+                return Err(Status::error("CONFLICTING_FUNCTION", id));
+            }
+        }
+        Ok(())
+    }
+
     /// Authored roots only. Conventional preview targets and the automatic
     /// blink view of EyeBlink are derived when the session opens.
     pub fn native_stage_graph(&self) -> Result<FunctionGraph, Status> {
@@ -506,6 +537,7 @@ impl DocumentBuilder {
             }
             // Check orphan definitions too. An invalid free body must not
             // first be discovered by Save.
+            data.check_ordinary_functions()?;
             let wiring = FunctionWiring::split(&mut data)?;
             FunctionWiring::split(&mut before)?;
             let mut native = before.function_graph;
@@ -564,7 +596,7 @@ impl DocumentState {
         instance: &str,
         inputs: &Arguments,
     ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
-        self.sample_calls_with_controls(instance, inputs, None)
+        self.sample_calls_with_controls(instance, inputs, None, |_| true)
     }
 
     pub(crate) fn sample_calls_with_controls(
@@ -572,6 +604,7 @@ impl DocumentState {
         instance: &str,
         inputs: &Arguments,
         controls: Option<&ControlFrame>,
+        include: impl Fn(&Application) -> bool,
     ) -> Result<Vec<(&Application, FunctionSample)>, Status> {
         let Some(wiring) = self.content.function_wiring.roots.get(instance) else {
             return Ok(Vec::new());
@@ -580,15 +613,13 @@ impl DocumentState {
             .function_program()
             .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", instance))?;
         let root = &program.instances()[instance].function_id;
-        let outputs = wiring
-            .applications
-            .values()
+        let applications = wiring.applications.values().filter(|a| include(a));
+        let outputs = applications
+            .clone()
             .map(|a| a.output_id.as_str())
             .collect::<Vec<_>>();
         let samples = program.sample_after_controls(root, inputs, &outputs, controls)?;
-        Ok(wiring
-            .applications
-            .values()
+        Ok(applications
             .map(|a| (a, samples[&a.output_id].clone()))
             .collect())
     }

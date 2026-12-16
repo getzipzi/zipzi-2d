@@ -491,6 +491,14 @@ fn prepare(
     auto: bool,
 ) -> Result<(Vec<Scene>, Canvas, Cmo3Report), Cmo3Error> {
     let mut report = Cmo3Report::default();
+    // Standalone CAN3 also emits exp3 files. LossPolicy::Allow cannot
+    // replace an activation-local curve with its initial key.
+    for id in doc.expression_order() {
+        report.check_function(id, doc.check_expression_export(id));
+    }
+    for id in doc.motion_order() {
+        report.check_function(id, doc.check_flat_export(Some(id)));
+    }
     let canvas = crate::canvas::for_document(doc)?;
     if [canvas.width, canvas.height]
         .iter()

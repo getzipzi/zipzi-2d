@@ -1012,7 +1012,9 @@ impl FunctionEditor {
                 if a.id == lane.call {
                     continue;
                 }
-                for (output, unit) in program.scalar_outputs(&a.function_id) {
+                for (output, unit) in
+                    program.sampleable_scalar_outputs(&lane.address.view.definition, &a.id)
+                {
                     if unit != Unit::Seconds {
                         continue;
                     }

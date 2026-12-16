@@ -72,7 +72,7 @@ fn compatible_sources(
             .get(&source.function_id)
             .map(|t| &t.name)
             .unwrap_or(&source.id);
-        for (output, kind) in program.scalar_outputs(&source.function_id) {
+        for (output, kind) in program.sampleable_scalar_outputs(owner, &source.id) {
             if kind == unit {
                 sources.push((
                     format!("{name} · {output}"),

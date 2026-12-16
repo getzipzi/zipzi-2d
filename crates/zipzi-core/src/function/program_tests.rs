@@ -386,3 +386,494 @@ fn ordinary_numeric_updates_keep_the_call_schedule_and_do_not_mutate_old_samples
         curve(SHORT, Unit::Control, &[(0., 1.), (10. / 30., 0.5)])
     }
 }
+
+fn blink_product() -> FunctionGraph {
+    let mut g = FunctionGraph::default();
+    g.functions.insert(
+        "timer".into(),
+        FunctionDef::AutoEyeBlink(AutoEyeBlinkDef::STANDARD),
+    );
+    g.functions
+        .insert("mix".into(), FunctionDef::Mapping(ScalarMapping::EyeBlink));
+    g.functions.insert(
+        "fixed".into(),
+        FunctionDef::Constant(Constant {
+            unit: Unit::Control,
+            value: 0.8,
+        }),
+    );
+    let make = |id: &str, def: &str| Call {
+        id: id.into(),
+        function_id: def.into(),
+        ..Default::default()
+    };
+    let mut product = make("product", "mix");
+    product.arguments.insert(
+        "base".into(),
+        Argument::Constant {
+            unit: Unit::Control,
+            value: 0.8,
+        },
+    );
+    product.arguments.insert(
+        "effect".into(),
+        Argument::Output {
+            call_id: "blink".into(),
+            output_id: "value".into(),
+        },
+    );
+    let calls = vec![make("blink", "timer"), product, make("plain", "fixed")];
+    let outputs = calls
+        .iter()
+        .map(|c| Export {
+            id: c.id.clone(),
+            call_id: c.id.clone(),
+            output_id: "value".into(),
+        })
+        .collect();
+    g.functions.insert(
+        "root".into(),
+        FunctionDef::Composite(Composite {
+            calls,
+            outputs,
+            ..Default::default()
+        }),
+    );
+
+    g
+}
+
+#[test]
+fn session_requirement_follows_sibling_output() {
+    let p = compile(blink_product());
+    let sample = |ids: &[&str]| p.sample_outputs("root", &Arguments::new(), ids);
+    assert!(p.requires_session("root", "blink"));
+    assert!(!p.requires_session("root", "plain"));
+    assert_eq!(sample(&["plain"]).unwrap()["plain"].scalar(), Some(0.8));
+    for ids in [&["blink"][..], &["product"], &["plain", "product"]] {
+        assert_eq!(sample(ids).unwrap_err().code, "FUNCTION_SESSION_REQUIRED");
+    }
+    assert!(p.requires_session("root", "product"));
+}
+
+#[test]
+fn session_diagnostics_follow_arguments_without_changing_the_export_owner() {
+    let mut g = blink_product();
+    edit(&mut g, "root").outputs.remove(0); // timer has no public export
+    for (parent, child) in [("middle", "root"), ("outer", "middle")] {
+        g.functions.insert(
+            parent.into(),
+            FunctionDef::Composite(Composite {
+                calls: vec![Call {
+                    id: "child".into(),
+                    function_id: child.into(),
+                    ..Default::default()
+                }],
+                outputs: ["product", "plain"]
+                    .map(|id| Export {
+                        id: id.into(),
+                        call_id: "child".into(),
+                        output_id: id.into(),
+                    })
+                    .into(),
+                ..Default::default()
+            }),
+        );
+    }
+    let mut messages = vec![];
+    for _ in 0..2 {
+        let p = compile(g.clone());
+        assert!(p.requires_session("outer", "product"));
+        assert!(!p.requires_session("outer", "plain"));
+        assert_eq!(
+            p.output_path("outer", "product").unwrap(),
+            ["child", "child", "product"]
+        );
+        assert_eq!(
+            p.sampleable_scalar_outputs("outer", "child"),
+            [("plain", Unit::Control)]
+        );
+        assert_eq!(
+            p.sample_outputs("outer", &Arguments::new(), &["plain"])
+                .unwrap()["plain"]
+                .scalar(),
+            Some(0.8)
+        );
+        let err = p.sample("outer", &Arguments::new()).unwrap_err();
+        assert!(
+            err.message.contains("product.effect ← blink.value"),
+            "{err:?}"
+        );
+        assert!(err.message.contains("AutoEyeBlink"));
+        messages.push(err.message);
+        assert_eq!(
+            p.arguments_at("root", &Arguments::new(), &["blink".into()])
+                .unwrap(),
+            Arguments::new()
+        );
+        for err in [
+            p.arguments_at("root", &Arguments::new(), &["product".into()])
+                .unwrap_err(),
+            p.sample_in_context(
+                "root",
+                &Arguments::new(),
+                &["plain"],
+                &["product".into()],
+                &Arguments::new(),
+            )
+            .unwrap_err(),
+        ] {
+            assert_eq!(err.code, "FUNCTION_SESSION_REQUIRED");
+            assert!(err.message.contains("product.effect ← blink.value"));
+        }
+        assert_eq!(
+            p.sample_outputs("root", &Arguments::new(), &["product", "missing"])
+                .unwrap_err()
+                .code,
+            "MISSING_FUNCTION_OUTPUT"
+        );
+        edit(&mut g, "root").calls.reverse();
+    }
+    assert_eq!(messages[0], messages[1]);
+}
+
+const CONTROL: Domain = Domain::Control(ControlDomain {
+    minimum: 0.,
+    maximum: 1.,
+    default_value: 0.,
+    decimal_places: 2,
+    repeat: false,
+});
+
+fn control_instance(port: &str) -> Instance {
+    Instance {
+        function_id: CHARACTER_INSTANCE.into(),
+        drivers: BTreeMap::from([("x".into(), Driver::KeyedValue)]),
+        applications: vec![Application {
+            id: "apply".into(),
+            output_id: port.into(),
+            target: Target::Control {
+                instance_id: CHARACTER_INSTANCE.into(),
+                input_id: "x".into(),
+            },
+            control: None,
+        }],
+    }
+}
+
+#[test]
+fn requirements_are_per_occurrence_and_control_weights_belong_to_the_application() {
+    let mut g = blink_product();
+    edit(&mut g, "root").inputs.push(Input {
+        id: "x".into(),
+        name: "x".into(),
+        domain: CONTROL,
+    });
+    g.functions
+        .insert("weight".into(), curve(CONTROL, Unit::Weight, &[(0., 1.)]));
+    let timer = || Argument::Output {
+        call_id: "clock".into(),
+        output_id: "value".into(),
+    };
+    g.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![
+                call("dependent", "root", timer()),
+                call(
+                    "independent",
+                    "root",
+                    Argument::Constant {
+                        unit: Unit::Control,
+                        value: 1.,
+                    },
+                ),
+                call("w", "weight", timer()),
+                Call {
+                    id: "clock".into(),
+                    function_id: "timer".into(),
+                    ..Default::default()
+                },
+            ],
+            &[
+                ("blocked", "dependent", "plain"),
+                ("ok", "independent", "plain"),
+                ("other", "independent", "product"),
+            ],
+        ),
+    );
+    let p = compile(g.clone());
+    assert!(p.requires_session(CHARACTER_INSTANCE, "blocked"));
+    assert!(!p.requires_session(CHARACTER_INSTANCE, "ok"));
+    assert!(p.requires_session(CHARACTER_INSTANCE, "other"));
+    assert!(p
+        .sampleable_scalar_outputs(CHARACTER_INSTANCE, "dependent")
+        .is_empty());
+    let actor = control_instance("ok");
+    g.instances.insert(CHARACTER_INSTANCE.into(), actor.clone());
+    let p = compile(g.clone());
+    let mut args = x(0.);
+    let frame = p.apply_controls(&mut args).unwrap();
+    assert_eq!(args, x(0.8));
+    assert_eq!(
+        p.control_outputs(&args, &["other".into()], &frame)
+            .unwrap_err()
+            .code,
+        "FUNCTION_SESSION_REQUIRED"
+    );
+    assert!(p
+        .preview_control_call(&mut args, &["independent".into()], &x(0.))
+        .is_ok());
+    for port in ["blocked", "other"] {
+        g.instances
+            .insert(CHARACTER_INSTANCE.into(), control_instance(port));
+        assert_eq!(
+            FunctionProgram::compile(Arc::new(g.clone()))
+                .unwrap_err()
+                .code,
+            "FUNCTION_SESSION_REQUIRED"
+        );
+    }
+    let mut weighted = actor;
+    weighted.applications[0].control = Some(ControlMix {
+        blend: crate::document::ExpressionBlend::Overwrite,
+        weight: output("w"),
+    });
+    g.instances.insert(CHARACTER_INSTANCE.into(), weighted);
+    let err = FunctionProgram::compile(Arc::new(g)).unwrap_err();
+    assert_eq!(err.code, "FUNCTION_SESSION_REQUIRED");
+    assert!(
+        err.message.contains("apply.weight") && err.message.contains("w.x ← clock.value"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn workspace_retries_without_overwriting_the_last_frame_and_rejects_stale_results() {
+    let mut g = FunctionGraph::default();
+    let value = |v| curve(CONTROL, Unit::Control, &[(0., v)]);
+    g.functions.insert("leaf".into(), value(0.2));
+    g.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![call(
+                "c",
+                "leaf",
+                Argument::Constant {
+                    unit: Unit::Control,
+                    value: 0.5,
+                },
+            )],
+            &[("ok", "c", "y")],
+        ),
+    );
+    g.instances
+        .insert(CHARACTER_INSTANCE.into(), control_instance("ok"));
+    let p = compile(g);
+    let mut work = ControlWorkspace::default();
+    let mut frame = None;
+    let mut inputs = x(0.);
+    work.advance(&p, &mut inputs, &mut frame).unwrap();
+    let prior = frame.clone().unwrap();
+    assert_eq!(inputs, x(0.2));
+    let edited = p
+        .with_numeric_edits(BTreeMap::from([("leaf".into(), value(0.7))]))
+        .unwrap();
+    let ports = ["ok".into()];
+    assert_eq!(
+        edited
+            .control_outputs(&inputs, &ports, &prior)
+            .unwrap_err()
+            .code,
+        "STALE_CONTROL_FRAME"
+    );
+    assert_eq!(
+        work.advance(&edited, &mut x(f32::NAN), &mut frame)
+            .unwrap_err()
+            .code,
+        "NON_FINITE"
+    );
+    assert!(Arc::ptr_eq(frame.as_ref().unwrap(), &prior));
+    work.advance(&edited, &mut inputs, &mut frame).unwrap();
+    assert_eq!(inputs, x(0.7));
+    assert_eq!(
+        edited
+            .control_outputs(&inputs, &ports, frame.as_ref().unwrap())
+            .unwrap()["ok"]
+            .scalar(),
+        Some(0.7)
+    );
+    assert_eq!(
+        p.control_outputs(&inputs, &ports, &prior).unwrap()["ok"].scalar(),
+        Some(0.2)
+    );
+    work.advance(&compile(graph()), &mut Arguments::new(), &mut frame)
+        .unwrap();
+    assert!(frame.is_none());
+}
+
+#[test]
+fn inactive_composite_preserves_the_unconverted_argument_prefix() {
+    let mut g = FunctionGraph::default();
+    g.functions.insert(
+        "high".into(),
+        FunctionDef::Constant(Constant {
+            unit: Unit::Control,
+            value: 2.,
+        }),
+    );
+    g.functions.insert(
+        "later".into(),
+        FunctionDef::Timeline(Timeline::Scalar {
+            initial_key_id: "first".into(),
+            curve: crate::skeleton::ScalarCurve {
+                initial: crate::document::MotionPoint {
+                    time: 1.,
+                    value: 0.5,
+                },
+                segments: Default::default(),
+            },
+        }),
+    );
+    g.functions.insert(
+        "leaf".into(),
+        curve(CONTROL, Unit::Control, &[(0., 0.), (1., 1.)]),
+    );
+    g.functions.insert(
+        "nested".into(),
+        composite(
+            CONTROL,
+            vec![call("c", "leaf", "x".into())],
+            &[("y", "c", "y")],
+        ),
+    );
+    edit(&mut g, "nested").inputs.push(Input {
+        id: "z".into(),
+        name: "Z".into(),
+        domain: CONTROL,
+    });
+    let mut nested = call(
+        "outer",
+        "nested",
+        Argument::Output {
+            call_id: "high".into(),
+            output_id: "value".into(),
+        },
+    );
+    nested.arguments.insert(
+        "z".into(),
+        Argument::Output {
+            call_id: "later".into(),
+            output_id: Timeline::OUTPUT.into(),
+        },
+    );
+    g.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![
+                Call {
+                    id: "high".into(),
+                    function_id: "high".into(),
+                    ..Default::default()
+                },
+                Call {
+                    id: "later".into(),
+                    function_id: "later".into(),
+                    arguments: [(Timeline::INPUT.into(), constant(0.))].into(),
+                    ..Default::default()
+                },
+                nested,
+            ],
+            &[("ok", "outer", "y")],
+        ),
+    );
+    g.instances
+        .insert(CHARACTER_INSTANCE.into(), control_instance("ok"));
+    let p = compile(g);
+    let mut inputs = x(0.25);
+    let reference = p.apply_controls(&mut inputs).unwrap();
+    let mut frame = None;
+    ControlWorkspace::default()
+        .advance(&p, &mut inputs, &mut frame)
+        .unwrap();
+    assert_eq!(inputs, x(0.25));
+    let ports = ["ok".into()];
+    let detailed = p.control_outputs(&inputs, &ports, &reference).unwrap();
+    assert_eq!(detailed["ok"].arguments, x(2.));
+    assert_eq!(detailed["ok"].value, SampleValue::Inactive);
+    assert_eq!(
+        p.control_outputs(&inputs, &ports, frame.as_ref().unwrap())
+            .unwrap(),
+        detailed
+    );
+}
+
+#[test]
+fn pure_curve_does_not_sample_an_independent_pose_or_spring() {
+    use crate::skeleton::{ConstraintKind, PhysicsConfig};
+    let mut g = FunctionGraph::default();
+    let mut body = Composite::default();
+    for (id, solver) in [
+        (
+            "ik",
+            ConstraintKind::Ik {
+                scale_y: Default::default(),
+            },
+        ),
+        (
+            "spring",
+            ConstraintKind::Physics(PhysicsConfig {
+                translation: [1., 1.],
+                rotate: 0.,
+                shear: 0.,
+                scale: 0.,
+                scale_y: Default::default(),
+                limit: 1.,
+                fps: 60.,
+                reference_scale: 1.,
+            }),
+        ),
+    ] {
+        g.functions.insert(
+            id.into(),
+            FunctionDef::RigSolver(Arc::new(RigSolverDef {
+                solver,
+                legacy_spine_42: false,
+            })),
+        );
+        body.calls.push(Call {
+            id: id.into(),
+            function_id: id.into(),
+            ..Default::default()
+        });
+        body.outputs.push(Export {
+            id: id.into(),
+            call_id: id.into(),
+            output_id: "pose".into(),
+        });
+    }
+    g.functions
+        .insert("curve".into(), curve(SECOND, Unit::Control, &[(0., 0.5)]));
+    body.calls.push(call("read", "curve", constant(0.)));
+    body.outputs.push(Export {
+        id: "curve".into(),
+        call_id: "read".into(),
+        output_id: "y".into(),
+    });
+    g.functions
+        .insert("mixed".into(), FunctionDef::Composite(body));
+    let program = compile(g);
+    let sample = |ports: &[&str]| program.sample_outputs("mixed", &Arguments::new(), ports);
+    assert!(!program.requires_session("mixed", "curve"));
+    assert_eq!(sample(&["curve"]).unwrap()["curve"].scalar(), Some(0.5));
+    for id in ["ik", "spring"] {
+        assert!(program.requires_session("mixed", id));
+        let error = sample(&["curve", id]).unwrap_err();
+        assert_eq!(error.code, "FUNCTION_SESSION_REQUIRED");
+        assert!(error.message.contains("current rig pose"));
+        assert_eq!(error.message.contains("history"), id == "spring");
+    }
+}

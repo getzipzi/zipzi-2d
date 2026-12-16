@@ -1545,14 +1545,24 @@ class Lifecycle(ObservationCases):
                 self.assertEqual(mapping['record'], member.id)
                 auto, = [s for s in draft.query(query).value if s['kind'] == 'auto_eye_blink']
                 self.assertEqual(auto['record'], member.id)
-                detail = draft.query(v.QueryFunctionDefinition(definition=auto['instance'])).value
-                self.assertEqual(detail['session_outputs'], ('value',))
-                self.assertEqual(detail['binding']['phase'], 'auto_eye_blink')
+
+                def check_blink(reader):
+                    detail = reader.query(v.QueryFunctionDefinition(definition=auto['instance'])).value
+                    self.assertEqual(detail['session_outputs'], ('value',))
+                    for outputs in ((), detail['session_outputs']):
+                        with self.assertRaises(zipzi.SdkFailure) as error:
+                            reader.query(v.QueryFunctionSamples(definition=auto['instance'],
+                                inputs={}, outputs=outputs))
+                        self.assertEqual(error.exception.code, 'FUNCTION_SESSION_REQUIRED')
+                    self.assertEqual(detail['binding']['phase'], 'auto_eye_blink')
+
+                check_blink(draft)
                 generator = draft.query(v.QueryFunctionDefinition(definition=auto['definition'])).value
                 self.assertEqual(generator['body']['max_wait'], 7.)
                 mix = v.QueryFunctionSamples(definition=mapping['instance'],
                     inputs={'base': .8, 'effect': .5}, outputs=('value',))
                 self.assertAlmostEqual(draft.query(mix).value['value']['value']['value'], .4)
+            check_blink(session)
             self.assertAlmostEqual(session.query(mix).value['value']['value']['value'], .4)
             session.undo()
             self.assertEqual(session.query(query).value, sources)
@@ -1785,6 +1795,9 @@ class Lifecycle(ObservationCases):
 
             def check(reader, delta):
                 result = reader.query(query).value
+                controls_only = reader.query(replace(query, outputs=())).value
+                self.assertFalse(controls_only['outputs'])
+                self.assertEqual(controls_only['contributions'], result['contributions'])
                 self.assertEqual(result['entry'], inputs)
                 self.assertAlmostEqual(result['parameters'][smile], delta)
                 self.assertAlmostEqual(result['parameters'][eye], 1 - delta / 2)

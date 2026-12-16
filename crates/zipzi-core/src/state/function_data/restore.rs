@@ -75,6 +75,62 @@ impl Root {
 }
 
 impl FunctionData {
+    /// Host-owned leaves and bindings can only enter through the stage
+    /// registrations. This includes dormant definitions and templates.
+    pub(super) fn check_ordinary_functions(&self) -> Result<(), Status> {
+        let graph = &self.function_graph;
+        if graph
+            .instances
+            .values()
+            .flat_map(|i| i.drivers.values())
+            .any(|d| {
+                matches!(
+                    d,
+                    Driver::Cursor { .. }
+                        | Driver::MotionEffect { .. }
+                        | Driver::KeyedValue
+                        | Driver::PhysicsInput { .. }
+                        | Driver::PoseControl { .. }
+                )
+            })
+            || graph.functions.values().any(|d| {
+                matches!(
+                    d,
+                    FunctionDef::Mapping(_)
+                        | FunctionDef::Constant(_)
+                        | FunctionDef::PhysicsRig(_)
+                        | FunctionDef::PoseGroup(_)
+                        | FunctionDef::AutoEyeBlink(_)
+                        | FunctionDef::RigSolver(_)
+                )
+            })
+            || graph
+                .instances
+                .values()
+                .flat_map(|i| &i.applications)
+                .chain(self.catalog.values().flat_map(|t| &t.applications))
+                .any(|a| {
+                    matches!(
+                        a.target,
+                        Target::Rig { .. }
+                            | Target::Cursor { .. }
+                            | Target::Breath { .. }
+                            | Target::EffectMember { .. }
+                            | Target::Expression { .. }
+                            | Target::Physics { .. }
+                            | Target::Pose { .. }
+                            | Target::PoseLink { .. }
+                    )
+                })
+        {
+            return Err(Status::error(
+                "INVALID_PROJECT",
+                "Stage functions require an owning registration",
+            ));
+        }
+        Ok(())
+    }
+
     fn validate(
         &self,
         scene: &OwnedDocument,
@@ -106,6 +162,7 @@ impl FunctionData {
         transforms: &[crate::Transform],
         rig: Option<&crate::skeleton::Skeleton>,
     ) -> Result<(), Status> {
+        self.check_ordinary_functions()?;
         let graph = &self.function_graph;
         let root = graph
             .instances
