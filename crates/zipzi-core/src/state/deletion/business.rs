@@ -706,7 +706,7 @@ impl Model<'_> {
             *candidate.pose_mut() = pose;
         }
         if physics != *candidate.physics() {
-            *candidate.physics_mut() = physics;
+            candidate.set_physics(physics)?;
         }
         if model3_settings != *candidate.model3_settings() {
             *candidate.model3_settings_mut() = model3_settings;

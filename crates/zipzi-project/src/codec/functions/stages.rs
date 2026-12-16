@@ -212,6 +212,7 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
             opaque_source_content_hash: a.opaque_source_content_hash,
         }
     });
+    let links = state.physics_links();
     let physics = d.physics.map(|asset| {
         let a = Arc::unwrap_or_clone(asset);
         let registrations = a
@@ -225,7 +226,11 @@ pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
                         enabled: g.enabled,
                         external_id: g.external_id.clone(),
                         extensions: g.extensions.clone(),
-                        node_ids: vec![],
+                        node_ids: if links.contains_key(&g.id) {
+                            g.vertices.iter().map(|n| n.id.clone()).collect()
+                        } else {
+                            vec![]
+                        },
                     },
                 )
             })
@@ -446,7 +451,18 @@ impl Reader<'_> {
                 .registrations
                 .remove(&call.id)
                 .ok_or_else(|| invalid(&call.id))?;
-            require(meta.node_ids.is_empty(), &call.id)?;
+            let mut vertices = rig.nodes.clone();
+            require(
+                if call.function_id == format!("{}/rig/{}", r.binding.instance_id, call.id) {
+                    meta.node_ids.is_empty()
+                } else {
+                    meta.node_ids.len() == vertices.len()
+                },
+                &call.id,
+            )?;
+            for (v, id) in vertices.iter_mut().zip(meta.node_ids) {
+                v.id = id;
+            }
             let mut inputs = vec![];
             for port in &rig.inputs {
                 let row = call
@@ -485,7 +501,7 @@ impl Reader<'_> {
                 inputs,
                 outputs,
                 normalization: rig.normalization.clone(),
-                vertices: rig.nodes.clone(),
+                vertices,
                 extensions: meta.extensions,
             }));
         }

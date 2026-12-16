@@ -84,6 +84,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             draft.batch(draft.source(), |c| c.replace_expression(add))?;
             session.publish(draft.prepare("Change Add contribution")?)?;
         }
+        Some("edit-shared") => {
+            let doc = session.snapshot().document();
+            let links = doc.physics_links();
+            let (right, left) = links.iter().next().ok_or("missing shared rig")?;
+            let mut asset = doc.physics().as_deref().unwrap().clone();
+            let group = Arc::make_mut(
+                asset
+                    .data
+                    .settings
+                    .iter_mut()
+                    .find(|g| g.id == *right)
+                    .unwrap(),
+            );
+            group.vertices[1].mobility = 0.37;
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| c.replace_physics(Some(asset)))?;
+            session.publish(draft.prepare("Tune shared mobility")?)?;
+            for g in &session
+                .snapshot()
+                .document()
+                .physics()
+                .as_ref()
+                .unwrap()
+                .data
+                .settings
+            {
+                if &g.id == left || &g.id == right {
+                    assert_eq!(g.vertices[1].mobility, 0.37);
+                }
+            }
+        }
         Some("edit-physics") => {
             let mut asset = session
                 .snapshot()

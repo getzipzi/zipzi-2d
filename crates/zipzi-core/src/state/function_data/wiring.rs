@@ -622,9 +622,19 @@ impl DocumentState {
 }
 
 impl DocumentState {
+    pub fn check_physics_export(&self) -> Result<(), Status> {
+        if let Some((id, owner)) = self.physics_links().into_iter().next() {
+            return Err(Status::error("FUNCTION_EXPORT_UNSUPPORTED",format!("physics/{id} → rig/{owner}: physics3 expands shared configuration. Detach the call in a copy to export independently.")));
+        }
+        Ok(())
+    }
+
     /// Native archives preserve calls. Track-only formats cannot silently
     /// serialize just the parent's direct tracks, even with "allow loss".
     pub fn check_flat_export(&self, motion: Option<&str>) -> Result<(), Status> {
+        if motion.is_none() {
+            self.check_physics_export()?;
+        }
         let Some(program) = self.function_program() else {
             return Ok(());
         };

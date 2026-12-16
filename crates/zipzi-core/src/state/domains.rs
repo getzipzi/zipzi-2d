@@ -463,7 +463,7 @@ impl DocumentBuilder {
     pub fn set_physics(&mut self, value: Option<Arc<PhysicsAsset>>) -> Result<(), Status> {
         self.write(|this| {
             this.roots_touched.insert(RootDomain::Physics);
-            this.content.physics = Arc::new(value.into());
+            this.set_physics_projection(value)?;
             Ok(())
         })
     }

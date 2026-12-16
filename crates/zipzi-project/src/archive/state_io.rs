@@ -125,16 +125,7 @@ impl ProjectIo {
             None => DocumentState::from_owned(decoded.model)?,
         };
         let document = if let Some(stages) = decoded.stages {
-            let document = document.with_stage_format();
-            if document.native_stage_graph()? != stages {
-                return Err(Status::error(
-                    "INVALID_FUNCTION_LAYOUT",
-                    "Noncanonical stage wiring or foreign records",
-                )
-                .into());
-            }
-            document.function_snapshot()?;
-            document
+            document.restore_native_stages(&stages)?
         } else {
             document
         };

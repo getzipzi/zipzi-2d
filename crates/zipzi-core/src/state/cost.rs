@@ -307,7 +307,7 @@ fields! {
     PoseEntry => [id, part, links, extensions];
     PoseAsset => [id, file_type, groups, extensions, opaque_source_ids, opaque_source_content_hash];
     physics_source::PhysicsSource => [binding,meta.extensions,meta.forces.extensions,meta.dictionary,extensions,opaque_source_ids,opaque_source_content_hash,groups];
-    physics_source::PhysicsCall => [call,rig,drivers,applications,external_id,extensions];
+    physics_source::PhysicsCall => [call,rig,owner,node_ids,drivers,applications,external_id,extensions];
     PhysicsAsset => [id, data, opaque_source_ids, opaque_source_content_hash];
     crate::document::PhysicsDefinition => [
         settings,

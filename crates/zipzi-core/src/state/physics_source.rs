@@ -19,10 +19,13 @@ pub(crate) struct PhysicsSource {
     pub(super) groups: Vec<Arc<FunctionRecord<PhysicsSetting>>>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PhysicsCall {
     pub(super) call: Call,
     pub(super) rig: Arc<PhysicsRig>,
+    // Local node identities are distinct even when configuration is shared.
+    pub(super) owner: Option<String>,
+    pub(super) node_ids: Vec<String>,
     pub(super) drivers: BTreeMap<String, Driver>,
     pub(super) applications: Vec<Application>,
     pub(super) external_id: String,
@@ -78,6 +81,8 @@ impl FunctionPayload for PhysicsSetting {
             external_id: self.external_id,
             extensions: self.extensions,
             enabled: self.enabled,
+            owner: None,
+            node_ids: Vec::new(),
             rig: Arc::new(PhysicsRig {
                 inputs,
                 nodes: self.vertices,
@@ -127,7 +132,13 @@ impl FunctionPayload for PhysicsSetting {
             id: source.call.id.clone(),
             inputs,
             outputs,
-            vertices: source.rig.nodes.clone(),
+            vertices: {
+                let mut nodes = source.rig.nodes.clone();
+                for (node, local) in nodes.iter_mut().zip(&source.node_ids) {
+                    node.id.clone_from(local);
+                }
+                nodes
+            },
             normalization: source.rig.normalization.clone(),
             external_id: source.external_id.clone(),
             extensions: source.extensions.clone(),
@@ -193,6 +204,7 @@ impl FunctionPayload for Option<Arc<PhysicsAsset>> {
     }
 }
 
+mod sharing;
 impl DocumentState {
     pub fn physics_binding(&self) -> Option<&StageBinding> {
         Some(&self.content.physics.source()?.as_ref()?.binding)
@@ -209,14 +221,16 @@ impl DocumentState {
             drivers: Default::default(),
             applications: Vec::new(),
         };
+        let mut emitted = std::collections::HashSet::new();
         for group in &source.groups {
             let use_site = group.source().unwrap();
             let call = &use_site.call;
             let key = &call.function_id;
-            if graph
-                .functions
-                .insert(key.clone(), FunctionDef::PhysicsRig(use_site.rig.clone()))
-                .is_some()
+            if emitted.insert(key)
+                && graph
+                    .functions
+                    .insert(key.clone(), FunctionDef::PhysicsRig(use_site.rig.clone()))
+                    .is_some()
             {
                 return Err(Status::error("CONFLICTING_FUNCTION", key));
             }
@@ -249,7 +263,18 @@ impl DocumentState {
                 body.outputs.push(Export {
                     id: app.output_id.clone(),
                     call_id: call.id.clone(),
-                    output_id: mapping.node_id.clone(),
+                    output_id: if use_site.owner.is_none() {
+                        mapping.node_id.clone()
+                    } else {
+                        let index = use_site
+                            .node_ids
+                            .iter()
+                            .position(|id| id == &mapping.node_id)
+                            .ok_or_else(|| {
+                                Status::error("INVALID_PHYSICS_NODE", &mapping.node_id)
+                            })?;
+                        use_site.rig.nodes[index].id.clone()
+                    },
                 });
                 instance.applications.push(app.clone());
             }

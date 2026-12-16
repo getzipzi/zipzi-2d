@@ -123,3 +123,79 @@ fn stage_storage_has_one_owner_and_rejects_tampering() {
         );
     }
 }
+
+#[test]
+fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
+    use std::sync::Arc;
+    let old = load_native_with_resources(include_bytes!(
+        "../../../../fixtures/function_v3/hair-v55.zipzi"
+    ))
+    .unwrap();
+    let base = zipzi_project::import_physics3(
+        &old.document,
+        &old.document.physics().as_ref().unwrap().id,
+        include_str!("../../../../fixtures/animation_cpu/multi.physics3.json"),
+    )
+    .unwrap()
+    .candidate
+    .with_stage_format();
+    let bytes = upgrade(&base, &old.resources);
+    let mut wire = project_json(&bytes);
+    let d = &mut wire["document"];
+    let root = d["physics"]["binding"]["instance_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let groups = &base.physics().as_ref().unwrap().data.settings;
+    let (left, right) = (&groups[0], &groups[1]);
+    let defs = &mut d["function_graph"]["functions"];
+    let id = defs[&root]["calls"][1]["function_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    defs.as_object_mut().unwrap().remove(&id);
+    defs[&root]["calls"][1]["function_id"] = defs[&root]["calls"][0]["function_id"].clone();
+    defs[&root]["calls"][1]["arguments"] = json!({&left.inputs[0].id: right.inputs[0].id});
+    defs[&root]["outputs"][1]["output_id"] = json!(left.vertices[1].id);
+    d["physics"]["registrations"][&right.id]["node_ids"] =
+        json!(right.vertices.iter().map(|v| &v.id).collect::<Vec<_>>());
+    let mut bad = wire.clone();
+    bad["document"]["physics"]["registrations"][&right.id]["node_ids"] = json!([]);
+    assert!(load_native(&replace_project_json(&bytes, &bad)).is_err());
+    let loaded = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    let doc = loaded.document;
+    assert_eq!(doc.physics_links().get(&right.id), Some(&left.id));
+    assert_eq!(
+        doc.check_flat_export(None).unwrap_err().code,
+        "FUNCTION_EXPORT_UNSUPPORTED"
+    );
+    assert!(zipzi_project::export_physics3(&doc)
+        .unwrap_err()
+        .message
+        .contains(&right.id));
+    let mut asset = doc.physics().as_deref().unwrap().clone();
+    let g = Arc::make_mut(&mut asset.data.settings[1]);
+    assert_eq!(g.inputs[0].source, right.inputs[0].source);
+    assert_eq!(g.inputs[0].kind, left.inputs[0].kind);
+    assert_eq!(g.vertices[1].id, right.vertices[1].id);
+    assert_eq!(g.outputs, right.outputs);
+    g.vertices[1].mobility = 0.39;
+    g.enabled = false;
+    let edited = prepare(&doc, |b| b.replace_physics(Some(asset)));
+    let updated = &edited.physics().as_ref().unwrap().data.settings;
+    assert_eq!(updated[0].vertices[1].mobility, 0.39);
+    assert!(updated[0].enabled && !updated[1].enabled);
+    let reopened = load_native_with_resources(&upgrade(&edited, &loaded.resources)).unwrap();
+    check_copy(&reopened);
+    assert_eq!(reopened.document.physics(), edited.physics());
+    let mut invalid = edited.physics().as_deref().unwrap().clone();
+    Arc::make_mut(&mut invalid.data.settings[1]).vertices.pop();
+    assert_eq!(
+        edited
+            .builder()
+            .set_physics(Some(Arc::new(invalid)))
+            .unwrap_err()
+            .code,
+        "SHARED_PHYSICS_LAYOUT"
+    );
+}
