@@ -68,6 +68,11 @@ impl TimelineProjection {
         }
     }
 
+    /// Resolve an application by its typed target, never by a displayed path.
+    pub fn call_output_channel(&self, target: &Target) -> Option<&TimelineChannel> {
+        self.channel(&field(target)?)
+    }
+
     pub fn call_field_source(&self, id: &TimelineChannelId) -> Option<&str> {
         self.call_fields
             .as_ref()?

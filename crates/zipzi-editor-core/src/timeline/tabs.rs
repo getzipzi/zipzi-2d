@@ -520,6 +520,10 @@ impl Editor {
         Ok(())
     }
 
+    pub fn follow_character_axis(&mut self, doc: DocumentId, axis: &str) -> Result<()> {
+        self.follow_source(|this| this.open_character_axis(doc, axis))
+    }
+
     pub fn open_character_axis(&mut self, doc: DocumentId, axis: &str) -> Result<()> {
         self.show_character_axis(doc, axis, true)
     }

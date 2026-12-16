@@ -8,9 +8,34 @@ use gpui_kit::component::{
 };
 use zipzi_editor_core::Document;
 
-#[derive(Default)]
+use crate::panels::toolbar::{PanelToolbar, PanelToolbarSearch};
+use gpui_kit::component::{
+    Selectable,
+    input::{InputEvent, InputState},
+};
+
 pub(super) struct RelationsPanel {
     pub(super) indirect: bool,
+    pin: Option<(DocumentId, ObjectRef)>,
+    search: Entity<InputState>,
+    _events: Subscription,
+}
+impl RelationsPanel {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<DocumentPanel>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx));
+        let events = cx.subscribe(&search, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.scroll.scroll_to_item(0);
+                cx.notify();
+            }
+        });
+        Self {
+            indirect: false,
+            pin: None,
+            search,
+            _events: events,
+        }
+    }
 }
 
 impl DocumentPanel {
@@ -37,6 +62,17 @@ impl DocumentPanel {
             .upgrade()
             .and_then(|owner| owner.read(cx).editor.active_inspection())
             .and_then(|inspection| inspection.object());
+        let index = doc.object_index();
+        let state = self.content.relations();
+        if state
+            .pin
+            .as_ref()
+            .is_some_and(|(d, o)| *d != document || index.get(o).is_none())
+        {
+            state.pin = None;
+        }
+        let pinned = state.pin.is_some();
+        let inspected = state.pin.as_ref().map(|(_, o)| o.clone()).or(inspected);
         let Some(inspected) = inspected.as_ref() else {
             return root
                 .child(
@@ -57,7 +93,43 @@ impl DocumentPanel {
         {
             self.location = None;
         }
-        let index = doc.object_index();
+        let selected = inspected.clone();
+        let search = state.search.read(cx).value().trim().to_lowercase();
+        let matches = |o: &ObjectRef| {
+            search.is_empty()
+                || index.name(o).to_lowercase().contains(&search)
+                || o.id.to_lowercase().contains(&search)
+        };
+        let toolbar = PanelToolbar::new("relations-tools")
+            .search(
+                PanelToolbarSearch::new(&state.search)
+                    .id("relations-search")
+                    .label(t!("timeline.search").into_owned()),
+            )
+            .trailing_control(
+                compact::header_button(Button::new("relations-pin"))
+                    .icon(if pinned {
+                        IconName::Lock
+                    } else {
+                        IconName::LockOpen
+                    })
+                    .selected(pinned)
+                    .toggled(pinned)
+                    .tooltip(if pinned {
+                        t!("editor.unlock_inspection")
+                    } else {
+                        t!("editor.lock_inspection")
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let state = this.content.relations();
+                        state.pin = if pinned {
+                            None
+                        } else {
+                            Some((document, selected.clone()))
+                        };
+                        cx.notify();
+                    })),
+            );
         let mut rows = div()
             .id("Relations-body")
             .test_support()
@@ -78,6 +150,16 @@ impl DocumentPanel {
                 } else {
                     &relation.target
                 };
+                if !matches(target)
+                    && !relation.detail.to_lowercase().contains(&search)
+                    && !relation
+                        .kind
+                        .label(incoming)
+                        .to_lowercase()
+                        .contains(&search)
+                {
+                    continue;
+                }
                 rows = rows.child(self.relation_row(
                     doc,
                     target,
@@ -88,7 +170,11 @@ impl DocumentPanel {
                 ));
             }
         }
-        let paths = index.influences_for(inspected);
+        let paths: Vec<_> = index
+            .influences_for(inspected)
+            .into_iter()
+            .filter(|path| path.path.iter().any(&matches))
+            .collect();
         let influences = format!("{} · {}", t!("editor.indirect_influences"), paths.len());
         rows = rows.child(
             Button::new("relations-indirect-toggle")
@@ -123,7 +209,7 @@ impl DocumentPanel {
                     cx.notify();
                 })),
         );
-        if self.content.relations().indirect {
+        if self.content.relations().indirect || !search.is_empty() {
             for path in paths {
                 for (i, target) in path.path.iter().enumerate() {
                     rows = rows.child(self.relation_row(
@@ -138,7 +224,8 @@ impl DocumentPanel {
             }
         }
         let title = crate::ui::object_identity::render("relations", doc, inspected, cx);
-        root.child(self.metadata_menu(title, document, inspected, cx))
+        root.child(toolbar)
+            .child(self.metadata_menu(title, document, inspected, cx))
             .child(compact::scroll_frame(rows, &self.scroll))
             .into_any_element()
     }

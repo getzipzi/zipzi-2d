@@ -131,6 +131,16 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
             })?;
             save(&h.capture()?, directory, "hair-stages.png")?;
             h.cx.update_window(h.window, |_, w, cx| {
+                w.click("timeline-flow", cx);
+                w.render_frame(cx);
+                assert!(w.try_find("flow-stages").is_some());
+            })?;
+            save(&h.capture()?, directory, "hair-connections.png")?;
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.click("flow-back", cx);
+                w.render_frame(cx);
+            })?;
+            h.cx.update_window(h.window, |_, w, cx| {
                 w.click(format!("trace-stage-{index}"), cx);
                 w.render_frame(cx);
                 let e = &h.view.read(cx).editor;

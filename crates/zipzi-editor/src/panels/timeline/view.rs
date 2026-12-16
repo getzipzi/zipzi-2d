@@ -410,6 +410,41 @@ impl Render for FunctionEditor {
         self.view = active.view;
         self.axis = active.axis;
         let time = active.cursor;
+        if self.view.connections {
+            self.visible_rows = Arc::from([]);
+            self.effects = effects::Plot::default();
+            self.channel_height = 0.;
+            let label = if matches!(&active.channels, FunctionChannels::Expression(_)) {
+                t!("timeline.entries")
+            } else if self.view.mode == TimelineDisplayMode::Curves {
+                t!("timeline.curves")
+            } else {
+                t!("timeline.overview")
+            };
+            return panel
+                .child(
+                    toolbar
+                        .gap_2()
+                        .child(
+                            compact::header_button(Button::new("flow-back"))
+                                .icon(IconName::ChevronLeft)
+                                .label(label)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.change_view(|v| v.connections = false, cx)
+                                })),
+                        )
+                        .child(self.flow_button(false, cx))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(editor.current_function_name().unwrap_or_default()),
+                        ),
+                )
+                .children(self.source_bar(None, cx))
+                .child(self.connections(&active.channels, time, cx))
+                .into_any_element();
+        }
         let mut channels = Channels::new(self, cx);
         let mut rows = Arc::from([]);
         let mut motion = None;
@@ -422,6 +457,7 @@ impl Render for FunctionEditor {
                         toolbar
                             .gap_2()
                             .child(t!("timeline.entries").into_owned())
+                            .child(self.flow_button(self.compact, cx))
                             .child(
                                 div().w(compact::rem(180.)).child(
                                     crate::panels::toolbar::PanelToolbarSearch::new(&self.search)

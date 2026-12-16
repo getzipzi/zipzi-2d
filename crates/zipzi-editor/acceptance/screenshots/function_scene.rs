@@ -98,6 +98,15 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     );
     save(&half, directory, "Happy-48-half.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+    })?;
+    save(&h.capture()?, directory, "Happy-connections.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("flow-back", cx);
+        w.render_frame(cx);
+    })?;
+    h.cx.update_window(h.window, |_, w, cx| {
         w.click("timeline-view", cx);
         w.render_frame(cx);
     })?;
@@ -234,5 +243,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         "Joy did not change the rendered character"
     );
     save(&smiling, directory, "Joy-1.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+    })?;
+    save(&h.capture()?, directory, "Joy-connections.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
+        w.click("flow-back", cx);
+        w.render_frame(cx);
+    })?;
     Ok(())
 }

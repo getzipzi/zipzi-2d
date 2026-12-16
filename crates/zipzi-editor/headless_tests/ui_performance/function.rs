@@ -2902,3 +2902,174 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
     });
     assert_eq!(value(cx), 0.3);
 }
+
+#[gpui_kit::test]
+fn connections_jump_to_blink_and_preserve_parent_view(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        let before = h
+            .view
+            .read(cx)
+            .editor
+            .function_view_state()
+            .unwrap()
+            .clone();
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("timeline-graph").is_none());
+        w.click("flow-open-blink", cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
+        assert!((e.animation().unwrap().edit_time * 30. - 10.).abs() < 0.001);
+        assert!(w.try_find("flow-node-blink").is_none());
+        w.click("function-back", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("flow-node-blink").is_some());
+        w.click("flow-back", cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
+        assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
+        assert_eq!(e.function_view_state(), Some(&before));
+        assert!(w.try_find("function-sample-blink").is_some());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let ids = doc.skeletal_document().parameter_order().to_vec();
+    let (eye, smile, joy) = (&ids[0], &ids[1], &ids[2]);
+    let h = super::super::setup_function_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor.open_character_axis(id, joy).unwrap();
+            let mut input = v.editor.parameter_preview_input().unwrap();
+            v.editor
+                .apply_parameter_preview_input(
+                    &mut input,
+                    vec![(joy.clone(), 1.), (eye.clone(), 0.5)],
+                )
+                .unwrap();
+            v.complete_preview_edit(Ok(()), cx);
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+        for id in [
+            joy.as_str(),
+            "use-HappyFace",
+            smile.as_str(),
+            "use-NarrowEyes",
+            eye.as_str(),
+        ] {
+            assert!(
+                w.try_find(format!("flow-node-{id}")).is_some(),
+                "missing {id}"
+            );
+        }
+        w.click(format!("flow-node-{smile}"), cx);
+        w.render_frame(cx);
+        assert_eq!(
+            &h.view
+                .read(cx)
+                .editor
+                .active_inspection()
+                .unwrap()
+                .object()
+                .unwrap()
+                .id,
+            smile
+        );
+        for id in ["use-HappyFace", "use-NarrowEyes"] {
+            w.click(format!("flow-open-{id}"), cx);
+            w.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.definition_view().unwrap().path.last().unwrap(), id);
+            w.click("function-source-return", cx);
+            w.render_frame(cx);
+            assert!(w.try_find("flow-node-use-HappyFace").is_some());
+        }
+        w.click(format!("flow-open-{eye}"), cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(
+            &e.document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap()
+                .context
+                .axis
+                .id,
+            eye
+        );
+        assert!(w.try_find("function-flow").is_none());
+        w.click("timeline-flow", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("flow-node-use-HappyFace").is_some());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            let motion = v
+                .editor
+                .animation()
+                .unwrap()
+                .motion
+                .as_ref()
+                .unwrap()
+                .clip_id
+                .clone();
+            v.editor
+                .inspect_animation_resource(
+                    id,
+                    zipzi_editor_core::ObjectRef::new(
+                        zipzi_editor_core::ObjectKind::Motion,
+                        motion,
+                    ),
+                )
+                .unwrap();
+            v.show_panel(PanelKind::Relations, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("relations-pin", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("relation-row-1").is_some());
+        w.click("relations-search", cx);
+        w.input("no-such-object-699", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("relation-row-1").is_none());
+        w.press("cmd-a", cx);
+        w.press("backspace", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("relation-row-1").is_some());
+        w.click("relations-indirect-toggle", cx);
+        w.click("relations-pin", cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
+        assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
+    })
+    .unwrap();
+}

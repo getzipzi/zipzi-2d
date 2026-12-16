@@ -288,7 +288,7 @@ impl Editor {
         Some(SourceOrigin {
             setup_object,
             tab: s.document.tabs.current()?.clone(),
-            view: self.timeline_view().cloned(),
+            view: self.function_view_state().cloned(),
             preview: a.preview_mode,
             time,
             local,
@@ -488,11 +488,16 @@ impl Editor {
             .find(|t| t.definition == definition)
             .unwrap() = saved.tab.clone();
         self.activate_function_tab(doc, &definition)?;
-        if matches!(saved.tab.source, Source::Motion { .. }) {
-            if let Some(view) = saved.view {
-                self.update_timeline_view(doc, |v| *v = view)?;
+        if let Some(view) = saved.view {
+            self.update_function_view(doc, |v| *v = view)?;
+        }
+        if matches!(
+            saved.tab.source,
+            Source::Motion { .. } | Source::Expression(_)
+        ) {
+            if matches!(saved.tab.source, Source::Motion { .. }) {
+                self.set_animation_preview_mode(doc, saved.preview)?;
             }
-            self.set_animation_preview_mode(doc, saved.preview)?;
             let s = self.active_session_mut().unwrap();
             s.document.tabs.preview_cursor = saved.cursor;
             let a = &mut s.animation.playback;

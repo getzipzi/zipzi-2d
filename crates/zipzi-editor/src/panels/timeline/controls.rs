@@ -172,6 +172,7 @@ impl FunctionEditor {
                 })),
             )
         };
+        let curve_tools = curve_tools.child(self.flow_button(compact_header, cx));
         let mut right = div()
             .flex()
             .flex_shrink_0()

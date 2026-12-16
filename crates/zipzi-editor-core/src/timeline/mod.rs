@@ -195,6 +195,9 @@ pub struct TimelineViewState {
     pub collapsed: HashSet<TimelineRowId>,
     pub search: String,
     pub mode: TimelineDisplayMode,
+    /// Read-only wiring overlay, independent of the stored axis and selection.
+    pub connections: bool,
+    pub expand_connections: bool,
     pub time_range: (f64, f64),
     pub scroll: f64,
     pub normalized: bool,
@@ -220,6 +223,8 @@ impl Default for TimelineViewState {
             collapsed: HashSet::new(),
             search: String::new(),
             mode: TimelineDisplayMode::Overview,
+            connections: false,
+            expand_connections: false,
             time_range: (0., 2.),
             scroll: 0.,
             normalized: true,

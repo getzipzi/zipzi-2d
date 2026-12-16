@@ -47,7 +47,7 @@ impl Layout {
         // Reserve the same space on both sides of transport + readout.
         let room = (width - slot).as_f32() / compact::scale(cx);
         Self {
-            modes: room >= 490.,
+            modes: room >= 560.,
             speed: room >= 380.,
             keys: room >= 270.,
             looping: room >= 224.,

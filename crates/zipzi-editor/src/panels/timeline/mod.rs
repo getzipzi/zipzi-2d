@@ -11,6 +11,7 @@ mod drawing;
 mod duration;
 mod effects;
 mod expressions;
+mod flow;
 mod function_curve;
 mod input;
 mod item_column;

@@ -614,6 +614,13 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+flow_title = "连接"
+flow_all = "展开分支"
+flow_less = "收起分支"
+flow_driver = "驱动"
+flow_mapping = "映射"
+flow_source = "来源"
+flow_outputs = "其他输出"
 trace_end = "帧末"
 trace_frame = "追踪本帧"
 trace_refresh = "刷新追踪"

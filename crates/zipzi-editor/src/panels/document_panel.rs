@@ -49,11 +49,11 @@ enum DocumentPanelContent {
 }
 
 impl DocumentPanelContent {
-    fn new(kind: PanelKind) -> Self {
+    fn new(kind: PanelKind, window: &mut Window, cx: &mut Context<DocumentPanel>) -> Self {
         match kind {
             PanelKind::Keyforms => Self::Keyforms(Default::default()),
             PanelKind::DrawOrder => Self::DrawOrder(Default::default()),
-            PanelKind::Relations => Self::Relations(Default::default()),
+            PanelKind::Relations => Self::Relations(RelationsPanel::new(window, cx)),
             PanelKind::Skins | PanelKind::Constraints => Self::Skeletal(Default::default()),
             _ => Self::Objects,
         }
@@ -133,7 +133,7 @@ impl DocumentPanel {
             }),
             owner,
             kind,
-            content: DocumentPanelContent::new(kind),
+            content: DocumentPanelContent::new(kind, window, cx),
             row_sequence: 0,
             selectable_rows: vec![],
             location: None,

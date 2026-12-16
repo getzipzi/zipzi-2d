@@ -615,6 +615,13 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+flow_title = "Connections"
+flow_all = "Show branches"
+flow_less = "Fewer branches"
+flow_driver = "Driver"
+flow_mapping = "Mapping"
+flow_source = "Source"
+flow_outputs = "Other outputs"
 trace_end = "Frame end"
 trace_frame = "Trace frame"
 trace_refresh = "Refresh trace"
