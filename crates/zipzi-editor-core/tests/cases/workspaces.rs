@@ -244,7 +244,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
             Some(kind)
         );
     }
-    assert!(!editor.command_available(editor.command(CommandId::HandTool)));
+    assert!(editor.command_available(editor.command(CommandId::HandTool)));
     assert!(editor.command_available(editor.command(CommandId::Save)));
     assert!(editor.command_available(editor.command(CommandId::SaveAs)));
 

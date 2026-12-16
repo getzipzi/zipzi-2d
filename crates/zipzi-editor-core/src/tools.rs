@@ -3,6 +3,7 @@
 mod access;
 mod bone_weights;
 mod brush_select;
+pub(crate) use brush_select::SelectionStroke;
 mod controls;
 mod gesture;
 mod glue;
@@ -645,6 +646,18 @@ impl ToolController {
         self.manual = Some(manual_mesh::ManualMeshSession::with_colors(
             targets, document, colors,
         ));
+    }
+    pub(crate) fn pin_mesh_outlines(&mut self, frame: &crate::CanvasFrame) {
+        if let Some(manual) = &mut self.manual {
+            manual.pose_reference = manual
+                .targets()
+                .into_iter()
+                .filter_map(|target| {
+                    let mesh = frame.geometry.mesh(&target.object.id)?;
+                    Some((target.object, mesh.boundary().collect()))
+                })
+                .collect();
+        }
     }
     pub fn manual_color_index(&self, object: &ObjectRef) -> Option<usize> {
         self.mesh_edit_colors.get(object).copied()

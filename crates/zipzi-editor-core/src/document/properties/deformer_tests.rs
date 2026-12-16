@@ -124,7 +124,7 @@ fn rotation_fields_preserve_origin_precision_and_definition_scope() -> Result<()
     let x = 10_000_000.234_567_89;
     doc.set_object_property(&object, fields::ORIGIN_X.path, json!(x))?;
     doc.set_object_property(&object, fields::ANGLE.path, json!(1080.))?;
-    doc.set_object_property(&object, fields::SCALE.path, json!(0.125))?;
+    doc.set_object_property(&object, fields::SCALE.path, json!(-0.125))?;
     doc.set_object_property(&object, fields::REFLECT_X.path, json!(true))?;
     let model = doc.model();
     assert_eq!(model.transform(&object.id), Some(&base));
@@ -138,7 +138,7 @@ fn rotation_fields_preserve_origin_precision_and_definition_scope() -> Result<()
         base.rotation().unwrap().pose.origin.y
     );
     assert_eq!(keyforms[0].rotation.angle, 1080.);
-    assert_eq!(keyforms[0].rotation.scale, 0.125);
+    assert_eq!(keyforms[0].rotation.scale, -0.125);
     assert!(keyforms[0].rotation.reflect_x);
     let SceneTrack::Rotation {
         keyforms: original, ..
@@ -247,10 +247,6 @@ fn deformer_rejects_interpolated_stale_and_wrong_type_fields_without_history() -
     doc.set_preview_parameter(&parameter, 0.)?;
     assert!(
         doc.set_object_property(&object, fields::SCALE.path, json!(0.))
-            .is_err()
-    );
-    assert!(
-        doc.set_object_property(&object, fields::SCALE.path, json!(-1.))
             .is_err()
     );
     assert_eq!(doc.history_lengths(), history);

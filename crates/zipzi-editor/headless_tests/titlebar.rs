@@ -13,6 +13,9 @@ fn titlebar_combines_projects_and_more(cx: &mut TestAppContext) {
         let more = window.find("workspace-layout-menu").bounds();
         let drag = window.find("window-titlebar-drag-region").bounds();
         assert_eq!(title.top(), px(0.));
+        assert_eq!(window.find("edit-setup").label(), Some("Setup"));
+        assert_eq!(window.find("edit-function").label(), Some("Animate"));
+        assert_eq!(window.find("edit-target").bounds().size.width, px(160.));
         if cfg!(target_os = "macos") {
             assert!(
                 project.left() >= px(80.),
@@ -246,7 +249,12 @@ fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAp
         assert!(!harness.view.read(cx).editor.exiting());
     })
     .unwrap();
-    for id in ["project-select", "workspace-layout-menu"] {
+    for id in [
+        "project-select",
+        "workspace-layout-menu",
+        "edit-setup",
+        "edit-function",
+    ] {
         cx.update_window(harness.window, |_, window, cx| {
             // TestWindow panics if a control arms TitleBar's window drag handler.
             let from = window.find(id).bounds().center();
@@ -297,6 +305,14 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
                 assert!(drag.right() <= more.left() + px(0.5));
                 assert!(more.right() <= title.right());
                 assert_eq!(title.size.width, px(width));
+                let modes = window.find("edit-target").bounds();
+                let setup = window.find("edit-setup").bounds();
+                let function = window.find("edit-function").bounds();
+                assert!((title.center().x - modes.center().x).abs() <= px(0.5));
+                assert_eq!(title.center().y, modes.center().y);
+                assert!(project.right() <= modes.left() && modes.right() <= more.left());
+                assert!(setup.right() <= function.left());
+                assert!((setup.size.width - function.size.width).abs() <= px(1.));
             })
             .unwrap();
         }

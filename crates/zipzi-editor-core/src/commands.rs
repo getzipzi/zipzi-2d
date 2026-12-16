@@ -245,9 +245,7 @@ impl Editor {
             DrawBoneChain => drawing_bones,
             LassoTool => !self.manual_active() && self.active_tool() == crate::ToolId::Lasso,
             BrushSelectTool => {
-                !animation_navigation
-                    && !self.manual_active()
-                    && self.active_tool() == crate::ToolId::BrushSelect
+                !self.manual_active() && self.active_tool() == crate::ToolId::BrushSelect
             }
             BoneWeightsTool => {
                 !self.manual_active() && self.active_tool() == crate::ToolId::BoneWeights
@@ -260,7 +258,7 @@ impl Editor {
             GlueWeights => self.glue_editing_weights(),
             GlueInsertPoint => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.manual_glue_controls(binding).is_some_and(|controls| controls.add_glue_point)),
-            HandTool => !animation_navigation && self.active_tool() == crate::ToolId::Hand,
+            HandTool => self.active_tool() == crate::ToolId::Hand,
             ManualMesh => self.manual_active(),
             ManualSelect => self.manual_tool() == Some(crate::ManualTool::Select),
             ManualLasso => self.manual_tool() == Some(crate::ManualTool::Lasso),
@@ -446,6 +444,7 @@ impl Editor {
             }
             ManualMesh => {
                 modeling
+                    && self.edit_target() == EditTarget::Setup
                     && target
                     && !self.is_busy()
                     && !self.exiting()
@@ -604,19 +603,19 @@ impl Editor {
             ResetView => target && !self.is_busy() && !self.gesture_active(),
             FitView => target && !self.is_busy() && !self.gesture_active() && metrics().visible(),
             ToggleViewportIsolation => {
-                modeling
-                    && !self.is_busy()
+                !self.is_busy()
                     && matches!(command.target,
                 CommandTarget::Viewport(binding) if self.can_toggle_viewport_isolation(binding))
             }
             CancelGesture => target && !self.is_busy(),
-            SelectTool | LassoTool | BoneWeightsTool => {
+            SelectTool | LassoTool | BrushSelectTool | BoneWeightsTool | HandTool => {
                 (modeling || animation_canvas) && target && !self.is_busy()
             }
-            BrushSelectTool | GlueTool => modeling && target && !self.is_busy(),
+            GlueTool => {
+                modeling && self.edit_target() == EditTarget::Setup && target && !self.is_busy()
+            }
             DrawBoneChain => matches!(command.target, CommandTarget::Viewport(binding)
                 if self.can_draw_bone_chain(binding)),
-            HandTool => modeling && target && !self.is_busy(),
             ToggleDeformers | ToggleBones | ToggleAncestorDeformers => {
                 modeling && target && !self.is_busy()
             }
@@ -727,15 +726,7 @@ impl Editor {
                     if let Some(token) = self.viewport_interaction {
                         self.cancel_viewport_interaction(token);
                     }
-                    let session = self.active_session_mut().unwrap();
-                    let animation = &mut session.animation;
-                    animation.tools.set_tool(tool, &mut session.document);
-                    if tool == crate::ToolId::BoneWeights {
-                        animation.playback.pause();
-                        animation
-                            .tools
-                            .sync_weight_selection(&animation.playback.selection.selected_objects);
-                    }
+                    self.active_session_mut().unwrap().set_animation_tool(tool);
                 } else {
                     self.execute_for(command.document().unwrap(), EditorCommand::SetTool(tool))?;
                 }

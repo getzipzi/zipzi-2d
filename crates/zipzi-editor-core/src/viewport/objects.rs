@@ -230,7 +230,8 @@ impl Editor {
         self.viewport_presentation_mut(binding.viewport)
             .unwrap()
             .animation_pointer = point;
-        old != id.and_then(|id| self.animation_hover(id))
+        self.active_tool() == ToolId::BrushSelect
+            || old != id.and_then(|id| self.animation_hover(id))
     }
 
     pub fn animation_object_overlay(&self, identity: AnimationViewportIdentity) -> OverlaySnapshot {
@@ -258,6 +259,20 @@ impl Editor {
                 out.origin_crosshair = Some(transform.to_viewport(ModelPoint::default()));
             }
             return out;
+        }
+        if self.active_tool() == ToolId::BrushSelect
+            && let Some(position) = self
+                .viewport_presentation(identity.binding.viewport)
+                .and_then(|v| v.animation_pointer)
+        {
+            let settings = self.brush_selection_settings();
+            out.selection_brush = Some(OverlaySelectionBrush {
+                position,
+                radius: settings.diameter / 2.,
+                shape: settings.shape,
+                angle: settings.angle,
+                operation: CanvasSelectionOperation::Replace,
+            });
         }
         if let Some(gesture) = &self.animation_selection {
             gesture.overlay(identity, &mut out);
@@ -302,11 +317,17 @@ impl Editor {
             }
             let show_vertices =
                 self.animation_region_scope() == crate::tools::selection::SelectionScope::Points;
-            let selected: std::collections::HashSet<_> = self
-                .canvas_components()
-                .iter()
-                .map(|c| (c.object.id.as_str(), c.id))
-                .collect();
+            fn key(c: &ComponentRef) -> (&str, u32) {
+                (c.object.id.as_str(), c.id)
+            }
+            let selected: std::collections::HashSet<_> = match self
+                .animation_selection
+                .as_ref()
+                .and_then(|g| g.brush_preview(identity))
+            {
+                Some(preview) => preview.map(key).collect(),
+                None => self.canvas_components().iter().map(key).collect(),
+            };
             let mut projected = Vec::new();
             for object in selection
                 .iter()

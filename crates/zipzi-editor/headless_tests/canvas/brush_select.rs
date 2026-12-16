@@ -761,8 +761,9 @@ fn brush_select_toolbar_fits_labels_and_maximum_values_at_all_scales(cx: &mut Te
             let primary = window.find("canvas-toolbar").bounds();
             assert!(bar.left() >= canvas.left() && bar.right() <= canvas.right());
             assert!(
-                bar.left() >= primary.right(),
-                "{scale:?}: brush bar overlaps the main toolbar"
+                (bar.left() - primary.right() - crate::ui::compact::scaled(2., cx)).abs()
+                    <= gpui_kit::px(1.),
+                "{scale:?}: expected brush settings beside the main toolbar"
             );
             let fields = [
                 "brush-mode-deform",

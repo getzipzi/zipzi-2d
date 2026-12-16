@@ -173,9 +173,7 @@ impl EditorView {
             target: Some(LocalTarget::Viewport(binding)),
         } = &decision
             && (binding.kind == zipzi_editor_core::ViewportKind::Modeling
-                || (*id == CommandId::BrushSelectTool
-                    && self.editor.active_tool() == zipzi_editor_core::ToolId::BoneWeights
-                    && !self.editor.cursor_physics_active()))
+                || (*id == CommandId::BrushSelectTool && !self.editor.cursor_physics_active()))
         {
             if !event.keystroke.modifiers.modified() {
                 self.input_router.brush_size_key.set(Some(*binding));

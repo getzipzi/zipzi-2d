@@ -643,3 +643,179 @@ fn animation_vertex_click_modifiers_and_escape_never_write_a_key() -> anyhow::Re
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     Ok(())
 }
+
+#[test]
+fn viewport_switch_retains_shared_tools_selection_isolation_and_pose() -> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    let objects = editor.workspace_selection().to_vec();
+    let history = editor.document().unwrap().history_lengths();
+    let camera = editor.viewport_view(b);
+    let time = editor.animation().unwrap().edit_time;
+    editor.dispatch(editor.command(CommandId::BoneWeightsTool))?;
+    editor.enter_setup_weights(b.document)?;
+    let mut preset = editor.bone_brush_settings();
+    preset.diameter = 73.;
+    editor.execute(EditorCommand::SetBoneBrushSettings(preset))?;
+    editor.dispatch(editor.command(CommandId::LassoTool))?;
+    editor.switch_viewport_context(b.document, EditingContext::Modeling)?;
+    let setup = editor.primary_viewport_binding().unwrap();
+    assert_eq!(editor.workspace_selection(), objects);
+    assert_eq!(editor.active_tool(), ToolId::Lasso);
+    assert_eq!(editor.bone_brush_settings().diameter, 73.);
+    preset.diameter = 34.;
+    editor.execute(EditorCommand::SetBoneBrushSettings(preset))?;
+    editor.select_workspace_objects(b.document, vec![objects[0].clone()])?;
+    editor.toggle_viewport_isolation(setup)?;
+    editor.set_viewport_isolation_display(setup, IsolationDisplay::Hide)?;
+    editor.switch_viewport_context(b.document, EditingContext::Animation)?;
+    assert_eq!(editor.bone_brush_settings().diameter, 34.);
+    let function = editor.primary_viewport_binding().unwrap();
+    assert_eq!(editor.workspace_selection(), &objects[..1]);
+    assert_eq!(editor.viewport_view(function), camera);
+    assert_eq!(editor.active_tool(), ToolId::Lasso);
+    assert_eq!(editor.animation().unwrap().edit_time, time);
+    assert!(editor.viewport_isolated(function));
+    assert!(!editor.viewport_isolated(setup));
+    editor.invalidate_animation_requests();
+    let content = eval.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
+    let filtered = editor.project_animation_viewport(function, &content);
+    assert!(std::sync::Arc::ptr_eq(
+        &filtered.scene.runtime_frame,
+        &content.scene.runtime_frame
+    ));
+    assert!(
+        content
+            .scene
+            .viewport_frame
+            .drawables
+            .iter()
+            .all(|d| d.visible)
+    );
+    assert_eq!(
+        filtered
+            .scene
+            .viewport_frame
+            .drawables
+            .iter()
+            .filter(|d| d.visible)
+            .count(),
+        1
+    );
+    assert!(
+        filtered
+            .geometry
+            .as_ref()
+            .unwrap()
+            .mesh_vertices(&objects[1].id)
+            .is_none()
+    );
+    let (id, transform) = editor
+        .animation_viewport_request(function, content.identity)
+        .unwrap();
+    assert!(editor.present_animation_canvas(
+        id,
+        filtered.snapshot,
+        Some((filtered.geometry.unwrap(), transform))
+    ));
+    assert_eq!(editor.animation_object_overlay(id).vertices.len(), 4);
+    editor.dispatch(editor.command(CommandId::ToggleViewportIsolation))?;
+    assert!(!editor.viewport_isolated(function));
+    assert!(!editor.can_display_animation_viewport(id));
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    Ok(())
+}
+
+#[test]
+fn function_brush_selects_presented_vertices_without_writing_motion() -> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    let history = editor.document().unwrap().history_lengths();
+    editor.dispatch(editor.command(CommandId::BrushSelectTool))?;
+    editor.execute(EditorCommand::SetBrushSelectionSettings(
+        BrushSelectionSettings {
+            diameter: 18.,
+            ..Default::default()
+        },
+    ))?;
+    let overlay = present(&mut editor, b, &mut eval)?;
+    let start = ViewportPoint { x: 50., y: 100. };
+    let token = editor.begin_brush_size_gesture(b, start)?.capture.unwrap();
+    editor.update_canvas_gesture(
+        token,
+        CanvasInput::Up {
+            point: ViewportPoint { x: 52., ..start },
+        },
+    )?;
+    assert_eq!(editor.brush_selection_settings().diameter, 22.);
+    for (i, shift, alt, count) in [
+        (0, false, false, 2),
+        (1, true, false, 4),
+        (0, false, true, 2),
+    ] {
+        let point = overlay.vertices[i].position;
+        let token = editor
+            .begin_canvas_gesture(b, point, shift, alt, false)?
+            .capture
+            .unwrap();
+        editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
+        assert_eq!(editor.canvas_components().len(), count);
+    }
+    let point = overlay.vertices[2].position;
+    let token = editor
+        .begin_canvas_gesture(b, point, false, false, false)?
+        .capture
+        .unwrap();
+    assert!(editor.cancel_viewport_interaction(token));
+    assert_eq!(editor.canvas_components().len(), 2);
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    assert!(editor.timeline_edit().is_none());
+    Ok(())
+}
+
+#[test]
+fn paused_pose_outline_tracks_camera_and_exits_without_motion_edits() -> anyhow::Result<()> {
+    let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
+    assert!(editor.enter_setup_mesh_from_pose(b).is_err());
+    assert_eq!(editor.edit_target(), EditTarget::Motion);
+    assert!(!editor.manual_active());
+
+    let (doc, _assets) = crate::support::rectangle_document(false)?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.skeletal_document().mesh_order()[0]);
+    let mut editor = crate::support::function_editor_from_document(doc);
+    editor.set_workspace(LayoutTemplate::Animation)?;
+    editor.set_canvas_metrics(ViewportMetrics {
+        width: 800.,
+        height: 640.,
+        scale_factor: 1.,
+    });
+    let d = editor.active_id().unwrap();
+    let clip = editor.create_timeline_motion(d)?;
+    editor.pause_animation();
+    editor.set_animation_preview_mode(d, AnimationPreviewMode::Editing)?;
+    editor.seek_timeline(d, 0.5)?;
+    editor.select_workspace_objects(d, vec![mesh])?;
+    let b = editor.primary_viewport_binding().unwrap();
+    present(&mut editor, b, &mut eval)?;
+    let history = editor.document().unwrap().history_lengths();
+    let motion = editor.document().unwrap().motion_definition(&clip).unwrap();
+    let time = editor.animation().unwrap().edit_time;
+    editor.enter_setup_mesh_from_pose(b)?;
+    assert!(editor.manual_active());
+    let setup = editor.primary_viewport_binding().unwrap();
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    let pinned = present(&mut editor, setup, &mut eval)?
+        .reference_lines
+        .clone();
+    assert!(!pinned.is_empty());
+    editor.pan_viewport(setup, ViewportPoint { x: 10., y: 5. })?;
+    let moved = present(&mut editor, setup, &mut eval)?;
+    assert!((moved.reference_lines[0].0.x - pinned[0].0.x - 10.).abs() < 0.01);
+    editor.switch_viewport_context(b.document, EditingContext::Animation)?;
+    assert!(!editor.manual_active());
+    assert_eq!(editor.animation().unwrap().edit_time, time);
+    assert_eq!(editor.document().unwrap().history_lengths(), history);
+    assert_eq!(
+        editor.document().unwrap().motion_definition(&clip).unwrap(),
+        motion
+    );
+    Ok(())
+}

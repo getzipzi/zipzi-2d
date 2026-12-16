@@ -271,14 +271,15 @@ impl EditorView {
             let Some((width, height)) = transform.metrics.physical_size() else {
                 continue;
             };
+            let evaluated = self.editor.project_animation_viewport(binding, &evaluated);
             let state = Presentation {
                 identity: evaluated.identity,
                 viewport,
-                snapshot: evaluated.snapshot.clone(),
-                drawing_model: evaluated.model.clone(),
+                snapshot: evaluated.snapshot,
+                drawing_model: evaluated.model,
                 drawable_frame: evaluated.scene.runtime_frame.clone(),
                 transform,
-                geometry: evaluated.geometry.clone(),
+                geometry: evaluated.geometry,
             };
             self.send_viewport_request(preview::Request {
                 binding,
@@ -287,7 +288,7 @@ impl EditorView {
                 canvas: None,
                 animation: Some(state),
                 transform,
-                scene: evaluated.scene.clone(),
+                scene: evaluated.scene,
                 target: preview::Target { width, height },
             });
         }

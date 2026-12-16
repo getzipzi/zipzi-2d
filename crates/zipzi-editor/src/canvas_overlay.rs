@@ -79,6 +79,16 @@ impl Palette {
         self
     }
 
+    pub fn with_handle_color(mut self, color: u32) -> Self {
+        self.0.bone_handle = [
+            (color >> 16) as f32 / 255.,
+            ((color >> 8) & 255) as f32 / 255.,
+            (color & 255) as f32 / 255.,
+            1.,
+        ];
+        self
+    }
+
     pub fn canvas(self) -> CanvasPalette {
         self.0
     }

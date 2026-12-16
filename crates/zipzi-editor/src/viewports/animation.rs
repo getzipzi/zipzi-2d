@@ -18,13 +18,12 @@ impl ViewportSurface {
                 })
             }),
         );
-        content.hand_tool = false;
         if let Some(frame) = frame {
             content.overlay = owner.editor.animation_object_overlay(frame.state.viewport);
         }
         if owner.editor.cursor_physics_active() {
             content.controls = Some(Self::cursor_preview_hint);
-        } else if owner.editor.active_tool() == ToolId::BoneWeights {
+        } else if owner.editor.active_tool().uses_brush() {
             content.controls = Some(modeling_toolbar::render_secondary);
         }
         content
@@ -78,10 +77,6 @@ impl ViewportSurface {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if window.has_active_dialog(cx) {
-            self.cancel(cx);
-            return;
-        }
         let hover_changed = self
             .owner
             .clone()
@@ -92,9 +87,7 @@ impl ViewportSurface {
                 let Some(binding) = self.binding(&owner.editor) else {
                     return false;
                 };
-                use zipzi_editor_core::ViewportInteractionKind::{
-                    AnimationSelection, AnimationWeights, Pose,
-                };
+                use zipzi_editor_core::ViewportInteractionKind::AnimationSelection;
                 let weights = owner.editor.active_tool() == ToolId::BoneWeights;
                 let selecting = self
                     .interaction
@@ -107,86 +100,55 @@ impl ViewportSurface {
                     }
                 ) && self.interaction.is_some()
                     && owner.editor.timeline_edit().is_some();
-                let result = match input {
-                    CanvasInput::BrushResizeDown { point } if weights => {
-                        owner.editor.begin_brush_size_gesture(binding, point)
+                if matches!(input, CanvasInput::Down { .. }) {
+                    let Some(id) = owner
+                        .animation_frame_for(self.viewport)
+                        .map(|f| f.state.viewport)
+                    else {
+                        return false;
+                    };
+                    if owner.editor.animation_object_frame(id).is_none() {
+                        return false;
                     }
-                    CanvasInput::Down {
-                        point,
-                        shift,
-                        alt,
-                        primary,
-                    } => {
-                        let Some(id) = owner
-                            .animation_frame_for(self.viewport)
-                            .map(|f| f.state.viewport)
-                        else {
-                            return false;
-                        };
-                        if owner.editor.animation_object_frame(id).is_none() {
-                            return false;
-                        }
-                        self.navigation.wheel_zoom = None;
-                        owner.clear_edit_error(cx);
-                        owner
-                            .editor
-                            .begin_canvas_gesture(binding, point, shift, alt, primary)
-                    }
-                    input if self.interaction.is_some_and(|t| t.kind == AnimationWeights) => {
-                        let token = self.interaction.unwrap();
-                        if matches!(input, CanvasInput::Move { .. } | CanvasInput::Up { .. }) {
-                            let modifiers = window.modifiers();
-                            owner.editor.update_canvas_gesture_with_modifiers(
-                                token,
-                                input,
-                                modifiers.shift,
-                                modifiers.alt,
-                            )
-                        } else {
-                            owner.editor.update_canvas_gesture(token, input)
-                        }
-                    }
-                    CanvasInput::ModifiersChanged { shift, alt } if weights => {
-                        let _ = owner
-                            .editor
-                            .update_canvas_modifiers(binding, shift, alt, false);
-                        if let Some(bar) = &self.brush_bar {
-                            App::notify(cx, bar.entity_id());
-                        }
-                        return true;
-                    }
-                    input
-                        if self
-                            .interaction
-                            .is_some_and(|t| matches!(t.kind, Pose | AnimationSelection)) =>
-                    {
-                        owner
-                            .editor
-                            .update_canvas_gesture(self.interaction.unwrap(), input)
-                    }
-                    CanvasInput::Move {
-                        left_down: false, ..
-                    }
-                    | CanvasInput::Leave => {
-                        let point = match input {
-                            CanvasInput::Move { point, .. } => Some(point),
-                            _ => None,
-                        };
-                        if weights {
-                            let _ = owner.editor.hover_canvas(binding, point);
+                    owner.clear_edit_error(cx);
+                }
+                let Some(result) =
+                    self.dispatch_canvas_gesture(owner, binding, input, window.modifiers())
+                else {
+                    match input {
+                        CanvasInput::ModifiersChanged { shift, alt } if weights => {
+                            let _ = owner
+                                .editor
+                                .update_canvas_modifiers(binding, shift, alt, false);
+                            if let Some(bar) = &self.brush_bar {
+                                App::notify(cx, bar.entity_id());
+                            }
                             return true;
                         }
-                        let changed = owner.editor.hover_animation_object(binding, point);
-                        if changed {
-                            crate::workspace::status_bar::StatusBar::sync(
-                                &owner.feedback.bar,
-                                owner,
-                                cx,
-                            );
+                        CanvasInput::Move {
+                            left_down: false, ..
                         }
-                        return changed;
+                        | CanvasInput::Leave => {
+                            let point = match input {
+                                CanvasInput::Move { point, .. } => Some(point),
+                                _ => None,
+                            };
+                            if weights {
+                                let _ = owner.editor.hover_canvas(binding, point);
+                                return true;
+                            }
+                            let changed = owner.editor.hover_animation_object(binding, point);
+                            if changed {
+                                crate::workspace::status_bar::StatusBar::sync(
+                                    &owner.feedback.bar,
+                                    owner,
+                                    cx,
+                                );
+                            }
+                            return changed;
+                        }
+                        _ => return false,
                     }
-                    _ => return false,
                 };
                 match result {
                     Ok(update) => {

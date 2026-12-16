@@ -1080,7 +1080,8 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
                 view.read(cx).editor.edit_target(),
                 EditTarget::ChooseFunction
             );
-            for id in ["edit-setup", "edit-function", "edit-choose-function"] {
+            assert!(w.try_find("edit-choose-function").is_none());
+            for id in ["edit-setup", "edit-function"] {
                 let button = w.find(id);
                 assert!(
                     button.visible() && button.bounds().right() <= px(820.),

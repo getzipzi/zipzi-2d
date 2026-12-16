@@ -240,7 +240,9 @@ fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut Te
         let origin = window.find("btn_origin_crosshair").bounds();
         let warps = window.find("btn_warp_deformers").bounds();
         let bones = window.find("btn_bone_rotation").bounds();
-        assert_eq!(warps.left(), zoom.left());
+        let target = window.find("edit-target").bounds();
+        assert_eq!(target.center(), top.center());
+        assert!(target.bottom() <= zoom.top());
         assert_eq!(warps.right() - px(1.), bones.left());
         assert_eq!(bones.right() - px(1.), background.left());
         assert_eq!(background.right() - px(1.), origin.left());
@@ -250,7 +252,9 @@ fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut Te
         assert!(zoom.bottom() <= canvas.top());
         assert!(zoom.top() >= top.bottom());
         assert!(controls.left() >= zoom.left());
-        assert!((controls.right() - zoom.right()).abs() <= px(1.));
+        assert!((warps.left() - zoom.left()).abs() <= px(1.));
+        assert!(window.find("viewport-header-drag").bounds().right() <= controls.left());
+        assert!((controls.right() - zoom.right()).abs() <= px(0.5));
         assert!((controls.center().y - zoom.center().y).abs() <= px(1.));
         assert!(zoom.bottom() < status.top());
         assert!(window.try_find("status-zoom").is_none());
@@ -906,7 +910,8 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
         window.click("btn_isolate_selection", cx);
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(false));
         crate::workspace::choose_layout(window, "layout-default", cx);
-        assert!(window.try_find("btn_isolate_selection").is_none());
+        window.render_frame(cx);
+        assert_eq!(window.find("btn_isolate_selection").checked(), Some(false));
     })
     .unwrap();
 }
@@ -967,6 +972,193 @@ fn bone_rotation_titlebar_toggle_groups_controls_independently_of_warp(cx: &mut 
         window.click("btn_bone_rotation", cx);
         assert_eq!(window.find("btn_bone_rotation").checked(), Some(true));
         check_bones(true, cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{EditTarget, ToolId};
+    let h = setup(cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("tool_lasso", cx);
+        w.render_frame(cx);
+        let ids = [
+            "tool_select",
+            "tool_lasso",
+            "tool_brush_select",
+            "tool_manual_mesh",
+            "tool_glue",
+            "tool_bone_weights",
+            "draw-bone-chain",
+        ];
+        let before = ids.map(|id| w.find(id).bounds());
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.edit_target(),
+            EditTarget::ChooseFunction
+        );
+        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::Lasso);
+        assert_eq!(ids.map(|id| w.find(id).bounds()), before);
+        assert_eq!(w.find("tool_manual_mesh").disabled(), Some(true));
+        w.hover("canvas-body", cx);
+        w.press("h", cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::Hand);
+        let from = w.find("canvas-body").bounds().center();
+        let before = h.view.read(cx).editor.view().pan;
+        w.drag(from, from + point(px(26.), px(14.)), cx);
+        let after = h.view.read(cx).editor.view().pan;
+        assert_eq!((after.x - before.x, after.y - before.y), (26., 14.));
+        w.click("tool_brush_select", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("tool_brush_select").checked(), Some(true));
+        assert!(w.try_find("brush-mode-inflate").is_none());
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::BrushSelect);
+    })
+    .unwrap();
+    cx.simulate_window_resize(h.window, gpui_kit::size(px(640.), px(600.)));
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        let header = w.find("canvas-zoom-toolbar").bounds();
+        let title = w.find("workspace-titlebar").bounds();
+        assert!(w.try_find("edit-choose-function").is_none());
+        for id in ["edit-setup", "edit-function"] {
+            assert!(title.contains(&w.find(id).bounds().center()));
+        }
+        assert!(header.contains(&w.find("viewport-options-toggle").bounds().center()));
+        w.click("viewport-options-toggle", cx);
+        w.render_frame(cx);
+        assert!(w.find("btn_isolate_selection").visible());
+        assert!(w.find("btn_transparency_grid").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn viewport_pencil_opens_setup_mesh_and_returns_to_paused_frame(cx: &mut TestAppContext) {
+    use zipzi_editor_core::{
+        AnimationEvaluator, AnimationPreviewMode, EditTarget, ObjectKind, ObjectRef,
+    };
+    let (document, assets) = super::super::document_fixture::rectangle_document(false).unwrap();
+    let mesh = ObjectRef::new(
+        ObjectKind::Mesh,
+        &document.skeletal_document().mesh_order()[0],
+    );
+    let h = super::super::setup_function_document(cx, document, assets);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor.pause_animation();
+            v.editor
+                .set_animation_preview_mode(doc, AnimationPreviewMode::Editing)
+                .unwrap();
+            v.editor.seek_timeline(doc, 0.5).unwrap();
+            v.editor.select_workspace_objects(doc, vec![mesh]).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        h.view.update(cx, |v, cx| {
+            super::common::present_motion(v, cx, &mut AnimationEvaluator::default())
+        });
+        w.render_frame(cx);
+        w.click("edit-posed-mesh", cx);
+        w.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.edit_target(), EditTarget::Setup);
+        assert!(h.view.read(cx).editor.manual_active());
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.edit_target(), EditTarget::Motion);
+        assert_eq!(editor.animation().unwrap().edit_time, 0.5);
+        assert!(!editor.manual_active());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn target_switch_paints_previous_pose_without_reusing_its_pick_frame(cx: &mut TestAppContext) {
+    let h = setup(cx);
+    h.view.update(cx, |v, _| {
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
+        for frames in v.presentation.viewport_frames.values_mut() {
+            frames.error = None;
+        }
+    });
+    super::common::present_canvas(&h, cx);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        w.render_frame(cx);
+        assert!(w.find("canvas-image").visible());
+        let surface = h
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .active_viewport()
+            .entity_id();
+        let check_header = |w: &gpui_kit::Window| {
+            for id in [
+                "btn_origin_crosshair",
+                "btn_bone_rotation",
+                "btn_warp_deformers",
+            ] {
+                assert_eq!(w.find(id).checked(), Some(true), "{id}");
+                assert_ne!(w.find(id).disabled(), Some(true), "{id}");
+            }
+            assert_ne!(w.find("btn_zoom_in").disabled(), Some(true));
+        };
+        check_header(w);
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.find("canvas-held-image").visible());
+        check_header(w);
+        let v = h.view.read(cx);
+        assert!(v.modeling_frame().is_none() && v.animation_frame().is_none());
+        assert_eq!(
+            surface,
+            v.dock.as_ref().unwrap().active_viewport().entity_id()
+        );
+        // A second switch before the first response still has an image.
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        assert!(w.find("canvas-held-image").visible());
+        check_header(w);
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            super::common::present_motion(
+                v,
+                cx,
+                &mut zipzi_editor_core::AnimationEvaluator::default(),
+            );
+        });
+        w.render_frame(cx);
+        assert!(w.find("canvas-image").visible());
+        assert!(w.try_find("canvas-held-image").is_none());
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        assert!(w.find("canvas-held-image").visible());
+        check_header(w);
+        let v = h.view.read(cx);
+        assert!(v.animation_frame().is_none() && v.modeling_frame().is_none());
+        h.view.update(cx, |v, cx| {
+            v.editor.new_document().unwrap();
+            v.refresh_document(w, cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("canvas-held-image").is_none());
+        assert_eq!(w.find("btn_origin_crosshair").checked(), Some(false));
     })
     .unwrap();
 }

@@ -13,12 +13,8 @@ impl ViewportSurface {
         if !editor.gesture_active_for(binding)
             && editor.viewport_interaction_binding() != Some(binding)
         {
-            target.idle_escape = if binding.kind == zipzi_editor_core::ViewportKind::Animation {
-                (!editor.cursor_physics_active()).then_some(if editor.picking_weight_bones() {
-                    CommandId::CancelGesture
-                } else {
-                    CommandId::Deselect
-                })
+            target.idle_escape = if editor.cursor_physics_active() {
+                None
             } else if editor.bone_chain_active_for(binding) || editor.picking_weight_bones() {
                 Some(CommandId::CancelGesture)
             } else {
@@ -48,6 +44,29 @@ impl ViewportSurface {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(
+            input,
+            CanvasInput::Down { .. } | CanvasInput::BrushResizeDown { .. }
+        ) {
+            self.navigation.wheel_zoom = None;
+        }
+        if window.has_active_dialog(cx) {
+            self.cancel(cx);
+            return;
+        }
+        if self.interaction.is_some_and(|token| {
+            self.owner
+                .upgrade()
+                .is_none_or(|owner| !owner.read(cx).editor.viewport_interaction_valid(token))
+        }) {
+            self.cancel_pointer();
+            if !matches!(
+                input,
+                CanvasInput::Down { .. } | CanvasInput::BrushResizeDown { .. }
+            ) {
+                return;
+            }
+        }
         if !matches!(input, CanvasInput::BrushTick { .. } | CanvasInput::Cancel) {
             // Account for the old center/direction before applying a pointer or key change.
             self.advance_brush(window, cx);
@@ -58,6 +77,83 @@ impl ViewportSurface {
         }
         self.schedule_brush_frame(window, cx);
     }
+    // Both edit targets use the same capture, modifier, resize and release path.
+    // Idle hit testing uses the geometry of the presented frame.
+    pub(super) fn dispatch_canvas_gesture(
+        &self,
+        owner: &mut EditorView,
+        binding: zipzi_editor_core::ViewportBinding,
+        input: CanvasInput,
+        modifiers: Modifiers,
+    ) -> Option<anyhow::Result<zipzi_editor_core::ViewportInputUpdate>> {
+        Some(match input {
+            CanvasInput::BrushResizeDown { point }
+                if binding.kind == zipzi_editor_core::ViewportKind::Animation =>
+            {
+                owner.editor.begin_brush_size_gesture(binding, point)
+            }
+            CanvasInput::BrushResizeDown { point } => owner
+                .editor
+                .update_canvas_modifiers(
+                    binding,
+                    modifiers.shift,
+                    modifiers.alt,
+                    crate::settings::primary_modifier(modifiers),
+                )
+                .and_then(|_| owner.editor.begin_brush_size_gesture(binding, point)),
+            CanvasInput::Down {
+                point,
+                shift,
+                alt,
+                primary,
+            } => owner
+                .editor
+                .begin_canvas_gesture(binding, point, shift, alt, primary),
+            input @ (CanvasInput::Move { .. } | CanvasInput::Up { .. })
+                if self.interaction.is_some() =>
+            {
+                owner.editor.update_canvas_gesture_with_modifiers(
+                    self.interaction.unwrap(),
+                    input,
+                    modifiers.shift,
+                    modifiers.alt,
+                )
+            }
+            input if self.interaction.is_some() => owner
+                .editor
+                .update_canvas_gesture(self.interaction.unwrap(), input),
+            _ if binding.kind == zipzi_editor_core::ViewportKind::Animation => return None,
+            CanvasInput::Move { point, .. } => {
+                // The pointer may enter this window with Alt already held.
+                // Synchronize access feedback before picking its hovered handle.
+                owner
+                    .editor
+                    .update_canvas_modifiers(
+                        binding,
+                        modifiers.shift,
+                        modifiers.alt,
+                        crate::settings::primary_modifier(modifiers),
+                    )
+                    .and_then(|_| owner.editor.hover_canvas(binding, Some(point)))
+                    .map(|_| Default::default())
+            }
+            CanvasInput::Leave => owner
+                .editor
+                .hover_canvas(binding, None)
+                .map(|_| Default::default()),
+            CanvasInput::ModifiersChanged { shift, alt } => owner
+                .editor
+                .update_canvas_modifiers(
+                    binding,
+                    shift,
+                    alt,
+                    crate::settings::primary_modifier(modifiers),
+                )
+                .map(|_| Default::default()),
+            _ => return None,
+        })
+    }
+
     pub(super) fn moved(
         &mut self,
         event: &MouseMoveEvent,
@@ -312,10 +408,8 @@ impl ViewportSurface {
             }
             let resize_brush = self.owner.upgrade().is_some_and(|owner| {
                 let state = owner.read(cx);
-                matches!(
-                    state.editor.active_tool(),
-                    ToolId::BrushSelect | ToolId::Glue | ToolId::BoneWeights
-                ) && !state.editor.manual_active()
+                state.editor.active_tool().uses_brush()
+                    && !state.editor.manual_active()
                     && !crate::settings::primary_modifier(event.modifiers)
                     && self.binding(&state.editor).is_some_and(|binding| {
                         state.input_router.brush_size_key.get() == Some(binding)

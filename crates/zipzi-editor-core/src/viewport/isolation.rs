@@ -1,8 +1,8 @@
-//! Transient Modeling viewport isolation. Evaluation and document visibility stay intact.
+//! Transient viewport isolation. Evaluation and document visibility stay intact.
 mod compositing;
 use crate::{
     CanvasScene, Editor, ObjectKind, ObjectRef, SceneSnapshot, ViewportBinding,
-    ViewportInteractionKind, ViewportKind,
+    ViewportInteractionKind,
 };
 use anyhow::{Result, ensure};
 use std::{collections::HashSet, sync::Arc};
@@ -41,6 +41,16 @@ impl ViewportIsolation {
         {
             return Some((scene.clone(), canvas.clone()));
         }
+        let scene = Self::project_artwork(source, scope, display);
+        let canvas = Arc::new(geometry.isolate(scope.clone()));
+        self.cache = Some((geometry.clone(), scene.clone(), canvas.clone()));
+        Some((scene, canvas))
+    }
+    fn project_artwork(
+        source: &SceneSnapshot,
+        scope: &Arc<HashSet<ObjectRef>>,
+        display: IsolationDisplay,
+    ) -> SceneSnapshot {
         let mut scene = source.clone();
         let frame = Arc::make_mut(&mut scene.viewport_frame);
         // The full-image reference belongs to the same isolation scope as its mesh.
@@ -62,12 +72,44 @@ impl ViewportIsolation {
                 }
             }
         }
-        let canvas = Arc::new(geometry.isolate(scope.clone()));
-        self.cache = Some((geometry.clone(), scene.clone(), canvas.clone()));
-        Some((scene, canvas))
+        scene
     }
 }
 impl Editor {
+    /// Apply a viewport-local filter after evaluation. The shared pose, export
+    /// frame and other viewports must retain the complete scene.
+    pub fn project_animation_viewport(
+        &self,
+        binding: ViewportBinding,
+        source: &crate::AnimationEvaluated,
+    ) -> crate::AnimationEvaluated {
+        let mut output = source.clone();
+        let Some(scope) = self
+            .viewport_presentation(binding.viewport)
+            .filter(|_| self.viewport_binding_valid(binding))
+            .and_then(|p| p.isolation.scope.as_ref())
+        else {
+            return output;
+        };
+        output.scene = ViewportIsolation::project_artwork(
+            &source.scene,
+            scope,
+            self.viewport_isolation_display(binding),
+        );
+        if let Some(geometry) = output.geometry.as_mut()
+            && let Some(meshes) = &geometry.meshes
+        {
+            let projected = Arc::new(meshes.isolate(scope.clone()));
+            Arc::make_mut(geometry).meshes = Some(projected);
+        }
+        output
+    }
+    pub(super) fn viewport_contains(&self, binding: ViewportBinding, object: &ObjectRef) -> bool {
+        self.viewport_presentation(binding.viewport)
+            .and_then(|p| p.isolation.scope.as_ref())
+            .is_none_or(|s| s.contains(object))
+    }
+
     pub fn viewport_isolated(&self, binding: ViewportBinding) -> bool {
         self.viewport_binding_valid(binding)
             && self
@@ -80,24 +122,21 @@ impl Editor {
     }
     pub fn can_toggle_viewport_isolation(&self, binding: ViewportBinding) -> bool {
         self.viewport_binding_valid(binding)
-            && binding.kind == ViewportKind::Modeling
             && !self.gesture_active()
             && self
                 .viewport_interaction
                 .is_none_or(|token| token.kind == ViewportInteractionKind::Navigation)
             && (self.viewport_isolated(binding)
-                || self.document().is_some_and(|document| {
-                    document.context().selections.iter().any(|object| {
-                        matches!(
-                            object.kind,
-                            ObjectKind::Mesh
-                                | ObjectKind::Part
-                                | ObjectKind::Deformer
-                                | ObjectKind::Bone
-                                | ObjectKind::Offscreen
-                                | ObjectKind::Glue
-                        )
-                    })
+                || self.workspace_selection().iter().any(|object| {
+                    matches!(
+                        object.kind,
+                        ObjectKind::Mesh
+                            | ObjectKind::Part
+                            | ObjectKind::Deformer
+                            | ObjectKind::Bone
+                            | ObjectKind::Offscreen
+                            | ObjectKind::Glue
+                    )
                 }))
     }
     pub fn toggle_viewport_isolation(&mut self, binding: ViewportBinding) -> Result<()> {
@@ -108,8 +147,8 @@ impl Editor {
         let scope = if self.viewport_isolated(binding) {
             None
         } else {
+            let selection = self.workspace_selection().to_vec();
             let session = self.active_session_mut().unwrap();
-            let selection = session.document().context().selections.clone();
             let (_, geometry) = session.scene()?;
             let mut roots = selection;
             // Offscreens own a Part's composite; glue owns both endpoint meshes.
@@ -165,7 +204,14 @@ impl Editor {
             ensure!(!scope.is_empty(), "Select canvas objects to isolate");
             Some(Arc::new(scope))
         };
-        let tools = &mut self.active_session_mut().unwrap().modeling.tools;
+        let session = self.active_session_mut().unwrap();
+        let tools = match binding.kind {
+            crate::ViewportKind::Modeling => &mut session.modeling.tools,
+            crate::ViewportKind::Animation => {
+                session.animation.playback.selection.vertices.clear();
+                &mut session.animation.tools
+            }
+        };
         if !tools.manual_active() {
             tools.clear_selection();
         }
@@ -182,7 +228,6 @@ impl Editor {
     ) -> Result<()> {
         ensure!(
             self.viewport_binding_valid(binding)
-                && binding.kind == ViewportKind::Modeling
                 && !self.gesture_active()
                 && self
                     .viewport_interaction

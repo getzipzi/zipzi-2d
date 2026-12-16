@@ -47,6 +47,17 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
             w.render_frame(cx);
             w.double_click(format!("parameter-name-{X}"), cx);
             w.render_frame(cx);
+            assert_eq!(w.find("edit-function").selected(), Some(true));
+            w.click("edit-setup", cx);
+            w.render_frame(cx);
+            assert_eq!(w.find("edit-setup").selected(), Some(true));
+            assert_eq!(
+                h.view.read(cx).editor.edit_target(),
+                zipzi_editor_core::EditTarget::Setup
+            );
+            w.click("edit-function", cx);
+            w.render_frame(cx);
+            assert_eq!(w.find("edit-function").selected(), Some(true));
             if animation_layout {
                 let e = &h.view.read(cx).editor;
                 assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
@@ -1522,7 +1533,11 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("edit-choose-function", cx);
+        assert!(w.try_find("edit-choose-function").is_none());
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        w.click("function-open", cx);
         w.render_frame(cx);
         w.click("open-definition-turn", cx);
         w.render_frame(cx);

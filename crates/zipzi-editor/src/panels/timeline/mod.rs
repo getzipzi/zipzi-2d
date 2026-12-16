@@ -1,7 +1,6 @@
 //! Function editor. Each input has one ruler, a channel list and a camera.
 //! The dock header holds navigation and the panel owns the editing toolbar.
 mod axis;
-pub(crate) use axis::frame_label;
 mod calls;
 mod control_functions;
 mod control_links;
@@ -17,7 +16,6 @@ mod input;
 mod item_column;
 mod tabs;
 pub(crate) use item_column::ItemColumnResized;
-pub(crate) use tabs::function_menu;
 mod lifecycle;
 mod loop_range;
 mod mapped;

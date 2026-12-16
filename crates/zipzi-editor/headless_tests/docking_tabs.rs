@@ -264,7 +264,7 @@ fn canvas_drags_from_header_background_and_keeps_zoom_controls(cx: &mut TestAppC
             .find(selector(&area, canvas, cx).replace("dock-selector-", "dock-header-"))
             .bounds();
         let target = window.find(format!("dock-tab-{mesh:?}")).bounds();
-        let from = gpui_kit::point(header.right() - px(140.), header.center().y);
+        let from = window.find("viewport-header-drag").bounds().center();
         super::slide_number_input::press(window, from, cx);
         super::slide_number_input::slide(
             window,

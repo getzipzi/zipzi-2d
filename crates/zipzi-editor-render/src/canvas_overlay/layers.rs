@@ -478,7 +478,7 @@ impl Builder {
             if reason.is_some() {
                 p.restricted
             } else {
-                rgb_color(BONE_HANDLE, 1.)
+                p.bone_handle
             }
         };
         // Keep the selected pivot center with the transform handles, above IK and mesh controls.
@@ -503,7 +503,7 @@ impl Builder {
                 self.bone_parent_arrowhead(child_root, parent_tip);
             }
         }
-        let handle = rgb_color(BONE_HANDLE, 1.);
+        let handle = p.bone_handle;
         if let Some(ring) = overlay.bone_ring {
             if options.lines {
                 if let Some(edges) = overlay.bone_scale_edges {

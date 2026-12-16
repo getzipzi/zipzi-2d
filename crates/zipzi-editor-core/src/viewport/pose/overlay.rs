@@ -45,7 +45,10 @@ impl Editor {
         let show_bones = self.regular_deformers_visible(identity.binding, ControlKind::Rotation);
         for bone in &geometry.skeleton.bones {
             let selected = selection.contains(&bone.object);
-            if !states.state(&bone.object).visible() || (!show_bones && !selected) {
+            if !self.viewport_contains(identity.binding, &bone.object)
+                || !states.state(&bone.object).visible()
+                || (!show_bones && !selected)
+            {
                 continue;
             }
             let hover = hovered.filter(|hit| hit.object == bone.object);

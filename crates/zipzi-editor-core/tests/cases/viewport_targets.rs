@@ -354,6 +354,7 @@ fn commands_require_registered_layout_slots_and_follow_the_edit_target() -> anyh
     let binding = editor.viewport_binding(animation).unwrap();
     for (id, tool) in [
         (CommandId::LassoTool, ToolId::Lasso),
+        (CommandId::HandTool, ToolId::Hand),
         (CommandId::SelectTool, ToolId::Select),
     ] {
         let command = editor.command_for_viewport(id, binding, CommandSource::Direct);
@@ -362,7 +363,6 @@ fn commands_require_registered_layout_slots_and_follow_the_edit_target() -> anyh
         assert!(editor.command_state(command).checked);
     }
     for id in [
-        CommandId::HandTool,
         CommandId::GlueTool,
         CommandId::GenerateMesh,
         CommandId::ToggleDeformers,

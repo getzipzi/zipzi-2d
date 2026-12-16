@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::rc::Rc;
-use zipzi_editor_core::{CommandId, ControlKind};
+use zipzi_editor_core::{CommandId, CommandSource, ControlKind, ViewportBinding};
 
 use super::cursor_preview;
 
@@ -19,17 +19,17 @@ const ZOOM_ACTIONS: [(&str, CommandId, IconName); 3] = [
 
 type ZoomAction = Rc<dyn Fn(CommandId, &mut Window, &mut App)>;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(PartialEq)]
 pub(crate) struct HeaderState {
-    isolation: Option<super::isolation::IsolationHeaderState>,
+    isolation: super::isolation::IsolationHeaderState,
     preview: Option<cursor_preview::PreviewControls>,
     percentage: i32,
+    binding: Option<ViewportBinding>,
     zoom_enabled: [bool; 3],
     show_transparency_grid: bool,
     show_warp_deformers: bool,
     show_bone_controls: bool,
-    deformers_enabled: bool,
-    background_enabled: bool,
+    display_enabled: bool,
     show_origin_crosshair: bool,
     origin_crosshair_enabled: bool,
 }
@@ -39,47 +39,44 @@ pub(super) fn state(
     canvas: &super::ViewportSurface,
     modal: bool,
 ) -> HeaderState {
-    let display = canvas.display_options(&owner.editor);
+    // The header can render before the surface adopts the new input mode.
+    // Resolve all controls against the editor's current viewport together.
+    let editor = &owner.editor;
+    let binding = editor.viewport_binding(canvas.viewport);
+    let display = canvas.display_options(editor);
+    let crosshair = binding.is_some_and(|b| canvas.origin_crosshair_available(owner, b.kind));
     HeaderState {
-        isolation: super::isolation::state(owner, canvas, modal),
-        preview: if owner.editor.supports_physics_preview() {
-            cursor_preview::state(
-                &owner.editor,
-                modal || owner.editor.is_busy() || canvas.binding(&owner.editor).is_none(),
-            )
+        isolation: super::isolation::state(owner, binding, modal),
+        preview: if editor.supports_physics_preview() {
+            cursor_preview::state(editor, modal || editor.is_busy() || binding.is_none())
         } else {
             None
         },
-        percentage: (canvas
-            .binding(&owner.editor)
-            .and_then(|binding| owner.editor.viewport_view(binding))
+        percentage: (binding
+            .and_then(|b| editor.viewport_view(b))
             .unwrap_or_default()
             .zoom
             * 100.0)
             .round() as i32,
-        zoom_enabled: ZOOM_ACTIONS.map(|(_, command, _)| {
+        binding,
+        zoom_enabled: ZOOM_ACTIONS.map(|(_, id, _)| {
             !modal
-                && owner.editor.command_available(canvas.command(
-                    &owner.editor,
-                    command,
-                    zipzi_editor_core::CommandSource::Toolbar,
-                ))
+                && binding.is_some_and(|b| {
+                    editor.command_available(editor.command_for_viewport(
+                        id,
+                        b,
+                        CommandSource::Toolbar,
+                    ))
+                })
         }),
         show_transparency_grid: display.transparency_grid,
-        show_warp_deformers: canvas
-            .binding(&owner.editor)
-            .is_some_and(|b| owner.editor.regular_deformers_visible(b, ControlKind::Warp)),
-        show_bone_controls: canvas.binding(&owner.editor).is_some_and(|b| {
-            owner
-                .editor
-                .regular_deformers_visible(b, ControlKind::Rotation)
-        }),
-        deformers_enabled: !modal && canvas.binding(&owner.editor).is_some(),
-        background_enabled: !modal && canvas.binding(&owner.editor).is_some(),
-        show_origin_crosshair: display.origin_crosshair && canvas.origin_crosshair_available(owner),
-        origin_crosshair_enabled: !modal
-            && canvas.binding(&owner.editor).is_some()
-            && canvas.origin_crosshair_available(owner),
+        show_warp_deformers: binding
+            .is_some_and(|b| editor.regular_deformers_visible(b, ControlKind::Warp)),
+        show_bone_controls: binding
+            .is_some_and(|b| editor.regular_deformers_visible(b, ControlKind::Rotation)),
+        display_enabled: !modal && binding.is_some(),
+        show_origin_crosshair: display.origin_crosshair && crosshair,
+        origin_crosshair_enabled: !modal && crosshair,
     }
 }
 
@@ -196,7 +193,7 @@ fn deformer_toggle(
             if owner.read(cx).modal {
                 return;
             }
-            let Some(binding) = surface.binding(&owner.read(cx).editor) else {
+            let Some(binding) = owner.read(cx).editor.viewport_binding(surface.viewport) else {
                 return;
             };
             let visible = owner
@@ -227,12 +224,12 @@ fn toggle_display(
         return;
     };
     let state = owner.read(cx);
-    if state.modal || (crosshair && !surface.origin_crosshair_available(state)) {
-        return;
-    }
-    let Some(binding) = surface.binding(&state.editor) else {
+    let Some(binding) = state.editor.viewport_binding(surface.viewport) else {
         return;
     };
+    if state.modal || (crosshair && !surface.origin_crosshair_available(state, binding.kind)) {
+        return;
+    }
     let mut display = surface.display_options(&state.editor);
     if crosshair {
         display.origin_crosshair = !display.origin_crosshair;
@@ -253,15 +250,72 @@ pub(super) struct CanvasZoomBar {
     pub owner: Entity<EditorView>,
     pub canvas: Entity<super::ViewportSurface>,
     pub modal: bool,
+    pub width: Pixels,
 }
 
 impl RenderOnce for CanvasZoomBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = self.owner.read(cx);
         let header = self::state(state, self.canvas.read(cx), self.modal);
-        let isolation = header.isolation.map(|header| {
-            super::isolation::controls(self.owner.clone(), self.canvas.clone(), header)
-        });
+        let width = self.width.as_f32() / compact::scale(cx);
+        let overflow = width > 0. && width < if header.preview.is_some() { 450. } else { 380. };
+        let mut bar = div()
+            .id("canvas-zoom-toolbar")
+            .test_support()
+            .w_full()
+            .h_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(compact::rem(compact::GAP));
+        let zoom_inside = width > 0. && width < 265.;
+        let zoom = (!zoom_inside).then(|| self.zoom(&header));
+        bar = if overflow {
+            let modal = self.modal;
+            bar.child(compact::header_control(
+                gpui_kit::component::popover::Popover::new("viewport-options")
+                    .trigger(
+                        compact::header_button(Button::new("viewport-options-toggle"))
+                            .icon(IconName::SlidersHorizontal)
+                            .disabled(modal)
+                            .tooltip(t!("dock.canvas_display"))
+                            .accessibility_label(t!("dock.canvas_display")),
+                    )
+                    .content(move |_, _, cx| {
+                        let header =
+                            self::state(self.owner.read(cx), self.canvas.read(cx), self.modal);
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(compact::rem(compact::GAP))
+                            .h(compact::rem(compact::HEADER_CONTROL))
+                            .child(self.view_controls(&header, cx))
+                            .when(zoom_inside, |d| d.child(self.zoom(&header)))
+                    }),
+            ))
+        } else {
+            bar.child(self.view_controls(&header, cx))
+        };
+        bar.child(
+            div()
+                .id("viewport-header-drag")
+                .test_support()
+                .h_full()
+                .min_w(compact::rem(14.))
+                .flex_1(),
+        )
+        .children(zoom)
+    }
+}
+
+impl CanvasZoomBar {
+    fn view_controls(&self, header: &HeaderState, cx: &mut App) -> AnyElement {
+        let isolation = super::isolation::controls(
+            self.owner.clone(),
+            self.canvas.clone(),
+            header.binding,
+            header.isolation,
+        );
         let preview = header
             .preview
             .map(|preview| cursor_preview::controls(self.owner.downgrade(), preview));
@@ -271,53 +325,17 @@ impl RenderOnce for CanvasZoomBar {
             self.canvas.clone(),
             ControlKind::Warp,
             header.show_warp_deformers,
-            header.deformers_enabled,
+            header.display_enabled,
         );
         let bone_toggle = deformer_toggle(
             self.canvas.clone(),
             ControlKind::Rotation,
             header.show_bone_controls,
-            header.deformers_enabled,
+            header.display_enabled,
         );
-        let commands = ZOOM_ACTIONS.map(|(_, id, _)| {
-            self.canvas.read(cx).command(
-                &state.editor,
-                id,
-                zipzi_editor_core::CommandSource::Toolbar,
-            )
-        });
-        let owner = self.owner;
-        let canvas = self.canvas;
-        let on_action: ZoomAction = Rc::new(move |command, window, cx| {
-            if window.has_active_dialog(cx) {
-                return;
-            }
-            let Some(invocation) = commands
-                .iter()
-                .find(|invocation| invocation.id == command)
-                .copied()
-            else {
-                return;
-            };
-            let state = owner.read(cx);
-            if state.modal || !state.editor.command_available(invocation) {
-                return;
-            }
-            let focus = canvas.read(cx).focus.clone();
-            window.focus(&focus, cx);
-            owner.update(cx, |owner, cx| {
-                if let Some(dock) = &mut owner.dock {
-                    dock.activate_viewport(canvas.entity_id());
-                }
-                owner.run_invocation(invocation, window, cx);
-            });
-        });
         div()
-            .id("canvas-zoom-toolbar")
-            .test_support()
-            .w_full()
+            .flex_shrink_0()
             .h_full()
-            .min_w_0()
             .flex()
             .items_center()
             .gap(compact::rem(compact::GAP))
@@ -336,7 +354,7 @@ impl RenderOnce for CanvasZoomBar {
                     .icon(IconName::Grid2x2)
                     .accessibility_label(t!("dock.transparency_grid").into_owned())
                     .tooltip(t!("dock.transparency_grid"))
-                    .disabled(!header.background_enabled)
+                    .disabled(!header.display_enabled)
                     .on_click(move |_, window, cx| {
                         toggle_display(&background_canvas, window, cx, false);
                     }),
@@ -356,13 +374,42 @@ impl RenderOnce for CanvasZoomBar {
                     }),
                 ],
             )))
-            .children(isolation)
+            .child(isolation)
             .children(preview)
-            .child(div().flex_1().min_w_0())
-            .child(ZoomControl {
-                percentage: header.percentage,
-                enabled: header.zoom_enabled,
-                on_action,
-            })
+            .into_any_element()
+    }
+    fn zoom(&self, header: &HeaderState) -> ZoomControl {
+        let binding = header.binding;
+        let owner = self.owner.clone();
+        let canvas = self.canvas.clone();
+        let on_action: ZoomAction = Rc::new(move |command, window, cx| {
+            if window.has_active_dialog(cx) {
+                return;
+            }
+            let Some(binding) = binding else {
+                return;
+            };
+            let state = owner.read(cx);
+            let invocation =
+                state
+                    .editor
+                    .command_for_viewport(command, binding, CommandSource::Toolbar);
+            if state.modal || !state.editor.command_available(invocation) {
+                return;
+            }
+            let focus = canvas.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            owner.update(cx, |owner, cx| {
+                if let Some(dock) = &mut owner.dock {
+                    dock.activate_viewport(canvas.entity_id());
+                }
+                owner.run_invocation(invocation, window, cx);
+            });
+        });
+        ZoomControl {
+            percentage: header.percentage,
+            enabled: header.zoom_enabled,
+            on_action,
+        }
     }
 }

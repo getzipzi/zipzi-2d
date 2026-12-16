@@ -99,8 +99,9 @@ runs are more expensive than focused tests.
 ## Function Editor
 
 The [unified workspace](../../docs/plans/function-v2.6.md#启动和回退) opens each
-document in Choose Function. The panel and viewport toolbar share the same
-Open menu for motions, parameters and definitions. Open Source follows an
+document in Choose Function. Use the Function Editor's Open menu to select
+motions, parameters and definitions. The eye button on its tab strip toggles
+read-only result preview for motions. Open Source follows an
 existing call and Back returns to the last tab. Call Motion and Call Function
 insert calls into the active function. Editing a sample in the caller changes
 that call, while edits to a shared source affect all of its callers.
@@ -118,6 +119,25 @@ curves and call arguments. Motion playback supplies the cached track layer
 and transport controls. Mesh slices keep their coordinate and cell insertion
 rules. Only show a nested curve against the current ruler when each call
 forwards that input directly.
+
+The centered **Setup** and **Animate** buttons in the window title bar
+switch the edit target. Animate reopens the last target and reveals the
+Function Editor. When no target is open, choose one there. Editable bone
+handles are red in Setup and orange in Animate.
+Switching preserves the camera, isolation, selected scene objects and
+compatible tools. The viewport header contains display and navigation
+controls, grouped in the sliders menu on narrow panels.
+
+Use H to pan in either mode. Function brush selection operates on the
+displayed mesh vertices. Use Shift to add and Alt to remove, then switch
+to Select to move the selected group.
+
+Pause an editable motion and select a mesh with an independent source image.
+The pencil on the left toolbar opens Setup mesh editing with the displayed
+pose as a fixed reference outline. The outline follows the camera and cannot
+be selected. Mesh operations use Setup coordinates and normal topology checks.
+Click **Animate** to return to the paused motion. With the weight
+tool active, the corresponding action paints base weights on the posed mesh.
 
 Open **… → Layout** at the top right to see or change the active layout.
 **Default Layout** groups Bone Tree, Deformers, Parts Tree and Draw Order on

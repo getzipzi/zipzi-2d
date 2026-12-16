@@ -47,7 +47,6 @@ impl ViewportSurface {
             image: frame.map(|f| (f.image.clone(), f.canvas.transform.metrics)),
             overlay,
             error: owner.viewport_error(viewport).cloned(),
-            hand_tool: owner.editor.active_tool() == ToolId::Hand,
             controls: Some(modeling_toolbar::render_secondary),
         }
     }
@@ -203,16 +202,6 @@ impl ViewportSurface {
     ) {
         let trace = frame_trace::current_input();
         let modifiers = window.modifiers();
-        if matches!(
-            input,
-            CanvasInput::Down { .. } | CanvasInput::BrushResizeDown { .. }
-        ) {
-            self.navigation.wheel_zoom = None;
-        }
-        if window.has_active_dialog(cx) {
-            self.cancel(cx);
-            return;
-        }
         let owner = self.owner.clone();
         let surface = cx.weak_entity();
         let surface_id = cx.entity_id();
@@ -226,18 +215,6 @@ impl ViewportSurface {
                     != Some(zipzi_editor_core::EditingContext::Modeling)
             {
                 return;
-            }
-            if self
-                .interaction
-                .is_some_and(|token| !owner.editor.viewport_interaction_valid(token))
-            {
-                self.cancel_pointer();
-                if !matches!(
-                    input,
-                    CanvasInput::Down { .. } | CanvasInput::BrushResizeDown { .. }
-                ) {
-                    return;
-                }
             }
             let Some(binding) = self
                 .binding(&owner.editor)
@@ -342,7 +319,7 @@ impl ViewportSurface {
                     .editor
                     .sync_bone_pick_modifier(crate::settings::primary_modifier(modifiers));
             }
-            let Some(result) = self.dispatch_modeling_gesture(owner, binding, input, modifiers)
+            let Some(result) = self.dispatch_canvas_gesture(owner, binding, input, modifiers)
             else {
                 return;
             };
@@ -544,75 +521,6 @@ impl ViewportSurface {
                 None
             }
         }
-    }
-
-    fn dispatch_modeling_gesture(
-        &self,
-        owner: &mut EditorView,
-        binding: zipzi_editor_core::ViewportBinding,
-        input: CanvasInput,
-        modifiers: Modifiers,
-    ) -> Option<anyhow::Result<zipzi_editor_core::ViewportInputUpdate>> {
-        Some(match input {
-            CanvasInput::BrushResizeDown { point } => owner
-                .editor
-                .update_canvas_modifiers(
-                    binding,
-                    modifiers.shift,
-                    modifiers.alt,
-                    crate::settings::primary_modifier(modifiers),
-                )
-                .and_then(|_| owner.editor.begin_brush_size_gesture(binding, point)),
-            CanvasInput::Down {
-                point,
-                shift,
-                alt,
-                primary,
-            } => owner
-                .editor
-                .begin_canvas_gesture(binding, point, shift, alt, primary),
-            input @ (CanvasInput::Move { .. } | CanvasInput::Up { .. })
-                if self.interaction.is_some() =>
-            {
-                owner.editor.update_canvas_gesture_with_modifiers(
-                    self.interaction.unwrap(),
-                    input,
-                    modifiers.shift,
-                    modifiers.alt,
-                )
-            }
-            input if self.interaction.is_some() => owner
-                .editor
-                .update_canvas_gesture(self.interaction.unwrap(), input),
-            CanvasInput::Move { point, .. } => {
-                // The pointer may enter this window with Alt already held.
-                // Synchronize access feedback before picking its hovered handle.
-                owner
-                    .editor
-                    .update_canvas_modifiers(
-                        binding,
-                        modifiers.shift,
-                        modifiers.alt,
-                        crate::settings::primary_modifier(modifiers),
-                    )
-                    .and_then(|_| owner.editor.hover_canvas(binding, Some(point)))
-                    .map(|_| Default::default())
-            }
-            CanvasInput::Leave => owner
-                .editor
-                .hover_canvas(binding, None)
-                .map(|_| Default::default()),
-            CanvasInput::ModifiersChanged { shift, alt } => owner
-                .editor
-                .update_canvas_modifiers(
-                    binding,
-                    shift,
-                    alt,
-                    crate::settings::primary_modifier(modifiers),
-                )
-                .map(|_| Default::default()),
-            _ => return None,
-        })
     }
 
     fn refresh_modeling_input(

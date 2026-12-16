@@ -2528,7 +2528,13 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         });
         w.render_frame(cx);
         let label = w.find("edit-function").label().unwrap().to_owned();
-        assert!(label.contains("Idle") && label.contains("30"), "{label}");
+        assert_eq!(label, "Animate");
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.current_function_name().as_deref(), Some("Idle"));
+        assert_eq!(
+            editor.animation().unwrap().edit_time,
+            30. / editor.timeline_projection().unwrap().fps
+        );
         let d = h.view.read(cx).editor.document().unwrap();
         let skinning = d
             .skeletal_document()
@@ -2538,6 +2544,17 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
             .clone();
         let history = d.history_lengths();
         let keys = clips.clone().map(|id| d.motion_definition(&id).unwrap());
+        let time = editor.animation().unwrap().edit_time;
+        w.click("dock-toggle-Bottom", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("function-editor").is_none());
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        assert!(w.find("function-open").visible());
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.animation().unwrap().edit_time, time);
+        assert_eq!(editor.current_function_name().as_deref(), Some("Idle"));
         w.click("dock-toggle-Bottom", cx);
         w.render_frame(cx);
         assert!(w.try_find("function-editor").is_none());

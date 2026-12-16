@@ -70,8 +70,9 @@ the watcher with `cargo install --locked watchexec-cli`, or
 `brew install watchexec` on macOS. `editor run` and `editor reload` do not
 require it.
 
-On macOS, set `MTL_HUD_ENABLED=1` before the launch command to show the Metal
-performance HUD. This also displays a small numeric counter on popup menus.
+On macOS, the development launcher shows the Metal performance HUD by default,
+including a small numeric counter on popup menus. Set `MTL_HUD_ENABLED=0` before
+the launch command to hide it.
 
 The watcher covers source and assets under `crates/`, `vendor/`, and `tools/`,
 plus root build configuration. Changes received during a build queue another

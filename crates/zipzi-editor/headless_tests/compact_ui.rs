@@ -148,12 +148,13 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
             let canvas_header = window
                 .find(format!("dock-header-{}", canvas_node.as_u64()))
                 .bounds();
-            let zoom = window.find("canvas-zoom-controls").bounds();
-            assert!(
-                (canvas_header.right() - zoom.right() - (zoom.top() - canvas_header.top())).abs()
-                    <= gpui_kit::px(0.5),
-                "canvas header right inset differs from top inset: {zoom:?} in {canvas_header:?}"
-            );
+            let tools = window.find("canvas-zoom-toolbar").bounds();
+            let first = window
+                .try_find("viewport-options-toggle")
+                .unwrap_or_else(|| window.find("btn_warp_deformers"))
+                .bounds();
+            assert!((first.left() - tools.left()).abs() <= gpui_kit::px(1.));
+            assert!(canvas_header.contains(&first.center()));
             assert!(window.try_find("app-status-hints").is_none());
             let status_bar = window.find("app-status-bar").bounds();
             let message_bounds = window.find("app-status-message").bounds();

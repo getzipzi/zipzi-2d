@@ -136,6 +136,7 @@ pub struct AnimationEvaluated {
 }
 
 /// Model-space controls shared by every projection of an editing frame.
+#[derive(Clone)]
 pub struct AnimationCanvasGeometry {
     pub(crate) model: zipzi_core::state::DocumentState,
     pub(crate) constraint_values: std::collections::HashMap<

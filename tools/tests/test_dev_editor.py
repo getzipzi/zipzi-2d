@@ -15,10 +15,19 @@ from dev_editor import Editor
 
 
 class EditorBuild(unittest.TestCase):
-    def test_metal_hud_is_opt_in(self):
-        with patch.dict(os.environ, {}, clear=True):
+    @patch('sys.platform', 'darwin')
+    def test_metal_hud_defaults_on_for_macos(self):
+        with patch.dict(os.environ, {'ZIPZI_RUNTIME_PROFILE': 'dev'}, clear=True):
+            env = Editor().env
+            self.assertEqual(env['ZIPZI_RUNTIME_PROFILE'], 'dev')
+            self.assertEqual(env['MTL_HUD_ENABLED'], '1')
+            self.assertEqual(env['MTL_HUD_ALIGNMENT'], 'bottomleft')
+            self.assertEqual(env['MTL_HUD_SCALE'], '0.16')
+
+    def test_metal_hud_respects_environment(self):
+        with patch('sys.platform', 'win32'), patch.dict(os.environ, {}, clear=True):
             self.assertNotIn('MTL_HUD_ENABLED', Editor().env)
-        with patch.dict(os.environ, {'MTL_HUD_ENABLED': '0'}, clear=True):
+        with patch('sys.platform', 'darwin'), patch.dict(os.environ, {'MTL_HUD_ENABLED': '0'}, clear=True):
             self.assertEqual(Editor().env['MTL_HUD_ENABLED'], '0')
         with patch.dict(os.environ, {'MTL_HUD_ENABLED': '1', 'MTL_HUD_SCALE': '0.3'}, clear=True):
             env = Editor().env

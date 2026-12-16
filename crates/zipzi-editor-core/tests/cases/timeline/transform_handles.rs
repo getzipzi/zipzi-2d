@@ -72,6 +72,7 @@ pub(super) fn present(
     editor.invalidate_animation_requests();
     let request = editor.animation_request().unwrap();
     let content = eval.evaluate(&request, |_, _| true)?;
+    let content = editor.project_animation_viewport(b, &content);
     let (v, t) = editor
         .animation_viewport_request(b, content.identity)
         .unwrap();

@@ -157,6 +157,16 @@ impl DocumentSession {
         }
         self.views.entry(viewport).or_default()
     }
+    pub(crate) fn set_animation_tool(&mut self, tool: crate::ToolId) {
+        let animation = &mut self.animation;
+        animation.tools.set_tool(tool, &mut self.document);
+        if tool == crate::ToolId::BoneWeights {
+            animation.playback.pause();
+            animation
+                .tools
+                .sync_weight_selection(&animation.playback.selection.selected_objects);
+        }
+    }
     pub fn active_tool(&self) -> crate::ToolId {
         self.modeling.tools.active
     }

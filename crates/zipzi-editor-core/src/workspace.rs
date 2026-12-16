@@ -215,6 +215,72 @@ impl Editor {
     pub fn editing_context(&self) -> Option<crate::EditingContext> {
         Some(self.entry(self.active?).ok()?.context)
     }
+    /// Explicit viewport switches keep scene objects and compatible tools. Opening
+    /// a different function directly still restores that tab's own selection.
+    pub fn switch_viewport_context(
+        &mut self,
+        doc: DocumentId,
+        context: crate::EditingContext,
+    ) -> Result<()> {
+        use crate::{EditingContext, ToolId};
+        ensure!(self.active_id() == Some(doc), "Document changed");
+        let previous = self.editing_context();
+        let tool = self.active_tool();
+        let objects = self.workspace_selection().to_vec();
+        match context {
+            EditingContext::Modeling => self.enter_setup(doc)?,
+            EditingContext::Animation => self.resume_function(doc)?,
+        }
+        // Parameter functions share the modeling renderer. Use the actual
+        // destination for selection and tools, regardless of the requested mode.
+        let context = self.editing_context().unwrap();
+        if previous == Some(context) {
+            return Ok(());
+        }
+        let index = self.document().unwrap().object_index();
+        if !objects.is_empty()
+            && objects.iter().all(|o| {
+                index.get(o).is_some()
+                    && matches!(
+                        o.kind,
+                        crate::ObjectKind::Mesh
+                            | crate::ObjectKind::Bone
+                            | crate::ObjectKind::Deformer
+                            | crate::ObjectKind::Part
+                            | crate::ObjectKind::Offscreen
+                            | crate::ObjectKind::Glue
+                            | crate::ObjectKind::Slot
+                    )
+            })
+            && objects != self.workspace_selection()
+        {
+            match context {
+                EditingContext::Modeling => {
+                    self.execute_for(doc, EditorCommand::SelectObjects(objects))?;
+                }
+                EditingContext::Animation => self.set_animation_workspace_selection(objects, false),
+            }
+        }
+        if matches!(
+            tool,
+            ToolId::Select
+                | ToolId::Lasso
+                | ToolId::BrushSelect
+                | ToolId::BoneWeights
+                | ToolId::Hand
+        ) && self.active_tool() != tool
+        {
+            let session = self.active_session_mut().unwrap();
+            match context {
+                EditingContext::Modeling => {
+                    session.modeling.tools.set_tool(tool, &mut session.document);
+                }
+                EditingContext::Animation => session.set_animation_tool(tool),
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_editing_context(&mut self, context: crate::EditingContext) -> Result<()> {
         let id = self.active.ok_or_else(|| anyhow!("No active document"))?;
         match context {
@@ -236,6 +302,20 @@ impl Editor {
         // the timeline clock before we remember the previous tab's cursor.
         self.set_physics_manual(id, false)?;
         if self.entry(id)?.context != context {
+            // Keep the weight brush preset without copying captures, mesh bindings
+            // or component picks between unlike geometry.
+            if let Some(session) = self.active_session_mut() {
+                let (source, dest) = match context {
+                    crate::EditingContext::Modeling => {
+                        (&session.animation.tools, &mut session.modeling.tools)
+                    }
+                    crate::EditingContext::Animation => {
+                        (&session.modeling.tools, &mut session.animation.tools)
+                    }
+                };
+                dest.brush_tools.presets.bone = source.brush_tools.presets.bone;
+                dest.bone_weights.mode = source.bone_weights.mode;
+            }
             self.entry_mut(id)?.context = context;
             self.inspection_generation += 1;
         }
@@ -369,6 +449,24 @@ impl Editor {
         ensure!(self.active == Some(id), "Document changed");
         if let EditorCommand::OpenParameterTimeline(axis) = &command {
             return self.open_character_axis(id, axis);
+        }
+        if let EditorCommand::SetBrushSelectionSettings(settings) = &command
+            && self.editing_context() == Some(crate::EditingContext::Animation)
+        {
+            ensure!(
+                self.active_tool() == crate::ToolId::BrushSelect
+                    && !self.viewport_interaction_active()
+                    && !self.is_busy(),
+                "Finish selecting first"
+            );
+            self.active_session_mut()
+                .unwrap()
+                .modeling
+                .tools
+                .brush_tools
+                .presets
+                .selection = settings.validate()?;
+            return Ok(());
         }
         if command.is_weight_command() {
             ensure!(
@@ -766,6 +864,40 @@ impl Editor {
             return None;
         }
         session.modeling.tools.manual_edge_at(frame, point)
+    }
+    /// Edit the base mesh against the paused pose. Validate every target before
+    /// leaving the motion, then use the normal Setup topology/undo path.
+    pub fn enter_setup_mesh_from_pose(&mut self, binding: crate::ViewportBinding) -> Result<()> {
+        ensure!(
+            self.viewport_binding_valid(binding)
+                && self.edit_target() == crate::EditTarget::Motion
+                && self.motion_head_editable()
+                && !self.viewport_interaction_active()
+                && self.timeline_edit().is_none(),
+            "Pause on an editable motion first"
+        );
+        let frame = self
+            .animation_selection_frame(binding)
+            .ok_or_else(|| anyhow!("Wait for the current animation frame"))?;
+        let objects = self.workspace_selection();
+        ensure!(
+            !objects.is_empty()
+                && objects.iter().all(
+                    |o| o.kind == crate::ObjectKind::Mesh && frame.geometry.mesh_visible(&o.id)
+                ),
+            "Select visible meshes"
+        );
+        for object in objects {
+            self.document().unwrap().manual_mesh_target_for(object)?;
+        }
+        self.switch_viewport_context(binding.document, crate::EditingContext::Modeling)?;
+        self.enter_manual_mesh_in_viewport(binding.document, Some(binding.viewport))?;
+        self.active_session_mut()
+            .unwrap()
+            .modeling
+            .tools
+            .pin_mesh_outlines(&frame);
+        Ok(())
     }
     pub fn enter_manual_mesh(&mut self, id: DocumentId) -> Result<()> {
         self.enter_manual_mesh_in_viewport(id, self.primary_viewport_id())
