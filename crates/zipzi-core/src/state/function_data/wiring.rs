@@ -280,6 +280,7 @@ impl DocumentState {
             && self.physics_binding().is_none()
             && self.pose_binding().is_none()
             && self.breath_preview_parameters().is_empty()
+            && self.cursor_bindings().is_empty()
             && self.effects().next().is_none()
         {
             if let Some(p) = &self.content.program {

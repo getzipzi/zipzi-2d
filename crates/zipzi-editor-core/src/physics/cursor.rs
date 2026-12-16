@@ -49,19 +49,7 @@ impl CursorPhysicsPreview {
 
 impl Document {
     pub fn cursor_preview_bindings(&self) -> CursorPreviewBindings {
-        let model = self.model();
-        if let Some(bindings) = &model.editor_state().cursor_preview_bindings {
-            return bindings.clone();
-        }
-        model
-            .parameter_order()
-            .iter()
-            .filter_map(|id| {
-                let parameter = model.parameter(id)?;
-                CursorPreviewBinding::standard(&parameter.runtime_id)
-                    .map(|binding| (id.clone(), binding))
-            })
-            .collect()
+        self.model().cursor_bindings()
     }
 
     pub fn has_custom_cursor_preview_bindings(&self) -> bool {
@@ -298,18 +286,8 @@ impl AnimationSession {
                 CursorPreviewAxis::RightY if active && cursor.right_button => Some(point.y),
                 _ => None,
             };
-            if let Some(parameter) = model.parameter(id) {
-                let value = axis.map(|axis| {
-                    let direction = if binding.reversed { -axis } else { axis };
-                    let endpoint = if direction >= 0. {
-                        parameter.maximum
-                    } else {
-                        parameter.minimum
-                    };
-                    let weight = f64::from(direction.abs()) * binding.influence_percent / 100.;
-                    (f64::from(parameter.default_value) * (1. - weight)
-                        + f64::from(endpoint) * weight) as f32
-                });
+            if let Some(mapping) = model.cursor_mapping(id, *binding) {
+                let value = axis.map(|axis| mapping.sample(|_| axis));
                 changed |= self.physics_preview.push_cursor_input(id, self.time, value);
             }
         }

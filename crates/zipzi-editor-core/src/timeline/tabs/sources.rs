@@ -286,7 +286,8 @@ impl Editor {
                     ObjectRef::new(K::ExpressionEntry, &source.record),
                 )?;
             }
-            S::Breath
+            S::Cursor
+            | S::Breath
             | S::MotionEffect
             | S::PhysicsInput
             | S::PhysicsOutput
@@ -295,6 +296,7 @@ impl Editor {
             | S::Slider => {
                 let current = self.document().unwrap().model();
                 let (kind, id) = match source.kind {
+                    S::Cursor => (K::Parameter, source.record.as_str()),
                     S::Breath => (K::Document, current.id()),
                     S::MotionEffect => (K::ModelParameterMember, source.record.as_str()),
                     S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),

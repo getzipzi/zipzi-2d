@@ -524,6 +524,52 @@ fn breath_is_a_pure_time_sample_and_an_opt_in_interactive_write() {
     );
 }
 
+#[test]
+fn mouse_mapping_preserves_axis_direction_range_and_release_even_after_seek() {
+    use zipzi_core::{
+        document::{CursorPreviewAxis, CursorPreviewBinding},
+        function::SourceKind,
+    };
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = &loaded.document;
+    let binding = CursorPreviewBinding {
+        axis: CursorPreviewAxis::RightX,
+        influence_percent: 50.,
+        reversed: true,
+    };
+    let mut settings = base.editor_state().clone();
+    settings.cursor_preview_bindings = Some([(PARAM.into(), binding)].into());
+    let configured = prepare(base, |b| b.set_editor_state(settings));
+    let doc =
+        load_native_with_resources(&native_bytes_with_resources(&configured, &loaded.resources))
+            .unwrap()
+            .document;
+    assert_eq!(doc.cursor_bindings()[PARAM], binding);
+    let root = doc.cursor_binding(PARAM).unwrap();
+    let p = doc.function_snapshot().unwrap();
+    let sample = p
+        .sample(&root.instance_id, &[("axis".to_owned(), -0.8)].into())
+        .unwrap()["value"]
+        .scalar()
+        .unwrap();
+    assert_eq!(sample, 0.4);
+    let mut preview = MotionPreview::interactive(&doc, 11);
+    preview
+        .schedule_cursor_input(PARAM, 0., Some(sample))
+        .unwrap();
+    preview.schedule_cursor_input(PARAM, 1., None).unwrap();
+    for t in [0., 1., 0., 1.] {
+        let trace = preview.seek_with_trace(t, PARAM, |_, _| true).unwrap();
+        let row = trace
+            .contributions
+            .iter()
+            .find(|v| trace.sources[v.source].kind == SourceKind::Cursor)
+            .unwrap();
+        assert_eq!(row.value, (t == 0.).then_some(sample));
+        assert_eq!(row.after, Some(if t == 0. { sample } else { 0. }));
+    }
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

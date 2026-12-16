@@ -33,6 +33,7 @@ pub struct StageBinding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    Cursor,
     Breath,
     MotionEffect,
     Expression,
@@ -56,6 +57,11 @@ impl Constant {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mapping", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScalarMapping {
+    Cursor {
+        domain: ControlDomain,
+        influence_percent: f64,
+        reversed: bool,
+    },
     Breath,
     EyeBlink,
     LipSync,
@@ -64,12 +70,29 @@ pub enum ScalarMapping {
 impl ScalarMapping {
     pub fn inputs(self) -> &'static [&'static str] {
         match self {
+            Self::Cursor { .. } => &["axis"],
             Self::Breath => &["time"],
             Self::EyeBlink | Self::LipSync => &["base", "effect"],
         }
     }
     pub fn sample(self, input: impl Fn(&str) -> f32) -> f32 {
         match self {
+            Self::Cursor {
+                domain,
+                influence_percent,
+                reversed,
+            } => {
+                let axis = input("axis");
+                let direction = if reversed { -axis } else { axis };
+                let endpoint = if direction >= 0. {
+                    domain.maximum
+                } else {
+                    domain.minimum
+                };
+                let weight = f64::from(direction.abs()) * influence_percent / 100.;
+                (f64::from(domain.default_value) * (1. - weight) + f64::from(endpoint) * weight)
+                    as f32
+            }
             Self::Breath => {
                 const CYCLE: f32 = 3.2345;
                 let phase = (input("time") % CYCLE) * std::f32::consts::TAU / CYCLE;
@@ -231,6 +254,9 @@ impl Domain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Driver {
+    Cursor {
+        axis: crate::document::CursorPreviewAxis,
+    },
     MotionEffect {
         group: String,
     },
@@ -489,6 +515,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Cursor {
+        parameter: String,
+    },
     Breath {
         parameter: String,
     },

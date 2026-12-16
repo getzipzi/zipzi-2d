@@ -1515,6 +1515,17 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
+            cursor_binding = v.CursorPreviewBinding(axis=v.CursorPreviewAxis.RIGHT_X,
+                influence_percent=50., reversed=True)
+            with session.draft('Configure test drag') as draft:
+                draft.apply(v.CommandEditorState(value=v.EditorState(
+                    cursor_preview_bindings={sources[4]['target']: cursor_binding})))
+                cursor, = [s for s in draft.query(query).value if s['kind'] == 'cursor']
+                drag = v.QueryFunctionSamples(definition=cursor['instance'],
+                    inputs={'axis': -.8}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(drag).value['value']['value']['value'], .4)
+            self.assertAlmostEqual(session.query(drag).value['value']['value']['value'], .4)
+            session.undo()
             with session.draft('Configure interactive breathing') as draft:
                 draft.apply(v.CommandEditorState(value=v.EditorState(
                     breath_preview_parameters=(sources[4]['target'],))))

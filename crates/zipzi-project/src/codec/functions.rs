@@ -80,7 +80,8 @@ fn check_legacy_functions(
         .any(|d| {
             matches!(
                 d,
-                zipzi_core::function::Driver::MotionEffect { .. }
+                zipzi_core::function::Driver::Cursor { .. }
+                    | zipzi_core::function::Driver::MotionEffect { .. }
                     | zipzi_core::function::Driver::KeyedValue
                     | zipzi_core::function::Driver::PhysicsInput { .. }
                     | zipzi_core::function::Driver::PoseControl { .. }
@@ -108,7 +109,8 @@ fn check_legacy_functions(
             .any(|a| {
                 matches!(
                     a.target,
-                    Target::Breath { .. }
+                    Target::Cursor { .. }
+                        | Target::Breath { .. }
                         | Target::EffectMember { .. }
                         | Target::Expression { .. }
                         | Target::Physics { .. }

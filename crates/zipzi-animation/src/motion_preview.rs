@@ -621,13 +621,24 @@ impl MotionPreview {
         time: f32,
         value: f32,
     ) -> Result<(), AnimationError> {
-        self.queue_parameter_input(id, time, Some(value))
+        self.queue_parameter_input(id, time, Some(value), false)
     }
 
     /// Return a parameter to its authored default and let automatic blinking resume.
     /// Uses the same clock and replay ordering as scheduling an input.
     pub fn release_parameter_input(&mut self, id: &str, time: f32) -> Result<(), AnimationError> {
-        self.queue_parameter_input(id, time, None)
+        self.queue_parameter_input(id, time, None, false)
+    }
+
+    /// Replay the mapped value captured by the editor, including a release.
+    /// A remapped axis must not reinterpret a previously recorded override.
+    pub fn schedule_cursor_input(
+        &mut self,
+        id: &str,
+        time: f32,
+        value: Option<f32>,
+    ) -> Result<(), AnimationError> {
+        self.queue_parameter_input(id, time, value, true)
     }
 
     fn queue_parameter_input(
@@ -635,6 +646,7 @@ impl MotionPreview {
         id: &str,
         time: f32,
         value: Option<f32>,
+        cursor: bool,
     ) -> Result<(), AnimationError> {
         self.motion.schedule_parameter_input(
             &self.document,
@@ -642,6 +654,7 @@ impl MotionPreview {
             id,
             time,
             value,
+            cursor,
         )?;
         self.cache.retain_before(time);
         if time == self.snapshot.time {

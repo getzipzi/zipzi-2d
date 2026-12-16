@@ -28,6 +28,10 @@ pub struct PhysicsPreviewInput {
 
 impl PhysicsPreviewInput {
     pub fn schedule(&self, preview: &mut zipzi_animation::MotionPreview) -> Result<()> {
+        if self.cursor {
+            preview.schedule_cursor_input(&self.parameter, self.time, self.value)?;
+            return Ok(());
+        }
         match self.value {
             Some(value) => preview.schedule_parameter_input(&self.parameter, self.time, value)?,
             None => preview.release_parameter_input(&self.parameter, self.time)?,

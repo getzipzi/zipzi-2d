@@ -22,6 +22,7 @@ struct Activation {
 
 #[derive(Clone)]
 struct ParameterInput {
+    cursor: bool,
     time: f32,
     parameter_id: String,
     value: Option<f32>,
@@ -208,6 +209,7 @@ impl MotionRuntime {
         id: &str,
         time: f32,
         value: Option<f32>,
+        cursor: bool,
     ) -> Result<(), AnimationError> {
         if !time.is_finite() || time < 0.0 || value.is_some_and(|value| !value.is_finite()) {
             return Err(AnimationError::InvalidTime);
@@ -224,6 +226,7 @@ impl MotionRuntime {
         self.parameter_inputs.insert(
             index,
             ParameterInput {
+                cursor,
                 time,
                 parameter_id: id.into(),
                 value: value.map(|value| value.clamp(parameter.minimum, parameter.maximum)),
@@ -268,6 +271,21 @@ impl MotionRuntime {
                     .expect("input parameter")
                     .default_value
             });
+            if input.cursor {
+                if let Some(t) = trace.as_deref_mut() {
+                    t.write(
+                        zipzi_core::function::SourceKind::Cursor,
+                        &format!("interactive/cursor/{}", input.parameter_id),
+                        &input.parameter_id,
+                        crate::Contribution {
+                            before: self.motion_parameters.get(&input.parameter_id).copied(),
+                            value: input.value,
+                            after: Some(value),
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
             set_value(&mut self.motion_parameters, &input.parameter_id, value);
             if let Some(blink) = &mut self.auto_eye_blink {
                 blink.set_input_override(&input.parameter_id, input.value.is_some());

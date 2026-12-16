@@ -10,6 +10,13 @@ use crate::function::{
 pub(crate) struct InteractiveSource {
     pub(super) preferences: EditorState,
     pub(super) breath: Option<Vec<Application>>,
+    pub(super) cursor: Option<Vec<CursorUse>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct CursorUse {
+    pub(super) application: Application,
+    binding: CursorPreviewBinding,
 }
 
 fn breath_application(parameter: String) -> Application {
@@ -29,13 +36,33 @@ impl FunctionPayload for EditorState {
             .breath_preview_parameters
             .take()
             .map(|ids| ids.into_iter().map(breath_application).collect());
+        let cursor = self.cursor_preview_bindings.take().map(|bindings| {
+            bindings
+                .into_iter()
+                .map(|(id, binding)| CursorUse {
+                    application: cursor_application(id),
+                    binding,
+                })
+                .collect()
+        });
         InteractiveSource {
+            cursor,
             preferences: self,
             breath,
         }
     }
     fn project(source: &Self::Source) -> Self {
         let mut state = source.preferences.clone();
+        state.cursor_preview_bindings = source.cursor.as_ref().map(|uses| {
+            uses.iter()
+                .map(|u| {
+                    let Target::Cursor { parameter } = &u.application.target else {
+                        unreachable!()
+                    };
+                    (parameter.clone(), u.binding)
+                })
+                .collect()
+        });
         state.breath_preview_parameters = source.breath.as_ref().map(|apps| {
             apps.iter()
                 .map(|a| {
@@ -50,7 +77,47 @@ impl FunctionPayload for EditorState {
     }
 }
 
+fn cursor_application(parameter: String) -> Application {
+    Application {
+        id: parameter.clone(),
+        target: Target::Cursor { parameter },
+        control: None,
+        output_id: "value".into(),
+    }
+}
+
 impl DocumentState {
+    pub fn cursor_bindings(&self) -> BTreeMap<String, CursorPreviewBinding> {
+        if let Some(bindings) = &self.editor_state().cursor_preview_bindings {
+            return bindings.clone();
+        }
+        self.parameter_order()
+            .iter()
+            .filter_map(|id| {
+                CursorPreviewBinding::standard(&self.parameter(id)?.runtime_id)
+                    .map(|binding| (id.clone(), binding))
+            })
+            .collect()
+    }
+
+    pub fn cursor_mapping(&self, id: &str, binding: CursorPreviewBinding) -> Option<ScalarMapping> {
+        Some(ScalarMapping::Cursor {
+            domain: self.parameter(id)?.into(),
+            influence_percent: binding.influence_percent,
+            reversed: binding.reversed,
+        })
+    }
+
+    pub fn cursor_binding(&self, id: &str) -> Option<StageBinding> {
+        self.cursor_bindings()
+            .contains_key(id)
+            .then(|| StageBinding {
+                owner: id.into(),
+                phase: Stage::Cursor,
+                instance_id: format!("interactive/cursor/{id}"),
+            })
+    }
+
     pub fn breath_binding(&self) -> Option<StageBinding> {
         (!self.breath_preview_parameters().is_empty()).then(|| StageBinding {
             owner: self.id().into(),
@@ -59,6 +126,34 @@ impl DocumentState {
         })
     }
     pub(super) fn append_interactive(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        for (id, binding) in self.cursor_bindings() {
+            let Some(mapping) = self.cursor_mapping(&id, binding) else {
+                continue;
+            };
+            let stage = StageBinding {
+                owner: id.clone(),
+                phase: Stage::Cursor,
+                instance_id: format!("interactive/cursor/{id}"),
+            };
+            append_mapping(
+                graph,
+                stage,
+                mapping,
+                Input {
+                    id: "axis".into(),
+                    name: "Axis".into(),
+                    domain: Domain::Control(crate::function::ControlDomain {
+                        minimum: -1.,
+                        maximum: 1.,
+                        default_value: 0.,
+                        decimal_places: 4,
+                        repeat: false,
+                    }),
+                },
+                Driver::Cursor { axis: binding.axis },
+                vec![cursor_application(id)],
+            )?;
+        }
         if let Some(binding) = self.breath_binding() {
             let applications = self
                 .content

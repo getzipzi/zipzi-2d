@@ -12,6 +12,7 @@ pub enum SourceKind {
     Motion,
     MotionEffect,
     Breath,
+    Cursor,
     Expression,
     Control,
     PhysicsInput,
@@ -152,6 +153,8 @@ impl Index {
                     } else {
                         SourceKind::Shape
                     }
+                } else if matches!(app.target, Target::Cursor { .. }) {
+                    SourceKind::Cursor
                 } else if matches!(app.target, Target::Breath { .. }) {
                     SourceKind::Breath
                 } else if id.starts_with("slider/") {
@@ -163,7 +166,17 @@ impl Index {
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
                 row.instance = Some(id.clone());
-                row.status = status;
+                row.status = if kind == SourceKind::Cursor
+                    && matches!(
+                        instance.drivers.get("axis"),
+                        Some(Driver::Cursor {
+                            axis: crate::document::CursorPreviewAxis::Disabled
+                        })
+                    ) {
+                    SourceStatus::Disabled
+                } else {
+                    status
+                };
                 row.output = Some(app.output_id.clone());
                 row.path = program.output_path(root, &app.output_id)?;
                 row.definition = Some(program.definition_at(root, &row.path)?.into());
@@ -363,7 +376,8 @@ fn target_id(target: &Target) -> Option<&str> {
     use MotionTrackTarget as M;
     use TimelineTarget as T;
     Some(match target {
-        Target::Breath { parameter: id }
+        Target::Cursor { parameter: id }
+        | Target::Breath { parameter: id }
         | Target::Control { input_id: id, .. }
         | Target::Mesh { mesh_id: id }
         | Target::Part { part_id: id }

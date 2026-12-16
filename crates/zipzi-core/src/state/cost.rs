@@ -366,7 +366,8 @@ fields! {
     DeltaOffscreenKeyform => [sample_id];
 
  AssetRecord=>[id,name,content];
- interactive_source::InteractiveSource=>[preferences,breath];
+ interactive_source::CursorUse=>[application];
+ interactive_source::InteractiveSource=>[preferences,breath,cursor];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
  Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
@@ -1117,7 +1118,7 @@ fields! {
 impl Retained for crate::function::Driver {
     fn retained(&self, cost: &mut Footprint) {
         match self {
-            Self::KeyedValue => {}
+            Self::Cursor { .. } | Self::KeyedValue => {}
             Self::MotionEffect { group } => group.retained(cost),
             Self::PoseControl { part, parameter } => {
                 part.retained(cost);
@@ -1208,7 +1209,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
-            Target::Breath { parameter } => parameter.retained(cost),
+            Target::Cursor { parameter } | Target::Breath { parameter } => parameter.retained(cost),
             Target::EffectMember { member } => member.retained(cost),
             Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),
