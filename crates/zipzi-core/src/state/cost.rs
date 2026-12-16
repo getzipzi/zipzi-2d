@@ -251,7 +251,10 @@ fields! {
         opaque_source_ids,
     ];
     ExpressionEntry => [id, target, extensions];
-    expression_source::ExpressionSource => [payload,scene];
+    crate::function::StageBinding => [owner,instance_id];
+    expression_source::ExpressionSource => [binding,registration,calls,scene];
+    expression_source::Registration => [name,file_type,extensions,opaque_source_ids,opaque_source_content_hash];
+    expression_source::Contribution => [call,application,extensions];
     zipzi_contract::document::ExpressionAsset => [id,name,file_type,entries,extensions,opaque_source_ids,opaque_source_content_hash];
     ExpressionAsset => [
         id,
@@ -1116,6 +1119,7 @@ impl Retained for crate::function::Argument {
 impl Retained for crate::function::FunctionDef {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
@@ -1170,6 +1174,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
+            Target::Expression { parameter, .. } => parameter.retained(cost),
             Target::Motion { channel } => channel.retained(cost),
             Target::Control {
                 instance_id,

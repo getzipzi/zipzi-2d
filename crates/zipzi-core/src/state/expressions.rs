@@ -3,7 +3,10 @@ use super::*;
 
 impl DocumentState {
     pub fn expression_projection(&self, id: &str) -> Result<ExpressionProjection, Status> {
-        self.content.model().expression_projection(id)
+        let source = self
+            .expression_function(id)
+            .ok_or_else(|| Status::error("MISSING_EXPRESSION", id))?;
+        self.content.model().project_contributions(source.entries())
     }
 
     pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {

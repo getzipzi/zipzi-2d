@@ -227,6 +227,77 @@ fn recorded_v55_trajectories_and_two_reopens() {
     }
 }
 
+#[test]
+fn expression_applications_keep_order_identity_units_and_implicit_add() {
+    use zipzi_core::document::ExpressionBlend;
+    use zipzi_core::function::{SourceStatus, Stage, Target, Unit};
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = &loaded.document;
+    let binding = base.expression_binding(ADD).unwrap();
+    assert_eq!(binding.phase, Stage::Expression);
+    let root = &binding.instance_id;
+    let mut add = base.expression(ADD).unwrap().clone();
+    let old = add.entries[0].id.clone();
+    let mut copy = add.entries[0].clone();
+    copy.id = "00000000-0000-4000-8000-00000000da22".into();
+    copy.blend = None;
+    let first = copy.id.clone();
+    add.entries.insert(0, copy);
+    let both = prepare(base, |b| b.replace_expression(add.clone()));
+    let program = both.function_snapshot().unwrap();
+    let samples = program.sample_instance(root, &Default::default()).unwrap();
+    assert_eq!(samples.len(), 2);
+    assert_eq!(samples[0].0.id, first);
+    assert!(matches!(
+        samples[0].0.target,
+        Target::Expression { blend: None, .. }
+    ));
+    assert_eq!(samples[1].0.id, old);
+    assert!(matches!(
+        samples[1].0.target,
+        Target::Expression {
+            blend: Some(ExpressionBlend::Add),
+            ..
+        }
+    ));
+    assert_ne!(samples[0].1.definition, samples[1].1.definition);
+    assert_eq!(samples[1].1.scalar(), Some(0.2));
+    assert_eq!(samples[0].1.scalar(), samples[1].1.scalar());
+    assert_eq!(
+        both.function_sources(&old).unwrap()[0].status,
+        SourceStatus::Shadowed {
+            first: first.clone()
+        }
+    );
+    assert_eq!(hair_frames(base), hair_frames(&both));
+    add.entries.swap(0, 1);
+    add.entries[1].blend = Some(ExpressionBlend::Multiply);
+    add.entries[1].value = 0.75;
+    let reordered = prepare(&both, |b| b.replace_expression(add.clone()));
+    let projected = reordered.function_data().unwrap();
+    assert!(!projected.function_graph.instances.contains_key(root));
+    assert!(!projected
+        .function_graph
+        .functions
+        .contains_key(&samples[0].1.definition));
+    let reopened =
+        load_native_with_resources(&native_bytes_with_resources(&reordered, &loaded.resources))
+            .unwrap()
+            .document;
+    assert_eq!(reopened.expression(ADD), Some(&add));
+    assert_eq!(reopened.expression_binding(ADD), Some(binding));
+    let updated = reopened.function_snapshot().unwrap();
+    let results = updated.sample_instance(root, &Default::default()).unwrap();
+    assert_eq!(results[0], samples[1]);
+    assert_eq!(results[1].1.definition, samples[0].1.definition);
+    assert_eq!(results[1].1.scalar(), Some(0.75));
+    assert_eq!(
+        updated.scalar_outputs(root),
+        [(old.as_str(), Unit::Control), (first.as_str(), Unit::Ratio)]
+    );
+    assert_eq!(hair_frames(base), hair_frames(&reopened));
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

@@ -190,6 +190,11 @@ fn routes<'a>(
                     continue;
                 }
             }
+            FunctionDef::Constant(c) => {
+                if !c.value.is_finite() {
+                    return Err(Status::error("NON_FINITE", id));
+                }
+            }
             FunctionDef::Curve(curve) => {
                 curves.insert(id.as_str(), (curve, schedule::curve_limits(id, curve)?));
             }
@@ -496,7 +501,7 @@ fn link<'a>(
                 }
                 axes.iter().filter(|a| !a.unassigned).count()
             }
-            FunctionDef::MappedAppearance(_) => 0,
+            FunctionDef::Constant(_) | FunctionDef::MappedAppearance(_) => 0,
             FunctionDef::Composite(child) => {
                 for port in &child.inputs {
                     check_argument(call, &port.id, port.domain.unit(), Some(port.domain))?;
@@ -517,6 +522,12 @@ fn link<'a>(
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
+            FunctionDef::Constant(_) if output == Constant::OUTPUT => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: Vec::new(),
+            },
             FunctionDef::Delta(grid) if output == grid.output_id => {
                 deltas[call.id.as_str()].clone()
             }

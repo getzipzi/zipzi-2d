@@ -276,10 +276,18 @@ impl DocumentState {
 
     /// Query an ordinary document without storing a redundant program on it.
     pub fn function_snapshot(&self) -> Result<Arc<FunctionProgram>, Status> {
-        if let Some(p) = &self.content.program {
-            return Ok(p.clone());
+        if self.expression_order().is_empty() {
+            if let Some(p) = &self.content.program {
+                return Ok(p.clone());
+            }
         }
-        self.compile_data(self.function_data()?).map(Arc::new)
+        let mut data = self.function_data()?;
+        for id in self.expression_order() {
+            self.expression_function(id)
+                .unwrap()
+                .append_graph(&mut data.function_graph)?;
+        }
+        self.compile_data(data).map(Arc::new)
     }
 
     fn compile_data(&self, mut data: FunctionData) -> Result<FunctionProgram, Status> {

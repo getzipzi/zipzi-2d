@@ -35,6 +35,12 @@ pub(super) fn catalog(
         let name = instance
             .and_then(|m| s.motion_source(m))
             .map(|m| &m.name)
+            .or_else(|| {
+                instance?
+                    .strip_prefix("expression/")
+                    .and_then(|id| s.expression(id))
+                    .map(|a| &a.name)
+            })
             .or_else(|| s.function_catalog().get(id).map(|t| &t.name))
             .unwrap_or(id);
         entries.push(Entry {

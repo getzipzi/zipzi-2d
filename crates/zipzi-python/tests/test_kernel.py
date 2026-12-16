@@ -1509,8 +1509,32 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
-            with session.draft('Read the same use in a draft') as draft:
+            source = sources[4]
+            root = source['instance']
+            entry = source['record']
+            self.assertNotEqual(root, add)
+            detail = session.query(v.QueryFunctionDefinition(definition=root)).value
+            self.assertEqual(detail['body']['calls'][0]['function_id'], source['definition'])
+            self.assertEqual(detail['applications'][0]['id'], entry)
+            raw = v.QueryFunctionSamples(definition=root, inputs={}, outputs=(entry,))
+
+            def contribution(reader):
+                result = reader.query(raw).value[entry]
+                self.assertEqual(result['path'], (entry,))
+                return result['value']['value']
+
+            fields = v.ExpressionEntryFields(target=v.ExpressionTargetResolved(
+                parameter_id=source['target']), value=.2, blend=v.ExpressionBlend.ADD)
+            with session.draft('Edit the expression contribution') as draft:
                 self.assertEqual(draft.query(query).value, sources)
+                draft.apply(v.CommandExpression(edit=v.ExpressionEditPatchEntry(
+                    id=entry, expected=fields, fields=replace(fields, value=.4))))
+                self.assertAlmostEqual(contribution(draft), .4)
+            self.assertAlmostEqual(contribution(session), .4)
+            session.undo()
+            self.assertAlmostEqual(contribution(session), .2)
+            session.redo()
+            self.assertAlmostEqual(contribution(session), .4)
 
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:

@@ -285,7 +285,7 @@ impl DocumentState {
                 data.add_motion(instance)?;
             }
             data.expressions.push(Expression {
-                fields: self.expression_payload(id).unwrap().clone(),
+                fields: self.expression_payload(id).unwrap(),
                 source_instance: source.map(|s| s.id.clone()),
             });
         }

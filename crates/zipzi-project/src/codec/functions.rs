@@ -66,6 +66,37 @@ struct Scene {
     offscreens: Vec<StaticOffscreen>,
 }
 
+// V53–55 have no stage definitions. Even uncalled definitions and unused
+// templates must be readable by the corresponding historical program.
+fn check_legacy_functions(
+    graph: &FunctionGraph,
+    catalog: Option<&zipzi_core::state::function_data::FunctionCatalog>,
+) -> Result<(), Status> {
+    use zipzi_core::function::{FunctionDef, Target};
+    if graph
+        .functions
+        .values()
+        .any(|d| matches!(d, FunctionDef::Constant(_)))
+        || graph
+            .instances
+            .values()
+            .flat_map(|i| &i.applications)
+            .chain(
+                catalog
+                    .into_iter()
+                    .flat_map(|c| c.values())
+                    .flat_map(|t| &t.applications),
+            )
+            .any(|a| matches!(a.target, Target::Expression { .. }))
+    {
+        return Err(Status::error(
+            "INVALID_PROJECT",
+            "Stage functions require v56",
+        ));
+    }
+    Ok(())
+}
+
 fn invalid(error: serde_json::Error) -> Status {
     Status::error("INVALID_PROJECT", error.to_string())
 }
@@ -73,6 +104,7 @@ fn invalid(error: serde_json::Error) -> Status {
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let mut data = state.function_data()?;
     let version = super::CURRENT_DOCUMENT_VERSION;
+    check_legacy_functions(&data.function_graph, Some(&data.catalog))?;
     let parts: Vec<_> = state
         .part_order()
         .iter()
@@ -146,6 +178,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
     let mut doc = root.document;
+    check_legacy_functions(&doc.function_graph, doc.function_catalog.as_ref())?;
     if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
         zipzi_core::function::restore_slider_calls(
             &mut doc.function_graph,

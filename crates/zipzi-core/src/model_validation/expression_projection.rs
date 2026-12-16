@@ -24,13 +24,20 @@ impl Model<'_> {
         let asset = self
             .get_expression(id)
             .ok_or_else(|| Status::error("MISSING_EXPRESSION", id))?;
+        self.project_contributions(asset.entries.iter().cloned())
+    }
+
+    pub(crate) fn project_contributions(
+        &self,
+        entries: impl Iterator<Item = ExpressionEntry>,
+    ) -> Result<ExpressionProjection, Status> {
         let mut result = ExpressionProjection {
             entries: vec![],
             native_to_runtime: BTreeMap::new(),
             runtime_to_native: vec![],
             disabled: vec![],
         };
-        for entry in &asset.entries {
+        for entry in entries {
             let reason = match &entry.target {
                 ExpressionTarget::Unspecified => Some(ExpressionDisabledReason::NeedsConfiguration),
                 ExpressionTarget::Unresolved { runtime_id } => {
@@ -56,7 +63,7 @@ impl Model<'_> {
                     .native_to_runtime
                     .insert(entry.id.clone(), Some(result.entries.len()));
                 result.runtime_to_native.push(entry.id.clone());
-                result.entries.push(entry.clone());
+                result.entries.push(entry);
             }
         }
         Ok(result)

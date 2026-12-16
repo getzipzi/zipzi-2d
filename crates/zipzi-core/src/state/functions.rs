@@ -134,14 +134,7 @@ impl Content {
                 RecordDomain::BlendKeyTable => publish!(blend_key_tables),
                 RecordDomain::BlendConstraint => publish!(blend_constraints),
                 RecordDomain::BlendBinding => publish!(blend_bindings),
-                RecordDomain::Expression => self.expressions.publish(
-                    &write.id,
-                    base.content
-                        .expressions
-                        .get(&write.id)
-                        .and_then(FunctionRecord::source)
-                        .and_then(|s| s.scene.clone()),
-                ),
+                RecordDomain::Expression => publish!(expressions),
                 RecordDomain::Motion => publish!(motions),
                 RecordDomain::Glue => publish!(glues),
                 RecordDomain::Offscreen => publish!(offscreens),

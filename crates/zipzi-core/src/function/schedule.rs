@@ -99,7 +99,11 @@ pub(super) fn application_unit(app: &Application) -> Option<Unit> {
 pub(super) fn target_unit(t: &Target) -> Option<Unit> {
     use crate::skeleton::{BoneChannel as B, Channel as C};
     match t {
-        Target::Control { .. } => Some(Unit::Control),
+        Target::Expression {
+            blend: Some(crate::document::ExpressionBlend::Multiply),
+            ..
+        } => Some(Unit::Ratio),
+        Target::Expression { .. } | Target::Control { .. } => Some(Unit::Control),
         Target::Motion { .. } => Some(Unit::Control),
         Target::Timeline {
             channel: TimelineTarget::Scalar { channel, .. },
@@ -166,6 +170,7 @@ pub(super) fn output_unit(
         leaf => (callee, leaf, false),
     };
     match leaf {
+        FunctionDef::Constant(c) if exported || output == Constant::OUTPUT => Ok(c.unit),
         FunctionDef::Curve(curve) if exported || curve.output_id == output => {
             Ok(curve.signature.map_or(Unit::Control, |s| s.output))
         }
@@ -174,7 +179,9 @@ pub(super) fn output_unit(
         {
             Ok(units.get(source).copied().unwrap_or(Unit::Control))
         }
-        FunctionDef::Curve(_) | FunctionDef::Timeline(Timeline::Scalar { .. }) => {
+        FunctionDef::Constant(_)
+        | FunctionDef::Curve(_)
+        | FunctionDef::Timeline(Timeline::Scalar { .. }) => {
             Err(Status::error("MISSING_FUNCTION_OUTPUT", output))
         }
         _ => Err(Status::error("INCOMPATIBLE_FUNCTION_INPUT", output)),

@@ -167,6 +167,11 @@ fn motion_edits_respect_embedded_expression_scenes_before_saving() {
     let source = upgraded.expression_motion_source(EXPRESSION).unwrap();
     assert_eq!(source.id, EXPRESSION);
     assert!(upgraded.motion_source(EXPRESSION).is_none());
+    let program = upgraded.function_snapshot().unwrap();
+    let root = &upgraded.expression_binding(EXPRESSION).unwrap().instance_id;
+    assert_ne!(root, EXPRESSION);
+    assert!(program.instances().contains_key(EXPRESSION));
+    assert!(program.instances()[root].applications.is_empty());
     assert_eq!(source.curves.iter().len(), 2);
     assert_eq!(Some(source), state.expression_motion_source(EXPRESSION));
     assert!(!upgraded

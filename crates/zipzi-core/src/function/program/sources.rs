@@ -36,6 +36,8 @@ pub struct FunctionSource {
     pub kind: SourceKind,
     /// Graph instance or host asset/group.
     pub owner: String,
+    /// Root used for sampling. Private scenes have a distinct instance.
+    pub instance: Option<String>,
     /// Application, expression entry, input/output, pose entry or link.
     pub record: String,
     pub target: Option<String>,
@@ -53,6 +55,7 @@ impl FunctionSource {
         Self {
             kind,
             owner: owner.into(),
+            instance: None,
             record: record.into(),
             target: target.map(str::to_owned),
             inputs: vec![],
@@ -148,6 +151,7 @@ impl Index {
                     continue;
                 }; // private source scenes never write to the character
                 let mut row = FunctionSource::new(kind, id, &app.id, target);
+                row.instance = Some(id.clone());
                 row.status = status;
                 row.output = Some(app.output_id.clone());
                 row.path = program.output_path(root, &app.output_id)?;
@@ -188,11 +192,19 @@ impl Index {
 
     fn hosts(&mut self, doc: &DocumentState) {
         for id in doc.expression_order() {
-            let asset = doc.expression(id).unwrap();
+            let source = doc.expression_function(id).unwrap();
             let mut first = HashMap::new();
-            for e in &asset.entries {
+            for contribution in &source.calls {
+                let e = &contribution.application;
+                let Target::Expression { parameter, .. } = &e.target else {
+                    unreachable!()
+                };
                 let mut row = FunctionSource::new(SourceKind::Expression, id, &e.id, None);
-                row.status = match &e.target {
+                row.instance = Some(doc.expression_binding(id).unwrap().instance_id.clone());
+                row.path.push(contribution.call.id.clone());
+                row.output = Some(e.output_id.clone());
+                row.definition = Some(contribution.call.function_id.clone());
+                row.status = match parameter {
                     ExpressionTarget::Resolved { parameter_id } => {
                         row.target = Some(parameter_id.clone());
                         let first_id = first.entry(parameter_id).or_insert(&e.id);

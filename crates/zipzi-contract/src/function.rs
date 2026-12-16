@@ -21,11 +21,38 @@ pub struct FunctionGraph {
     pub instances: BTreeMap<String, Instance>,
 }
 
+/// The position is supplied by the host's existing registration order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StageBinding {
+    pub owner: String,
+    pub phase: Stage,
+    pub instance_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Expression,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Constant {
+    pub unit: Unit,
+    pub value: f32,
+}
+
+impl Constant {
+    pub const OUTPUT: &'static str = "value";
+}
+
 /// A leaf owns its samples. A composite owns the input declarations and calls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionDef {
     Composite(Composite),
+    Constant(Constant),
     Curve(Curve),
     Timeline(Timeline),
     MeshGrid(MeshGrid),
@@ -376,6 +403,10 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Expression {
+        parameter: crate::document::ExpressionTarget,
+        blend: Option<crate::document::ExpressionBlend>,
+    },
     Timeline {
         channel: TimelineTarget,
     },

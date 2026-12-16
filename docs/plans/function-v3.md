@@ -1,6 +1,6 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 修订 · 阶段 0–1 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
+2026-12-16 修订 · 阶段 0–2 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
@@ -227,7 +227,7 @@ read(published_step, instance, call_path, output)        → value
 
 ### 2 · Expression 先打通整条编辑链
 
-[现有表情源](../../crates/zipzi-core/src/state/expression_source.rs)保留可选的私有动作场景，播放取有序的 `entries`。先迁贡献值和目标，完整保留[队列混合](../../crates/zipzi-animation/src/expression.rs)。首次切换不增加第二条强度曲线，也不改变淡化时长。
+阶段 2 已完成。[表情源](../../crates/zipzi-core/src/state/expression_source.rs)按条目 ID 持有常量调用和有序应用。`expression_binding()` 返回贡献根，`function_snapshot()` 支持按根采样。播放从应用编译贡献，沿用[队列混合](../../crates/zipzi-animation/src/expression.rs)。旧面板与 v55 保存按需还原 `entries`，私有动作场景仍单独保留。[工程测试](../../crates/zipzi-project/tests/function_v3.rs)覆盖重复项、移动、单位与身份，窗口操作和五组 v55 交叉编辑已复测。
 
 | 原字段 | 新位置 | 从现有入口改动时 |
 | --- | --- | --- |

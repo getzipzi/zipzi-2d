@@ -213,10 +213,7 @@ impl FunctionData {
                 expressions,
                 Expression,
                 id,
-                ExpressionSource {
-                    payload: asset.fields,
-                    scene
-                }
+                ExpressionSource::from_payload(asset.fields, scene, None)
             );
         }
         if !self.motion_properties.is_empty() || !self.function_graph.instances.is_empty() {
