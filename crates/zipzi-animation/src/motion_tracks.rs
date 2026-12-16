@@ -8,10 +8,39 @@ use zipzi_core::{
     Parameter,
 };
 
+/// Overrides are produced by the stateless editing preview for a single
+/// occurrence. Runtime playback always evaluates the authored arguments.
+pub(crate) fn motion_calls<'a>(
+    document: &'a DocumentState,
+    clip: &str,
+    time: f32,
+    overrides: Option<&zipzi_core::function::Samples>,
+) -> Result<
+    Vec<(
+        &'a zipzi_core::function::Application,
+        zipzi_core::function::FunctionSample,
+    )>,
+    zipzi_core::Status,
+> {
+    let Some(samples) = overrides else {
+        return document.sample_motion_calls(clip, time);
+    };
+    document
+        .function_applications(clip)
+        .map(|app| {
+            let sample = samples.get(&app.output_id).ok_or_else(|| {
+                zipzi_core::Status::error("MISSING_FUNCTION_OUTPUT", &app.output_id)
+            })?;
+            Ok((app, sample.clone()))
+        })
+        .collect()
+}
+
 pub(crate) fn apply_motion_tracks(
     document: &DocumentState,
     clip: &MotionClip,
     time: f32,
+    overrides: Option<&zipzi_core::function::Samples>,
     sample: impl Fn(&MotionTrack) -> f32,
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
@@ -19,8 +48,7 @@ pub(crate) fn apply_motion_tracks(
 ) -> Result<(), crate::AnimationError> {
     // Only the root host mixes effects. Model outputs from either source
     // must be available before any parameter is applied.
-    let calls = document
-        .sample_motion_calls(&clip.id, time)
+    let calls = motion_calls(document, &clip.id, time, overrides)
         .map_err(|s| crate::AnimationError::Evaluation(s.message))?;
     let called = || {
         calls

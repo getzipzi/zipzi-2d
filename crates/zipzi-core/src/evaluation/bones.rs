@@ -119,7 +119,10 @@ pub fn sample_bone_base_with_controls(
     controls: Option<&crate::function::ControlFrame>,
 ) -> Result<Vec<BoneLocal>, Status> {
     if let Some(frame) = controls {
-        frame.validate(super::parameters::control_program(doc))?;
+        frame.validate(
+            doc.character_calls()
+                .and_then(|state| state.function_program()),
+        )?;
     }
     let mut locals = Vec::new();
     setup(doc, &mut locals);
@@ -187,17 +190,58 @@ pub(super) fn apply_calls(
     locals: &mut [BoneLocal],
     controls: Option<&crate::function::ControlFrame>,
 ) -> Result<(), Status> {
-    use crate::function::{Target, TimelineTarget, CHARACTER_INSTANCE};
-    use crate::skeleton::Channel;
+    use crate::function::CHARACTER_INSTANCE;
     let Some(state) = doc.character_calls() else {
         return Ok(());
     };
-    let Some(rig) = doc.rig() else { return Ok(()) };
     let inputs = doc.parameter_order().iter().cloned().zip(values).collect();
+    apply_bone_outputs(
+        doc,
+        locals,
+        state.sample_calls_with_controls(CHARACTER_INSTANCE, &inputs, controls)?,
+    )
+}
+
+/// Preview only the explicitly bound bone outputs of an unregistered template.
+/// A standalone definition has no motion clock or caller pose.
+pub fn sample_template_bones(
+    doc: &crate::state::DocumentState,
+    definition: &str,
+    inputs: &crate::function::Arguments,
+) -> Result<Vec<BoneLocal>, Status> {
+    let template = doc
+        .function_catalog()
+        .get(definition)
+        .ok_or_else(|| Status::error("MISSING_FUNCTION", definition))?;
+    let program = doc
+        .function_program()
+        .ok_or_else(|| Status::error("MISSING_FUNCTION_PROGRAM", definition))?;
+    let samples = program.sample(definition, inputs)?;
+    let mut locals = Vec::new();
+    setup(doc, &mut locals);
+    let outputs = template
+        .applications
+        .iter()
+        .filter_map(|a| Some((a, samples.get(&a.output_id)?.clone())));
+    apply_bone_outputs(doc, &mut locals, outputs)?;
+    Ok(locals)
+}
+
+fn apply_bone_outputs<'a>(
+    doc: &impl EvaluationModel,
+    locals: &mut [BoneLocal],
+    outputs: impl IntoIterator<
+        Item = (
+            &'a crate::function::Application,
+            crate::function::FunctionSample,
+        ),
+    >,
+) -> Result<(), Status> {
+    use crate::function::{Target, TimelineTarget};
+    use crate::skeleton::Channel;
+    let Some(rig) = doc.rig() else { return Ok(()) };
     let mut bases = std::collections::HashMap::new();
-    for (application, sample) in
-        state.sample_calls_with_controls(CHARACTER_INSTANCE, &inputs, controls)?
-    {
+    for (application, sample) in outputs {
         let (
             Target::Timeline {
                 channel:

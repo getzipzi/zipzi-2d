@@ -354,7 +354,10 @@ fn evaluate_into(
         return Status::error("NOT_INITIALIZED", "Initialize Document first");
     }
     if let Some(controls) = pose.controls {
-        if let Err(e) = controls.validate(super::parameters::control_program(doc)) {
+        if let Err(e) = controls.validate(
+            doc.character_calls()
+                .and_then(|state| state.function_program()),
+        ) {
             return e;
         }
     }

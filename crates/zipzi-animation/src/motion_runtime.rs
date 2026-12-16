@@ -348,6 +348,7 @@ impl MotionRuntime {
                 document,
                 clip,
                 offset,
+                None,
                 |track| sample_track(track, &curves[&track.id], offset, clip),
                 weight,
                 |track| {

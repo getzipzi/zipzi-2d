@@ -1,6 +1,6 @@
 //! Stateless raw-clip inspection on a default model baseline. Pose is resolved
-//! immediately for the sampled controls; motion fades, expressions and physics
-//! are absent. This has no activation queue, replay clock or fired-event state.
+//! immediately for the sampled controls. An explicit expression is applied
+//! once before controls. No fades, physics, replay clock or fired-event state.
 use crate::motion_tracks::apply_motion_tracks;
 use crate::pose::PoseRuntime;
 use crate::{
@@ -25,6 +25,7 @@ pub struct MotionEditingPreview {
     controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     geometry: Mutex<(PreviewValues, FrameEvaluator)>,
     skeletal: Option<crate::skeletal::SkeletalClip>,
+    template_locals: Option<Vec<zipzi_core::skeleton::BoneLocal>>,
     base_parameters: BTreeMap<String, f32>,
     base_controls: BTreeMap<String, f32>,
     base_opacities: BTreeMap<String, f32>,
@@ -67,6 +68,7 @@ impl MotionEditingPreview {
             },
             geometry: Mutex::new((PreviewValues::new(), FrameEvaluator::default())),
             skeletal: None,
+            template_locals: None,
         }
     }
 
@@ -90,7 +92,7 @@ impl MotionEditingPreview {
         time: f32,
     ) -> Result<PreviewValues, AnimationError> {
         let mut preview = Self::new(document);
-        let snapshot = preview.sample_controls(Some(clip), time, false)?;
+        let snapshot = preview.sample_controls(Some(clip), time, false, None, None)?;
         Ok(snapshot
             .parameters
             .iter()
@@ -157,10 +159,97 @@ impl MotionEditingPreview {
         clip: Option<&MotionClip>,
         time: f32,
     ) -> Result<&MotionSnapshot, AnimationError> {
+        self.sample_editing(clip, time, None, None)
+    }
+
+    /// A selected expression resource can be edited against the raw pose.
+    /// Reconstruct one immediate application for each sample, without replay.
+    pub fn sample_with_expression(
+        &mut self,
+        clip: Option<&MotionClip>,
+        time: f32,
+        expression: &str,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        self.sample_editing(clip, time, None, Some(expression))
+    }
+
+    /// Keep all other calls and direct tracks at the frozen parent time.
+    /// The override is scoped to one call path, including repeated uses of
+    /// the same definition. Sampling never touches the playback clock.
+    pub fn sample_occurrence(
+        &mut self,
+        motion: &str,
+        seconds: f32,
+        path: &[String],
+        local: &zipzi_core::function::Arguments,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        let document = self.document.clone();
+        let missing = || AnimationError::MissingMotion(motion.into());
+        let clip = document.motion(motion).ok_or_else(missing)?;
+        let root = document.motion_source(motion).ok_or_else(missing)?;
+        let program = document.function_program().ok_or_else(missing)?;
+        let outputs = document
+            .function_applications(motion)
+            .map(|app| app.output_id.as_str())
+            .collect::<Vec<_>>();
+        let time = seconds.clamp(0., clip.duration);
+        let input = zipzi_core::function::Arguments::from([(root.time.id.clone(), time)]);
+        let samples = program
+            .sample_in_context(&root.function_id, &input, &outputs, path, local)
+            .map_err(|status| AnimationError::Evaluation(status.message))?;
+        self.sample_editing(Some(clip), time, Some(Arc::new(samples)), None)
+    }
+
+    pub fn sample_template(
+        &mut self,
+        definition: &str,
+        inputs: &zipzi_core::function::Arguments,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        let locals =
+            zipzi_core::evaluation::sample_template_bones(&self.document, definition, inputs)
+                .map_err(|s| AnimationError::Evaluation(s.message))?;
+        self.sample_editing(None, 0., None, None)?;
+        self.template_locals = Some(locals);
+        Ok(&self.snapshot)
+    }
+
+    /// Apply the caller's entry values, then override just this occurrence.
+    /// The same control frame is consumed by geometry and the skeleton.
+    pub fn sample_character_call(
+        &mut self,
+        parent: &zipzi_core::function::Arguments,
+        path: &[String],
+        local: &zipzi_core::function::Arguments,
+    ) -> Result<&MotionSnapshot, AnimationError> {
+        let mut parameters = parent.clone();
+        let program = self
+            .document
+            .function_program()
+            .ok_or_else(|| AnimationError::Evaluation("Missing character".into()))?;
+        let frame = program
+            .preview_control_call(&mut parameters, path, local)
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+        self.skeletal = None;
+        self.template_locals = None;
+        self.sample_controls(None, 0., false, None, None)?;
+        self.snapshot.parameters = parameters;
+        self.controls = Some(Arc::new(frame));
+        self.resolve_pose();
+        Ok(&self.snapshot)
+    }
+
+    fn sample_editing(
+        &mut self,
+        clip: Option<&MotionClip>,
+        time: f32,
+        overrides: Option<Arc<zipzi_core::function::Samples>>,
+        expression: Option<&str>,
+    ) -> Result<&MotionSnapshot, AnimationError> {
         if !time.is_finite() || time < 0. {
             return Err(AnimationError::InvalidTime);
         }
         let document = &self.document;
+        self.template_locals = None;
         if let Some(motion) = clip.filter(|motion| {
             motion.skeletal.is_some() || crate::skeletal::has_rig_calls(document, &motion.id)
         }) {
@@ -177,7 +266,10 @@ impl MotionEditingPreview {
         } else {
             self.skeletal = None;
         }
-        self.sample_controls(clip, time, true)
+        if let Some(rig) = self.skeletal.as_mut() {
+            rig.editing_samples.clone_from(&overrides);
+        }
+        self.sample_controls(clip, time, true, overrides.as_deref(), expression)
     }
 
     fn sample_controls(
@@ -185,6 +277,8 @@ impl MotionEditingPreview {
         clip: Option<&MotionClip>,
         time: f32,
         apply: bool,
+        overrides: Option<&zipzi_core::function::Samples>,
+        expression: Option<&str>,
     ) -> Result<&MotionSnapshot, AnimationError> {
         if !time.is_finite() || time < 0. {
             return Err(AnimationError::InvalidTime);
@@ -233,6 +327,7 @@ impl MotionEditingPreview {
                 document,
                 clip,
                 time,
+                overrides,
                 |track| {
                     sample_motion_curve(&self.curves[&track.id].1, time, clip.restricted_beziers)
                 },
@@ -249,6 +344,18 @@ impl MotionEditingPreview {
                 cycle_origin: 0.,
             });
         }
+        if let Some(id) = expression {
+            let mut runtime = crate::expression::ExpressionRuntime::default();
+            runtime.schedule_with_transition(
+                document,
+                0.,
+                id,
+                0.,
+                crate::ExpressionTransition::Immediate,
+            )?;
+            runtime.evaluate(document, 0., &mut snapshot.parameters);
+            snapshot.active_expressions = runtime.active_ids();
+        }
         self.controls = if apply {
             document
                 .apply_character_controls(&mut snapshot.parameters)
@@ -256,6 +363,15 @@ impl MotionEditingPreview {
         } else {
             None
         };
+        if apply {
+            self.resolve_pose();
+        }
+        Ok(&self.snapshot)
+    }
+
+    fn resolve_pose(&mut self) {
+        let document = &self.document;
+        let snapshot = &mut self.snapshot;
         // Editing resolves the currently sampled pose rather than replaying its fade.
         self.pose.update(
             document,
@@ -266,7 +382,6 @@ impl MotionEditingPreview {
             &mut snapshot.diagnostics,
         );
         crate::parameter_values::copy_values(&mut snapshot.part_opacities, &self.pose.opacities);
-        Ok(&self.snapshot)
     }
 
     pub fn evaluate_drawables(&self) -> Result<DrawableFrame, AnimationError> {
@@ -326,6 +441,9 @@ impl MotionEditingPreview {
             .transpose()
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut pose = pose.as_ref().map(|p| p.pose(None)).unwrap_or_default();
+        if let Some(locals) = &self.template_locals {
+            pose.locals = Some(locals);
+        }
         pose.controls = self.controls.as_deref();
         let status = if include_hidden {
             evaluator.evaluate_observation_pose(

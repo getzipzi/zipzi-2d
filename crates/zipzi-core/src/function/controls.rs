@@ -21,6 +21,9 @@ enum Step {
 pub struct ControlFrame {
     pub(super) samples: HashMap<usize, Samples>,
     plan: Arc<ControlPlan>,
+    // An editor override is scoped to this evaluation, including late mesh
+    // and bone channels that are not sampled in the control pass.
+    occurrence: Option<Arc<(Vec<String>, Arguments)>>,
     pub contributions: Vec<ControlContribution>,
 }
 
@@ -37,6 +40,15 @@ pub struct ControlContribution {
 }
 
 impl ControlFrame {
+    fn trace(&self) -> Trace<'_> {
+        let mut trace = Trace::default();
+        if let Some(occurrence) = &self.occurrence {
+            trace.path = &occurrence.0;
+            trace.override_inputs = Some(&occurrence.1);
+        }
+        trace
+    }
+
     pub(crate) fn validate(&self, program: Option<&FunctionProgram>) -> Result<(), Status> {
         if program.is_some_and(|p| Arc::ptr_eq(&self.plan, &p.controls)) {
             Ok(())
@@ -291,6 +303,35 @@ impl FunctionProgram {
     /// Resolve the role's public inputs atomically. Unlike sample_outputs,
     /// this runs the instance's ordered applications and records their provenance.
     pub fn apply_controls(&self, values: &mut Arguments) -> Result<ControlFrame, Status> {
+        self.resolve_controls(values, None)
+    }
+
+    /// Freeze a single call's inputs without changing the other occurrences
+    /// of that definition or bypassing the ordered control contributions.
+    pub fn preview_control_call(
+        &self,
+        values: &mut Arguments,
+        path: &[String],
+        inputs: &Arguments,
+    ) -> Result<ControlFrame, Status> {
+        let actor = self
+            .graph
+            .instances
+            .get(CHARACTER_INSTANCE)
+            .ok_or_else(|| Status::error("MISSING_INSTANCE", CHARACTER_INSTANCE))?;
+        let callee = self.definition_at(&actor.function_id, path)?;
+        if path.is_empty() {
+            return Err(Status::error("MISSING_FUNCTION_CALL", CHARACTER_INSTANCE));
+        }
+        self.sample(callee, inputs)?;
+        self.resolve_controls(values, Some(Arc::new((path.to_vec(), inputs.clone()))))
+    }
+
+    fn resolve_controls(
+        &self,
+        values: &mut Arguments,
+        occurrence: Option<Arc<(Vec<String>, Arguments)>>,
+    ) -> Result<ControlFrame, Status> {
         let instance = self
             .graph
             .instances
@@ -319,6 +360,7 @@ impl FunctionProgram {
         }
         let mut frame = ControlFrame {
             plan: self.controls.clone(),
+            occurrence,
             ..Default::default()
         };
         for step in self.controls.steps.iter() {
@@ -332,7 +374,7 @@ impl FunctionProgram {
                         &local,
                         &ports,
                         &mut vec![],
-                        &mut Trace::default(),
+                        &mut frame.trace(),
                         |id, port| sample(id, port).scalar(),
                     )?;
                     frame.samples.insert(*i, results);
@@ -424,7 +466,7 @@ impl FunctionProgram {
         }
         let mut trace = Trace {
             controls: frame,
-            ..Default::default()
+            ..frame.map(ControlFrame::trace).unwrap_or_default()
         };
         self.eval(root, inputs, outputs, &mut vec![], &mut trace)
     }

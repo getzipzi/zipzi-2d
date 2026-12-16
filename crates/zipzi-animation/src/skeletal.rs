@@ -69,6 +69,7 @@ pub fn sample_rigid_mesh_channels(
 pub struct SkeletalClip {
     document: DocumentState,
     motion_id: String,
+    pub(crate) editing_samples: Option<std::sync::Arc<zipzi_core::function::Samples>>,
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
     targets: Vec<usize>,
@@ -305,6 +306,7 @@ impl SkeletalClip {
             physics,
             document: document.clone(),
             motion_id: motion.id.clone(),
+            editing_samples: None,
             channels: clip,
             call_targets,
             source_events: motion.events.clone(),
@@ -479,7 +481,12 @@ impl SkeletalClip {
             apply_scalar(t.channel, &t.target, index, v);
         }
         let calls = if has_rig_calls(&self.document, &self.motion_id) {
-            self.document.sample_motion_calls(&self.motion_id, time)?
+            crate::motion_tracks::motion_calls(
+                &self.document,
+                &self.motion_id,
+                time,
+                self.editing_samples.as_deref(),
+            )?
         } else {
             Vec::new()
         };
