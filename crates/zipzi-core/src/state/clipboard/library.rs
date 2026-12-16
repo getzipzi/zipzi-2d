@@ -329,12 +329,6 @@ impl ObjectClipboard {
                         .expression_curve(&asset.id, &entry.id)
                         .map(|curve| (new, curve))
                 }) {
-                    if !builder.base.stage_format() {
-                        return Err(Status::error(
-                            "PROJECT_VERSION_REQUIRED",
-                            "Save a v56 copy before pasting an animated contribution",
-                        ));
-                    }
                     let mut copy = curve.clone();
                     copy.initial.id.clone_from(new);
                     builder.contribution_edits.insert(new.clone(), Some(copy));

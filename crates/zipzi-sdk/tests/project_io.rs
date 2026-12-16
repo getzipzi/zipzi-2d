@@ -413,7 +413,7 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     let (mut session, _) = AuthoringSession::open(&default, &path, || true).unwrap();
     assert!(!session.is_dirty());
     assert!(session.upgrade_pending());
-    assert_eq!(session.save_document_version(), 55);
+    assert_eq!(session.save_document_version(), 56);
     let project = session.project().unwrap().clone();
     assert_eq!(project.document_version(), 48);
     let version = session.version();
@@ -434,8 +434,8 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     let completed = pending.write(|| true).unwrap();
     assert_eq!(session.project(), Some(&project));
     let receipt = session.complete_save(&completed).unwrap();
-    assert_eq!(receipt.document_version, 55);
-    assert_eq!(session.project().unwrap().document_version(), 55);
+    assert_eq!(receipt.document_version, 56);
+    assert_eq!(session.project().unwrap().document_version(), 56);
     assert_eq!(
         session.project().unwrap().path(),
         default.normalize_path(&copy).unwrap()
@@ -447,10 +447,10 @@ fn function_upgrade_is_independent_of_history_and_only_published_saves_change_th
     assert_eq!(session.saved_marker(), marker);
     assert_eq!(
         session.save(&default, || true).unwrap().document_version,
-        55
+        56
     );
     let reopened = default.load(&copy, || true).unwrap();
-    assert_eq!(reopened.document_version, 55);
+    assert_eq!(reopened.document_version, 56);
     assert_eq!(
         session.snapshot().document().function_data().unwrap(),
         reopened.document.function_data().unwrap()
@@ -508,7 +508,7 @@ fn sharing_is_explicit_and_a_single_undo_restores_the_definition_and_both_keys()
     })
     .unwrap();
     session.publish(share).unwrap();
-    assert_eq!(session.save(&io, || true).unwrap().document_version, 55);
+    assert_eq!(session.save(&io, || true).unwrap().document_version, 56);
     let (mut session, _) = AuthoringSession::open(&io, &path, || true).unwrap();
     let doc = session.snapshot().document();
     assert_eq!(doc.motion_curve_users(&other).unwrap(), [&track, &other]);

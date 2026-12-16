@@ -2,15 +2,13 @@ use super::*;
 use zipzi_project::codec::STAGE_DOCUMENT_VERSION;
 
 pub(super) fn check_copy(old: &zipzi_project::LoadedProject) {
-    let upgraded = old.document.clone().with_stage_format();
     let expected = old.document.function_snapshot().unwrap();
-    let mut bytes = upgrade(&upgraded, &old.resources);
+    let mut bytes = upgrade(&old.document, &old.resources);
     for _ in 0..2 {
         let wire = project_json(&bytes);
         assert_eq!(wire["format_version"], STAGE_DOCUMENT_VERSION);
         let copy = load_native_with_resources(&bytes).unwrap();
         assert_eq!(copy.document_version, STAGE_DOCUMENT_VERSION);
-        assert!(copy.document.stage_format());
         assert_eq!(
             copy.document.function_snapshot().unwrap().graph(),
             expected.graph()
@@ -58,7 +56,7 @@ fn stage_storage_has_one_owner_and_rejects_tampering() {
         "../../../../fixtures/function_v3/hair-v55.zipzi"
     ))
     .unwrap();
-    let mut doc = old.document.clone().with_stage_format();
+    let mut doc = old.document.clone();
     let mut prefs = doc.editor_state().clone();
     let param = &doc.parameter_order()[0];
     prefs.breath_preview_parameters = Some(vec![param.clone()]);
@@ -137,8 +135,7 @@ fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
         include_str!("../../../../fixtures/animation_cpu/multi.physics3.json"),
     )
     .unwrap()
-    .candidate
-    .with_stage_format();
+    .candidate;
     let bytes = upgrade(&base, &old.resources);
     let mut wire = project_json(&bytes);
     let d = &mut wire["document"];
@@ -167,6 +164,12 @@ fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
     assert_eq!(doc.physics_links().get(&right.id), Some(&left.id));
     assert_eq!(
         doc.check_flat_export(None).unwrap_err().code,
+        "FUNCTION_EXPORT_UNSUPPORTED"
+    );
+    assert_eq!(
+        zipzi_project::export_available_physics3(&doc)
+            .unwrap_err()
+            .code,
         "FUNCTION_EXPORT_UNSUPPORTED"
     );
     assert!(zipzi_project::export_physics3(&doc)
@@ -198,4 +201,45 @@ fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
             .code,
         "SHARED_PHYSICS_LAYOUT"
     );
+}
+
+#[test]
+fn rollback_copy_and_current_writer_keep_stage_bindings_and_block_lossy_publication() {
+    use zipzi_project::{TransferFormat, TransferSnapshot};
+    let source = include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi");
+    let loaded = load_native_with_resources(source).unwrap();
+    check_copy(&loaded);
+    let dir = tempfile::tempdir().unwrap();
+    let io = ProjectIo::new(dir.path(), ResourceStore::default()).for_upgrade_copy();
+    let dest = dir.path().join("copy.zipzi");
+    io.save(&loaded.document, &loaded.resources, &dest, None, || true)
+        .unwrap();
+    let first = std::fs::read(&dest).unwrap();
+    assert!(io
+        .save(&loaded.document, &loaded.resources, &dest, None, || true)
+        .is_err());
+    assert_eq!(std::fs::read(&dest).unwrap(), first);
+    let copy = io.load(&dest, || true).unwrap();
+    let links = copy.document.physics_links();
+    let right = links.keys().next().unwrap();
+    let transfer =
+        TransferSnapshot::new(copy.document.clone(), copy.resources.clone(), vec![]).unwrap();
+    for format in [
+        TransferFormat::Runtime,
+        TransferFormat::Cubism,
+        TransferFormat::Spine,
+    ] {
+        for allow in [false, true] {
+            let error = transfer.check_export(format, allow).unwrap_err();
+            assert_eq!(error.code, "FUNCTION_EXPORT_UNSUPPORTED");
+            assert!(error.message.contains(right));
+        }
+    }
+    let mut wire = project_json(source);
+    wire["format_version"] = json!(55);
+    assert!(load_native(&replace_project_json(source, &wire)).is_err());
+    let joy = include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi");
+    let mut wire = project_json(joy);
+    wire["format_version"] = json!(54);
+    assert!(load_native(&replace_project_json(joy, &wire)).is_err());
 }

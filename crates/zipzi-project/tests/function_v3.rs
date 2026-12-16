@@ -877,7 +877,7 @@ fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
         Curve, CurveSignature, Domain, Driver, FunctionDef, Input, SourceKind, Unit,
     };
     let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
-    let base = loaded.document.clone().with_stage_format();
+    let base = loaded.document.clone();
     let mut graph = base.native_stage_graph().unwrap();
     let root = &base.expression_binding(ADD).unwrap().instance_id;
     let domain = Domain::Seconds {

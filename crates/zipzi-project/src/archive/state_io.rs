@@ -26,6 +26,32 @@ pub struct ProjectLoadStats {
     pub asset_bytes: u64,
     pub peak_working_bytes: u64,
 }
+impl crate::codec::DecodedState {
+    // Admission tests measure this same path, including the v56 graph check.
+    pub(super) fn freeze(self) -> Result<(DocumentState, Vec<crate::ResourceDiagnostic>)> {
+        let document = match self.functions {
+            Some(data) if self.version >= crate::codec::CALLABLE_DOCUMENT_VERSION => {
+                DocumentState::from_callable_functions(self.model, data)?
+            }
+            Some(data) => DocumentState::from_function_data(self.model, data)?,
+            None => DocumentState::from_owned(self.model)?,
+        };
+        let document = if let Some(stages) = self.stages {
+            document.restore_native_stages(&stages)?
+        } else {
+            document
+        };
+        let mut diagnostics = Vec::new();
+        if let Some(migration) = self.migration {
+            if document.contains_id(&migration.retired_rig_id) {
+                return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
+            }
+            diagnostics = migration.diagnostics;
+        }
+        Ok((document, diagnostics))
+    }
+}
+
 /// Reusable I/O policy. All model and resource inputs/results are owned values.
 #[derive(Clone)]
 pub struct ProjectIo {
@@ -117,28 +143,13 @@ impl ProjectIo {
         }
         let resources = ResourceView::default().with_images(loaded.images.into_values());
         let mut diagnostics = loaded.diagnostics;
-        let document = match decoded.functions {
-            Some(data) if decoded.version >= crate::codec::CALLABLE_DOCUMENT_VERSION => {
-                DocumentState::from_callable_functions(decoded.model, data)?
-            }
-            Some(data) => DocumentState::from_function_data(decoded.model, data)?,
-            None => DocumentState::from_owned(decoded.model)?,
-        };
-        let document = if let Some(stages) = decoded.stages {
-            document.restore_native_stages(&stages)?
-        } else {
-            document
-        };
-        if let Some(migration) = decoded.migration {
-            if document.contains_id(&migration.retired_rig_id) {
-                return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
-            }
-            diagnostics.extend(migration.diagnostics);
-        }
+        let document_version = decoded.version;
+        let (document, migration_diagnostics) = decoded.freeze()?;
+        diagnostics.extend(migration_diagnostics);
         let resources = resources.for_state(&document)?;
         check(&mut keep_going)?;
         Ok(LoadedProject {
-            document_version: decoded.version,
+            document_version,
             document,
             resources,
             metadata: ProjectMetadata {
@@ -166,20 +177,13 @@ impl ProjectIo {
         check(&mut keep_going)?;
         self.archive.prepare_workspace()?;
         let target = self.normalize_path(target)?;
-        let upgraded;
-        let state = if self.upgrade_copy {
-            if expected.is_some() || target.try_exists()? {
-                return Err(Status::error(
-                    "INVALID_DESTINATION",
-                    "Choose a new file for an upgrade copy",
-                )
-                .into());
-            }
-            upgraded = state.clone().with_stage_format();
-            &upgraded
-        } else {
-            state
-        };
+        if self.upgrade_copy && (expected.is_some() || target.try_exists()?) {
+            return Err(Status::error(
+                "INVALID_DESTINATION",
+                "Choose a new file for an upgrade copy",
+            )
+            .into());
+        }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }

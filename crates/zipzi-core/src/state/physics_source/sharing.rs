@@ -129,7 +129,6 @@ impl DocumentState {
     }
 
     pub fn restore_native_stages(mut self, graph: &FunctionGraph) -> Result<Self, Status> {
-        self.stage_format = true;
         if let Some(binding) = self.physics_binding() {
             let root = &binding.instance_id;
             let Some(FunctionDef::Composite(body)) = graph.functions.get(root) else {

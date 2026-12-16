@@ -103,7 +103,10 @@ fn physics_group_enabled_state_roundtrips_and_filters_exports() {
             zipzi_project::codec::CURRENT_DOCUMENT_VERSION
         );
         assert_eq!(
-            saved_json.pointer(&format!("{group_path}/enabled")),
+            saved_json.pointer(&format!(
+                "/document/physics/registrations/{}/enabled",
+                second.id
+            )),
             Some(&serde_json::Value::Bool(false))
         );
         let reopened = load_native(&saved).unwrap();

@@ -116,6 +116,10 @@ fn diamond(ext: &str) {
     assert_eq!(doc.mesh_order().len(), 30);
     assert_eq!(doc.motion_order().len(), 8);
     observe(&doc, ext == "skel");
+    let issues = zipzi_spine::export::plan(&doc).unwrap_err();
+    assert!(issues
+        .iter()
+        .any(|issue| issue.code == "SPINE_ATTACHMENT_SEQUENCE"));
     let mut bytes = upgrade(&doc, &imported.resources);
     let slider = doc
         .rig()
@@ -142,7 +146,7 @@ fn diamond(ext: &str) {
     );
     for _ in 0..2 {
         let copy = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(copy.document_version, 55);
+        assert_eq!(copy.document_version, 56);
         assert_eq!(
             expected.graph(),
             copy.document.function_snapshot().unwrap().graph()

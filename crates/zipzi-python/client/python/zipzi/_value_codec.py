@@ -268,7 +268,7 @@ class Value:
             elif (
                 value is None
                 and self._type in ("SampleRequest", "ObservationView")
-                and f["name"] in ("bones", "skin_weights", "diagnostics")
+                and f["name"] in ("bones", "skin_weights", "diagnostics", "function_target")
             ):
                 continue
             else:

@@ -145,11 +145,6 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let mut data = state.function_data()?;
-    let version = if state.stage_format() {
-        super::STAGE_DOCUMENT_VERSION
-    } else {
-        super::CURRENT_DOCUMENT_VERSION
-    };
     check_legacy_functions(&data.function_graph, Some(&data.catalog))?;
     let parts: Vec<_> = state
         .part_order()
@@ -209,10 +204,10 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         model3_settings: state.model3_settings().clone(),
         package_attachments: state.package_attachments().clone(),
     };
-    if version == super::STAGE_DOCUMENT_VERSION {
-        return serialize(stages::encode(document, state)?, version);
-    }
-    serialize(document, version)
+    serialize(
+        stages::encode(document, state)?,
+        super::CURRENT_DOCUMENT_VERSION,
+    )
 }
 
 fn serialize<D: Serialize>(document: D, version: u64) -> Result<Vec<u8>, Status> {

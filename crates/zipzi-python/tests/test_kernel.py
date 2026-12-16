@@ -270,6 +270,7 @@ class Values(unittest.TestCase):
         self.assertEqual(v.SampleRequest.from_wire(request.to_wire()), request)
         self.assertEqual(v.ObservationView.from_wire(view.to_wire()), view)
         self.assertIn("bones", replace(request, bones=v.BoneSelection()).to_wire())
+        self.assertEqual(replace(request, function_target="strand").to_wire()["function_target"], "strand")
         self.assertIn("diagnostics", replace(view, diagnostics=v.ObservationDiagnostics()).to_wire())
 
     def test_skeletal_timed_track_id_defaults_roundtrip(self):
@@ -1706,6 +1707,16 @@ class Lifecycle(ObservationCases):
             original = path.read_bytes()
             with session.open(path) as job:
                 job.wait(timeout=15)
+            # Editing a v55 source can use the new operations before the first save.
+            expr = 'expression/00000000-0000-4000-8000-000000000e06'
+            entry = session.query(v.QueryFunctionDefinition(
+                definition=expr)).value['body']['calls'][0]['id']
+            segment = v.MotionSegment(end=v.MotionKey(id=str(uuid4()), time=2., value=.8),
+                curve=v.MotionCurveLinear(), frame_step=v.MotionFrameStepOff())
+            curve = v.FunctionEditExpressionCurve(entry=entry, fps=30., segments=(segment,))
+            sample = v.QueryFunctionSamples(definition=expr, inputs={'time': 1.}, outputs=(entry,))
+            with session.draft('Animate before saving a copy') as draft:
+                draft.apply(v.CommandFunction(edits=(curve,)))
             version = session.version
             with self.assertRaises(zipzi.SdkFailure):
                 with session.save_upgrade_copy(path) as job:
@@ -1714,8 +1725,14 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertEqual(session.version, version)
             self.assertEqual(path.read_bytes(), original)
+            session.undo()
+            fixed = replace(sample, inputs={})
+            self.assertAlmostEqual(session.query(fixed).value[entry]['value']['value'], .2)
+            session.redo()
+            self.assertAlmostEqual(session.query(sample).value[entry]['value']['value'], .5)
             with session.open(output) as job:
                 job.wait(timeout=15)
+            self.assertAlmostEqual(session.query(sample).value[entry]['value']['value'], .5)
             with session.save() as job:
                 job.wait(timeout=15)
             import json

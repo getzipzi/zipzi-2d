@@ -2331,14 +2331,14 @@ fn function_upgrade_survives_cancel_retry_and_second_save() {
             .unwrap();
         run(&mut r);
         assert!(
-            matches!(result(&r,c,save),Ok(JobValue::Saved(receipt)) if receipt.document_version==55)
+            matches!(result(&r,c,save),Ok(JobValue::Saved(receipt)) if receipt.document_version==56)
         );
         let current = r.session_read(c, s).unwrap();
         assert_eq!(current.version(), source);
         assert!(!current.is_dirty());
         assert!(!current.upgrade_pending());
         assert_eq!(current.history_state().undo_steps, 0);
-        assert_eq!(current.project().unwrap().document_version(), 55);
-        assert_eq!(default.load(&path, || true).unwrap().document_version, 55);
+        assert_eq!(current.project().unwrap().document_version(), 56);
+        assert_eq!(default.load(&path, || true).unwrap().document_version, 56);
     }
 }

@@ -30,14 +30,17 @@ pub fn v48(bytes: &[u8]) -> Value {
     );
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut wire: Value = serde_json::from_reader(zip.by_name("project.json").unwrap()).unwrap();
-    if opened.document_version == zipzi_project::codec::CURRENT_DOCUMENT_VERSION {
+    {
+        let mut expected = opened.document.function_data().unwrap().function_graph;
+        let stages = opened.document.native_stage_graph().unwrap();
+        expected.functions.extend(stages.functions);
+        expected.instances.extend(stages.instances);
+        if let Some(rig) = opened.document.rig() {
+            zipzi_core::function::bind_slider_calls(&mut expected, &rig.constraints).unwrap();
+        }
         assert_eq!(
             wire["document"]["function_graph"],
-            serde_json::from_slice::<Value>(
-                &serde_json::to_vec(&opened.document.function_data().unwrap().function_graph)
-                    .unwrap()
-            )
-            .unwrap()
+            serde_json::from_slice::<Value>(&serde_json::to_vec(&expected).unwrap()).unwrap()
         );
     }
     let images = serde_json::from_value(wire["document"]["assets"].take()).unwrap();

@@ -6,7 +6,7 @@ use zipzi_editor_core::{
     AnimationPreviewMode, CommandId, Document, Editor, EditorCommand, PanelKind,
 };
 
-fn open(h: &mut Harness, root: &Path, name: &str) -> anyhow::Result<Document> {
+fn open(h: &mut Harness, root: &Path, name: &str, layout: &str) -> anyhow::Result<Document> {
     let file = root.join(name);
     std::fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +23,7 @@ fn open(h: &mut Harness, root: &Path, name: &str) -> anyhow::Result<Document> {
             v.refresh_document(w, cx);
         });
         w.render_frame(cx);
-        crate::workspace::choose_layout(w, "layout-default", cx);
+        crate::workspace::choose_layout(w, layout, cx);
         w.render_frame(cx);
         h.view
             .update(cx, |v, cx| v.run_command(CommandId::FitView, w, cx));
@@ -45,18 +45,27 @@ fn reopen(h: &mut Harness, path: &Path) -> anyhow::Result<Document> {
     Document::open(path)
 }
 
-pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
+pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
     let scratch = tempfile::tempdir()?;
     let root = scratch.path();
     let mut h = Harness::with_size(1520., 1060.)?;
     crate::i18n::activate(Some("zh-CN"));
-    let original = open(&mut h, root, "hair-v55.zipzi")?;
+    let original = open(&mut h, root, "hair-v55.zipzi", layout)?;
     let doc = original.skeletal_document();
     let add = doc.expression_order()[0].clone();
     let entry = doc.expression(&add).unwrap().entries[0].id.clone();
     let x = doc.parameter_order()[0].clone();
     let motion = doc.motion_order()[0].clone();
     h.cx.update_window(h.window, |_, w, cx| {
+        if layout == "layout-modeling" {
+            h.view.update(cx, |v, cx| {
+                v.dock
+                    .as_ref()
+                    .unwrap()
+                    .show(PanelKind::AnimationMotions, None, w, cx);
+            });
+            w.render_frame(cx);
+        }
         w.click(("animation-motion", 0usize), cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
@@ -198,7 +207,7 @@ pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
     std::sync::Arc::make_mut(&mut physics.data.settings[0]).enabled = false;
     assert_eq!(reopened.physics_definition().as_deref(), Some(&physics));
 
-    let slider = open(&mut h, root, "slider-v55.zipzi")?;
+    let slider = open(&mut h, root, "slider-v55.zipzi", layout)?;
     let face = slider.skeletal_document().skeletal_constraint_order()[0].clone();
     h.cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {

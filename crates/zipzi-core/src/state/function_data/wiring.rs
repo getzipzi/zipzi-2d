@@ -234,16 +234,6 @@ impl DocumentState {
         self
     }
 
-    /// Enable staged file storage without producing an edit, new content
-    /// identity or history entry. This switch is intentionally one-way.
-    pub fn with_stage_format(mut self) -> Self {
-        self.stage_format = true;
-        self
-    }
-    pub fn stage_format(&self) -> bool {
-        self.stage_format
-    }
-
     pub fn callable_functions_enabled(&self) -> bool {
         self.content.function_wiring.enabled
     }

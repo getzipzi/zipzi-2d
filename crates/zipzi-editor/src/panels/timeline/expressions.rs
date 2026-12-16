@@ -306,26 +306,26 @@ impl FunctionEditor {
                 || doc.ensure_editable(std::slice::from_ref(&object)).is_err();
             let revision = doc.model_generation();
             let model = doc.skeletal_document();
-            if model.stage_format() {
-                let animated = model
-                    .expression_entry(&object.id)
-                    .is_some_and(|(a, _)| model.expression_curve(&a.id, &object.id).is_some());
-                let entry = object.id.clone();
-                let label = t!("timeline.contribution_curve").into_owned();
-                element = element.child(
-                    Button::new(SharedString::from(format!("expression-curve-{entry}")))
-                        .xsmall()
-                        .ghost()
-                        .label(if animated { "ƒ(t)" } else { "ƒ" })
-                        .tooltip(label.clone())
-                        .accessibility_label(label)
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.finish_number(cx);
-                            this.edit_contribution_curve(&entry, w, cx);
-                        })),
-                );
-            }
+
+            let animated = model
+                .expression_entry(&object.id)
+                .is_some_and(|(a, _)| model.expression_curve(&a.id, &object.id).is_some());
+            let entry = object.id.clone();
+            let label = t!("timeline.contribution_curve").into_owned();
+            element = element.child(
+                Button::new(SharedString::from(format!("expression-curve-{entry}")))
+                    .xsmall()
+                    .ghost()
+                    .label(if animated { "ƒ(t)" } else { "ƒ" })
+                    .tooltip(label.clone())
+                    .accessibility_label(label)
+                    .disabled(disabled)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.finish_number(cx);
+                        this.edit_contribution_curve(&entry, w, cx);
+                    })),
+            );
+
             element = element
                 .child(self.expression_value_input(object, value, revision, disabled, window, cx));
         }

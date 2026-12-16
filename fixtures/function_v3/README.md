@@ -1,6 +1,6 @@
-# Function v3 · v55 对照工程
+# Function v3 · v55 对照与 v56 双束工程
 
-工程由 `6f1b74fd4` 的产品代码生成。保留这些原件，改值时使用临时副本。播放时间表与文档分开保存。工程不含检查点或播放历史。
+前三个 v55 工程由 `6f1b74fd4` 的产品代码生成。当前版本保存时统一写 v56。需要保留原件时，选择「另存升级副本」并指定新路径。播放时间表与文档分开保存。工程不含检查点或播放历史。
 
 ## 在编辑器中试用
 
@@ -47,6 +47,8 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
   cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 ```
 
+把第二条命令的 `ZIPZI_SCREENSHOT_SCENE` 分别改为 `function-v3-modeling` 和 `manual-mesh`，为每组指定不同的截图目录。前者在模型制作布局中打开动作面板并复查同一组操作。后者用[矩形样例](../../crates/zipzi-editor-core/tests/support/rectangle.rs)进入 Setup，插入和移动顶点、增删约束、撤销重做，最后保存并重开核对网格。对比 `manual-mesh-01-enter.png`、`manual-mesh-03-drag.png` 和 `manual-mesh-11-saved.png`。
+
 [时间表](cache.rs)调度两次 Cache、两次 Add 和一次手动输入。[测试程序](../../crates/zipzi-project/tests/function_v3.rs)逐帧检查轨迹，再单独验证去掉每项的影响、回拖、冷启动和两次重开。
 
 | 数据 | 时间和列顺序 |
@@ -57,19 +59,22 @@ env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 \
 
 基线机为 Apple Silicon。debug 下独立连续运行 9 次的中位数约为首帧 139 µs、随后 60 帧 1.09 ms、冷跳 3.37 秒 1.75 ms、回拖再跳 266 µs。默认预算保留 3 个检查点，估算 41,602 字节，无淘汰，最后重放 23 步。耗时用于同机对比。测试不以墙钟设阈值。
 
-[一次性录制器](../../crates/zipzi-project/tests/function_v3/record.rs)仅在显式运行被忽略的 `record_v55` 且指定全新目录 `ZIPZI_RECORD_V55` 时写文件。导入器会分配新 UUID。保留已提交的工程和轨迹配对，日常回归不重新录制。
+阶段 8 同机独立运行 `cargo test --locked -p zipzi-project --test function_v3 playback_costs -- --nocapture`，中位数依次约为 99 µs、893 µs、1.48 ms、217 µs。保留的 3 个检查点共 41,914 字节，增加 312 字节，包含调用计数等回放状态。无淘汰，仍只重放 23 步。
 
-## 交叉编辑
+[一次性录制器](../../crates/zipzi-project/tests/function_v3/record.rs)只在阶段 0 的提交 `645266b28` 使用。显式运行被忽略的 `record_v55` 且指定全新目录 `ZIPZI_RECORD_V55` 时写文件。导入器会分配新 UUID。保留已提交的工程和轨迹配对，日常回归不重新录制。
 
-在阶段 0 提交上单独构建并保留 `zipzi-editor` 和 `function_roundtrip`。在待测提交上重新构建示例。下面用两份独立可执行文件交替保存，每次保存后重新打开并核对源数据。将 `edit-add` 替换为 `edit-physics`、`edit-pose` 可检查其他字段。Joy 和 Slider 副本分别使用 `edit-joy` 和 `edit-slider`。
+## 复查 v55 交叉编辑
+
+这段演练使用两个历史构建。分别从 `645266b28` 和 `3b6c7483d` 构建 `cargo build --locked -p zipzi-sdk --example function_roundtrip`，将生成的示例分别保存在下列 `old` 和 `b` 的位置。`edit-add` 可换成 `edit-physics` 或 `edit-pose`。Joy 和 Slider 副本分别使用 `edit-joy` 和 `edit-slider`。每次都应显示 `v55 -> v55`。
 
 ```sh
-cargo build --locked -p zipzi-sdk --example function_roundtrip
 work=$(mktemp -d)
+old=target/function-v3/v55/function_roundtrip
+b=target/function-v3/v56-b/function_roundtrip
 cp fixtures/function_v3/hair-v55.zipzi "$work/in.zipzi"
-target/debug/examples/function_roundtrip "$work/in.zipzi" "$work/new.zipzi" edit-add
-target/function-v3/v55/function_roundtrip "$work/new.zipzi" "$work/back.zipzi" edit-add
-target/debug/examples/function_roundtrip "$work/back.zipzi" "$work/out.zipzi"
+"$b" "$work/in.zipzi" "$work/new.zipzi" edit-add
+"$old" "$work/new.zipzi" "$work/back.zipzi" edit-add
+"$b" "$work/back.zipzi" "$work/out.zipzi"
 ```
 
 ## v56 双束与回退演练
@@ -81,19 +86,38 @@ target/debug/examples/function_roundtrip "$work/back.zipzi" "$work/out.zipzi"
 - Python 的 `CommandFunction` 接受 `FunctionEditSharePhysics`、`FunctionEditIndependentPhysics` 和 `FunctionEditExpressionCurve`。独立和属性变更可放入同一次操作，撤销一次即可恢复共享。[Local 和 Connected 的可运行例子](../../crates/zipzi-python/tests/test_kernel.py)见 `test_stage_shared_uses_and_activation_curve`。
 - 同时复制多个物理组会保留所选组之间的共享。单独复制一组会得到独立配置。导出 physics3 前，在副本里独立各组。exp3 只能保存常量，动态贡献会阻止导出。
 
-回退构建 A 为 `dbf98c75b`。本机保留在 `target/function-v3/v56-a`，仅本机可用。可从该提交另建工作树，分别构建 `zipzi-sdk --example function_roundtrip` 和 `zipzi-editor`。本机 SHA-256 如下。
+回退使用修订后的构建 A。原始 `dbf98c75b` 在多组 Pose 带链接时会读错顺序。下列步骤包含该修复、共享配置的 physics3 导出检查和编辑时刻的表情预览修复。可在仓库根目录重建独立的 A。构建产物仅保存在本机。
 
-```text
-474da61a7f92a2fa01acc4bce3c80d97cacc841b72bc426e0920ed6addaaa97f  function_roundtrip
-cd83442dbc9173e0bff9f72188d20e7ef3c44edf6657f69365fa67232455b27b  zipzi-editor
+```sh
+out="$PWD/target/function-v3/v56-a-patched"
+mkdir -p "$out"
+source_dir=$(mktemp -d)
+git archive dbf98c75b | tar -x -C "$source_dir"
+git diff dbf98c75b 02a91b145 -- \
+  crates/zipzi-project/src/codec/functions/stages.rs \
+  crates/zipzi-project/src/physics.rs \
+  crates/zipzi-animation/src/motion_editing_preview.rs | patch -s -d "$source_dir" -p1
+(
+  cd "$source_dir" || exit 1
+  cargo build --locked -p zipzi-sdk --example function_roundtrip
+  env -u ZIPZI_DEV_SESSION_DIR cargo build --locked -p zipzi-editor
+  cp target/debug/examples/function_roundtrip target/debug/zipzi-editor "$out/"
+)
 ```
 
-A 默认写 v55，另存升级副本和打开 v56 后写 v56。A 的物理和表情原有入口可以继续改共享配置及曲线首值。构建 B 和后续版本开放创建。以下步骤已在本机演练。每一步都会重开并核对图和注册项，`detach` 还会验证 120 帧 X 脉冲只影响左束、第二个输出不增加积分、独立修改不改变左束轨迹以及一次撤销和重做。
+本机修订版 A 的 SHA-256 校验值如下。调试构建含绝对路径，其他目录构建的二进制可能有不同的哈希。
+
+```text
+2a36085ac00e22a4bcf6e728170ee71157270b254ce1472abc82f5c231ddd450  function_roundtrip
+6b3c6bfc9bcb02c0829203ee30f53d1ff59cd3136013f4db221e81ed41e9fe41  zipzi-editor
+```
+
+A 默认写 v55，另存升级副本和打开 v56 后写 v56。A 的物理和表情原有入口可以继续改共享配置及曲线首值。构建 B 和后续版本开放创建。在当前版本也可直接对 `original.zipzi` 执行 `share`，另存为新的 v56 文件。以下步骤已在本机演练。每一步都会重开并核对图和注册项，`detach` 还会验证 120 帧 X 脉冲只影响左束、第二个输出不增加积分、独立修改不改变左束轨迹以及一次撤销和重做。
 
 ```sh
 cargo build --locked -p zipzi-sdk --example function_roundtrip
 work=$(mktemp -d)
-a=target/function-v3/v56-a/function_roundtrip
+a=target/function-v3/v56-a-patched/function_roundtrip
 b=target/debug/examples/function_roundtrip
 cp fixtures/function_v3/hair-v55.zipzi "$work/original.zipzi"
 "$a" "$work/original.zipzi" "$work/plain.zipzi" edit-add
@@ -103,7 +127,19 @@ cp fixtures/function_v3/hair-v55.zipzi "$work/original.zipzi"
 "$a" "$work/tuned.zipzi" "$work/curve.zipzi" edit-add
 "$b" "$work/curve.zipzi" "$work/detached.zipzi" detach
 "$b" "$work/detached.zipzi" "$work/reopened.zipzi" verify
+"$a" "$work/reopened.zipzi" "$work/back-to-a.zipzi"
+"$b" "$work/back-to-a.zipzi" "$work/again.zipzi" verify
 cmp "$work/original.zipzi" fixtures/function_v3/hair-v55.zipzi
+```
+
+修订后的 A 也通过了真实 Editor 宿主的升级副本、来源追踪和 Slider 测试。重建后可以从仓库根目录直接验证，使用 A 自带的测试和当前 Python 客户端。
+
+```sh
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_KERNEL_EDITOR_HOST="$out/zipzi-editor" \
+  ./tools/dev-python "$source_dir/crates/zipzi-python/tests/test_kernel.py" -v \
+  ConnectedLifecycle.test_stage_upgrade_copy_preserves_original_and_history \
+  ConnectedLifecycle.test_function_sources_and_repeated_activation_trace \
+  ConnectedLifecycle.test_slider_step_source_and_consumption
 ```
 
 仅支持 v55 的程序请使用保留的原件。跨版本演练和 Editor 打开文件时都使用副本，避免覆盖原件或写入相邻锁文件。

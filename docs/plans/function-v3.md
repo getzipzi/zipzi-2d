@@ -1,12 +1,14 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 修订 · 阶段 0–7 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
+2026-12-16 · 阶段 0–8 已完成 · 迁移基线 `6f1b74fd4`（v55） · 当前原生工程 v56
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
 [v1](function-v1.md) 把角色输入、形态和动作放进同一个模型。[v2](function-v2.md) 打通嵌套调用和参数横轴。[v2.5](function-v2.5.md) 已将角色参数联动和 Slider 调用存入 v55。[v2.6](function-v2.6.md) 统一了 Function Editor、视口和编辑目标。v3 在此基础上**补齐跨阶段的来源追踪，逐项将表情、物理和其余约束迁入 Function**。沿用现有数值算法，每批都要交付能从现有面板实际操作的工程。
 
 [迁移清单](#迁移清单) · [交付顺序](#交付顺序) · [数据归属](#数据归属) · [状态和时钟](#状态和时钟) · [各系统怎样迁移](#各系统怎样迁移) · [编辑器与 SDK](#编辑器与-sdk) · [工程升级和回退](#工程升级和回退) · [验收](#验收)
+
+**当前版本读入旧工程时保留原文件，保存时统一写 v56。** 需要保留 v55 原件时，使用「另存升级副本」。直接试用[双束工程](../../fixtures/function_v3/strands-v56.zipzi)可检查共用物理配置、独立的模拟状态和随激活时间变化的表情。[试用、交叉编辑和回退步骤](../../fixtures/function_v3/README.md)包含修订后的回退构建方法。
 
 ## 第一份可以试用的工程
 
@@ -68,7 +70,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ## 迁移清单
 
-判断一项能力迁到哪里，要分别看**谁保存源数据、谁执行计算、用户从哪里改它**。已有 `FunctionRecord` 包装或一根可打键的轨道，只说明其中一部分已接入。当前边界可从 [v55 持久化结构](../../crates/zipzi-project/src/codec/functions.rs)、[图的收集过程](../../crates/zipzi-core/src/state/function_data/collect.rs)和[实际播放顺序](../../crates/zipzi-animation/src/motion_preview.rs)核对。
+判断一项能力迁到哪里，要分别看**谁保存源数据、谁执行计算、用户从哪里改它**。已有 `FunctionRecord` 包装或一根可打键的轨道，只说明其中一部分已接入。各领域的边界可从 [v53–56 持久化结构](../../crates/zipzi-project/src/codec/functions.rs)、[图的收集过程](../../crates/zipzi-core/src/state/function_data/collect.rs)和[实际播放顺序](../../crates/zipzi-animation/src/motion_preview.rs)核对。
 
 | 系统 | v55 已有内容 | v3 要做的工作 | 继续由原系统负责 |
 | --- | --- | --- | --- |
@@ -87,7 +89,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ## 交付顺序
 
-**先在 v55 工程上完成迁移，再开放需要 v56 的组合。** 下表每行可拆成多个提交。表中的通过条件是计划中的验收目标，当前实测结果单列在文末。
+**先在 v55 工程上完成迁移，再开放需要 v56 的组合。** 下表每行可拆成多个提交。表中保留各阶段实施时的写入策略和验收目标，[阶段 8 的实测结果](#阶段-8-验收记录)单列在文末。
 
 | 阶段 | 改动与用户可见成果 | 通过条件和退路 |
 | --- | --- | --- |
@@ -336,7 +338,7 @@ v56 的[贡献曲线](../../crates/zipzi-core/src/state/expression_source/curves
 
 ## 工程升级和回退
 
-沿用 ZIP 容器 v1。[当前原生文档版本](../../crates/zipzi-project/src/codec/mod.rs)为 **v55**。阶段 0–6 保持 v55 读写，阶段 7 试写 **v56** 副本，阶段 8 才切换默认写入。实施前若 v56 已被占用，顺延并更新版本矩阵。v54 只作历史读取和升级对照，不能承载 v55 的角色联动与 Slider 实例。
+沿用 ZIP 容器 v1。[当前原生文档版本](../../crates/zipzi-project/src/codec/mod.rs)为 **v56**。阶段 0–6 保持 v55 读写，阶段 7 试写 v56 副本，阶段 8 移除了 v55 生产写入分支。下文保留旧构建的交叉验证流程。v54 只作历史读取和升级对照，不能承载 v55 的角色联动与 Slider 实例。
 
 ### 阶段 0–6 · 保证 v55 能来回编辑
 
@@ -356,9 +358,9 @@ v55 基线构建重开并再编辑 ← v55 副本 ← 检查可表达性、按 v
 
 ### 阶段 7–8 · 用两份构建验证新格式
 
-阶段 7 已用 A（`dbf98c75b`）和 B 交叉验证，[双束样例和复现步骤](../../fixtures/function_v3/README.md#v56-双束与回退演练)包含 A 的校验值。B 可在 v56 副本中创建、独立物理调用并设置表情贡献曲线。实测旧工程仍写 v55，直接在普通 v55 工程上创建这些配置会在提交前被拒绝。Local、Connected 和窗口测试覆盖曲线改键、独立、Undo 和重开。
+阶段 7 已用 A（`dbf98c75b`）和 B（`3b6c7483d`）交叉验证。阶段 8 回退请使用带多组 Pose 链接修复的 A，[双束样例和复现步骤](../../fixtures/function_v3/README.md#v56-双束与回退演练)包含 A 的校验值。B 在 v56 副本上开放了物理配置复用、单组独立和表情贡献曲线。B 的普通工程保存仍写 v55，创建这些配置前需要升级副本。阶段 8 已在普通工程中开放相同操作。Local、Connected 和窗口测试覆盖曲线改键、独立、Undo 和重开。
 
-| 位置 | 拟议的 v56 表达 |
+| 位置 | v56 落盘结构 |
 | --- | --- |
 | `function_graph`、`function_catalog` | 扩展专用定义、输入来源、应用规则和输出目标。可复用模板仍进目录，迁入的内部调用默认不占动作列表 |
 | `expressions`、`physics`、`pose` | 保存宿主身份、设置、来源元数据和根实例引用。移走已经由图持有的条目、组、节点和映射。表情的私有源实例单独保留 |
@@ -406,7 +408,7 @@ v55 基线构建重开并再编辑 ← v55 副本 ← 检查可表达性、按 v
 | 基线 | 动画 | 工程读写 | Slider | SDK | 编辑器核心 | 无窗口 UI | 通过总数 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `24e38d76` · v54 历史记录 | 38 | 64 | 6 | 43 | 55 | 44 | 250 |
-| `6f1b74fd4` · v55 当前基线 | 40 | 76 | 7 | 51 | 67 | 55 | 296 |
+| `6f1b74fd4` · v55 迁移基线 | 40 | 76 | 7 | 51 | 67 | 55 | 296 |
 
 这些结果覆盖迁移前的 v55 读写、联动、Slider 和统一编辑入口。阶段 0 另通过[三份工程轨迹和窗口验收](../../fixtures/function_v3/README.md)。真实窗口已验证表情改值、撤销恢复画布、物理禁用和 Slider 时间修改后保存重开。
 
@@ -448,4 +450,36 @@ env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor --lib -- \
   headless_tests::ui_performance::function:: \
   headless_tests::ui_performance::constraint_workflow:: \
   headless_tests::ui_performance::physics_resource
+```
+
+### 阶段 8 验收记录
+
+2026-12-16 在 macOS / Apple Silicon 上验证。阶段 0 的三份原件及逐帧轨迹未重新录制。默认写入只走 [v56 编码](../../crates/zipzi-project/src/codec/functions.rs)，历史版本仍由[原版分派](../../crates/zipzi-project/src/codec/state_decode.rs)读取。打开 v55 后可立即编辑表情曲线和物理复用关系。首次覆盖原件仍需确认，另存升级副本要求目标路径未被占用。
+
+| 范围 | 实测结果 |
+| --- | --- |
+| 动画、Spine、SDK、Runtime、Core 和契约 | 152 项通过。包含 Path 与 Physics 官方参考对照。未运行仅用于 release 计时的 `physics_field_patch_benchmark` |
+| 工程、兼容性、导入和导出 | 282 项通过。含另外启用的 2 项官方 Cubism 和 4 项 Spine 工作流测试。只跳过一次性 v55 录制器 |
+| Editor | 100 项核心集成和 85 项界面测试通过。覆盖升级取消、文件冲突、来源导航、预览只读、共享和独立、网格与撤销 |
+| Metal 窗口 | 默认布局与模型制作布局均完成发梢追踪、从源返回、表情改值、物理禁用和 Slider 改时。第 30 帧 X 依次为 0.7、0.9、0.7，撤销后画布像素一致。手工网格重开后顶点和约束一致 |
+| Python | 194 项内核与客户端测试、1 项原生扩展切换和 17 项生成测试通过。安装版客户端另通过 110 项连接与恢复、15 项连接管理，以及正式 Editor 宿主的 81 项测试 |
+| 回退与成本 | [交叉编辑和测量](../../fixtures/function_v3/README.md)保留 A 的构建步骤、校验值和操作记录。双束工程解码和冻结峰值分别为 301,580 和 136,364 字节，均在估算预算内。发梢回放保留三个检查点、零淘汰，回拖后重放 23 步 |
+
+[Pose 读取器](../../crates/zipzi-project/src/codec/functions/stages.rs)先恢复所有组的可见度应用，再按照写入顺序恢复链接。回退使用包含此修复的 A。共享物理和动态表情在 physics3、exp3 中无法无损表示，导出预检拒绝这些配置。Diamond 的 JSON 和二进制原件均保留各自首帧行为，完整导出仍报告 `SPINE_ATTACHMENT_SEQUENCE`。
+
+以下命令复查工程、SDK 和宿主。窗口和回退命令见[样例说明](../../fixtures/function_v3/README.md)。可选的 Cubism 对照需先从 `tools/validation/probes` 构建 `zipzi_framework_animation_cpu_probe` 并用 `ZIPZI_FRAMEWORK_ANIMATION_PROBE` 指定路径。Spine 的额外对照依赖本地模型、官方运行时和 Node 24。
+
+```sh
+cargo test --locked -p zipzi-project --lib \
+  --test authoring_formats --test cubism_tests --test expression_tests \
+  --test physics_tests --test pose_tests --test function_native \
+  --test native_compatibility --test function_v1 --test function_v3 \
+  --test spine_workflows --test spine_dating --test model3_tests --test motion_tests
+cargo test --locked -p zipzi-project --test motion_tests --test spine_workflows -- --ignored
+cargo test --locked -p zipzi-sdk --test authoring -- --ignored \
+  spine_fk::path_reference spine_fk::physics_reference
+cargo test --locked -p zipzi-contract
+./tools/test-sdk.sh python
+env -u ZIPZI_DEV_SESSION_DIR cargo build --locked -p zipzi-editor
+./tools/test-sdk.sh python-connected --editor-host "$PWD/target/debug/zipzi-editor"
 ```

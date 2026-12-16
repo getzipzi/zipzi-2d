@@ -103,6 +103,10 @@ pub fn verify_function_archive(state: &DocumentState, resources: &ResourceView) 
         );
         let doc = &opened.document;
         assert_eq!(doc.function_data().unwrap(), expected);
+        assert_eq!(
+            doc.native_stage_graph().unwrap(),
+            state.native_stage_graph().unwrap()
+        );
         assert_eq!(doc.rig(), state.rig());
         for id in state.motion_order() {
             assert_eq!(doc.motion(id), state.motion(id));

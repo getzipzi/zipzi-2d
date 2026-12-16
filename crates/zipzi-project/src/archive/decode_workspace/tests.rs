@@ -164,10 +164,7 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
         }
         assert!(decoded_usage.live >= 0);
         let (frozen, freeze_usage) =
-            allocation::measure(decoded_usage.live as usize, || match decoded.functions {
-                Some(data) => DocumentState::from_function_data(decoded.model, data),
-                None => DocumentState::from_owned(decoded.model),
-            });
+            allocation::measure(decoded_usage.live as usize, || decoded.freeze());
         frozen.unwrap();
         println!(
             "{name}: freeze_peak={}, estimate={freeze_estimate}",
@@ -178,6 +175,20 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
             "{name}: freeze {freeze_usage:?} exceeds {freeze_estimate}"
         );
     }
+}
+
+#[test]
+fn shared_stages_fit_the_decode_and_freeze_budgets() {
+    use std::io::{Cursor, Read};
+
+    let fixture = include_bytes!("../../../../../fixtures/function_v3/strands-v56.zipzi");
+    let mut zip = zip::ZipArchive::new(Cursor::new(fixture)).unwrap();
+    let mut bytes = Vec::new();
+    zip.by_name("project.json")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    calibrate("v56_shared_stages", &bytes, None);
 }
 
 #[test]
@@ -471,7 +482,7 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
 
     // The typed legacy layout only applies to accepted versions. Files with a
     // newer header cannot claim its discount by embedding legacy track arrays.
-    for version in [40, 49, 50, 51, 52, 53, 54, 55] {
+    for version in [40, 49, 50, 51, 52, 53, 54, 55, 56] {
         let mut unknown_layout = document.clone();
         unknown_layout["format_version"] = version.into();
         assert_eq!(estimate(&unknown_layout), initial_generic, "v{version}");

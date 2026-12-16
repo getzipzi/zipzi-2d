@@ -490,72 +490,71 @@ impl Render for PhysicsInspectorView {
                 .document()
                 .unwrap()
                 .skeletal_document();
-            if model.stage_format() {
-                let links = model.physics_links();
-                let root = links.get(&rig.id).unwrap_or(&rig.id);
-                let locked = |g: &PhysicsSetting| {
-                    model.editor_state().get(&asset.id).locked
-                        || g.entity_ids().any(|id| model.editor_state().get(id).locked)
-                };
-                let label = |g: &PhysicsSetting| {
-                    let name = group_name(&asset, &g.id);
-                    if locked(g) {
-                        format!("{} · {}", name, t!("physics.locked_use"))
-                    } else {
-                        name.to_owned()
-                    }
-                };
-                let peers = asset
+
+            let links = model.physics_links();
+            let root = links.get(&rig.id).unwrap_or(&rig.id);
+            let locked = |g: &PhysicsSetting| {
+                model.editor_state().get(&asset.id).locked
+                    || g.entity_ids().any(|id| model.editor_state().get(id).locked)
+            };
+            let label = |g: &PhysicsSetting| {
+                let name = group_name(&asset, &g.id);
+                if locked(g) {
+                    format!("{} · {}", name, t!("physics.locked_use"))
+                } else {
+                    name.to_owned()
+                }
+            };
+            let peers = asset
+                .data
+                .settings
+                .iter()
+                .filter(|g| links.get(&g.id).unwrap_or(&g.id) == root)
+                .map(|g| label(g))
+                .collect::<Vec<_>>();
+            if peers.len() > 1 {
+                let epoch = self.physics.epoch;
+                let group = rig.id.clone();
+                body = body
+                    .child(self.physics_note(
+                        format!("{}  {}", t!("physics.shared_with"), peers.join(" · ")),
+                        cx,
+                    ))
+                    .child(
+                        compact::header_button(Button::new("physics-detach-rig"))
+                            .label(t!("physics.detach_rig"))
+                            .disabled(disabled || locked(rig))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if this.physics.group == group
+                                    && this.physics_allowed(epoch, window, cx)
+                                {
+                                    this.change_physics_sharing(None, cx);
+                                }
+                            })),
+                    );
+            } else {
+                let choices = asset
                     .data
                     .settings
                     .iter()
-                    .filter(|g| links.get(&g.id).unwrap_or(&g.id) == root)
-                    .map(|g| label(g))
+                    .filter(|g| {
+                        g.id != rig.id
+                            && g.inputs.len() == rig.inputs.len()
+                            && g.vertices.len() == rig.vertices.len()
+                            && !links.contains_key(&g.id)
+                    })
+                    .map(|g| (g.id.clone(), label(g)))
                     .collect::<Vec<_>>();
-                if peers.len() > 1 {
-                    let epoch = self.physics.epoch;
-                    let group = rig.id.clone();
-                    body = body
-                        .child(self.physics_note(
-                            format!("{}  {}", t!("physics.shared_with"), peers.join(" · ")),
-                            cx,
-                        ))
-                        .child(
-                            compact::header_button(Button::new("physics-detach-rig"))
-                                .label(t!("physics.detach_rig"))
-                                .disabled(disabled || locked(rig))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if this.physics.group == group
-                                        && this.physics_allowed(epoch, window, cx)
-                                    {
-                                        this.change_physics_sharing(None, cx);
-                                    }
-                                })),
-                        );
-                } else {
-                    let choices = asset
-                        .data
-                        .settings
-                        .iter()
-                        .filter(|g| {
-                            g.id != rig.id
-                                && g.inputs.len() == rig.inputs.len()
-                                && g.vertices.len() == rig.vertices.len()
-                                && !links.contains_key(&g.id)
-                        })
-                        .map(|g| (g.id.clone(), label(g)))
-                        .collect::<Vec<_>>();
-                    if !choices.is_empty() {
-                        body = body.child(self.physics_select(
-                            SelectField::SharedRig,
-                            choices,
-                            String::new(),
-                            t!("physics.share_rig").into_owned(),
-                            disabled || locked(rig),
-                            window,
-                            cx,
-                        ));
-                    }
+                if !choices.is_empty() {
+                    body = body.child(self.physics_select(
+                        SelectField::SharedRig,
+                        choices,
+                        String::new(),
+                        t!("physics.share_rig").into_owned(),
+                        disabled || locked(rig),
+                        window,
+                        cx,
+                    ));
                 }
             }
         }

@@ -800,12 +800,7 @@ impl DocumentBuilder {
                     continue;
                 }
             };
-            if !self.base.stage_format() {
-                return Err(Status::error(
-                    "PROJECT_VERSION_REQUIRED",
-                    format!("{id}: save a v56 upgrade copy before creating stage functions"),
-                ));
-            }
+
             if stages.get(&id).is_some_and(|prior| prior != &edit) {
                 return Err(Status::error("CONFLICTING_FUNCTION_EDIT", id));
             }
