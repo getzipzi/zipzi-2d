@@ -111,3 +111,150 @@ impl TimelineProjection {
         })
     }
 }
+
+/// One application in evaluation order. A caller can contribute more than one
+/// output to an object, so a display label is never used as a navigation ID.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionContribution {
+    pub call: String,
+    pub source: String,
+    pub target: String,
+    pub input: Option<String>,
+    pub before: Option<f32>,
+    pub after: Option<f32>,
+    pub weight: Option<f32>,
+    pub downstream: bool,
+}
+
+impl crate::Editor {
+    pub fn function_contributions(
+        &self,
+        object: &crate::ObjectRef,
+    ) -> Result<Vec<FunctionContribution>> {
+        use crate::EditTarget;
+        use zipzi_core::function::{Argument, CHARACTER_INSTANCE};
+        let mut rows = Vec::new();
+        let Some(doc) = self.document() else {
+            return Ok(rows);
+        };
+        let model = doc.skeletal_document();
+        let Some(program) = model.function_program() else {
+            return Ok(rows);
+        };
+        match self.edit_target() {
+            EditTarget::Motion | EditTarget::Result => {
+                let Some(p) = self.timeline_projection() else {
+                    return Ok(rows);
+                };
+                let time = self.animation().unwrap().edit_time;
+                for (app, sample) in model.sample_motion_calls(&p.clip_id, time)? {
+                    let Some(id) = field(&app.target) else {
+                        continue;
+                    };
+                    if id.object().as_ref() != Some(object) {
+                        continue;
+                    }
+                    let Some(call) = sample.path.first() else {
+                        continue;
+                    };
+                    let Some(edge) = model.function_calls(&p.clip_id).find(|e| e.id == *call)
+                    else {
+                        continue;
+                    };
+                    let name = model
+                        .motion_order()
+                        .iter()
+                        .filter_map(|m| model.motion_source(m))
+                        .find(|s| s.function_id == edge.function_id)
+                        .map(|s| s.name.clone())
+                        .or_else(|| {
+                            model
+                                .function_catalog()
+                                .get(&edge.function_id)
+                                .map(|f| f.name.clone())
+                        })
+                        .unwrap_or_else(|| call.clone());
+                    rows.push(FunctionContribution {
+                        call: call.clone(),
+                        source: name,
+                        target: p
+                            .channel(&id)
+                            .map_or_else(|| app.id.clone(), |c| c.name.clone()),
+                        input: None,
+                        before: None,
+                        after: sample.scalar(),
+                        weight: None,
+                        downstream: false,
+                    });
+                }
+            }
+            EditTarget::Character if object.kind == crate::ObjectKind::Parameter => {
+                let Some(frame) = doc.parameter_timeline().and_then(|v| v.controls) else {
+                    return Ok(rows);
+                };
+                let Some(zipzi_core::function::FunctionDef::Composite(body)) =
+                    program.definition(CHARACTER_INSTANCE)
+                else {
+                    return Ok(rows);
+                };
+                for item in &frame.contributions {
+                    let Some(call) = item.source.path.first() else {
+                        continue;
+                    };
+                    let mut stack = vec![call.as_str()];
+                    let mut seen = std::collections::HashSet::new();
+                    let mut inputs = std::collections::BTreeSet::new();
+                    while let Some(id) = stack.pop() {
+                        if !seen.insert(id) {
+                            continue;
+                        }
+                        let Some(edge) = body.calls.iter().find(|edge| edge.id == id) else {
+                            continue;
+                        };
+                        for arg in edge.arguments.values() {
+                            match arg {
+                                Argument::Input(input) => {
+                                    inputs.insert(input);
+                                }
+                                Argument::Output { call_id, .. } => stack.push(call_id),
+                                Argument::Constant { .. } => {}
+                            }
+                        }
+                    }
+                    let downstream = item.parameter != object.id;
+                    if downstream && !inputs.contains(&object.id) {
+                        continue;
+                    }
+                    let names: Vec<_> = inputs
+                        .iter()
+                        .filter_map(|id| model.parameter(id).map(|p| p.name.clone()))
+                        .collect();
+                    rows.push(FunctionContribution {
+                        call: call.clone(),
+                        source: if names.is_empty() {
+                            call.clone()
+                        } else {
+                            names.join(" + ")
+                        },
+                        target: model
+                            .parameter(&item.parameter)
+                            .map_or_else(|| item.parameter.clone(), |p| p.name.clone()),
+                        input: if downstream {
+                            Some(item.parameter.clone())
+                        } else if inputs.len() == 1 {
+                            inputs.first().map(|s| (*s).clone())
+                        } else {
+                            None
+                        },
+                        before: Some(item.before),
+                        after: Some(item.after),
+                        weight: item.weight,
+                        downstream,
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(rows)
+    }
+}

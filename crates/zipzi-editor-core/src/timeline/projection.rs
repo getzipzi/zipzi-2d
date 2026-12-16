@@ -1,4 +1,5 @@
 mod call_fields;
+pub use call_fields::FunctionContribution;
 mod curves;
 mod skeletal;
 

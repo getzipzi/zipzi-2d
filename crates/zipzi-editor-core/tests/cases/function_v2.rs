@@ -582,6 +582,11 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
         e.execute_function(id, &plan)?;
         assert!((e.motion_field_value(&lid).unwrap() - angle).abs() < 0.00001);
         assert_eq!(e.function_tabs().len(), 1);
+        let rows = e.function_contributions(&ObjectRef::new(ObjectKind::Bone, LID))?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, "Blink");
+        assert_eq!(rows[0].call, "blink");
+        assert!((rows[0].after.unwrap() - angle).abs() < 0.00001);
     }
     e.enter_function(id, "blink")?;
     let blink = e.function_tabs()[1].definition.clone();
