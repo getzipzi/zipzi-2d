@@ -18,6 +18,7 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
         let kind = match route.source.kind {
             S::Shape | S::Control => t!("timeline.source_axis"),
             S::Expression => t!("timeline.source_expression"),
+            S::Breath => t!("timeline.source_breath"),
             S::MotionEffect | S::Motion => t!("timeline.source_motion"),
             S::PhysicsInput => t!("timeline.source_input"),
             S::PhysicsOutput if route.open_node => t!("timeline.source_node"),

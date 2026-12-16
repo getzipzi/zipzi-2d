@@ -46,6 +46,7 @@ mod hierarchy;
 pub use hierarchy::HierarchyLayout;
 mod domains;
 mod effect_source;
+mod interactive_source;
 pub use effect_source::Effect;
 mod expression_source;
 mod expressions;
@@ -136,7 +137,7 @@ struct Content {
     drawing_projection: Arc<std::sync::OnceLock<Option<Vec<DrawOrderGroup>>>>,
     display_info: Arc<DisplayInfo>,
     hierarchy_order: Arc<HierarchyOrder>,
-    editor_state: Arc<EditorState>,
+    editor_state: Arc<FunctionRecord<EditorState>>,
     motion_groups: Arc<Vec<MotionGroup>>,
     motion_roots: Arc<Vec<MotionRegistration>>,
     pose: Arc<FunctionRecord<Option<Arc<PoseAsset>>>>,
@@ -223,7 +224,7 @@ impl DocumentState {
                 drawing_projection: Arc::default(),
                 display_info: Arc::default(),
                 hierarchy_order: Arc::default(),
-                editor_state: Arc::default(),
+                editor_state: Arc::new(EditorState::default().into()),
                 motion_groups: Arc::default(),
                 motion_roots: Arc::default(),
                 pose: Arc::new(None.into()),

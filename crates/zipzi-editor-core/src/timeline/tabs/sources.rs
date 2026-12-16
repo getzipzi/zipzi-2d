@@ -286,13 +286,16 @@ impl Editor {
                     ObjectRef::new(K::ExpressionEntry, &source.record),
                 )?;
             }
-            S::MotionEffect
+            S::Breath
+            | S::MotionEffect
             | S::PhysicsInput
             | S::PhysicsOutput
             | S::PoseEntry
             | S::PoseLink
             | S::Slider => {
+                let current = self.document().unwrap().model();
                 let (kind, id) = match source.kind {
+                    S::Breath => (K::Document, current.id()),
                     S::MotionEffect => (K::ModelParameterMember, source.record.as_str()),
                     S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),
                     S::PhysicsOutput if route.open_node => (
@@ -314,8 +317,10 @@ impl Editor {
                     ),
                     _ => unreachable!(),
                 };
+                let object = ObjectRef::new(kind, id);
+                drop(current);
                 self.enter_setup(doc)?;
-                self.inspect_authoring_object(doc, ObjectRef::new(kind, id))?;
+                self.inspect_authoring_object(doc, object)?;
             }
             S::Shape | S::Control => {
                 let axis = route

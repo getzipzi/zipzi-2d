@@ -1,0 +1,140 @@
+//! Authored preview targets are optional. Missing settings follow the
+//! conventional runtime IDs without persisting an inferred registration.
+use super::*;
+use crate::function::{
+    Application, Call, Composite, Domain, Driver, Export, FunctionDef, FunctionGraph, Input,
+    Instance, ScalarMapping, Stage, StageBinding, Target,
+};
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct InteractiveSource {
+    pub(super) preferences: EditorState,
+    pub(super) breath: Option<Vec<Application>>,
+}
+
+fn breath_application(parameter: String) -> Application {
+    Application {
+        id: parameter.clone(),
+        target: Target::Breath { parameter },
+        control: None,
+        output_id: "value".into(),
+    }
+}
+
+impl FunctionPayload for EditorState {
+    type Source = InteractiveSource;
+    type Layout = Option<Arc<Self::Source>>;
+    fn into_source(mut self, _: Self::Layout) -> Self::Source {
+        let breath = self
+            .breath_preview_parameters
+            .take()
+            .map(|ids| ids.into_iter().map(breath_application).collect());
+        InteractiveSource {
+            preferences: self,
+            breath,
+        }
+    }
+    fn project(source: &Self::Source) -> Self {
+        let mut state = source.preferences.clone();
+        state.breath_preview_parameters = source.breath.as_ref().map(|apps| {
+            apps.iter()
+                .map(|a| {
+                    let Target::Breath { parameter } = &a.target else {
+                        unreachable!()
+                    };
+                    parameter.clone()
+                })
+                .collect()
+        });
+        state
+    }
+}
+
+impl DocumentState {
+    pub fn breath_binding(&self) -> Option<StageBinding> {
+        (!self.breath_preview_parameters().is_empty()).then(|| StageBinding {
+            owner: self.id().into(),
+            phase: Stage::Breath,
+            instance_id: "interactive/breath".into(),
+        })
+    }
+    pub(super) fn append_interactive(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        if let Some(binding) = self.breath_binding() {
+            let applications = self
+                .content
+                .editor_state
+                .source()
+                .and_then(|s| s.breath.clone())
+                .unwrap_or_else(|| {
+                    self.breath_preview_parameters()
+                        .iter()
+                        .cloned()
+                        .map(breath_application)
+                        .collect()
+                });
+            append_mapping(
+                graph,
+                binding,
+                ScalarMapping::Breath,
+                Input {
+                    id: "time".into(),
+                    name: "Time".into(),
+                    domain: Domain::Seconds {
+                        duration: f32::MAX,
+                        fps: 60.,
+                        restricted_beziers: false,
+                    },
+                },
+                Driver::Clock { looping: false },
+                applications,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn append_mapping(
+    graph: &mut FunctionGraph,
+    binding: StageBinding,
+    mapping: ScalarMapping,
+    input: Input,
+    driver: Driver,
+    applications: Vec<Application>,
+) -> Result<(), Status> {
+    let id = binding.instance_id;
+    let leaf = format!("{id}/mapping");
+    let port = input.id.clone();
+    let call = Call {
+        id: "sample".into(),
+        function_id: leaf.clone(),
+        arguments: [(port.clone(), port.clone().into())].into(),
+        weights: None,
+    };
+    let body = Composite {
+        inputs: vec![input],
+        calls: vec![call],
+        outputs: vec![Export {
+            id: "value".into(),
+            call_id: "sample".into(),
+            output_id: "value".into(),
+        }],
+    };
+    let instance = Instance {
+        function_id: id.clone(),
+        drivers: [(port, driver)].into(),
+        applications,
+    };
+    if graph
+        .functions
+        .insert(leaf, FunctionDef::Mapping(mapping))
+        .is_some()
+        || graph
+            .functions
+            .insert(id.clone(), FunctionDef::Composite(body))
+            .is_some()
+        || graph.instances.insert(id.clone(), instance).is_some()
+    {
+        return Err(Status::error("CONFLICTING_FUNCTION", id));
+    }
+    Ok(())
+}

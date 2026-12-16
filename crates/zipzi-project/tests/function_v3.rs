@@ -479,6 +479,51 @@ fn physics_calls_consume_the_workspace_at_each_substep_and_require_history() {
     assert!(differentiated);
 }
 
+#[test]
+fn breath_is_a_pure_time_sample_and_an_opt_in_interactive_write() {
+    use zipzi_core::function::SourceKind;
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = &loaded.document;
+    assert_eq!(base.breath_binding(), None);
+    let mut settings = base.editor_state().clone();
+    settings.breath_preview_parameters = Some(vec![PARAM.into()]);
+    let configured = prepare(base, |b| b.set_editor_state(settings));
+    let doc =
+        load_native_with_resources(&native_bytes_with_resources(&configured, &loaded.resources))
+            .unwrap()
+            .document;
+    let binding = doc.breath_binding().unwrap();
+    let p = doc.function_snapshot().unwrap();
+    let mut normal = MotionPreview::new(&doc);
+    let mut interactive = MotionPreview::interactive(&doc, 3);
+    for t in [0., 1., 2.5, 0.25, 1.] {
+        let value = p
+            .sample(&binding.instance_id, &[("time".to_owned(), t)].into())
+            .unwrap()["value"]
+            .scalar()
+            .unwrap();
+        assert_eq!(normal.seek(t).unwrap().parameters[PARAM], 0.);
+        let trace = interactive.seek_with_trace(t, PARAM, |_, _| true).unwrap();
+        let sample = trace
+            .contributions
+            .iter()
+            .find(|e| trace.sources[e.source].kind == SourceKind::Breath)
+            .unwrap();
+        assert_eq!(sample.before, Some(0.));
+        assert_eq!(sample.value, Some(value));
+        assert_eq!(sample.after, Some(interactive.snapshot().parameters[PARAM]));
+        assert_eq!(sample.after, Some(value));
+    }
+    let mut settings = doc.editor_state().clone();
+    settings.breath_preview_parameters = Some(vec![]);
+    let disabled = prepare(&doc, |b| b.set_editor_state(settings));
+    assert!(disabled.breath_binding().is_none());
+    assert_eq!(
+        disabled.editor_state().breath_preview_parameters,
+        Some(vec![])
+    );
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

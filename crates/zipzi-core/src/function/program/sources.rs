@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, VecDeque};
 pub enum SourceKind {
     Motion,
     MotionEffect,
+    Breath,
     Expression,
     Control,
     PhysicsInput,
@@ -151,6 +152,8 @@ impl Index {
                     } else {
                         SourceKind::Shape
                     }
+                } else if matches!(app.target, Target::Breath { .. }) {
+                    SourceKind::Breath
                 } else if id.starts_with("slider/") {
                     SourceKind::Slider
                 } else if doc.motion_source(id).is_some() {
@@ -360,7 +363,8 @@ fn target_id(target: &Target) -> Option<&str> {
     use MotionTrackTarget as M;
     use TimelineTarget as T;
     Some(match target {
-        Target::Control { input_id: id, .. }
+        Target::Breath { parameter: id }
+        | Target::Control { input_id: id, .. }
         | Target::Mesh { mesh_id: id }
         | Target::Part { part_id: id }
         | Target::Delta { target_id: id, .. }

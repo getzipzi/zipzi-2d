@@ -220,7 +220,7 @@ impl DocumentBuilder {
     }
     pub(super) fn editor_state_mut(&mut self) -> &mut EditorState {
         self.roots_touched.insert(RootDomain::EditorState);
-        Arc::make_mut(&mut self.content.editor_state)
+        Arc::make_mut(&mut self.content.editor_state).edit()
     }
     pub(super) fn motion_groups_mut(&mut self) -> &mut Vec<MotionGroup> {
         self.roots_touched.insert(RootDomain::MotionGroups);

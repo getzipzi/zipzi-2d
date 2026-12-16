@@ -411,7 +411,16 @@ fn link<'a>(
         let arity = match def {
             FunctionDef::Mapping(m) => {
                 for port in m.inputs() {
-                    check_argument(call, port, Unit::Control, None)?;
+                    check_argument(
+                        call,
+                        port,
+                        if matches!(m, ScalarMapping::Breath) {
+                            Unit::Seconds
+                        } else {
+                            Unit::Control
+                        },
+                        None,
+                    )?;
                 }
                 m.inputs().len()
             }

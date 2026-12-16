@@ -240,7 +240,7 @@ impl DocumentState {
         &self.content.editor_state
     }
     pub fn editor_state_handle(&self) -> Arc<EditorState> {
-        self.content.editor_state.clone()
+        self.content.editor_state.view().clone()
     }
     pub fn motion_groups(&self) -> &Vec<MotionGroup> {
         &self.content.motion_groups
@@ -423,7 +423,7 @@ impl DocumentBuilder {
     pub fn set_editor_state(&mut self, value: EditorState) -> Result<(), Status> {
         self.write(|this| {
             this.roots_touched.insert(RootDomain::EditorState);
-            this.content.editor_state = Arc::new(value);
+            this.content.editor_state = Arc::new(value.into());
             Ok(())
         })
     }

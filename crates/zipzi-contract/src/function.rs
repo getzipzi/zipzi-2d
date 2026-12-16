@@ -33,6 +33,7 @@ pub struct StageBinding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    Breath,
     MotionEffect,
     Expression,
     Physics,
@@ -55,6 +56,7 @@ impl Constant {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mapping", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScalarMapping {
+    Breath,
     EyeBlink,
     LipSync,
 }
@@ -62,11 +64,17 @@ pub enum ScalarMapping {
 impl ScalarMapping {
     pub fn inputs(self) -> &'static [&'static str] {
         match self {
+            Self::Breath => &["time"],
             Self::EyeBlink | Self::LipSync => &["base", "effect"],
         }
     }
     pub fn sample(self, input: impl Fn(&str) -> f32) -> f32 {
         match self {
+            Self::Breath => {
+                const CYCLE: f32 = 3.2345;
+                let phase = (input("time") % CYCLE) * std::f32::consts::TAU / CYCLE;
+                (0.5 + 0.5 * phase.sin()) * 0.5
+            }
             Self::EyeBlink => input("base") * input("effect"),
             Self::LipSync => input("base") + input("effect"),
         }
@@ -481,6 +489,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Breath {
+        parameter: String,
+    },
     EffectMember {
         member: crate::document::ModelTargetRef,
     },

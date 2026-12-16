@@ -74,7 +74,7 @@ impl DocumentBuilder {
             .any(|id| self.editor_state().objects.contains_key(id))
         {
             self.roots_touched.insert(RootDomain::EditorState);
-            let state = Arc::make_mut(&mut self.content.editor_state);
+            let state = Arc::make_mut(&mut self.content.editor_state).edit();
             for id in removed {
                 state.objects.remove(id);
             }

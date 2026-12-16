@@ -108,7 +108,8 @@ fn check_legacy_functions(
             .any(|a| {
                 matches!(
                     a.target,
-                    Target::EffectMember { .. }
+                    Target::Breath { .. }
+                        | Target::EffectMember { .. }
                         | Target::Expression { .. }
                         | Target::Physics { .. }
                         | Target::Pose { .. }

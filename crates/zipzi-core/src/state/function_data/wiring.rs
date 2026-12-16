@@ -279,6 +279,7 @@ impl DocumentState {
         if self.expression_order().is_empty()
             && self.physics_binding().is_none()
             && self.pose_binding().is_none()
+            && self.breath_preview_parameters().is_empty()
             && self.effects().next().is_none()
         {
             if let Some(p) = &self.content.program {
@@ -293,6 +294,7 @@ impl DocumentState {
         }
         self.append_physics(&mut data.function_graph)?;
         self.append_pose(&mut data.function_graph)?;
+        self.append_interactive(&mut data.function_graph)?;
         self.append_effects(&mut data.function_graph)?;
         self.compile_data(data).map(Arc::new)
     }

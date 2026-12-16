@@ -1515,6 +1515,15 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
+            with session.draft('Configure interactive breathing') as draft:
+                draft.apply(v.CommandEditorState(value=v.EditorState(
+                    breath_preview_parameters=(sources[4]['target'],))))
+                breath, = [s for s in draft.query(query).value if s['kind'] == 'breath']
+                wave = v.QueryFunctionSamples(definition=breath['instance'],
+                    inputs={'time': 0.}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(wave).value['value']['value']['value'], .25)
+            self.assertAlmostEqual(session.query(wave).value['value']['value']['value'], .25)
+            session.undo()
             member = v.ReferenceEntryModelTargetRef(id=str(uuid4()),
                 target=v.ModelTargetRefResolved(object_id=sources[4]['target']))
             group = v.ModelParameterGroup(id=str(uuid4()), name='EyeBlink', parameters=(member,))

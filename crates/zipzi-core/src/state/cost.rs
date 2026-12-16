@@ -366,6 +366,7 @@ fields! {
     DeltaOffscreenKeyform => [sample_id];
 
  AssetRecord=>[id,name,content];
+ interactive_source::InteractiveSource=>[preferences,breath];
  EditorState=>[objects,rotation_bone_lengths,rotation_bone_reference_scales,rotation_bone_angle_offsets,cursor_preview_bindings,breath_preview_parameters];
  HierarchyOrder=>[organization,deformation,skeleton,glues,mesh_bone_owners];
  Mesh=>[id,name,texture_asset_id,vertex_ids,base_positions,uvs,triangles,meshing,skinning,runtime_id,part_id,parent_id,masks];
@@ -1207,6 +1208,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
+            Target::Breath { parameter } => parameter.retained(cost),
             Target::EffectMember { member } => member.retained(cost),
             Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),

@@ -69,6 +69,7 @@ pub(super) fn definition(
         applications: &'a [Application],
         locations: Vec<FunctionLocation>,
     }
+    let breath = s.breath_binding();
     let program = s.function_snapshot()?;
     let g = program.graph();
     let body = g
@@ -93,6 +94,7 @@ pub(super) fn definition(
                         .find(|g| g.binding.instance_id == id)
                         .map(|g| &g.binding)
                 })
+                .or_else(|| breath.as_ref().filter(|b| b.instance_id == id))
                 .or_else(|| s.pose_binding().filter(|b| b.instance_id == id))
                 .or_else(|| {
                     s.expression_binding(id.strip_prefix("expression/")?)

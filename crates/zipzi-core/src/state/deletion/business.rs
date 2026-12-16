@@ -348,7 +348,7 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<(), Status> {
         let mut display_info = (*candidate.content.display_info).clone();
-        let mut editor_state = (*candidate.content.editor_state).clone();
+        let mut editor_state = (*candidate.editor_state()).clone();
         let mut motion_groups = (*candidate.content.motion_groups).clone();
         let mut motion_roots = (*candidate.content.motion_roots).clone();
         let mut pose = (*candidate.pose()).clone();
@@ -693,7 +693,7 @@ impl Model<'_> {
         if display_info != *candidate.content.display_info {
             *candidate.display_info_mut() = display_info;
         }
-        if editor_state != *candidate.content.editor_state {
+        if editor_state != *candidate.editor_state() {
             *candidate.editor_state_mut() = editor_state;
         }
         if motion_groups != *candidate.content.motion_groups {

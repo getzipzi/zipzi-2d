@@ -779,9 +779,7 @@ impl MotionPreview {
         if !self.breath_targets.is_empty() {
             // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the
             // current frame after expressions and before physics, as in the SDK.
-            const CYCLE: f32 = 3.2345;
-            let phase = (time % CYCLE) * std::f32::consts::TAU / CYCLE;
-            let delta = (0.5 + 0.5 * phase.sin()) * 0.5;
+            let delta = zipzi_core::function::ScalarMapping::Breath.sample(|_| time);
             for id in self.breath_targets.iter() {
                 let parameter = self
                     .document
@@ -792,8 +790,22 @@ impl MotionPreview {
                     .parameters
                     .get_mut(id)
                     .expect("sampled parameter");
+                let before = *value;
                 *value = crate::parameter_values::repeat_value(parameter, *value + delta)
                     .clamp(parameter.minimum, parameter.maximum);
+                if let Some(t) = trace.as_deref_mut() {
+                    t.write(
+                        zipzi_core::function::SourceKind::Breath,
+                        "interactive/breath",
+                        id,
+                        crate::Contribution {
+                            before: Some(before),
+                            value: Some(delta),
+                            after: Some(*value),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         }
         self.controls = self

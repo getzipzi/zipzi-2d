@@ -23,6 +23,7 @@ impl Effect {
     pub fn name(&self) -> &'static str {
         match self.mapping {
             ScalarMapping::EyeBlink => "EyeBlink",
+            ScalarMapping::Breath => unreachable!(),
             ScalarMapping::LipSync => "LipSync",
         }
     }

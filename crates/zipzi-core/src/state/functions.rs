@@ -149,6 +149,9 @@ impl Content {
         if writes.root_changed(RootDomain::Model3Settings) {
             publish_root(&mut self.model3_settings, &base.content.model3_settings);
         }
+        if writes.root_changed(RootDomain::EditorState) {
+            publish_root(&mut self.editor_state, &base.content.editor_state);
+        }
         for write in writes.records() {
             if write.change == RecordChange::Deleted {
                 continue;
