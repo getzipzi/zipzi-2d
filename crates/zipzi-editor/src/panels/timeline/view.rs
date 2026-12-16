@@ -41,6 +41,10 @@ impl FunctionEditor {
                     && event.keystroke.modifiers == Modifiers::default()
                     && this.focus.is_focused(window)
                 {
+                    if this.view.connections {
+                        cx.stop_propagation();
+                        return;
+                    }
                     if this.axis_drag.is_some()
                         || this.interaction.is_some()
                         || !this.allowed(window, cx)
@@ -386,8 +390,17 @@ impl Render for FunctionEditor {
             .px_1();
         use zipzi_editor_core::FunctionChannels;
         let editor = &owner.read(cx).editor;
+        if self
+            .call_form
+            .as_ref()
+            .is_some_and(|form| !form.read(cx).valid(owner.read(cx)))
+        {
+            self.call_form = None
+        }
         let link = self.link_preview(cx);
+        let tracks = self.track_choices(owner.read(cx), cx);
         let Some(active) = editor.function_projection() else {
+            self.view.connections = false;
             self.axis = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
@@ -412,6 +425,9 @@ impl Render for FunctionEditor {
         self.axis = active.axis;
         let time = active.cursor;
         if self.view.connections {
+            self.call_form = None;
+            self.link_form = None;
+            self.track_picker = None;
             self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
             self.channel_height = 0.;
@@ -522,7 +538,9 @@ impl Render for FunctionEditor {
         panel = panel
             .child(toolbar)
             .children(self.source_bar(channels.context, cx))
-            .children(link);
+            .children(link)
+            .children(self.call_form.clone())
+            .children(tracks);
         if tools.len() > 0 {
             panel = panel.child(
                 div()

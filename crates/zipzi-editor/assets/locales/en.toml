@@ -615,6 +615,8 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+track_parameter = "Add parameter track"
+track_property = "Add property track"
 flow_title = "Connections"
 flow_all = "Show branches"
 flow_less = "Fewer branches"

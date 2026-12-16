@@ -51,6 +51,7 @@ impl FunctionEditor {
             revision: model.content_id(),
         };
         let mut bar = div().flex().flex_col().gap_1().min_w(compact::rem(176.));
+        let popover = cx.weak_entity();
         let create = self.owner.clone();
         let create_address = address.clone();
         let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
@@ -62,6 +63,7 @@ impl FunctionEditor {
                 .icon(IconName::Plus)
                 .label(t!("timeline.call_control"))
                 .on_click(move |_, w, cx| {
+                    let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
                     let port = create_input.clone();
                     confirm_batch(
                         create.clone(),
@@ -124,6 +126,7 @@ impl FunctionEditor {
         );
         let host = self.owner.clone();
         let extract = address.clone();
+        let popover = cx.weak_entity();
         if !bindings.is_empty() {
             let default_name = targets[0].label.clone();
             bar = bar.child(
@@ -135,6 +138,7 @@ impl FunctionEditor {
                     ))
                     .tooltip(t!("timeline.call_multiple"))
                     .on_click(move |_, w, cx| {
+                        let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
                         let selected = bindings.clone();
                         confirm(
                             host.clone(),

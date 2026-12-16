@@ -74,6 +74,8 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
                 .unwrap();
             v.editor.select_expression(id, add.clone()).unwrap();
+            // Modeling may keep the motion list in front of the workbench.
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
             v.redraw(cx);
         });
     })?;

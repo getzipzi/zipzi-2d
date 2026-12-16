@@ -218,6 +218,7 @@ impl EditorView {
         if let Some(host) = &self.host {
             editor.rehost(host.runtime.clone()).expect("fixture host");
         }
+        self.source_trace = None;
         self.editor = editor;
         self.connect_runtime_events(cx);
     }

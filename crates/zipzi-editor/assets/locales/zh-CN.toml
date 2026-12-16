@@ -614,6 +614,8 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+track_parameter = "添加参数轨道"
+track_property = "添加对象属性轨道"
 flow_title = "连接"
 flow_all = "展开分支"
 flow_less = "收起分支"

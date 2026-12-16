@@ -1957,6 +1957,8 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             w.render_frame(cx);
             w.click(format!("argument-choice-{choice}"), cx);
             w.render_frame(cx);
+            assert!(w.try_find("function-inline").is_some());
+            assert!(w.try_find("function-dialog").is_none());
         })
         .unwrap();
         cx.run_until_parked();
@@ -1964,7 +1966,11 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             w.click("function-value", cx);
             w.press("cmd-a", cx);
             w.input(value, cx);
-            w.click("function-submit", cx);
+            if choice == 0 {
+                w.press("enter", cx);
+            } else {
+                w.click("function-submit", cx);
+            }
             w.render_frame(cx);
             let editor = &h.view.read(cx).editor;
             let doc = editor.document().unwrap();
@@ -3125,6 +3131,75 @@ fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContex
         let e = &h.view.read(cx).editor;
         assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
         assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    let (channel, history) = cx
+        .update_window(h.window, |_, w, cx| {
+            let e = &h.view.read(cx).editor;
+            let p = e.timeline_projection().unwrap();
+            let ch = p
+                .channels
+                .iter()
+                .find(|ch| {
+                    ch.tracks.is_empty()
+                        && ch.editable
+                        && ch.id.has_scalar_value()
+                        && e.motion_field_command(&ch.id, None).is_ok()
+                })
+                .unwrap();
+            let history = e.document().unwrap().history_lengths();
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click(
+                if matches!(ch.id, zipzi_editor_core::TimelineChannelId::Parameter(_)) {
+                    "track-add-parameter"
+                } else {
+                    "track-add-property"
+                },
+                cx,
+            );
+            w.render_frame(cx);
+            (ch.id.clone(), history)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("track-search", cx);
+        w.input("no-match-111", cx);
+        w.render_frame(cx);
+        assert!(w.try_find(("add-track", 0usize)).is_none());
+        w.press("cmd-a", cx);
+        w.press("backspace", cx);
+        w.render_frame(cx);
+        w.click(("add-track", 0usize), cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, _| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(
+                doc.history_lengths().0,
+                history.0 + 1,
+                "{:?}",
+                v.feedback.error
+            );
+            let timeline = v.editor.timeline_projection().unwrap();
+            assert!(!timeline.channel(&channel).unwrap().tracks.is_empty());
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert!(
+                v.editor
+                    .timeline_projection()
+                    .unwrap()
+                    .channel(&channel)
+                    .unwrap()
+                    .tracks
+                    .is_empty()
+            );
+        });
     })
     .unwrap();
 }

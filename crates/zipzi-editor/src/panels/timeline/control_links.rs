@@ -656,6 +656,7 @@ impl FunctionEditor {
                 })
             })
             .collect();
+        self.call_form = None;
         self.link_form = Some(LinkForm {
             at,
             target,
@@ -744,6 +745,14 @@ impl FunctionEditor {
         let mut row = div()
             .id("link-preview")
             .test_support()
+            .capture_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Escape, w, cx| {
+                    this.link_form = None;
+                    w.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .overflow_x_scroll()
             .w_full()
             .flex()

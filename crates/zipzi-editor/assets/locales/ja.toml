@@ -609,6 +609,8 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+track_parameter = "パラメータートラックを追加"
+track_property = "プロパティトラックを追加"
 flow_title = "接続"
 flow_all = "分岐を展開"
 flow_less = "分岐を閉じる"

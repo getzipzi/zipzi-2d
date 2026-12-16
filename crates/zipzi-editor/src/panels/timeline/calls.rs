@@ -109,6 +109,7 @@ impl Address {
 #[derive(Clone)]
 pub(super) enum Field {
     Number(f32, f32, f32),
+    Independent(f32),
     Name(String),
     Immediate,
 }
@@ -195,7 +196,7 @@ pub(super) fn confirm_action(
         return;
     }
     let text = match field {
-        Field::Number(v, ..) => axis::number(f64::from(v)),
+        Field::Number(v, ..) | Field::Independent(v) => axis::number(f64::from(v)),
         Field::Name(ref name) => name.clone(),
         Field::Immediate => {
             let _ = owner.update(cx, |o, cx| {
@@ -221,9 +222,20 @@ pub(super) fn confirm_action(
                 this.state.edited();
                 cx.notify();
             }
-            form_dialog::input_enter(event, w, cx);
+            if matches!(this.field, Field::Independent(_)) {
+                form_dialog::input_enter(event, w, cx);
+            } else if matches!(
+                event,
+                InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false
+                }
+            ) {
+                this.finish(true, w, cx);
+            }
         });
         CallDialog {
+            title: title.clone(),
             owner,
             address,
             description,
@@ -236,6 +248,18 @@ pub(super) fn confirm_action(
     });
     let d = dialog.read(cx);
     let initial_focus = d.input.read(cx).focus_handle(cx);
+    if !matches!(d.field, Field::Independent(_)) {
+        if let Some(panel) = d.panel(cx) {
+            panel.update(cx, |this, cx| {
+                this.link_form = None;
+                this.track_picker = None;
+                this.call_form = Some(dialog);
+                cx.notify();
+            });
+            w.defer(cx, move |w, cx| w.focus(&initial_focus, cx));
+        }
+        return;
+    }
     form_dialog::open(
         dialog,
         FormDialogOptions {
@@ -251,7 +275,8 @@ pub(super) fn confirm_action(
     )
 }
 type Action = Box<dyn Fn(&mut zipzi_editor_core::Editor, DocumentId, &str) -> anyhow::Result<()>>;
-struct CallDialog {
+pub(super) struct CallDialog {
+    title: String,
     owner: WeakEntity<EditorView>,
     address: Address,
     description: String,
@@ -260,6 +285,116 @@ struct CallDialog {
     state: FormDialogState,
     action: Action,
     _events: Subscription,
+}
+impl CallDialog {
+    fn panel(&self, cx: &App) -> Option<Entity<FunctionEditor>> {
+        Some(
+            self.owner
+                .upgrade()?
+                .read(cx)
+                .dock
+                .as_ref()?
+                .timeline
+                .clone(),
+        )
+    }
+    fn finish(&mut self, apply: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.panel(cx) else { return };
+        if panel.read(cx).call_form.as_ref() != Some(&cx.entity()) {
+            return;
+        }
+        if apply && let Err(error) = self.submit(w, cx) {
+            self.state.error = Some(error.to_string());
+            cx.notify();
+            return;
+        }
+        panel.update(cx, |this, cx| {
+            this.call_form = None;
+            w.focus(&this.focus, cx);
+            cx.notify();
+        });
+    }
+    pub(super) fn valid(&self, host: &EditorView) -> bool {
+        self.address.valid(host)
+    }
+    fn inline(&self, cx: &Context<Self>) -> AnyElement {
+        use gpui_kit::component::input::{Escape, Input};
+        let name = matches!(self.field, Field::Name(_));
+        div()
+            .id("function-inline")
+            .test_support()
+            .track_focus(&self.state.focus)
+            .flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .p_1()
+            .flex_shrink_0()
+            .overflow_x_scroll()
+            .capture_action(
+                cx.listener(|this, cmd: &crate::actions::RunCommand, w, cx| {
+                    use zipzi_editor_core::CommandId;
+                    if matches!(
+                        cmd.id,
+                        CommandId::CommitProperty | CommandId::CancelProperty
+                    ) && this.input.read(cx).focus_handle(cx).is_focused(w)
+                    {
+                        this.finish(cmd.id == CommandId::CommitProperty, w, cx);
+                        cx.stop_propagation();
+                    } else {
+                        cx.propagate()
+                    }
+                }),
+            )
+            .capture_action(cx.listener(|this, _: &Escape, w, cx| {
+                this.finish(false, w, cx);
+                cx.stop_propagation();
+            }))
+            .child(
+                div()
+                    .max_w(compact::rem(180.))
+                    .truncate()
+                    .child(self.title.clone()),
+            )
+            .child(
+                div()
+                    .w(compact::rem(if name { 148. } else { 88. }))
+                    .flex_shrink_0()
+                    .child(Input::new(&self.input).small().id(if name {
+                        "function-name"
+                    } else {
+                        "function-value"
+                    })),
+            )
+            .child(
+                Button::new("function-submit")
+                    .small()
+                    .label(t!("timeline.apply_change"))
+                    .on_click(cx.listener(|this, _, w, cx| this.finish(true, w, cx))),
+            )
+            .child(
+                Button::new("function-cancel")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::X)
+                    .on_click(cx.listener(|this, _, w, cx| this.finish(false, w, cx))),
+            )
+            .child(
+                div()
+                    .text_color(if self.state.error.is_some() {
+                        cx.theme().red
+                    } else {
+                        cx.theme().muted_foreground
+                    })
+                    .child(
+                        self.state
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| self.description.replace('\n', " · ")),
+                    ),
+            )
+            .into_any_element()
+    }
 }
 impl FormDialogView for CallDialog {
     fn dialog(&self) -> &FormDialogState {
@@ -273,7 +408,12 @@ impl FormDialogView for CallDialog {
     }
     fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let text = self.input.read(cx).value();
-        if let Field::Number(_, lo, hi) = self.field {
+        let range = match self.field {
+            Field::Number(_, lo, hi) => Some((lo, hi)),
+            Field::Independent(_) => Some((-1e6, 1e6)),
+            _ => None,
+        };
+        if let Some((lo, hi)) = range {
             anyhow::ensure!(
                 text.trim()
                     .parse::<f32>()
@@ -292,6 +432,9 @@ impl FormDialogView for CallDialog {
 }
 impl Render for CallDialog {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !matches!(self.field, Field::Independent(_)) {
+            return self.inline(cx);
+        }
         div()
             .id("function-dialog")
             .test_support()
@@ -300,30 +443,20 @@ impl Render for CallDialog {
             .flex_col()
             .gap_2()
             .child(self.description.clone())
-            .when(matches!(self.field, Field::Name(_)), |v| {
-                v.child(gpui_kit::component::input::Input::new(&self.input).id("function-name"))
-            })
-            .when_some(
-                match self.field {
-                    Field::Number(_, lo, hi) => Some((lo, hi)),
-                    _ => None,
-                },
-                |v, (lo, hi)| {
-                    v.child(crate::ui::slide_number_input::SlideNumberInput::text_field(
-                        &self.input,
-                        "function-value",
-                        t!("timeline.call_value"),
-                        f64::from(lo)..=f64::from(hi),
-                        1.,
-                        false,
-                        w,
-                        cx,
-                    ))
-                },
-            )
+            .child(crate::ui::slide_number_input::SlideNumberInput::text_field(
+                &self.input,
+                "function-value",
+                t!("timeline.call_value"),
+                -1e6..=1e6,
+                1.,
+                false,
+                w,
+                cx,
+            ))
             .when_some(self.state.error.clone(), |v, e| {
                 v.child(div().text_color(cx.theme().red).child(e))
             })
+            .into_any_element()
     }
 }
 
@@ -523,9 +656,7 @@ impl FunctionEditor {
         let h = self.owner.upgrade()?;
         let e = &h.read(cx).editor;
         let model = e.call_curve_model()?;
-        if !model.callable_functions_enabled() {
-            return None;
-        }
+        let callable = model.callable_functions_enabled();
         let document = e.active_id()?;
         let enabled = self.can_edit(cx);
         let address = Address {
@@ -538,7 +669,7 @@ impl FunctionEditor {
         let choices = model
             .motion_order()
             .iter()
-            .filter(|id| *id != &projection.clip_id)
+            .filter(|id| callable && *id != &projection.clip_id)
             .filter_map(|id| {
                 let m = model.motion_source(id)?;
                 Some((
@@ -711,7 +842,12 @@ impl FunctionEditor {
         if has_context {
             channels.context = Some(bar.into_any_element());
         }
-        let templates = self.template_items(&model, &address);
+        let templates = callable
+            .then(|| self.template_items(&model, &address))
+            .flatten();
+        let picker = cx.weak_entity();
+        let source = address.clone();
+        let catalog = projection.channels.clone();
         let bar = div().flex().flex_shrink_0().items_center().gap_1().child(
             compact::button(Button::new("function-add"))
                 .primary()
@@ -724,10 +860,42 @@ impl FunctionEditor {
                             .is_some_and(|w| w >= compact::scaled(860., cx)),
                     |b| b.label(t!("timeline.add_content")),
                 )
-                .tooltip(t!("timeline.call_add"))
-                .disabled(!enabled || (choices.is_empty() && templates.is_none()))
+                .tooltip(t!("timeline.add_content"))
+                .disabled(!enabled)
                 .dropdown_menu(move |m, _, _| {
-                    let mut m = compact::menu(m);
+                    let mut m = compact::menu(m).scrollable(true);
+                    for (parameters, key, name) in [
+                        (true, "track-add-parameter", t!("timeline.track_parameter")),
+                        (false, "track-add-property", t!("timeline.track_property")),
+                    ] {
+                        let choices: Vec<_> = catalog
+                            .iter()
+                            .filter(|ch| {
+                                ch.editable
+                                    && ch.tracks.is_empty()
+                                    && ch.id.has_scalar_value()
+                                    && matches!(ch.id, TimelineChannelId::Parameter(_))
+                                        == parameters
+                            })
+                            .map(|ch| (ch.id.clone(), ch.name.clone(), ch.runtime_id.clone()))
+                            .collect();
+                        if choices.is_empty() {
+                            continue;
+                        }
+                        let panel = picker.clone();
+                        let address = source.clone();
+                        let label = name.into_owned();
+                        m = m.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div().id(key).test_support().child(label.clone())
+                            })
+                            .on_click(move |_, w, cx| {
+                                let _ = panel.update(cx, |this, cx| {
+                                    this.choose_track(address.clone(), choices.clone(), w, cx)
+                                });
+                            }),
+                        );
+                    }
                     for (id, function, label, targets) in &choices {
                         let (owner, here) = (owner.clone(), here.clone());
                         let description =
@@ -1070,7 +1238,7 @@ impl FunctionEditor {
                             address.clone(),
                             title.clone(),
                             entry.path.join("  ›  "),
-                            Field::Number(entry.value, -1e6, 1e6),
+                            Field::Independent(entry.value),
                             move |text| {
                                 Ok(FunctionEdit::IndependentKey {
                                     instance: entry.instance.clone(),
@@ -1202,4 +1370,156 @@ fn independent_keys(model: &DocumentState, lane: &Lane) -> Vec<SourceKey> {
             })
         })
         .collect()
+}
+
+type TrackChoice = (TimelineChannelId, String, String);
+pub(super) struct TrackPicker {
+    address: Address,
+    choices: Vec<TrackChoice>,
+    input: Entity<InputState>,
+    _events: Subscription,
+}
+impl FunctionEditor {
+    fn choose_track(
+        &mut self,
+        address: Address,
+        choices: Vec<TrackChoice>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let o = owner.read(cx);
+        if !address.valid(o) {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(w, cx));
+        let events = cx.subscribe(&input, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        self.call_form = None;
+        self.track_picker = Some(TrackPicker {
+            address,
+            choices,
+            input,
+            _events: events,
+        });
+        w.defer(cx, move |w, cx| w.focus(&focus, cx));
+        cx.notify();
+    }
+    pub(super) fn track_choices(
+        &mut self,
+        host: &EditorView,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let picker = self.track_picker.as_ref()?;
+        if !picker.address.valid(host) || self.view.connections {
+            self.track_picker = None;
+            return None;
+        }
+        let query = picker.input.read(cx).value().trim().to_lowercase();
+        let items: Vec<_> = picker
+            .choices
+            .iter()
+            .filter(|(_, name, id)| {
+                name.to_lowercase().contains(&query) || id.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
+        let owner = self.owner.clone();
+        let address = picker.address.clone();
+        let panel = cx.weak_entity();
+        let rows = uniform_list(
+            "track-options",
+            items.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, _| {
+                range
+                    .map(|i| {
+                        let (channel, name, runtime) = items[i].clone();
+                        let label = if runtime.is_empty() || name == runtime {
+                            name
+                        } else {
+                            format!("{name}   ·   {runtime}")
+                        };
+                        let owner = owner.clone();
+                        let panel = panel.clone();
+                        let address = address.clone();
+                        div()
+                            .id(("add-track", i))
+                            .test_support()
+                            .cursor_pointer()
+                            .w_full()
+                            .h(compact::rem(24.))
+                            .px_2()
+                            .child(format!("＋  {label}"))
+                            .on_click(move |_, w, cx| {
+                                let _ = owner.update(cx, |o, cx| {
+                                    if !address.valid(o)
+                                        || !o.prepare_property_inputs(address.document, w, cx)
+                                        || !address.valid(o)
+                                    {
+                                        return;
+                                    }
+                                    let result =
+                                        o.editor.motion_field_command(&channel, None).and_then(
+                                            |cmd| o.editor.execute_timeline(address.document, cmd),
+                                        );
+                                    if result.is_ok() {
+                                        let _ = panel.update(cx, |this, cx| {
+                                            this.track_picker = None;
+                                            w.focus(&this.focus, cx);
+                                            cx.notify();
+                                        });
+                                    }
+                                    o.complete_edit(result, cx);
+                                });
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .w_full()
+        .h(compact::rem(72.));
+        Some(
+            div()
+                .id("track-picker")
+                .test_support()
+                .flex()
+                .w_full()
+                .items_center()
+                .gap_1()
+                .flex_shrink_0()
+                .capture_action(cx.listener(
+                    |this, _: &gpui_kit::component::input::Escape, w, cx| {
+                        this.track_picker = None;
+                        w.focus(&this.focus, cx);
+                        cx.stop_propagation();
+                        cx.notify();
+                    },
+                ))
+                .child(
+                    div().w(compact::rem(150.)).child(
+                        crate::panels::toolbar::PanelToolbarSearch::new(&picker.input)
+                            .id("track-search")
+                            .label(t!("timeline.search").into_owned()),
+                    ),
+                )
+                .child(div().min_w_0().flex_1().child(rows))
+                .child(
+                    Button::new("track-cancel")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::X)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.track_picker = None;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
 }
