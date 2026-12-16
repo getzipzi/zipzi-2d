@@ -375,7 +375,7 @@ impl Content {
         }
         checked(model.validate_model3_settings(&self.model3_settings))?;
         checked(model.validate_motion_groups(&self.motion_groups))?;
-        if let Some(pose) = self.pose.as_ref() {
+        if let Some(pose) = &**self.pose {
             checked(model.validate_pose(pose))?;
         }
         if let Some(physics) = &**self.physics {

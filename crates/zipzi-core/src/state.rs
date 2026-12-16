@@ -69,6 +69,7 @@ pub use motion_source::MotionSource;
 mod physics;
 mod physics_source;
 mod pose;
+mod pose_source;
 mod records;
 mod resources;
 mod validation;
@@ -136,7 +137,7 @@ struct Content {
     editor_state: Arc<EditorState>,
     motion_groups: Arc<Vec<MotionGroup>>,
     motion_roots: Arc<Vec<MotionRegistration>>,
-    pose: Arc<Option<Arc<PoseAsset>>>,
+    pose: Arc<FunctionRecord<Option<Arc<PoseAsset>>>>,
     physics: Arc<FunctionRecord<Option<Arc<PhysicsAsset>>>>,
     missing_attachments: Arc<Vec<String>>,
     model3_settings: Arc<Model3Settings>,
@@ -223,7 +224,7 @@ impl DocumentState {
                 editor_state: Arc::default(),
                 motion_groups: Arc::default(),
                 motion_roots: Arc::default(),
-                pose: Arc::default(),
+                pose: Arc::new(None.into()),
                 physics: Arc::new(None.into()),
                 missing_attachments: Arc::default(),
                 model3_settings: Arc::default(),

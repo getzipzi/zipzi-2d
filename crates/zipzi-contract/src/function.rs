@@ -35,6 +35,7 @@ pub struct StageBinding {
 pub enum Stage {
     Expression,
     Physics,
+    Pose,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -46,6 +47,22 @@ pub struct Constant {
 
 impl Constant {
     pub const OUTPUT: &'static str = "value";
+}
+
+/// Selection and crossfade share the original group order. A link reads
+/// the selected entry's final opacity after all groups have run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoseGroupDef {
+    pub entries: Vec<PosePort>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PosePort {
+    pub id: String,
+    pub has_links: bool,
+    pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
 /// Solver configuration. Character parameter addresses belong to the
@@ -75,6 +92,7 @@ pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
     PhysicsRig(std::sync::Arc<PhysicsRig>),
+    PoseGroup(std::sync::Arc<PoseGroupDef>),
     Curve(Curve),
     Timeline(Timeline),
     MeshGrid(MeshGrid),
@@ -180,6 +198,10 @@ impl Domain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Driver {
+    PoseControl {
+        part: crate::document::PosePartRef,
+        parameter: Option<String>,
+    },
     /// Read the current workspace at this call's position in the substep.
     PhysicsInput {
         source: crate::physics_document::PhysicsTarget,
@@ -430,6 +452,12 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Pose {
+        part: crate::document::PosePartRef,
+    },
+    PoseLink {
+        part: crate::document::PosePartRef,
+    },
     Physics {
         mapping: crate::physics_document::PhysicsOutput,
     },

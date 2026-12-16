@@ -276,7 +276,10 @@ impl DocumentState {
 
     /// Query an ordinary document without storing a redundant program on it.
     pub fn function_snapshot(&self) -> Result<Arc<FunctionProgram>, Status> {
-        if self.expression_order().is_empty() && self.physics_binding().is_none() {
+        if self.expression_order().is_empty()
+            && self.physics_binding().is_none()
+            && self.pose_binding().is_none()
+        {
             if let Some(p) = &self.content.program {
                 return Ok(p.clone());
             }
@@ -288,6 +291,7 @@ impl DocumentState {
                 .append_graph(&mut data.function_graph)?;
         }
         self.append_physics(&mut data.function_graph)?;
+        self.append_pose(&mut data.function_graph)?;
         self.compile_data(data).map(Arc::new)
     }
 

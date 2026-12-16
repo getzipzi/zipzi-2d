@@ -232,7 +232,7 @@ impl DocumentBuilder {
     }
     pub(super) fn pose_mut(&mut self) -> &mut Option<Arc<PoseAsset>> {
         self.roots_touched.insert(RootDomain::Pose);
-        Arc::make_mut(&mut self.content.pose)
+        Arc::make_mut(&mut self.content.pose).edit()
     }
     pub(super) fn physics_mut(&mut self) -> &mut Option<Arc<PhysicsAsset>> {
         self.roots_touched.insert(RootDomain::Physics);

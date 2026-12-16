@@ -351,7 +351,7 @@ impl Model<'_> {
         let mut editor_state = (*candidate.content.editor_state).clone();
         let mut motion_groups = (*candidate.content.motion_groups).clone();
         let mut motion_roots = (*candidate.content.motion_roots).clone();
-        let mut pose = (*candidate.content.pose).clone();
+        let mut pose = (*candidate.pose()).clone();
         let mut physics = (*candidate.physics()).clone();
         let mut model3_settings = (*candidate.content.model3_settings).clone();
         let mut package_attachments = (*candidate.content.package_attachments).clone();
@@ -702,7 +702,7 @@ impl Model<'_> {
         if motion_roots != *candidate.content.motion_roots {
             *candidate.motion_roots_mut() = motion_roots;
         }
-        if pose != *candidate.content.pose {
+        if pose != *candidate.pose() {
             *candidate.pose_mut() = pose;
         }
         if physics != *candidate.physics() {

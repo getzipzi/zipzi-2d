@@ -194,6 +194,9 @@ fn routes<'a>(
                     continue;
                 }
             }
+            FunctionDef::PoseGroup(group) => {
+                unique(group.entries.iter().map(|e| e.id.as_str()))?;
+            }
             FunctionDef::PhysicsRig(rig) => {
                 unique(rig.inputs.iter().map(|p| p.id.as_str()))?;
                 unique(rig.nodes.iter().map(|p| p.id.as_str()))?;
@@ -405,6 +408,12 @@ fn link<'a>(
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
         }
         let arity = match def {
+            FunctionDef::PoseGroup(group) => {
+                for port in &group.entries {
+                    check_argument(call, &port.id, Unit::Control, None)?;
+                }
+                group.entries.len()
+            }
             FunctionDef::PhysicsRig(rig) => {
                 for input in &rig.inputs {
                     check_argument(call, &input.id, Unit::Control, None)?;
@@ -536,6 +545,18 @@ fn link<'a>(
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
+            FunctionDef::PoseGroup(group) if group.entries.iter().any(|e| e.id == output) => {
+                Route {
+                    computed: true,
+                    weights: None,
+                    source_id: target,
+                    inputs: group
+                        .entries
+                        .iter()
+                        .filter_map(|p| direct(call, &p.id))
+                        .collect(),
+                }
+            }
             FunctionDef::PhysicsRig(rig) if rig.nodes.iter().any(|n| n.id == output) => Route {
                 computed: true,
                 weights: None,

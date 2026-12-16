@@ -117,3 +117,77 @@ fn model3_pose_package_roundtrip_and_corrupt_import_rollback() {
     assert_eq!(reopened.document.content_id(), revision);
     std::fs::remove_dir_all(temporary).unwrap();
 }
+
+#[test]
+fn pose_functions_fade_groups_before_copying_links() {
+    use zipzi_core::function::{Driver, FunctionDef, SourceKind, Stage, Target};
+    let source = r#"{"FadeInTime":0,"Groups":[[{"Id":"Part0","Link":["Part1","Missing"]}],[{"Id":"Part1","Link":[]}]]}"#;
+    let imported = import_pose3(&document(), POSE, source).unwrap().candidate;
+    let doc = roundtrip(&imported);
+    let binding = doc.pose_binding().unwrap();
+    assert_eq!(binding.phase, Stage::Pose);
+    assert_eq!(imported.pose_binding(), Some(binding));
+    assert_eq!(doc.pose(), imported.pose());
+    let p = doc.function_snapshot().unwrap();
+    let root = &binding.instance_id;
+    let FunctionDef::Composite(body) = p.definition(root).unwrap() else {
+        panic!()
+    };
+    let instance = &p.instances()[root];
+    assert_eq!(body.calls.len(), 2);
+    assert_eq!(instance.applications.len(), 4);
+    assert!(matches!(
+        instance.applications[1].target,
+        Target::Pose { .. }
+    ));
+    assert!(matches!(
+        instance.applications[2].target,
+        Target::PoseLink { .. }
+    ));
+    assert!(instance.drivers.values().all(|d| matches!(
+        d,
+        Driver::PoseControl {
+            parameter: None,
+            ..
+        }
+    )));
+    let mut preview = zipzi_animation::MotionPreview::new(&doc);
+    let trace = preview.seek_with_trace(0., PART_B, |_, _| true).unwrap();
+    let writes: Vec<_> = trace
+        .contributions
+        .iter()
+        .map(|r| &trace.sources[r.source])
+        .collect();
+    assert_eq!(writes.last().unwrap().kind, SourceKind::PoseLink);
+    assert_eq!(writes.last().unwrap().path, [body.calls[0].id.clone()]);
+    assert_eq!(
+        preview.snapshot().part_opacities[PART_B],
+        preview.snapshot().part_opacities[PART_A]
+    );
+    assert_eq!(doc.pose_projection().unwrap().unwrap().disabled.len(), 1);
+    let real = prepare(&doc, |b| {
+        b.create_parameter(zipzi_core::Parameter {
+            id: "00000000-0000-4000-8000-000000000e05".into(),
+            runtime_id: "Part1".into(),
+            name: "Actual".into(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })
+    });
+    let changed = real.function_snapshot().unwrap();
+    assert_eq!(
+        changed.instances()[root]
+            .drivers
+            .values()
+            .filter(|d| matches!(
+                d,
+                Driver::PoseControl {
+                    parameter: Some(_),
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
+}

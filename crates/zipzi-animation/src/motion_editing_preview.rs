@@ -381,6 +381,7 @@ impl MotionEditingPreview {
             f32::MAX,
             &mut snapshot.coverage,
             &mut snapshot.diagnostics,
+            None,
         );
         crate::parameter_values::copy_values(&mut snapshot.part_opacities, &self.pose.opacities);
     }

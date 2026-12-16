@@ -453,7 +453,7 @@ impl DocumentBuilder {
     pub fn set_pose(&mut self, value: Option<Arc<PoseAsset>>) -> Result<(), Status> {
         self.write(|this| {
             this.roots_touched.insert(RootDomain::Pose);
-            this.content.pose = Arc::new(value);
+            this.content.pose = Arc::new(value.into());
             Ok(())
         })
     }

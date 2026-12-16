@@ -7,6 +7,9 @@ use std::sync::OnceLock;
 pub(crate) trait FunctionPayload: Clone + PartialEq {
     type Source: std::fmt::Debug + PartialEq;
     type Layout;
+    /// Retain normalized shared arrays when rebuilding a projection would
+    /// detach otherwise unchanged children from their previous publication.
+    const KEEP_SHARED_VIEW: bool = false;
     fn into_source(self, layout: Self::Layout) -> Self::Source;
     fn project(source: &Self::Source) -> Self;
 }
@@ -67,8 +70,11 @@ impl<T: FunctionPayload> FunctionRecord<T> {
     }
 
     pub(super) fn edit(&mut self) -> &mut T {
-        if let Self::Published { source, .. } = self {
-            *self = Self::from(T::project(source));
+        if let Self::Published { source, view } = self {
+            *self = match view.get() {
+                Some(value) if T::KEEP_SHARED_VIEW => Self::Domain(value.clone()),
+                _ => Self::from(T::project(source)),
+            };
         }
         let Self::Domain(value) = self else {
             unreachable!()
@@ -121,10 +127,14 @@ where
     T: FunctionPayload<Layout = Option<Arc<<T as FunctionPayload>::Source>>>,
 {
     if let FunctionRecord::Domain(value) = record.as_ref() {
-        *record = Arc::new(FunctionRecord::publish(
-            value.clone(),
-            base.source_handle().cloned(),
-        ));
+        let published = FunctionRecord::publish(value.clone(), base.source_handle().cloned());
+        if T::KEEP_SHARED_VIEW {
+            if let FunctionRecord::Published { source, view } = &published {
+                debug_assert!(T::project(source) == **value);
+                let _ = view.set(value.clone());
+            }
+        }
+        *record = Arc::new(published);
     }
 }
 
@@ -132,6 +142,9 @@ impl Content {
     pub(super) fn publish_functions(&mut self, writes: &WriteSet, base: &DocumentState) {
         if writes.roots.contains(&RootDomain::Physics) {
             publish_root(&mut self.physics, &base.content.physics);
+        }
+        if writes.roots.contains(&RootDomain::Pose) {
+            publish_root(&mut self.pose, &base.content.pose);
         }
         for write in writes.records() {
             if write.change == RecordChange::Deleted {

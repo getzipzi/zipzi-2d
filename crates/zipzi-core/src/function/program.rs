@@ -124,7 +124,7 @@ impl FunctionProgram {
         for ((root, output), route) in routes {
             if matches!(
                 &graph.functions[route.source_id],
-                FunctionDef::PhysicsRig(_)
+                FunctionDef::PhysicsRig(_) | FunctionDef::PoseGroup(_)
             ) {
                 session_outputs
                     .entry(root.into())
@@ -544,7 +544,7 @@ impl FunctionProgram {
                 trace.found = Some(args.clone());
             }
             let value = if active {
-                if matches!(def, FunctionDef::PhysicsRig(_)) {
+                if matches!(def, FunctionDef::PhysicsRig(_) | FunctionDef::PoseGroup(_)) {
                     return Err(Status::error(
                         "FUNCTION_SESSION_REQUIRED",
                         format!("{callee}/{}: {}", path.join("/"), ports.join(",")),

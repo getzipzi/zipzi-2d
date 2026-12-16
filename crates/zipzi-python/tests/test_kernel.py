@@ -1515,6 +1515,25 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
+            roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
+            pose = next(r['definition'] for r in roots if r['definition'].startswith('pose/'))
+            detail = session.query(v.QueryFunctionDefinition(definition=pose)).value
+            self.assertEqual(detail['binding']['phase'], 'pose')
+            self.assertTrue(all(d['parameter'] is None for d in detail['drivers'].values()))
+            group, = detail['body']['calls']
+            query_group = v.QueryFunctionDefinition(definition=group['function_id'])
+
+            def pose_order(reader):
+                return tuple(e['id'] for e in reader.query(query_group).value['body']['entries'])
+
+            first, second = pose_order(session)
+            with session.draft('Reorder pose entries') as draft:
+                draft.apply(v.CommandPose(edit=v.PoseEditMove(ids=(second,), before=first,
+                    destination=v.PoseCollectionEntries(group_id=group['id']))))
+                self.assertEqual(pose_order(draft), (second, first))
+            self.assertEqual(pose_order(session), (second, first))
+            session.undo()
+            self.assertEqual(pose_order(session), (first, second))
             output = sources[1]
             physics = session.query(v.QueryFunctionDefinition(
                 definition=output['instance'])).value

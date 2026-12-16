@@ -88,6 +88,7 @@ pub(super) fn definition(
             binding: s
                 .physics_binding()
                 .filter(|b| b.instance_id == id)
+                .or_else(|| s.pose_binding().filter(|b| b.instance_id == id))
                 .or_else(|| {
                     s.expression_binding(id.strip_prefix("expression/")?)
                         .filter(|b| b.instance_id == id)

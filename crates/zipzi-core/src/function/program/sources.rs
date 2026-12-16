@@ -273,10 +273,18 @@ impl Index {
             }
         }
         if let Some(pose) = doc.pose() {
-            for group in &pose.groups {
+            let root = &doc.pose_binding().unwrap().instance_id;
+            let FunctionDef::Composite(body) = program.definition(root).unwrap() else {
+                unreachable!()
+            };
+            for (group, call) in pose.groups.iter().zip(&body.calls) {
                 for e in &group.entries {
                     let part = |kind, id: &str, p: &PosePartRef| {
                         let mut row = FunctionSource::new(kind, &group.id, id, None);
+                        row.path.push(call.id.clone());
+                        row.definition = Some(call.function_id.clone());
+                        row.instance = Some(root.clone());
+                        row.output = Some(e.id.clone());
                         match p {
                             PosePartRef::Resolved { part_id } => row.target = Some(part_id.clone()),
                             PosePartRef::Unspecified => row.status = SourceStatus::Unconfigured,

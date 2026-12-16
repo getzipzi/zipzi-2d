@@ -855,6 +855,7 @@ impl MotionPreview {
             dt,
             &mut self.snapshot.coverage,
             &mut self.snapshot.diagnostics,
+            trace.as_deref_mut(),
         );
         crate::parameter_values::copy_values(
             &mut self.snapshot.part_opacities,

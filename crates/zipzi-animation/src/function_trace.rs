@@ -168,7 +168,7 @@ impl FunctionTrace {
 
     pub(crate) fn finish(
         &mut self,
-        doc: &DocumentState,
+        _doc: &DocumentState,
         s: &MotionSnapshot,
     ) -> Result<(), AnimationError> {
         for i in 0..self.sources.len() {
@@ -187,35 +187,6 @@ impl FunctionTrace {
                             ..Default::default()
                         });
                     }
-                }
-                K::PoseEntry | K::PoseLink => {
-                    let Some(after) = source
-                        .target
-                        .as_ref()
-                        .and_then(|target| s.part_opacities.get(target))
-                        .copied()
-                    else {
-                        continue;
-                    };
-                    let value = source
-                        .inputs
-                        .first()
-                        .and_then(|id| {
-                            if source.kind == K::PoseLink {
-                                s.part_opacities.get(id)
-                            } else if doc.parameter(id).is_some() {
-                                s.parameters.get(id)
-                            } else {
-                                s.part_opacity_channels.get(id)
-                            }
-                        })
-                        .copied();
-                    self.push(Contribution {
-                        source: i,
-                        value,
-                        after: Some(after),
-                        ..Default::default()
-                    });
                 }
                 _ => {}
             }

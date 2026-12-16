@@ -251,6 +251,10 @@ fields! {
         opaque_source_ids,
     ];
     ExpressionEntry => [id, target, extensions];
+    pose_source::PoseSource => [binding,file_type,extensions,opaque_source_ids,opaque_source_content_hash,groups];
+    pose_source::PoseCall => [call,name,definition,applications];
+    crate::function::PoseGroupDef => [entries];
+    crate::function::PosePort => [id,extensions];
     crate::function::PhysicsRig => [inputs,nodes,normalization.extensions];
     crate::function::PhysicsPort => [id,extensions];
     crate::function::StageBinding => [owner,instance_id];
@@ -1110,6 +1114,10 @@ fields! {
 impl Retained for crate::function::Driver {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::PoseControl { part, parameter } => {
+                part.retained(cost);
+                parameter.retained(cost);
+            }
             Self::PhysicsInput {
                 source,
                 reference_extensions,
@@ -1138,6 +1146,7 @@ impl Retained for crate::function::Argument {
 impl Retained for crate::function::FunctionDef {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::PoseGroup(group) => group.retained(cost),
             Self::PhysicsRig(rig) => rig.retained(cost),
             Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
@@ -1194,6 +1203,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
+            Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),
             Target::Motion { channel } => channel.retained(cost),
