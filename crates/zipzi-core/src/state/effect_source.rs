@@ -124,8 +124,12 @@ impl DocumentState {
             phase: Stage::AutoEyeBlink,
         })
     }
-    pub(super) fn append_effects(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
-        if let Some(binding) = self.blink_binding() {
+    pub(super) fn append_effects(
+        &self,
+        graph: &mut FunctionGraph,
+        storage: bool,
+    ) -> Result<(), Status> {
+        if let Some(binding) = self.blink_binding().filter(|_| !storage) {
             let id = binding.instance_id;
             let leaf = format!("{id}/generator");
             let body = Composite {

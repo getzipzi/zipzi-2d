@@ -4,7 +4,7 @@
     {
       "path": "client/python/zipzi/_schema.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "cb79842ade90bc286217e7790f4aa0ccdba35f65ea5fe8624476398743d8a843"
+      "sha256": "27f8fdd8a19bb128cd02b453034d9614bc3833147ccf7c91773b2c4a64348c62"
     },
     {
       "path": "client/python/zipzi/docs/reference/errors.md",
@@ -29,7 +29,7 @@
     {
       "path": "client/python/zipzi/docs/reference/runtime.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "3700a88b5aab3879efe88cb2caec5320fc85e19f142d52a3057a27dab149ce72"
+      "sha256": "a8382ba9b32a50fd716bb28af527114a6362d297a54c6f39bb2619a524b3581b"
     },
     {
       "path": "client/python/zipzi/docs/reference/value-codec.md",
@@ -79,7 +79,7 @@
     {
       "path": "client/python/zipzi/docs/reference/values-operations.md",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "c5cd24b2b10943305f67d42b4fa44784da470841db94697c2d69fb80247e6308"
+      "sha256": "3f9d5997f8b8113e82384a789ac42db9a678bf1121d27cbfca37255b63ffdaaf"
     },
     {
       "path": "client/python/zipzi/docs/reference/values-organization.md",
@@ -139,7 +139,7 @@
     {
       "path": "client/python/zipzi/values/__init__.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "85aaf758a4099bbcff9ed1375de7fbacef4a63013f5686908d8a8e465140e7eb"
+      "sha256": "2edbae5ba3a238561935421d018d6f48f0720c931c7ad98cd10e2b399e188eb8"
     },
     {
       "path": "client/python/zipzi/values/bindings.py",
@@ -184,7 +184,7 @@
     {
       "path": "client/python/zipzi/values/operations.py",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "3ab713b8a83cff7a3236fd92d7b6740e7e4a948b7008f6ad213a217724dc56f5"
+      "sha256": "9646a2886640daf568dcd3ba0160e85847718a7118587c5bc79e325dce498d0a"
     },
     {
       "path": "client/python/zipzi/values/organization.py",
@@ -244,7 +244,7 @@
     {
       "path": "schema/authoring.json",
       "owner": "zipzi-python/tools/generate.py",
-      "sha256": "022b8bc5abc7d13a66f695f717c6c36fbe8691dd4ecb0a9543c1e3b9df2b6fd0"
+      "sha256": "36d7826f8ae3b0d50a424bd38ef4e0691678e7af8a9cc9f1d66e87d63ec90092"
     }
   ]
 }

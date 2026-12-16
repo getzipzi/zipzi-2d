@@ -10,6 +10,8 @@ mod support;
 mod v53;
 #[path = "function_native/v54.rs"]
 mod v54;
+#[path = "function_native/v56.rs"]
+mod v56;
 use serde_json::json;
 use support::*;
 use zipzi_core::state::DocumentState;
@@ -168,6 +170,7 @@ fn every_supported_document_version_opens_upgrades_and_reopens_twice() {
             .unwrap_or_else(|e| panic!("v{version} {e:?}"));
         assert_eq!(old.document_version, version);
         let data = old.document.function_data().unwrap();
+        v56::check_copy(&old);
         io.save(&old.document, &old.resources, &copy, None, || true)
             .unwrap();
         let first = io

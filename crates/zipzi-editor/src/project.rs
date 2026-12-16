@@ -254,11 +254,30 @@ impl EditorView {
         }
     }
 
+    pub(super) fn save_upgrade_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.modal || self.editor.is_busy() {
+            return;
+        }
+        if let Some(id) = self.editor.active_id() {
+            self.choose_save_path(id, true, false, true, window, cx);
+        }
+    }
     fn save_document(
         &mut self,
         id: DocumentId,
         save_as: bool,
         close_after: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choose_save_path(id, save_as, close_after, false, window, cx);
+    }
+    fn choose_save_path(
+        &mut self,
+        id: DocumentId,
+        save_as: bool,
+        close_after: bool,
+        upgrade_copy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -282,11 +301,14 @@ impl EditorView {
             .map(PathBuf::from)
             .or_else(|| zipzi_editor_core::platform_paths::user_home().ok())
             .unwrap_or_else(|| std::env::current_dir().expect("file dialog initial directory"));
-        let suffix = self
-            .editor
-            .pending_project_upgrade(id)
-            .map(|(_, v)| format!("-v{v}"))
-            .unwrap_or_default();
+        let suffix = if upgrade_copy {
+            "-v56".to_string()
+        } else {
+            self.editor
+                .pending_project_upgrade(id)
+                .map(|(_, v)| format!("-v{v}"))
+                .unwrap_or_default()
+        };
         let suggested = format!(
             "{}{}.zipzi",
             summary
@@ -335,7 +357,13 @@ impl EditorView {
                             .is_some_and(|current| {
                                 std::fs::canonicalize(&path).as_ref().ok() == Some(current)
                             });
-                        if same_project {
+                        if upgrade_copy {
+                            if same_project || hash.is_some() {
+                                this.set_edit_error(t!("project.new_copy_path").into_owned(), cx);
+                            } else {
+                                this.save_to_with_baseline(id, path, false, None, true, window, cx);
+                            }
+                        } else if same_project {
                             this.save_to(id, path, close_after, window, cx);
                         } else if changed && hash.is_some() {
                             this.confirm_normalized_save(
@@ -352,6 +380,7 @@ impl EditorView {
                                 path,
                                 close_after,
                                 hash.as_ref(),
+                                false,
                                 window,
                                 cx,
                             );
@@ -395,7 +424,15 @@ impl EditorView {
             let _ = this.update_in(cx, |this, window, cx| {
                 modal.finish(this);
                 if choice == Some(1) {
-                    this.save_to_with_baseline(id, path, close_after, Some(&baseline), window, cx);
+                    this.save_to_with_baseline(
+                        id,
+                        path,
+                        close_after,
+                        Some(&baseline),
+                        false,
+                        window,
+                        cx,
+                    );
                 } else {
                     this.editor.cancel_exit();
                     cx.notify();
@@ -413,7 +450,7 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) {
         let Some((from, to)) = self.editor.pending_project_upgrade(id) else {
-            self.save_to_with_baseline(id, path, close_after, None, window, cx);
+            self.save_to_with_baseline(id, path, close_after, None, false, window, cx);
             return;
         };
         let confirmation = window.prompt(
@@ -434,7 +471,9 @@ impl EditorView {
                 modal.finish(this);
                 match choice {
                     Some(1) => this.save_document(id, true, close_after, window, cx),
-                    Some(2) => this.save_to_with_baseline(id, path, close_after, None, window, cx),
+                    Some(2) => {
+                        this.save_to_with_baseline(id, path, close_after, None, false, window, cx)
+                    }
                     _ => {
                         this.editor.cancel_exit();
                         cx.notify();
@@ -451,14 +490,19 @@ impl EditorView {
         path: PathBuf,
         close_after: bool,
         target_fingerprint: Option<&zipzi_contract::authoring::ProjectFingerprint>,
+        upgrade_copy: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let prepared = match target_fingerprint {
-            Some(hash) => self
-                .editor
-                .prepare_save_replacing(id, &path, close_after, hash),
-            None => self.editor.prepare_save(id, &path, close_after),
+        let prepared = if upgrade_copy {
+            self.editor.prepare_upgrade_copy(id, &path)
+        } else {
+            match target_fingerprint {
+                Some(hash) => self
+                    .editor
+                    .prepare_save_replacing(id, &path, close_after, hash),
+                None => self.editor.prepare_save(id, &path, close_after),
+            }
         };
         let task = match prepared {
             Ok(task) => task,

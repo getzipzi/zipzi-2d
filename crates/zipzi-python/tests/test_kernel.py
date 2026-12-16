@@ -1625,6 +1625,35 @@ class Lifecycle(ObservationCases):
             session.redo()
             self.assertAlmostEqual(contribution(session), .4)
 
+    def test_stage_upgrade_copy_preserves_original_and_history(self):
+        import shutil
+
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / "hair.zipzi"
+            output = Path(folder) / "upgraded.zipzi"
+            shutil.copyfile(ROOT / "fixtures/function_v3/hair-v55.zipzi", path)
+            original = path.read_bytes()
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            version = session.version
+            with self.assertRaises(zipzi.SdkFailure):
+                with session.save_upgrade_copy(path) as job:
+                    job.wait(timeout=15)
+            with session.save_upgrade_copy(output) as job:
+                job.wait(timeout=15)
+            self.assertEqual(session.version, version)
+            self.assertEqual(path.read_bytes(), original)
+            with session.open(output) as job:
+                job.wait(timeout=15)
+            with session.save() as job:
+                job.wait(timeout=15)
+            import json
+            from zipfile import ZipFile
+            with ZipFile(output) as archive:
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 56)
+            self.assertEqual(path.read_bytes(), original)
+
     def test_slider_step_source_and_consumption(self):
         import json
         import shutil

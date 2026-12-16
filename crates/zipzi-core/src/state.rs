@@ -153,6 +153,7 @@ struct Content {
 /// Frozen persistent content. Clones only retain shared roots.
 #[derive(Debug, Clone)]
 pub struct DocumentState {
+    stage_format: bool,
     read_cache: Arc<StateReadCache>,
     content_id: ContentId,
     frame_input_id: ContentId,
@@ -185,6 +186,7 @@ impl DocumentState {
         }
         let content_id = ContentId::new();
         Ok(Self {
+            stage_format: false,
             read_cache: Arc::default(),
             content_id,
             frame_input_id: content_id,
@@ -661,6 +663,7 @@ impl DocumentBuilder {
                 CandidateValidation::NeedsValidation => unreachable!("candidate was validated"),
             };
             DocumentState {
+                stage_format: self.base.stage_format,
                 scene_lock_layout_id: if scene_lock_layout_changed {
                     content_id
                 } else {

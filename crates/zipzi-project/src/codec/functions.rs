@@ -18,49 +18,58 @@ use zipzi_core::{
     ImageAsset, Mesh, ModelSetup, Part, Status, Transform,
 };
 
+mod stages;
+
 #[derive(Serialize, Deserialize)]
-struct Project {
+struct Project<D = Document> {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
     format: String,
     format_version: u64,
-    document: Document,
+    document: D,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Document {
+struct Document<
+    E = Expression,
+    P = Arc<PoseAsset>,
+    H = Arc<PhysicsAsset>,
+    S = SkeletalRecords,
+    M = Model3Settings,
+    I = EditorState,
+> {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
     id: String,
     setup: ModelSetup,
     assets: Vec<ImageAsset>,
-    scene: Scene,
+    scene: Scene<S>,
     function_graph: FunctionGraph,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     function_catalog: Option<zipzi_core::state::function_data::FunctionCatalog>,
     character_instance: String,
     motion_instances: Vec<String>,
     motion_properties: BTreeMap<String, MotionProperties>,
-    expressions: Vec<Expression>,
+    expressions: Vec<E>,
     motion_groups: Vec<MotionGroup>,
     motion_roots: Vec<MotionRegistration>,
-    pose: Option<Arc<PoseAsset>>,
-    physics: Option<Arc<PhysicsAsset>>,
+    pose: Option<P>,
+    physics: Option<H>,
     display_info: DisplayInfo,
     hierarchy_order: HierarchyOrder,
-    editor_state: EditorState,
+    editor_state: I,
     missing_attachments: Vec<String>,
-    model3_settings: Model3Settings,
+    model3_settings: M,
     package_attachments: Vec<PackageAttachment>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Scene {
+struct Scene<S = SkeletalRecords> {
     parts: Vec<Part>,
     transforms: Vec<Transform>,
     meshes: Vec<Mesh>,
-    skeletal: SkeletalRecords,
+    skeletal: S,
     draw_order_groups: Option<Vec<DrawOrderGroup>>,
     glues: Vec<StaticGlue>,
     offscreens: Vec<StaticOffscreen>,
@@ -136,7 +145,11 @@ fn invalid(error: serde_json::Error) -> Status {
 
 pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<Vec<u8>, Status> {
     let mut data = state.function_data()?;
-    let version = super::CURRENT_DOCUMENT_VERSION;
+    let version = if state.stage_format() {
+        super::STAGE_DOCUMENT_VERSION
+    } else {
+        super::CURRENT_DOCUMENT_VERSION
+    };
     check_legacy_functions(&data.function_graph, Some(&data.catalog))?;
     let parts: Vec<_> = state
         .part_order()
@@ -196,6 +209,13 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         model3_settings: state.model3_settings().clone(),
         package_attachments: state.package_attachments().clone(),
     };
+    if version == super::STAGE_DOCUMENT_VERSION {
+        return serialize(stages::encode(document, state)?, version);
+    }
+    serialize(document, version)
+}
+
+fn serialize<D: Serialize>(document: D, version: u64) -> Result<Vec<u8>, Status> {
     let mut bytes = serde_json::to_vec(&Project {
         extra: Default::default(),
         format: "zipzi-project".into(),
@@ -210,6 +230,24 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
 /// The common header parser checked syntax, duplicate keys, format and version.
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
+    admit(root, None)
+}
+
+pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
+    let root = serde_json::from_str::<Project<stages::Staged>>(text).map_err(invalid)?;
+    let (document, stages) = stages::decode(root.document)?;
+    admit(
+        Project {
+            extra: root.extra,
+            format: root.format,
+            format_version: root.format_version,
+            document,
+        },
+        Some(stages),
+    )
+}
+
+fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
     let mut doc = root.document;
     check_legacy_functions(&doc.function_graph, doc.function_catalog.as_ref())?;
     if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
@@ -307,6 +345,7 @@ pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
         ..Default::default()
     };
     Ok(DecodedState {
+        stages,
         model,
         images: doc.assets,
         migration: None,

@@ -495,4 +495,9 @@ pub enum Operation {
     ShowWindow {
         session: Option<SessionKey>,
     },
+    /// Save a staged Function project at a new path without modifying the original.
+    SaveUpgradeCopy {
+        expected: Version,
+        path: std::path::PathBuf,
+    },
 }

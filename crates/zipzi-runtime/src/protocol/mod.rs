@@ -597,6 +597,17 @@ impl Protocol {
                 let io = rt.project_io().clone();
                 json!(rt.request_save(client, expected, &io, TaskBudget::default())?)
             }
+            SaveUpgradeCopy { expected, path } => {
+                let io = rt.project_io().clone().for_upgrade_copy();
+                json!(rt.request_save_as(
+                    client,
+                    expected,
+                    &io,
+                    &path,
+                    None,
+                    TaskBudget::default()
+                )?)
+            }
             SaveAs {
                 expected,
                 path,

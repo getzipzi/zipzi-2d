@@ -18496,6 +18496,33 @@
           "form": "record",
           "name": "show_window",
           "rust_name": "ShowWindow"
+        },
+        {
+          "doc": "Save a staged Function project at a new path without modifying the original.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "expected",
+              "rust_name": "expected",
+              "shape": {
+                "kind": "ref",
+                "name": "Version"
+              },
+              "skip": false
+            },
+            {
+              "doc": "",
+              "name": "path",
+              "rust_name": "path",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "save_upgrade_copy",
+          "rust_name": "SaveUpgradeCopy"
         }
       ]
     },

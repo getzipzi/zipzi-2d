@@ -227,6 +227,8 @@ specs![
     (Save, "menu.save", Window => Document, false, ["secondary-s"]),
     #[serde(rename = "file.save-as")]
     (SaveAs, "menu.save_as", Window => Document, false, ["secondary-shift-s"]),
+    #[serde(rename = "file.save-upgrade-copy")]
+    (SaveUpgradeCopy, "menu.save_upgrade_copy", Window => Document, false, []),
     #[serde(rename = "document.close")]
     (Close, "menu.close_document", Window => Document, false, ["secondary-w"]),
     #[serde(rename = "workspace.quit")]

@@ -234,6 +234,16 @@ impl DocumentState {
         self
     }
 
+    /// Enable staged file storage without producing an edit, new content
+    /// identity or history entry. This switch is intentionally one-way.
+    pub fn with_stage_format(mut self) -> Self {
+        self.stage_format = true;
+        self
+    }
+    pub fn stage_format(&self) -> bool {
+        self.stage_format
+    }
+
     pub fn callable_functions_enabled(&self) -> bool {
         self.content.function_wiring.enabled
     }
@@ -289,17 +299,26 @@ impl DocumentState {
             }
         }
         let mut data = self.function_data()?;
-        for id in self.expression_order() {
-            self.expression_function(id)
-                .unwrap()
-                .append_graph(&mut data.function_graph)?;
-        }
-        self.append_physics(&mut data.function_graph)?;
-        self.append_pose(&mut data.function_graph)?;
-        self.append_interactive(&mut data.function_graph)?;
-        self.append_effects(&mut data.function_graph)?;
-        self.append_solvers(&mut data.function_graph)?;
+        self.append_stages(&mut data.function_graph, false)?;
         self.compile_data(data).map(Arc::new)
+    }
+
+    /// Authored roots only. Conventional preview targets and the automatic
+    /// blink view of EyeBlink are derived when the session opens.
+    pub fn native_stage_graph(&self) -> Result<FunctionGraph, Status> {
+        let mut graph = FunctionGraph::default();
+        self.append_stages(&mut graph, true)?;
+        Ok(graph)
+    }
+    fn append_stages(&self, graph: &mut FunctionGraph, storage: bool) -> Result<(), Status> {
+        for id in self.expression_order() {
+            self.expression_function(id).unwrap().append_graph(graph)?;
+        }
+        self.append_physics(graph)?;
+        self.append_pose(graph)?;
+        self.append_interactive(graph, storage)?;
+        self.append_effects(graph, storage)?;
+        self.append_solvers(graph)
     }
 
     fn compile_data(&self, mut data: FunctionData) -> Result<FunctionProgram, Status> {

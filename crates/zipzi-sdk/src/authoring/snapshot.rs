@@ -32,6 +32,11 @@ impl Snapshot {
         }
         Self::new(document, resources.clone())
     }
+    pub(super) fn with_stage_format(mut self) -> Self {
+        self.document = self.document.with_stage_format();
+        self
+    }
+
     pub fn document(&self) -> &DocumentState {
         &self.document
     }

@@ -18,6 +18,7 @@ use super::{
 
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
+    pub stages: Option<zipzi_core::function::FunctionGraph>,
     pub version: u64,
     pub functions: Option<zipzi_core::state::FunctionData>,
     pub model: OwnedDocument,
@@ -27,6 +28,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     match version {
+        super::STAGE_DOCUMENT_VERSION => super::functions::decode_staged(text),
         super::FUNCTION_DOCUMENT_VERSION
         | super::CALLABLE_DOCUMENT_VERSION
         | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),
@@ -711,6 +713,7 @@ pub(super) fn decode_wire<
         .map(|rig| legacy_skeleton::migrate(rig, &mut input))
         .transpose()?;
     Ok(DecodedState {
+        stages: None,
         version,
         functions: None,
         model: input,

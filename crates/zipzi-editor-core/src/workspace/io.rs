@@ -495,7 +495,7 @@ impl Editor {
         path: &Path,
         close_after: bool,
     ) -> Result<SaveTask> {
-        self.prepare_save_inner(id, path, close_after, None)
+        self.prepare_save_inner(id, path, close_after, None, false)
     }
 
     /// Save after the user explicitly selected an existing destination to replace.
@@ -506,7 +506,11 @@ impl Editor {
         close_after: bool,
         target_fingerprint: &zipzi_project::archive::ProjectFingerprint,
     ) -> Result<SaveTask> {
-        self.prepare_save_inner(id, path, close_after, Some(target_fingerprint))
+        self.prepare_save_inner(id, path, close_after, Some(target_fingerprint), false)
+    }
+
+    pub fn prepare_upgrade_copy(&mut self, id: DocumentId, path: &Path) -> Result<SaveTask> {
+        self.prepare_save_inner(id, path, false, None, true)
     }
 
     fn prepare_save_inner(
@@ -515,6 +519,7 @@ impl Editor {
         path: &Path,
         close_after: bool,
         target_fingerprint: Option<&zipzi_project::archive::ProjectFingerprint>,
+        upgrade_copy: bool,
     ) -> Result<SaveTask> {
         self.end_editing(id, EditingLifecycle::Save)?;
         let operation = OperationId(Uuid::new_v4());
@@ -536,6 +541,9 @@ impl Editor {
                 .session_read(host.client_id(), session)?
                 .version();
             let mut io = host.read().project_io().clone();
+            if upgrade_copy {
+                io = io.for_upgrade_copy();
+            }
             io.set_save_progress(Some(progress.clone()));
             Ok(host.write().start_save_as(
                 host.client_id(),

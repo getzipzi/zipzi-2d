@@ -247,6 +247,7 @@ impl EditorView {
                 CommandId::ExportAnimation => self.open_animation_export(window, cx),
                 CommandId::Save => self.save(false, window, cx),
                 CommandId::SaveAs => self.save(true, window, cx),
+                CommandId::SaveUpgradeCopy => self.save_upgrade_copy(window, cx),
                 CommandId::Close => self.close_active(window, cx),
                 CommandId::Quit => self.close(window, cx),
                 CommandId::GenerateMesh => {

@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if output.try_exists()? {
         return Err("use a new path for the copy".into());
     }
-    let io = ProjectIo::new(
+    let mut io = ProjectIo::new(
         output.parent().ok_or("missing parent")?.join("cache"),
         Default::default(),
     );
@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .as_deref()
     {
         None => {}
+        Some("upgrade") => io = io.for_upgrade_copy(),
         Some("edit-blink") => {
             let doc = session.snapshot().document();
             let mut blink = doc
@@ -148,6 +149,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc = reopened.snapshot().document();
     assert!(diagnostics.is_empty());
     assert_eq!(doc.function_data()?, expected);
+    assert_eq!(
+        doc.function_snapshot()?.graph(),
+        before.document().function_snapshot()?.graph()
+    );
     assert_eq!(doc.physics(), before.document().physics());
     assert_eq!(doc.pose(), before.document().pose());
     assert_eq!(doc.rig(), before.document().rig());

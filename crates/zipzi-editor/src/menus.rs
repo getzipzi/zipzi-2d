@@ -486,6 +486,7 @@ impl EditorView {
                 MenuItem::separator(),
                 item(CommandId::Save),
                 item(CommandId::SaveAs),
+                item(CommandId::SaveUpgradeCopy),
                 MenuItem::submenu(Menu::new(t!("menu.export")).items([
                     item(CommandId::ExportAnimation),
                     item(CommandId::ExportRuntime),

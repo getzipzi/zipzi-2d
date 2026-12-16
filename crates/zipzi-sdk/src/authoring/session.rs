@@ -113,7 +113,13 @@ impl AuthoringSession {
         }
     }
     pub fn begin_draft(&self) -> Draft {
-        Draft::new(self.version, self.current.clone())
+        let snapshot =
+            if self.save_document_version() == zipzi_project::codec::STAGE_DOCUMENT_VERSION {
+                self.current.clone().with_stage_format()
+            } else {
+                self.current.clone()
+            };
+        Draft::new(self.version, snapshot)
     }
     pub fn history_state(&self) -> HistoryState {
         self.history.state()

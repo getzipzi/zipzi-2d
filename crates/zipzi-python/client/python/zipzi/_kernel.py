@@ -513,6 +513,18 @@ class Session:
             v.OperationRedo(expected=expected or self.version), _freeze
         )
 
+    def save_upgrade_copy(self, path: Path) -> Job[r.SaveReceipt]:
+        """Save a v56 project at a new absolute host path and switch to the copy.
+
+        The original file and undo history remain intact. An existing target is rejected.
+        """
+        if not path.is_absolute():
+            raise ValueError("Project path must be absolute on the host")
+        return self.runtime._call(
+            v.OperationSaveUpgradeCopy(expected=self.version, path=str(path)),
+            lambda job: Job[r.SaveReceipt](self.runtime, job, _freeze),
+        )
+
     def save(
         self,
         path: Path | None = None,

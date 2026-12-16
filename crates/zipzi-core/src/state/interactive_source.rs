@@ -125,8 +125,20 @@ impl DocumentState {
             instance_id: "interactive/breath".into(),
         })
     }
-    pub(super) fn append_interactive(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
-        for (id, binding) in self.cursor_bindings() {
+    pub(super) fn append_interactive(
+        &self,
+        graph: &mut FunctionGraph,
+        storage: bool,
+    ) -> Result<(), Status> {
+        let cursor = if storage {
+            self.editor_state()
+                .cursor_preview_bindings
+                .clone()
+                .unwrap_or_default()
+        } else {
+            self.cursor_bindings()
+        };
+        for (id, binding) in cursor {
             let Some(mapping) = self.cursor_mapping(&id, binding) else {
                 continue;
             };
@@ -154,7 +166,10 @@ impl DocumentState {
                 vec![cursor_application(id)],
             )?;
         }
-        if let Some(binding) = self.breath_binding() {
+        if let Some(binding) = self
+            .breath_binding()
+            .filter(|_| !storage || self.editor_state().breath_preview_parameters.is_some())
+        {
             let applications = self
                 .content
                 .editor_state

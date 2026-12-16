@@ -554,6 +554,14 @@ class OperationShowWindow(Operation):
     session: str | None = None
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class OperationSaveUpgradeCopy(Operation):
+    """Save a staged Function project at a new path without modifying the original.
+    """
+    _variant = 'save_upgrade_copy'
+    expected: common.Version
+    path: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class ProjectFingerprint(Value):
     """Identity of the complete finalized native project archive.
     """
@@ -833,12 +841,12 @@ __all__ = [
     'OperationSaveAs', 'OperationJob', 'OperationCancelJob', 'OperationReleaseJob',
     'OperationSubscribe', 'OperationEvents', 'OperationReleaseClient', 'OperationRequestStatus',
     'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
-    'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
-    'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionSamples',
-    'QueryFunctionControls', 'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks',
-    'QueryMotionKeys', 'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId',
-    'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics',
-    'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies',
-    'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures',
-    'QueryMetadata', 'QueryObjects', 'QueryCollection',
+    'OperationSaveUpgradeCopy', 'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities',
+    'QuerySummary', 'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition',
+    'QueryFunctionSamples', 'QueryFunctionControls', 'QueryFunctionSources', 'QueryMotionSummaries',
+    'QueryMotionTracks', 'QueryMotionKeys', 'QueryMeshPlacement', 'QueryMeshRemeshSource',
+    'QueryParameterRuntimeId', 'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents',
+    'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences',
+    'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings',
+    'QueryObservationTextures', 'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]

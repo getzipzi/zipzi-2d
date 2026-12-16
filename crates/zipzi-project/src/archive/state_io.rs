@@ -29,16 +29,28 @@ pub struct ProjectLoadStats {
 /// Reusable I/O policy. All model and resource inputs/results are owned values.
 #[derive(Clone)]
 pub struct ProjectIo {
+    upgrade_copy: bool,
     pub(super) archive: ProjectArchiveStore,
     resources: ResourceStore,
 }
 impl ProjectIo {
     pub fn new(workspace_parent: impl Into<PathBuf>, resources: ResourceStore) -> Self {
         Self {
+            upgrade_copy: false,
             archive: ProjectArchiveStore::new(workspace_parent),
             resources,
         }
     }
+    /// Opt in for a single Save As to an unused path. No replacement permit
+    /// is valid for an upgrade copy.
+    pub fn for_upgrade_copy(mut self) -> Self {
+        self.upgrade_copy = true;
+        self
+    }
+    pub fn is_upgrade_copy(&self) -> bool {
+        self.upgrade_copy
+    }
+
     pub fn with_filesystem(mut self, filesystem: Arc<dyn ArchiveFileSystem>) -> Self {
         self.archive = self.archive.with_filesystem(filesystem);
         self
@@ -112,6 +124,20 @@ impl ProjectIo {
             Some(data) => DocumentState::from_function_data(decoded.model, data)?,
             None => DocumentState::from_owned(decoded.model)?,
         };
+        let document = if let Some(stages) = decoded.stages {
+            let document = document.with_stage_format();
+            if document.native_stage_graph()? != stages {
+                return Err(Status::error(
+                    "INVALID_FUNCTION_LAYOUT",
+                    "Noncanonical stage wiring or foreign records",
+                )
+                .into());
+            }
+            document.function_snapshot()?;
+            document
+        } else {
+            document
+        };
         if let Some(migration) = decoded.migration {
             if document.contains_id(&migration.retired_rig_id) {
                 return Err(Status::error("DUPLICATE_ID", migration.retired_rig_id).into());
@@ -149,6 +175,20 @@ impl ProjectIo {
         check(&mut keep_going)?;
         self.archive.prepare_workspace()?;
         let target = self.normalize_path(target)?;
+        let upgraded;
+        let state = if self.upgrade_copy {
+            if expected.is_some() || target.try_exists()? {
+                return Err(Status::error(
+                    "INVALID_DESTINATION",
+                    "Choose a new file for an upgrade copy",
+                )
+                .into());
+            }
+            upgraded = state.clone().with_stage_format();
+            &upgraded
+        } else {
+            state
+        };
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }

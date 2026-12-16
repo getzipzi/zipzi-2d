@@ -130,7 +130,11 @@ impl PreparedSave {
         Ok(CompletedSave {
             source: self.source,
             receipt: SaveReceipt {
-                document_version: zipzi_project::codec::CURRENT_DOCUMENT_VERSION,
+                document_version: if self.snapshot.document().stage_format() {
+                    zipzi_project::codec::STAGE_DOCUMENT_VERSION
+                } else {
+                    zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+                },
                 content: self.snapshot.content_id(),
                 path: published.path,
                 fingerprint: published.fingerprint,
@@ -184,7 +188,15 @@ impl AuthoringSession {
     }
     /// The format written by both Save and Save As.
     pub fn save_document_version(&self) -> u64 {
-        zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        if self.current.document().stage_format()
+            || self.project().is_some_and(|p| {
+                p.document_version() == zipzi_project::codec::STAGE_DOCUMENT_VERSION
+            })
+        {
+            zipzi_project::codec::STAGE_DOCUMENT_VERSION
+        } else {
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        }
     }
     pub fn upgrade_pending(&self) -> bool {
         self.project()
@@ -259,11 +271,24 @@ impl AuthoringSession {
             }
             _ => expected.cloned(),
         };
+        if io.is_upgrade_copy() && expected.is_some() {
+            return Err(error(
+                "INVALID_DESTINATION",
+                "Choose a new file for an upgrade copy",
+            ));
+        }
+        let snapshot = if io.is_upgrade_copy()
+            || self.save_document_version() == zipzi_project::codec::STAGE_DOCUMENT_VERSION
+        {
+            self.current.clone().with_stage_format()
+        } else {
+            self.current.clone()
+        };
         let state = Arc::new(AtomicU8::new(SAVING));
         self.saving = Some(state.clone());
         Ok(PreparedSave {
             source: self.version,
-            snapshot: self.current.clone(),
+            snapshot,
             io: io.clone(),
             target,
             expected,
@@ -286,6 +311,9 @@ impl AuthoringSession {
             ));
         }
         let receipt = completed.receipt.clone();
+        if receipt.document_version == zipzi_project::codec::STAGE_DOCUMENT_VERSION {
+            self.current = self.current.clone().with_stage_format();
+        }
         self.project = Some(ProjectContext {
             document_version: receipt.document_version,
             metadata: ProjectMetadata {

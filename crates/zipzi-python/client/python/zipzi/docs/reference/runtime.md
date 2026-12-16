@@ -423,6 +423,21 @@ Restore next history content; each publication advances the revision.
 
 Related: [zipzi.values.Version](values-common.md#zipzi-values-version)
 
+<a id="zipzi-session-save_upgrade_copy"></a>
+
+### zipzi.Session.save_upgrade_copy
+
+```python
+def save_upgrade_copy(self, path: Path) -> Job[r.SaveReceipt]:
+    ...
+```
+
+Save a v56 project at a new absolute host path and switch to the copy.
+
+The original file and undo history remain intact. An existing target is rejected.
+
+Related: [zipzi.Job](runtime.md#zipzi-job), [zipzi.results.SaveReceipt](results.md#zipzi-results-savereceipt)
+
 <a id="zipzi-session-save"></a>
 
 ### zipzi.Session.save
