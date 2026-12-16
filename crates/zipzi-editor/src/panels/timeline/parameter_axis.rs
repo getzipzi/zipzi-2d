@@ -21,7 +21,9 @@ impl EditorView {
         {
             return;
         }
-        self.switch_workspace(WorkspaceKind::Modeling, window, cx);
+        if !self.editor.function_editor_enabled() {
+            self.switch_workspace(WorkspaceKind::Modeling, window, cx);
+        }
         let result = self
             .editor
             .execute_for(document, EditorCommand::OpenParameterTimeline(id.into()));
@@ -41,9 +43,9 @@ pub(super) struct AxisDrag {
 
 impl Timeline {
     pub(super) fn modeling(&self, cx: &App) -> bool {
-        self.owner
-            .upgrade()
-            .is_some_and(|o| o.read(cx).editor.workspace() == WorkspaceKind::Modeling)
+        self.owner.upgrade().is_some_and(|o| {
+            o.read(cx).editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
+        })
     }
 
     fn parameter_view(&self, cx: &App) -> Option<(DocumentId, ParameterTimeline)> {
@@ -95,12 +97,27 @@ impl Timeline {
         } else {
             view.cursor.to_string()
         };
-        let label = format!(
-            "{}  ›  {}   {}",
-            t!("timeline.character"),
-            axis.name,
-            reading
-        );
+        let unified = self
+            .owner
+            .upgrade()
+            .is_some_and(|o| o.read(cx).editor.function_editor_enabled());
+        let label = if unified {
+            format!("{} = {reading}", axis.name)
+        } else {
+            format!(
+                "{}  ›  {}   {}",
+                t!("timeline.character"),
+                axis.name,
+                reading
+            )
+        };
+        let show_grid = !view.rows.is_empty();
+        let show_bar = !unified || show_grid || !view.fixed_names.is_empty();
+        let ruler_label = if show_bar {
+            axis.name.clone()
+        } else {
+            label.clone()
+        };
         let mut bar = div()
             .flex()
             .items_center()
@@ -124,12 +141,14 @@ impl Timeline {
             );
         }
         let selection = view.selected.and_then(|i| view.rows.get(i));
-        bar = bar.child(div().flex_1()).child(
-            compact::button(Button::new("grid-cell-key"))
-                .label(format!("{}  K", t!("timeline.keyform")))
-                .disabled(selection.is_none())
-                .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
-        );
+        if !unified || show_grid {
+            bar = bar.child(div().flex_1()).child(
+                compact::button(Button::new("grid-cell-key"))
+                    .label(format!("{}  K", t!("timeline.keyform")))
+                    .disabled(selection.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
+            );
+        }
         let width = self.item_column_width();
         let fraction = move |v: f32| {
             (v - domain.minimum) / (domain.maximum - domain.minimum).max(f32::MIN_POSITIVE)
@@ -229,7 +248,7 @@ impl Timeline {
                     .w(width)
                     .flex_shrink_0()
                     .text_ellipsis()
-                    .child(axis.name.clone()),
+                    .child(ruler_label),
             )
             .child(plot);
         let mut body = div()
@@ -254,7 +273,7 @@ impl Timeline {
                 }
                 cx.stop_propagation();
             }))
-            .child(bar)
+            .when(show_bar, |d| d.child(bar))
             .child(ruler_row);
         let selection = self
             .owner
@@ -265,6 +284,9 @@ impl Timeline {
             body = body.child(rows);
         } else if view.rows.is_empty() {
             body = body.child(div().p_2().child(t!("timeline.axis_empty")));
+        }
+        if unified && !show_grid {
+            return body.into_any_element();
         }
         let panel = cx.weak_entity();
         let list = uniform_list("axis-rows", view.rows.len(), move |range, _, cx| {

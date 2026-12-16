@@ -9,6 +9,15 @@ const Y: &str = "54000000-0000-0000-0000-000000000002";
 
 #[gpui_kit::test]
 fn parameter_name_opens_a_live_axis_and_keys_one_joint_cell(cx: &mut TestAppContext) {
+    face_axis(false, cx);
+}
+
+#[gpui_kit::test]
+fn function_editor_face_axis_in_animation_layout(cx: &mut TestAppContext) {
+    face_axis(true, cx);
+}
+
+fn face_axis(unified: bool, cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("face.zipzi");
     std::fs::write(
@@ -23,6 +32,15 @@ fn parameter_name_opens_a_live_axis_and_keys_one_joint_cell(cx: &mut TestAppCont
     let bounds = cx
         .update_window(h.window, |_, w, cx| {
             w.activate_window();
+            if unified {
+                h.view.update(cx, |v, cx| {
+                    v.editor.enable_function_editor().unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                w.click("workspace-animation", cx);
+                w.render_frame(cx);
+            }
             h.view.update(cx, |v, cx| {
                 v.show_panel(PanelKind::Parameters, w, cx);
                 v.redraw(cx);
@@ -30,6 +48,11 @@ fn parameter_name_opens_a_live_axis_and_keys_one_joint_cell(cx: &mut TestAppCont
             w.render_frame(cx);
             w.double_click(format!("parameter-name-{X}"), cx);
             w.render_frame(cx);
+            if unified {
+                let e = &h.view.read(cx).editor;
+                assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
+                assert_eq!(e.workspace(), zipzi_editor_core::WorkspaceKind::Animation);
+            }
             let view = h
                 .view
                 .read(cx)
@@ -648,6 +671,15 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
 
 #[gpui_kit::test]
 fn parameter_map_can_edit_a_bone_key_and_enter_then_return(cx: &mut TestAppContext) {
+    mapped_motion(false, cx);
+}
+
+#[gpui_kit::test]
+fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut TestAppContext) {
+    mapped_motion(true, cx);
+}
+
+fn mapped_motion(unified: bool, cx: &mut TestAppContext) {
     use zipzi_editor_core::WorkspaceKind;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mapping.zipzi");
@@ -663,6 +695,9 @@ fn parameter_map_can_edit_a_bone_key_and_enter_then_return(cx: &mut TestAppConte
     cx.update_window(h.window, |_, w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
+            if unified {
+                v.editor.enable_function_editor().unwrap();
+            }
             v.show_panel(PanelKind::Parameters, w, cx);
             v.redraw(cx);
         });
@@ -683,6 +718,125 @@ fn parameter_map_can_edit_a_bone_key_and_enter_then_return(cx: &mut TestAppConte
             .remove(0);
         let id = mapping.call;
         assert!((mapping.seconds - 0.25).abs() < 1e-6);
+        if unified {
+            let tab = h.view.read(cx).editor.function_tabs()[0].definition.clone();
+            assert!(
+                w.try_find(format!("map-key-{id}-{}", mapping.tracks[0].track))
+                    .is_none()
+            );
+            w.double_click(format!("map-name-{id}"), cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Motion);
+            assert!((editor.animation().unwrap().edit_time - 0.25).abs() < 1e-6);
+            w.click("function-context", cx);
+            w.render_frame(cx);
+            w.click("function-context-toggle", cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                let parent = v.editor.parent_preview().unwrap();
+                assert_eq!(parent.parent_values[&eye], 0.25);
+                assert_eq!(parent.path, [id.clone()]);
+                let doc = v.editor.active_id().unwrap();
+                v.editor.seek_timeline(doc, 0.).unwrap();
+                super::super::canvas::common::present_motion(
+                    v,
+                    cx,
+                    &mut zipzi_editor_core::AnimationEvaluator::default(),
+                );
+                assert_eq!(v.displayed_animation().unwrap().parameters[&eye], 0.25);
+            });
+            w.click(format!("function-tab-{tab}"), cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.character_input_cursor(), Some(0.25));
+            assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+            let model = editor.document().unwrap().skeletal_document();
+            let Some(zipzi_core::function::FunctionDef::Curve(curve)) = model
+                .function_program()
+                .unwrap()
+                .definition(&mapping.driver)
+            else {
+                panic!()
+            };
+            let key = &curve.initial;
+            let origin = w
+                .find(format!("scalar-key-{}-{}", mapping.driver, key.id))
+                .bounds()
+                .center();
+            let pos = |y| origin + point(px(0.), px(y));
+            let seconds = |v: &crate::EditorView| {
+                let doc = v.editor.document().unwrap();
+                doc.parameter_timeline()
+                    .unwrap()
+                    .mapped_motions(&doc.skeletal_document())[0]
+                    .seconds
+            };
+            for cancel in [true, false] {
+                press(w, origin, cx);
+                w.render_frame(cx);
+                assert!(
+                    !h.view
+                        .read(cx)
+                        .editor
+                        .document()
+                        .unwrap()
+                        .has_pending_edit()
+                );
+                let notifications = Rc::new(Cell::new(0));
+                let counter = notifications.clone();
+                let observer = cx.observe(&h.view, move |_, _| counter.set(counter.get() + 1));
+                let before = h.view.read(cx).editor.document().unwrap().object_index();
+                let mut previous = 0.25;
+                for y in [4., 8.] {
+                    slide(w, pos(y), false, cx);
+                    w.render_frame(cx);
+                    h.view.update(cx, |v, _| {
+                        let value = seconds(v);
+                        assert!(value < previous, "{value} >= {previous}");
+                        previous = value;
+                        let pose = v
+                            .editor
+                            .preview()
+                            .unwrap()
+                            .scene
+                            .modeling_rig_pose
+                            .clone()
+                            .unwrap();
+                        assert!(
+                            (pose.locals[0].rotation - value * 54.).abs() < 0.0001,
+                            "{} at {value}",
+                            pose.locals[0].rotation
+                        );
+                        assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
+                    });
+                }
+                drop(observer);
+                assert_eq!(notifications.get(), 0);
+                assert!(Arc::ptr_eq(
+                    &before,
+                    &h.view.read(cx).editor.document().unwrap().object_index()
+                ));
+                if cancel {
+                    w.press("escape", cx);
+                }
+                release(w, pos(10.), cx);
+                w.render_frame(cx);
+                h.view.update(cx, |v, cx| {
+                    assert!(!v.editor.document().unwrap().has_pending_edit());
+                    if !cancel {
+                        assert!(seconds(v) < previous);
+                        assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
+                        v.editor.execute(EditorCommand::Undo).unwrap();
+                        v.redraw(cx);
+                    }
+                    assert_eq!(seconds(v), 0.25);
+                });
+                w.render_frame(cx);
+            }
+            return;
+        }
         w.click(format!("map-key-{id}-{}", mapping.tracks[0].track), cx);
         w.render_frame(cx);
         w.click("function-value", cx);
@@ -1002,6 +1156,15 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn joy_drag_updates_both_links_and_cancels_without_baking_results(cx: &mut TestAppContext) {
+    joy_axis(false, cx);
+}
+
+#[gpui_kit::test]
+fn function_editor_joy_axis_in_animation_layout(cx: &mut TestAppContext) {
+    joy_axis(true, cx);
+}
+
+fn joy_axis(unified: bool, cx: &mut TestAppContext) {
     const JOY: &str = "55000000-0000-4000-8000-000000000001";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("joy.zipzi");
@@ -1017,6 +1180,15 @@ fn joy_drag_updates_both_links_and_cancels_without_baking_results(cx: &mut TestA
     let bounds = cx
         .update_window(h.window, |_, w, cx| {
             w.activate_window();
+            if unified {
+                h.view.update(cx, |v, cx| {
+                    v.editor.enable_function_editor().unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                w.click("workspace-animation", cx);
+                w.render_frame(cx);
+            }
             h.view.update(cx, |v, cx| {
                 v.show_panel(PanelKind::Parameters, w, cx);
                 v.redraw(cx);
@@ -1024,6 +1196,11 @@ fn joy_drag_updates_both_links_and_cancels_without_baking_results(cx: &mut TestA
             w.render_frame(cx);
             w.double_click(format!("parameter-name-{JOY}"), cx);
             w.render_frame(cx);
+            if unified {
+                let e = &h.view.read(cx).editor;
+                assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
+                assert_eq!(e.workspace(), zipzi_editor_core::WorkspaceKind::Animation);
+            }
             w.find("parameter-ruler").bounds()
         })
         .unwrap();
@@ -1339,6 +1516,309 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 1));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn function_editor_samples_an_unregistered_source_from_library_and_character(
+    cx: &mut TestAppContext,
+) {
+    use zipzi_core::function::{
+        CHARACTER_INSTANCE, ControlDomain, FunctionArgument, FunctionEdit, FunctionValue, Unit,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("definition.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let plan = doc
+        .plan_functions(vec![
+            FunctionEdit::Create {
+                id: "turn".into(),
+                name: "Turn".into(),
+                domain: ControlDomain {
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 0.,
+                    decimal_places: 2,
+                    repeat: false,
+                },
+                unit: Unit::Control,
+            },
+            FunctionEdit::RotationKey {
+                owner: "turn".into(),
+                bone: "54000000-0000-4000-8000-000000000022".into(),
+                coordinate: 0.,
+                value: 7.,
+            },
+            FunctionEdit::AddCall {
+                owner: CHARACTER_INSTANCE.into(),
+                id: "ear".into(),
+                function: "turn".into(),
+                outputs: None,
+                arguments: vec![FunctionArgument {
+                    port: "x".into(),
+                    value: FunctionValue::Input { input: eye.clone() },
+                }],
+            },
+        ])
+        .unwrap();
+    doc.execute_function(&plan).unwrap();
+    doc.set_preview_parameter(&eye, 0.25).unwrap();
+    let h = setup_with_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.editor.enable_function_editor().unwrap();
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("edit-choose-function", cx);
+        w.render_frame(cx);
+        w.click("open-definition-turn", cx);
+        w.render_frame(cx);
+        w.find("definition-editor");
+        w.click("definition-input-x", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("0.25", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.definition_view().unwrap().values["x"], 0.25);
+        let call = editor
+            .definition_samples(false)
+            .unwrap()
+            .remove(0)
+            .1
+            .path
+            .remove(0);
+        w.click(format!("definition-key-{call}"), cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("15", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("open-call-ear", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert_eq!(editor.function_tabs().len(), 2);
+        assert_eq!(editor.definition_view().unwrap().path, ["ear"]);
+        assert!(
+            editor
+                .definition_samples(true)
+                .unwrap()
+                .iter()
+                .any(|(_, s)| s.scalar() == Some(15.))
+        );
+        assert!(editor.timeline_projection().is_none());
+        assert_eq!(editor.document().unwrap().history_lengths(), (2, 0));
+        let model = editor.document().unwrap().skeletal_document();
+        let program = model.function_program().unwrap();
+        let Some(zipzi_core::function::FunctionDef::Composite(body)) = program.definition("turn")
+        else {
+            panic!()
+        };
+        let source = &body.calls[0].function_id;
+        let Some(zipzi_core::function::FunctionDef::Curve(curve)) = program.definition(source)
+        else {
+            panic!()
+        };
+        let origin = w
+            .find(format!("scalar-key-{source}-{}", curve.segments[0].end.id))
+            .bounds()
+            .center();
+        let pos = |y| origin + point(px(0.), px(y));
+        let value = |v: &crate::EditorView| {
+            v.editor
+                .definition_samples(true)
+                .unwrap()
+                .into_iter()
+                .find_map(|(_, s)| s.scalar())
+                .unwrap()
+        };
+        for cancel in [true, false] {
+            press(w, origin, cx);
+            w.render_frame(cx);
+            assert!(
+                !h.view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .has_pending_edit()
+            );
+            let notifications = Rc::new(Cell::new(0));
+            let counter = notifications.clone();
+            let observer = cx.observe(&h.view, move |_, _| counter.set(counter.get() + 1));
+            let before = h.view.read(cx).editor.document().unwrap().object_index();
+            let mut previous = 15.;
+            for y in [4., 8.] {
+                slide(w, pos(y), false, cx);
+                w.render_frame(cx);
+                h.view.update(cx, |v, cx| {
+                    let now = value(v);
+                    assert!(now < previous, "{now} >= {previous}");
+                    previous = now;
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
+                    super::super::canvas::common::present_motion(
+                        v,
+                        cx,
+                        &mut zipzi_editor_core::AnimationEvaluator::default(),
+                    );
+                });
+            }
+            drop(observer);
+            assert_eq!(notifications.get(), 0);
+            assert!(Arc::ptr_eq(
+                &before,
+                &h.view.read(cx).editor.document().unwrap().object_index()
+            ));
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, pos(10.), cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                assert!(!v.editor.document().unwrap().has_pending_edit());
+                if !cancel {
+                    assert!(value(v) < previous);
+                    assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0));
+                    v.editor.execute(EditorCommand::Undo).unwrap();
+                    v.redraw(cx);
+                }
+                assert_eq!(value(v), 15.);
+            });
+            w.render_frame(cx);
+        }
+        crate::keybindings::reset(cx).unwrap();
+        let area = w.find(format!("scalar-plot-{source}")).bounds();
+        let at = |x| point(area.left() + area.size.width * x, area.center().y);
+        crate::headless_tests::slide_number_input::press_with_modifiers(
+            w,
+            at(0.15),
+            gpui_kit::Modifiers {
+                shift: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        slide(w, at(0.28), true, cx);
+        w.render_frame(cx);
+        release(w, at(0.35), cx);
+        w.render_frame(cx);
+        let count = |v: &crate::EditorView| v.editor.call_key_selection().unwrap().keys.len();
+        assert_eq!(count(h.view.read(cx)), 1);
+        w.press("secondary-c", cx);
+        w.press("secondary-a", cx);
+        w.render_frame(cx);
+        assert_eq!(count(h.view.read(cx)), 2);
+        w.press("secondary-left", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.definition_view().unwrap().values["x"],
+            0.
+        );
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.set_function_input(doc, "x", 0.5, false).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.press("secondary-v", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (3, 0)
+        );
+        w.press("backspace", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            assert_eq!(v.editor.document().unwrap().history_lengths(), (4, 0));
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        let actor = editor
+            .function_tabs()
+            .iter()
+            .find(|t| !t.active)
+            .unwrap()
+            .definition
+            .clone();
+        w.click(format!("function-tab-{actor}"), cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    for (choice, value, count) in [(0, "0.4", 3), (1, "0.7", 4)] {
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.click("function-port-ear-x", cx);
+            w.render_frame(cx);
+            w.click(format!("argument-choice-{choice}"), cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, w, cx| {
+            w.click("function-value", cx);
+            w.press("cmd-a", cx);
+            w.input(value, cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            let doc = editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (count, 0));
+            let invalid = FunctionEdit::SetArgument {
+                owner: CHARACTER_INSTANCE.into(),
+                call: "ear".into(),
+                argument: FunctionArgument {
+                    port: "x".into(),
+                    value: FunctionValue::Output {
+                        call: "ear".into(),
+                        output: "missing".into(),
+                    },
+                },
+            };
+            assert!(doc.plan_function(invalid).is_err());
+            assert_eq!(doc.history_lengths(), (count, 0));
+            w.double_click("control-name-ear", cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(
+                editor.definition_view().unwrap().values["x"],
+                value.parse::<f32>().unwrap()
+            );
+            let actor = editor
+                .function_tabs()
+                .iter()
+                .find(|t| !t.active)
+                .unwrap()
+                .definition
+                .clone();
+            w.click(format!("function-tab-{actor}"), cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

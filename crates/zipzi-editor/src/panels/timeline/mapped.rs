@@ -112,9 +112,11 @@ impl Timeline {
                         if !at_open.valid(o) {
                             return;
                         }
-                        o.switch_workspace(WorkspaceKind::Animation, w, cx);
-                        if o.editor.workspace() != WorkspaceKind::Animation {
-                            return;
+                        if !o.editor.function_editor_enabled() {
+                            o.switch_workspace(WorkspaceKind::Animation, w, cx);
+                            if o.editor.workspace() != WorkspaceKind::Animation {
+                                return;
+                            }
                         }
                         let r = o.editor.enter_mapped_motion(document, &id);
                         if r.is_ok() {
@@ -182,6 +184,59 @@ impl Timeline {
                 cx,
             );
         });
+        if let Some(h) = self.owner.upgrade()
+            && h.read(cx).editor.function_editor_enabled()
+        {
+            let owner = self.owner.clone();
+            let address = at.clone();
+            let call = m.call.clone();
+            let label = div()
+                .id(SharedString::from(format!("map-name-{call}")))
+                .test_support()
+                .text_color(cx.theme().primary)
+                .child(format!(
+                    "ƒ {} · {}",
+                    m.source.name,
+                    t!("timeline.call_sample")
+                ))
+                .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                    if ev.click_count == 2 {
+                        let _ = owner.update(cx, |o, cx| {
+                            if !address.valid(o) || !o.prepare_property_inputs(document, w, cx) {
+                                return;
+                            }
+                            let result = o.editor.enter_mapped_motion(document, &call);
+                            o.complete_edit(result, cx);
+                        });
+                    }
+                });
+            let mut row = grid_row(34.).child(label).child(sample);
+            if let Some(doc) = h.read(cx).editor.document()
+                && let Some(program) = doc.skeletal_document().function_program()
+                && let Some(zipzi_core::function::FunctionDef::Curve(curve)) =
+                    program.definition(&m.driver)
+            {
+                row = row
+                    .children(function_curve::tools(
+                        self.owner.clone(),
+                        at,
+                        &m.driver,
+                        curve,
+                        1.,
+                        true,
+                    ))
+                    .h(compact::rem(64.))
+                    .child(self.scalar_plot(
+                        at,
+                        &m.driver,
+                        curve,
+                        (0., m.source.duration),
+                        program.caller_count(&m.driver) == 1,
+                        cx,
+                    ));
+            }
+            return row.child(enter).child(remove).into_any_element();
+        }
         let mut list = div().flex().flex_col().flex_shrink_0().child(
             grid_row(26.)
                 .child(

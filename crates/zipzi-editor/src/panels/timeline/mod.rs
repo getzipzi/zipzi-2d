@@ -26,6 +26,7 @@ mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
 mod navigation;
+mod scalar;
 mod seek;
 mod transport;
 mod view;
@@ -84,6 +85,8 @@ pub struct Timeline {
     item_column: item_column::ItemColumn,
     ruler: Rc<Cell<Bounds<Pixels>>>,
     selected_call: Option<(DocumentId, zipzi_editor_core::FunctionView, String)>,
+    scalar_range: Option<(Pixels, function_curve::RangeDrag)>,
+    scalar_drag: Option<scalar::Drag>,
     axis_drag: Option<parameter_axis::AxisDrag>,
     loop_range: loop_range::LoopRuler,
     body_height: f32,
@@ -211,6 +214,7 @@ impl Timeline {
                     cx,
                 ),
                 _seek_blur: cx.on_blur(&focus, window, |this, window, cx| {
+                    this.cancel_scalar(cx);
                     this.cancel_axis_drag(window, cx);
                     if this
                         .interaction
@@ -222,6 +226,7 @@ impl Timeline {
                 }),
                 _seek_activation: cx.observe_window_activation(window, |this, window, cx| {
                     if !window.is_window_active() {
+                        this.cancel_scalar(cx);
                         this.cancel_axis_drag(window, cx);
                     }
                     if !window.is_window_active()
@@ -245,6 +250,8 @@ impl Timeline {
                 item_column: Default::default(),
                 ruler: Rc::new(Cell::new(Bounds::default())),
                 selected_call: None,
+                scalar_range: None,
+                scalar_drag: None,
                 axis_drag: None,
                 loop_range: Default::default(),
                 body_height: 180.,

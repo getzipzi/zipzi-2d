@@ -254,6 +254,13 @@ impl Render for Timeline {
                     .flex_col()
                     .size_full()
                     .overflow_hidden()
+                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if this.scalar_active() && event.keystroke.key == "escape" {
+                            this.cancel_scalar(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(self.scalar_capture(cx))
                     .children(
                         self.error
                             .as_ref()

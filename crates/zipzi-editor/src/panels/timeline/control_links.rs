@@ -135,6 +135,7 @@ impl Timeline {
         model: &DocumentState,
         at: &Address,
         frame: &ControlFrame,
+        cx: &Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         let Some(program) = model.function_program() else {
@@ -144,6 +145,11 @@ impl Timeline {
             return rows;
         };
         let axis = &at.view.axis.id;
+        let direct = self
+            .owner
+            .upgrade()
+            .is_some_and(|o| o.read(cx).editor.function_editor_enabled());
+        let mut drawn = std::collections::HashSet::new();
         let mut previous = HashMap::new();
         for item in &frame.contributions {
             let prior = previous.insert(&item.parameter, &item.application);
@@ -188,6 +194,33 @@ impl Timeline {
                 .id(SharedString::from(format!("control-result-{}", app.id)))
                 .test_support()
                 .child(desc.clone());
+            if direct
+                && reads
+                && let Some(FunctionDef::Curve(curve)) = program.definition(&producer.function_id)
+                && curve.signature.is_some()
+                && program.caller_count(&producer.function_id) == 1
+                && drawn.insert(&producer.function_id)
+            {
+                let limits = match item.blend {
+                    Blend::Overwrite => (p.minimum, p.maximum),
+                    Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
+                    Blend::Multiply => (-f32::MAX, f32::MAX),
+                };
+                rows.push(
+                    grid_row(64.)
+                        .child(title.clone())
+                        .children(function_curve::tools(
+                            self.owner.clone(),
+                            at,
+                            &producer.function_id,
+                            curve,
+                            1.,
+                            true,
+                        ))
+                        .child(self.scalar_plot(at, &producer.function_id, curve, limits, true, cx))
+                        .into_any_element(),
+                );
+            }
             let id = &app.id;
             // A shared source edits the definition named by the sampled path.
             // Keep the local weight curve in the caller.

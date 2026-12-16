@@ -250,13 +250,15 @@ impl Timeline {
                     .mx_2()
                     .bg(cx.theme().secondary);
                 if let FunctionDef::Curve(curve) = def {
-                    plot = plot.child(function_curve::graph(
+                    panel = panel.child(row.h(compact::rem(64.)).child(self.scalar_plot(
+                        at,
+                        &edge.function_id,
                         curve,
-                        (lo.into(), hi.into()),
-                        cx.theme().primary,
-                        None,
-                        None,
-                    ));
+                        (-f32::MAX, f32::MAX),
+                        can_key && program.caller_count(&edge.function_id) == 1,
+                        cx,
+                    )));
+                    continue;
                 }
                 for (key, time) in keys {
                     let owner = self.owner.clone();

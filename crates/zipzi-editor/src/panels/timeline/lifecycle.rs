@@ -251,6 +251,7 @@ impl Timeline {
                 input.set_placeholder(self.search_placeholder.clone(), window, cx)
             });
         }
+        self.reconcile_scalar(cx);
         self.reconcile_target(window, cx);
         self.discard_stale_interactions(window, cx);
         if window.has_active_dialog(cx) {
@@ -426,6 +427,7 @@ impl Timeline {
     }
 
     pub(crate) fn deactivate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_scalar(cx);
         self.axis_drag = None;
         self.curve_popover = None;
         self.loop_range.reset();

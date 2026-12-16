@@ -162,6 +162,10 @@ impl Timeline {
         if let Some(add) = self.mapping_menu(&model, view, &address) {
             bar = bar.child(add);
         }
+        let unified = h.read(cx).editor.function_editor_enabled();
+        if unified {
+            bar = bar.children(self.template_menu(&model, &address, true));
+        }
         rows = rows.child(bar);
         let Some(program) = model.function_program() else {
             return Some(rows.into_any_element());
@@ -173,10 +177,11 @@ impl Timeline {
             .id("control-functions")
             .flex()
             .flex_col()
-            .max_h(compact::rem(136.))
+            .when(full_height, |r| r.flex_1().min_h_0())
+            .when(!full_height, |r| r.max_h(compact::rem(136.)))
             .overflow_y_scroll();
         if let Some(frame) = &view.controls {
-            for row in self.control_link_rows(&model, &address, frame) {
+            for row in self.control_link_rows(&model, &address, frame, cx) {
                 list = list.child(row);
             }
         }
@@ -190,27 +195,115 @@ impl Timeline {
             let Some(FunctionDef::Composite(body)) = graph.functions.get(&call.function_id) else {
                 continue;
             };
-            let Some(port) = body.inputs.iter().find(|p| {
+            let port = body.inputs.iter().find(|p| {
                 call.arguments[&p.id].input() == Some(&axis_id)
                     || p.id == axis_id && matches!(call.arguments[&p.id], Argument::Constant { .. })
-            }) else {
+            });
+            if port.is_none() && !unified {
                 continue;
-            };
+            }
             let Ok(args) =
                 program.arguments_at(CHARACTER_INSTANCE, &values, std::slice::from_ref(&call.id))
             else {
                 continue;
             };
-            let Some(&current) = args.get(&port.id) else {
-                continue;
-            };
-            let mut header =
-                grid_row(26.).child(div().text_color(cx.theme().primary).child(format!(
+            let current = port
+                .and_then(|p| args.get(&p.id))
+                .copied()
+                .unwrap_or_default();
+            let target = address.clone();
+            let owner = self.owner.clone();
+            let edge = call.id.clone();
+            let title = if let Some(port) = port.filter(|_| !unified) {
+                format!(
                     "{} ({})   {}",
                     template.name,
                     port.name,
                     axis::number(f64::from(current))
-                )));
+                )
+            } else {
+                format!("ƒ {}", template.name)
+            };
+            let label = div()
+                .id(SharedString::from(format!("control-name-{edge}")))
+                .test_support()
+                .text_color(cx.theme().primary)
+                .child(title)
+                .when(unified, |d| {
+                    d.on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                        if ev.click_count == 2 {
+                            let _ = owner.update(cx, |o, cx| {
+                                if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
+                                    return;
+                                }
+                                let r = o.editor.open_definition_call(document, &edge);
+                                o.complete_edit(r, cx);
+                            });
+                        }
+                    })
+                });
+            let mut header = grid_row(26.).child(label);
+            if unified {
+                header = header.children(self.port_controls(&model, &address, call, true));
+                let id = call.id.clone();
+                let target = address.clone();
+                let owner = self.owner.clone();
+                header = header.child(
+                    compact::header_button(Button::new(SharedString::from(format!(
+                        "open-call-{id}"
+                    ))))
+                    .label(t!("timeline.call_go"))
+                    .on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |o, cx| {
+                            if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
+                                return;
+                            }
+                            let result = o.editor.open_definition_call(document, &id);
+                            o.complete_edit(result, cx);
+                        });
+                    }),
+                );
+            }
+            if unified
+                && let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE)
+            {
+                for input in &body.inputs {
+                    let Some((producer, false)) =
+                        ports::mapping_curve(program, root, &call.arguments[&input.id], &axis_id)
+                    else {
+                        continue;
+                    };
+                    let Some(FunctionDef::Curve(curve)) = program.definition(&producer.function_id)
+                    else {
+                        continue;
+                    };
+                    let limits = definition::bounds(input.domain);
+                    list = list.child(
+                        grid_row(64.)
+                            .child(format!("{} · {}", template.name, input.name))
+                            .children(function_curve::tools(
+                                self.owner.clone(),
+                                &address,
+                                &producer.function_id,
+                                curve,
+                                ports::scale(input.domain),
+                                true,
+                            ))
+                            .child(self.scalar_plot(
+                                &address,
+                                &producer.function_id,
+                                curve,
+                                limits,
+                                true,
+                                cx,
+                            )),
+                    );
+                }
+            }
+            let Some(port) = port else {
+                list = list.child(header);
+                continue;
+            };
             let source = call.function_id.clone();
             let call_id = call.id.clone();
             if template
@@ -218,6 +311,10 @@ impl Timeline {
                 .iter()
                 .any(|a| matches!(a.target, Target::Mesh { .. }))
             {
+                if unified {
+                    list = list.child(header);
+                    continue;
+                }
                 let fixed = call.arguments[&port.id].input().is_none();
                 let label = if fixed {
                     t!("timeline.call_restore")
@@ -282,7 +379,7 @@ impl Timeline {
             let at = address.clone();
             let (parent, edge) = (source.clone(), call_id.clone());
             let active = template.name.clone();
-            let sampled = program.sample(&source, &args).ok()?;
+
             header = header.child(
                 compact::header_button(Button::new(SharedString::from(format!(
                     "control-add-{source}"
@@ -322,6 +419,10 @@ impl Timeline {
                 }),
             );
             list = list.child(header);
+            if unified {
+                continue;
+            }
+            let sampled = program.sample(&source, &args).ok()?;
             for app in &template.applications {
                 let Target::Timeline {
                     channel: TimelineTarget::Scalar { target, .. },
