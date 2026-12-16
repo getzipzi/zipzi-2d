@@ -45,7 +45,10 @@ pub(super) fn run() -> anyhow::Result<()> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/headless-screenshots")
         });
     std::fs::create_dir_all(&directory)?;
-    if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("function-v2") {
+    if matches!(
+        std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref(),
+        Ok("function-v2" | "function-v2.6")
+    ) {
         return function_scene::run(&directory);
     }
     if std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("hierarchy-guides") {

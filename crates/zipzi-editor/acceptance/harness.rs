@@ -30,6 +30,10 @@ impl Harness {
         Self::with_size(1100., 740.)
     }
     pub(super) fn with_size(width: f32, height: f32) -> anyhow::Result<Self> {
+        Self::with_editor_mode(width, height, false)
+    }
+
+    pub(super) fn with_editor_mode(width: f32, height: f32, unified: bool) -> anyhow::Result<Self> {
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             Arc::new(AllAssets),
@@ -63,7 +67,7 @@ impl Harness {
                     ..crate::workspace::title_bar::window_options()
                 },
                 cx,
-                |window, cx| cx.new(|cx| EditorView::new(window, cx)),
+                |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, unified)),
             )
         })?;
         cx.update_window(window, |_, window, cx| {
@@ -73,10 +77,16 @@ impl Harness {
             );
             view.update(cx, |view, cx| {
                 view.dev_session = None;
-                view.replace_editor(Editor::from_document(document), cx);
-                view.editor
-                    .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
-                    .unwrap();
+                let mut editor = Editor::from_document(document);
+                if unified {
+                    editor.enable_function_editor().unwrap();
+                }
+                if !unified {
+                    editor
+                        .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
+                        .unwrap();
+                }
+                view.replace_editor(editor, cx);
                 view.redraw(cx);
             });
             window.render_frame(cx);
@@ -117,7 +127,8 @@ impl Harness {
                     );
                     let current = if view.editor.active_id().is_none() {
                         true
-                    } else if view.editor.workspace() == zipzi_editor_core::WorkspaceKind::Animation
+                    } else if view.editor.editing_context()
+                        == Some(zipzi_editor_core::EditingContext::Animation)
                     {
                         view.animation_frame().is_some_and(|frame| {
                             view.editor

@@ -6,16 +6,21 @@ use zipzi_editor_core::{
 };
 
 pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
+    let unified = std::env::var("ZIPZI_SCREENSHOT_SCENE").as_deref() == Ok("function-v2.6");
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/function_v2/blink-v54.zipzi");
     let document = Document::open(&file)?;
     let eye_id = document.skeletal_document().parameter_order()[0].clone();
     let eye = TimelineChannelId::Parameter(eye_id.clone());
-    let mut h = Harness::with_size(1440., 922.)?;
+    let mut h = Harness::with_editor_mode(1440., 922., unified)?;
     crate::i18n::activate(Some("zh-CN"));
     h.cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
-            v.replace_editor(Editor::from_document(document), cx);
+            let mut editor = Editor::from_document(document);
+            if unified {
+                editor.enable_function_editor().unwrap();
+            }
+            v.replace_editor(editor, cx);
             v.set_status_message(file.file_name().unwrap().to_string_lossy(), cx);
             v.redraw(cx);
         });
@@ -71,7 +76,12 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Blink-10.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("function-back", cx);
+        if unified {
+            let tab = h.view.read(cx).editor.function_tabs().remove(0);
+            w.click(format!("function-tab-{}", tab.definition), cx);
+        } else {
+            w.click("function-back", cx);
+        }
         w.render_frame(cx);
         w.click("function-label-blink", cx);
         w.press("k", cx);
@@ -93,6 +103,91 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         "K must affect the presented pose"
     );
     save(&half, directory, "Happy-48-half.png")?;
+    if unified {
+        h.cx.update_window(h.window, |_, w, cx| {
+            w.click("timeline-view", cx);
+            w.render_frame(cx);
+        })?;
+        save(&h.capture()?, directory, "Happy-curve.png")?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            let clip = h
+                .view
+                .read(cx)
+                .editor
+                .animation()
+                .unwrap()
+                .motion
+                .as_ref()
+                .unwrap()
+                .clip_id
+                .clone();
+            w.click(format!("function-curve-pace/{clip}"), cx);
+            w.render_frame(cx);
+            w.click("function-interval-bezier", cx);
+            w.render_frame(cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+            w.find(format!("function-handle-pace/{clip}-0"));
+        })?;
+        save(&h.capture()?, directory, "Happy-bezier.png")?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+        })?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            w.click("timeline-view-overview", cx);
+            w.render_frame(cx);
+        })?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            w.click("function-key-blink", cx);
+            w.render_frame(cx);
+        })?;
+        h.cx.run_until_parked();
+        h.cx.update_window(h.window, |_, w, cx| {
+            w.click("function-value", cx);
+            w.press("cmd-a", cx);
+            w.input("3.25", cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+            w.double_click("function-label-blink", cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.animation().unwrap().edit_time, 3.25 / 30.);
+            assert!(!editor.timeline_view().unwrap().snap);
+        })?;
+        save(&h.capture()?, directory, "Blink-3.25.png")?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            w.click("function-context", cx);
+            w.render_frame(cx);
+            w.click("function-context-toggle", cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(
+                editor.parent_preview().unwrap().parent_values["time"],
+                48. / 30.
+            );
+            assert_eq!(editor.animation().unwrap().edit_time, 3.25 / 30.);
+        })?;
+        h.wait_for_frame()?;
+        save(&h.capture()?, directory, "Blink-parent.png")?;
+        h.cx.update_window(h.window, |_, _, cx| {
+            let shown = h.view.read(cx).displayed_animation().unwrap();
+            assert!((shown.parameters[&eye_id] - 0.675).abs() < 0.00001);
+        })?;
+        h.cx.update_window(h.window, |_, w, cx| {
+            let tab = h.view.read(cx).editor.function_tabs().remove(0);
+            w.click(format!("function-tab-{}", tab.definition), cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+        })?;
+        h.wait_for_frame()?;
+    }
     h.cx.update_window(h.window, |_, _, cx| {
         h.view.update(cx, |v, cx| {
             assert_eq!(v.displayed_animation().unwrap().parameters[&eye_id], 0.5);
@@ -114,7 +209,11 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let joy = document.skeletal_document().parameter_order()[2].clone();
     h.cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
-            v.replace_editor(Editor::from_document(document), cx);
+            let mut editor = Editor::from_document(document);
+            if unified {
+                editor.enable_function_editor().unwrap();
+            }
+            v.replace_editor(editor, cx);
             v.show_panel(zipzi_editor_core::PanelKind::Parameters, w, cx);
             v.set_status_message("joy-v55.zipzi", cx);
             v.run_command(CommandId::FitView, w, cx);
