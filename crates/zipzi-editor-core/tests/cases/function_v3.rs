@@ -77,7 +77,7 @@ fn navigate_from_result_to_each_writable_source_and_back() -> anyhow::Result<()>
     let (mut e, _dir, mesh) = open()?;
     let id = start(&mut e, &mesh)?;
     for (kind, target) in [
-        (K::Expression, EditTarget::Motion),
+        (K::Expression, EditTarget::Expression),
         (K::PhysicsOutput, EditTarget::Setup),
         (K::PhysicsInput, EditTarget::Setup),
         (K::Shape, EditTarget::Character),
@@ -90,10 +90,13 @@ fn navigate_from_result_to_each_writable_source_and_back() -> anyhow::Result<()>
             .filter_map(|r| r.route)
             .find(|r| r.source.kind == kind)
             .unwrap();
+        let before = e.animation().unwrap().edit_time;
         e.open_function_source(id, &route)?;
         assert_eq!(e.edit_target(), target);
         if kind == K::Expression {
-            assert_eq!(e.animation().unwrap().edit_time, 0.);
+            assert_eq!(e.animation().unwrap().edit_time, before);
+            assert_eq!(e.expression_target(), Some(route.source.owner.as_str()));
+            assert!(e.function_projection().unwrap().axis.is_none());
             assert_eq!(
                 e.active_inspection().unwrap().object().unwrap().id,
                 route.source.record

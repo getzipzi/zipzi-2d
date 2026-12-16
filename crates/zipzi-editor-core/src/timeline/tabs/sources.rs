@@ -335,28 +335,7 @@ impl Editor {
         self.pause_animation();
         match source.kind {
             S::Expression => {
-                if self.edit_target() == EditTarget::Setup {
-                    self.resume_function(doc)?;
-                }
-                if matches!(
-                    self.edit_target(),
-                    EditTarget::Character | EditTarget::Definition
-                ) {
-                    self.change_function_target(doc, EditingContext::Animation)?;
-                    self.remember_cursor();
-                    self.active_session_mut()
-                        .unwrap()
-                        .document
-                        .tabs
-                        .recent
-                        .clear();
-                    self.clear_active_motion();
-                }
-                self.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
-                if self.edit_target() == EditTarget::Motion {
-                    self.seek_timeline(doc, 0.)?;
-                }
-                self.select_expression(doc, source.owner.clone())?;
+                self.open_expression(doc, &source.owner)?;
                 self.inspect_animation_resource(
                     doc,
                     ObjectRef::new(K::ExpressionEntry, &source.record),

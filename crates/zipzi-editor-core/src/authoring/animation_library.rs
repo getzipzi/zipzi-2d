@@ -12,6 +12,7 @@ enum ResourceEdit {
 pub struct AnimationLibraryPlan {
     preview: EditPreview<()>,
     noop: bool,
+    entry_owner: Option<String>,
 }
 impl AnimationLibraryPlan {
     pub fn is_noop(&self) -> bool {
@@ -78,7 +79,17 @@ impl Document {
         let baseline = captured.snapshot;
         let preview = EditPreview::from_candidate(candidate, baseline, ())?;
         let noop = preview.is_noop();
-        Ok(AnimationLibraryPlan { preview, noop })
+        let entry_owner = match edits.as_slice() {
+            [ResourceEdit::Expression(ExpressionEdit::CreateEntry { owner, .. })] => {
+                Some(owner.clone())
+            }
+            _ => None,
+        };
+        Ok(AnimationLibraryPlan {
+            preview,
+            noop,
+            entry_owner,
+        })
     }
 
     pub fn animation_resource_creation_capability(
@@ -556,7 +567,15 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &AnimationLibraryPlan,
     ) -> Result<OperationResult> {
-        self.ensure_resource_edit(document)?;
+        if self
+            .expression_target()
+            .is_some_and(|id| plan.entry_owner.as_deref() == Some(id))
+        {
+            self.ensure_animation_target(document)?;
+            self.ensure_authoring_session(document, "Expression")?;
+        } else {
+            self.ensure_resource_edit(document)?;
+        }
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_animation_library(plan))
@@ -566,7 +585,12 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_resource_edit(document)?;
+        if self.expression_target().is_some() {
+            self.ensure_animation_target(document)?;
+            self.ensure_authoring_session(document, "Expression")?;
+        } else {
+            self.ensure_resource_edit(document)?;
+        }
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_expression_authoring(plan))

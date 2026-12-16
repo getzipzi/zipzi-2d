@@ -197,7 +197,7 @@ impl Assets {
                 match &item.target {
                     Target::Motion(m) => o.editor.select_motion(id, m.clone()),
                     Target::Definition(key) => o.editor.open_function_definition(id, key),
-                    Target::Expression(key) => o.editor.select_expression(id, key.clone()),
+                    Target::Expression(key) => o.editor.open_expression(id, key),
                     Target::Panel(kind) => {
                         panel = *kind;
                         o.editor.enter_setup(id).and_then(|_| {

@@ -18,6 +18,7 @@ pub enum EditTarget {
     ChooseFunction,
     Motion,
     Character,
+    Expression,
     Definition,
     Result,
     Unavailable,
@@ -72,6 +73,7 @@ enum Source {
         sample: Option<f32>,
     },
     Character(String),
+    Expression(String),
     Definition(DefinitionView),
 }
 
@@ -82,6 +84,7 @@ impl Tab {
             Source::Motion { motion, .. } => {
                 model.motion_source(&motion.clip_id).map(|m| m.name.clone())
             }
+            Source::Expression(id) => model.expression(id).map(|e| e.name.clone()),
             Source::Character(axis) => model.parameter(axis).map(|p| p.name.clone()),
             Source::Definition(_) => model
                 .function_catalog()
@@ -94,6 +97,7 @@ impl Tab {
     fn valid(&self, doc: &crate::Document) -> bool {
         let model = doc.model();
         match &self.source {
+            Source::Expression(id) => model.expression(id).is_some(),
             Source::Character(axis) => model.parameter(axis).is_some(),
             Source::Definition(view) => view.valid(&model),
             Source::Motion {
@@ -219,6 +223,7 @@ impl Editor {
             return Unavailable;
         }
         match &tab.source {
+            Source::Expression(_) => Expression,
             Source::Character(_) => Character,
             Source::Definition(_) => Definition,
             Source::Motion { .. } if self.previewing_caller() => Result,
@@ -261,17 +266,19 @@ impl Editor {
                     });
         }
         if matches!(object.kind, K::Expression | K::ExpressionEntry) {
-            let current = self.animation().and_then(|a| a.expression.as_ref());
+            let current = self
+                .expression_target()
+                .or_else(|| self.animation().and_then(|a| a.expression.as_deref()));
             return matches!(
                 self.edit_target(),
-                EditTarget::Motion | EditTarget::ChooseFunction
+                EditTarget::Motion | EditTarget::ChooseFunction | EditTarget::Expression
             ) && self.animation().is_some_and(|a| !a.playing)
                 && current.is_some_and(|id| match object.kind {
-                    K::Expression => *id == object.id,
+                    K::Expression => id == object.id,
                     K::ExpressionEntry => self.document().is_some_and(|d| {
                         d.model()
                             .expression_entry(&object.id)
-                            .is_some_and(|(e, _)| e.id == *id)
+                            .is_some_and(|(e, _)| e.id == id)
                     }),
                     _ => false,
                 });
@@ -337,6 +344,7 @@ impl Editor {
                 },
                 target: match &t.source {
                     Source::Motion { .. } => EditTarget::Motion,
+                    Source::Expression(_) => EditTarget::Expression,
                     Source::Character(_) => EditTarget::Character,
                     Source::Definition(_) => EditTarget::Definition,
                 },
@@ -473,6 +481,42 @@ impl Editor {
         self.remember_cursor();
         self.active_session_mut().unwrap().document.tabs.mode = TargetMode::Function;
         self.clear_active_motion();
+        Ok(())
+    }
+
+    pub fn expression_target(&self) -> Option<&str> {
+        let s = self.active_session()?;
+        let tabs = &s.document.tabs;
+        let Source::Expression(id) = &tabs.current()?.source else {
+            return None;
+        };
+        (tabs.mode == TargetMode::Function && s.document.model().expression(id).is_some())
+            .then_some(id)
+    }
+
+    /// Selecting a preview expression still controls the animation schedule.
+    /// Opening the asset only changes the editing target and inspection.
+    pub fn open_expression(&mut self, doc: DocumentId, id: &str) -> Result<()> {
+        ensure!(self.active_id() == Some(doc), "Document changed");
+        let name = self
+            .document()
+            .and_then(|d| d.model().expression(id).map(|e| e.name.clone()))
+            .ok_or_else(|| anyhow!("Expression removed"))?;
+        self.change_function_target(doc, EditingContext::Animation)?;
+        self.remember_cursor();
+        self.pause_animation();
+        let s = self.active_session_mut().unwrap();
+        s.document.tabs.activate(Tab {
+            definition: format!("expression/{id}"),
+            name,
+            show_parent: false,
+            source: Source::Expression(id.into()),
+        });
+        let a = &mut s.animation.playback;
+        a.selection.inspected_field = None;
+        a.selection.inspected = Some(crate::ObjectRef::new(crate::ObjectKind::Expression, id));
+        a.rebuild();
+        s.animation.timeline.binding_generation += 1;
         Ok(())
     }
 
@@ -646,6 +690,7 @@ impl Editor {
             .cloned()
             .ok_or_else(|| anyhow!("Function or call path unavailable"))?;
         match tab.source {
+            Source::Expression(id) => self.open_expression(doc, &id),
             Source::Definition(_) => self.show_definition(doc, tab),
             Source::Character(axis) => self.show_character_axis(doc, &axis, false),
             Source::Motion {

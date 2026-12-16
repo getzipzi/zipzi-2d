@@ -820,6 +820,7 @@ impl Editor {
                 inputs: view.values.clone(),
             })
         });
+        let expression = self.expression_target().map(str::to_owned);
         let session = self.active_session_mut()?;
         session.fit_default_view(viewport_id, metrics).ok()?;
         session.reconcile_animation();
@@ -862,12 +863,14 @@ impl Editor {
             editing_expression: (animation.expressions_enabled
                 && animation.preview_mode == AnimationPreviewMode::Editing)
                 .then(|| {
-                    animation
-                        .expression_schedule()
-                        .iter()
-                        .rev()
-                        .find(|t| t.time <= animation.time)
-                        .map(|t| t.expression_id.clone())
+                    expression.or_else(|| {
+                        animation
+                            .expression_schedule()
+                            .iter()
+                            .rev()
+                            .find(|t| t.time <= animation.time)
+                            .map(|t| t.expression_id.clone())
+                    })
                 })
                 .flatten(),
             capture_pose: true,

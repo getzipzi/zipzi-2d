@@ -11,6 +11,7 @@ enum Destination {
     CreateMotion,
     Motion(MotionSelection),
     Axis(String),
+    Expression(String),
     Definition(String),
     Tab(String),
     Close(String),
@@ -37,6 +38,7 @@ impl Destination {
                 Self::ReturnToSource => o.editor.return_to_function_source(doc),
                 Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
                 Self::Motion(motion) => o.editor.select_motion(doc, motion.clone()),
+                Self::Expression(id) => o.editor.open_expression(doc, id),
                 Self::Axis(id) => o.editor.open_character_axis(doc, id),
                 Self::Definition(id) => o.editor.open_function_definition(doc, id),
                 Self::Tab(id) => o.editor.activate_function_tab(doc, id),
@@ -46,7 +48,11 @@ impl Destination {
             if result.is_ok()
                 && matches!(
                     self,
-                    Self::Motion(_) | Self::CreateMotion | Self::Axis(_) | Self::Definition(_)
+                    Self::Motion(_)
+                        | Self::Expression(_)
+                        | Self::CreateMotion
+                        | Self::Axis(_)
+                        | Self::Definition(_)
                 )
             {
                 o.show_panel(PanelKind::FunctionEditor, w, cx);
@@ -59,6 +65,7 @@ impl Destination {
 fn kind(target: EditTarget) -> (IconName, String) {
     match target {
         EditTarget::Motion => (IconName::Film, t!("timeline.motions").into_owned()),
+        EditTarget::Expression => (IconName::Shapes, t!("editor.expressions").into_owned()),
         EditTarget::Character => (
             IconName::SlidersHorizontal,
             t!("timeline.axes").into_owned(),
@@ -120,6 +127,17 @@ fn function_menu(
             ));
         }
     }
+    if filter.is_none_or(|f| f == EditTarget::Expression) && !model.expression_order().is_empty() {
+        menu = menu.label(t!("editor.expressions").into_owned());
+        for r in doc.expression_resources() {
+            menu = menu.item(item(
+                format!("open-expression-{}", r.id),
+                r.name,
+                IconName::Shapes,
+                Destination::Expression(r.id),
+            ));
+        }
+    }
     if filter.is_none_or(|f| f == EditTarget::Definition) && !model.function_catalog().is_empty() {
         menu = menu.label(t!("timeline.definitions").into_owned());
         for (id, template) in model.function_catalog() {
@@ -176,6 +194,12 @@ impl FunctionEditor {
                 "start-axis",
                 t!("timeline.edit_axis"),
                 !model.parameter_order().is_empty(),
+            ),
+            (
+                EditTarget::Expression,
+                "start-expression",
+                t!("timeline.entries"),
+                !model.expression_order().is_empty(),
             ),
             (
                 EditTarget::Definition,

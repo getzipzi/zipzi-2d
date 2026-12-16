@@ -78,7 +78,7 @@ pub struct FunctionEditor {
     curve_popover: Option<curve_settings::CurveSettingsPopover>,
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
-    expression_overlay: expressions::ExpressionTrackOverlay,
+    expression_table_state: expressions::ExpressionTable,
     samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
@@ -199,7 +199,7 @@ impl FunctionEditor {
                 ui_scale: compact::scale(cx),
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
                 visible_rows: Arc::from([]),
-                expression_overlay: Default::default(),
+                expression_table_state: Default::default(),
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,

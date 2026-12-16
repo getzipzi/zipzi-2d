@@ -402,15 +402,6 @@ impl FunctionEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let TimelineRowId::Object(object) = &row.id
-            && matches!(
-                object.kind,
-                zipzi_editor_core::ObjectKind::Expression
-                    | zipzi_editor_core::ObjectKind::ExpressionEntry
-            )
-        {
-            return self.expression_row(row, object, top, window, cx);
-        }
         let id = row.id.clone();
         let related = self.owner.upgrade().is_some_and(|owner| {
             let editor = &owner.read(cx).editor;

@@ -9,7 +9,6 @@ pub(super) enum Hit {
     Key(TimelineKeyRef),
     Summary(Vec<TimelineKeyRef>),
     Event(String),
-    ExpressionEntry(zipzi_editor_core::ObjectRef),
     Handle {
         end: TimelineKeyRef,
         handle: MotionBezierHandle,
@@ -473,15 +472,6 @@ fn build_scene(
                         });
                     }
                 }
-            }
-            if state.time_range.0 == 0.
-                && let TimelineRowId::Object(object) = &row.id
-                && object.kind == zipzi_editor_core::ObjectKind::ExpressionEntry
-            {
-                scene.markers.push(Marker {
-                    position: point(x(0.), y),
-                    hit: Hit::ExpressionEntry(object.clone()),
-                });
             }
         }
     } else {
@@ -1217,7 +1207,7 @@ fn paint_scene(
         }
         for marker in &scene.markers {
             let selected = match &marker.hit {
-                Hit::Curve(..) | Hit::ExpressionEntry(_) => false,
+                Hit::Curve(..) => false,
                 Hit::Key(key) => state.keys.contains(key),
                 Hit::Event(id) => state.events.contains(id),
                 Hit::Handle { .. } => true,

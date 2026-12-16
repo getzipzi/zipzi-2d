@@ -105,7 +105,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
             assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
         })?;
         if step == 0 {
-            let index = h.cx.update_window(h.window, |_, w, cx| {
+            let (index, clock) = h.cx.update_window(h.window, |_, w, cx| {
                 let rows = h
                     .view
                     .read(cx)
@@ -119,14 +119,15 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 assert_eq!(rows[index].before, Some(0.5));
                 w.click("inspector-function-sources", cx);
                 w.render_frame(cx);
-                index
+                (index, h.view.read(cx).editor.animation().unwrap().time)
             })?;
             save(&h.capture()?, directory, "hair-sources.png")?;
             h.cx.update_window(h.window, |_, w, cx| {
                 w.click(format!("function-source-{index}"), cx);
                 w.render_frame(cx);
                 let e = &h.view.read(cx).editor;
-                assert_eq!(e.animation().unwrap().edit_time, 0.);
+                assert_eq!(e.animation().unwrap().time, clock);
+                assert_eq!(e.expression_target(), Some(add.as_str()));
                 assert_eq!(e.active_inspection().unwrap().object().unwrap().id, entry);
             })?;
             save(&h.capture()?, directory, "hair-source-row.png")?;
@@ -142,6 +143,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 w.render_frame(cx);
                 let e = &h.view.read(cx).editor;
                 assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Result);
+                assert_eq!(e.animation().unwrap().time, clock);
                 assert_eq!(e.active_inspection().unwrap().object(), Some(mesh.clone()));
             })?;
             h.wait_for_frame()?;

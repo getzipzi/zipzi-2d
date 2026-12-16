@@ -182,11 +182,6 @@ impl FunctionEditor {
         });
         let additive = event.modifiers.shift || crate::settings::primary_modifier(event.modifiers);
         match hit {
-            Some(Ok(Some(Hit::ExpressionEntry(entry)))) => {
-                self.inspect_expression_key(entry, window, cx);
-                cx.stop_propagation();
-                return;
-            }
             Some(Ok(Some(Hit::Curve(channel, key)))) => {
                 if let Some(key) = key {
                     self.select_keys(vec![key], additive, false, cx);

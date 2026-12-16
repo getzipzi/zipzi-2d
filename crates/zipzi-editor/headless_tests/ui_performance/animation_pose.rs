@@ -218,7 +218,7 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
         let time = f64::from(view.editor.animation().unwrap().edit_time);
         projection.raw_value(&channel, None, time).unwrap()
     };
-    let (baseline, origin, timeline, number, history) = cx
+    let (baseline, origin, timeline, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
             crate::workspace::choose_layout(window, "layout-default", cx);
@@ -234,7 +234,12 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
                 raw_value(view)
             });
             window.render_frame(cx);
-            window.click("timeline-add-expression-entry", cx);
+            assert!(window.try_find("timeline-add-expression-entry").is_none());
+            assert!(
+                window
+                    .try_find(format!("timeline-expression-value-{entry}"))
+                    .is_none()
+            );
             assert_eq!(
                 h.view
                     .read(cx)
@@ -250,18 +255,10 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
             let value = format!("timeline-number-RowValue({row:?})");
             let origin = window.within("timeline-rows").find(value).bounds().center();
             let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.clone();
-            assert_eq!(
-                timeline.read(cx).expression_row_name(&entry),
-                parameter_name
-            );
-            let number = timeline.read(cx).expression_number(&entry);
-            window.click(format!("timeline-expression-value-{entry}"), cx);
-            let input = timeline.read(cx).expression_input(&entry);
-            assert!(!input.read(cx).focus_handle(cx).is_focused(window));
             let shown: f32 = timeline.read(cx).row_value_text(&row, cx).parse().unwrap();
             assert_eq!(shown, baseline);
             let history = h.view.read(cx).editor.document().unwrap().history_lengths();
-            (baseline, origin, timeline, number, history)
+            (baseline, origin, timeline, history)
         })
         .unwrap();
     for commit in [false, true] {
@@ -334,20 +331,22 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
             view.redraw(cx);
         });
         window.render_frame(cx);
-        let marker = point(
-            window.find("timeline-graph").bounds().left() + px(2.),
-            window
-                .find(format!("timeline-expression-row-{entry}"))
-                .bounds()
-                .center()
-                .y,
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .open_expression(v.editor.active_id().unwrap(), &expression)
+                .unwrap();
+            v.redraw(cx);
+        });
+        window.render_frame(cx);
+        assert!(window.try_find("timeline-graph").is_none());
+        assert_eq!(
+            timeline.read(cx).expression_row_name(&entry),
+            parameter_name
         );
-        press(window, marker, cx);
-        release(window, marker, cx);
+        window.click(format!("expression-name-{entry}"), cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
-        assert_eq!(editor.animation().unwrap().edit_time, 0.);
-        assert_eq!(timeline.read(cx).expression_number(&entry), number);
+        assert_eq!(editor.animation().unwrap().edit_time, 0.5);
         assert_eq!(
             editor.active_inspection().unwrap().object().unwrap().id,
             entry
@@ -422,7 +421,10 @@ fn function_editor_expression_drag(cx: &mut TestAppContext) {
             window.click(("animation-motion", 0usize), cx);
             h.view.update(cx, |view, cx| {
                 let document = view.editor.active_id().unwrap();
-                view.editor.select_expression(document, expression).unwrap();
+                view.editor
+                    .select_expression(document, expression.clone())
+                    .unwrap();
+                view.editor.open_expression(document, &expression).unwrap();
                 present_motion(view, cx, &mut evaluator);
                 view.redraw(cx);
             });
@@ -446,7 +448,7 @@ fn function_editor_expression_drag(cx: &mut TestAppContext) {
     let observed = notifications.clone();
     let _observer =
         cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
-    for outcome in ["escape", "deactivate", "release", "seek"] {
+    for outcome in ["escape", "deactivate", "release", "switch"] {
         let (projection, history) = h.view.read_with(cx, |view, _| {
             (
                 view.editor.timeline_projection().unwrap(),
@@ -494,9 +496,9 @@ fn function_editor_expression_drag(cx: &mut TestAppContext) {
         cx.update_window(h.window, |_, window, cx| {
             match outcome {
                 "escape" => window.press("escape", cx),
-                "seek" => h.view.update(cx, |view, cx| {
+                "switch" => h.view.update(cx, |view, cx| {
                     let document = view.editor.active_id().unwrap();
-                    view.editor.seek_timeline(document, 0.5).unwrap();
+                    view.editor.enter_setup(document).unwrap();
                     view.redraw(cx);
                 }),
                 _ => {}
@@ -1849,4 +1851,62 @@ fn function_editor_independent_curve(cx: &mut TestAppContext) {
             );
         });
     }
+}
+
+#[gpui_kit::test]
+fn expression_table_without_any_motion_edits_blend_and_undo(cx: &mut TestAppContext) {
+    use zipzi_core::document::ExpressionBlend;
+    use zipzi_editor_core::{EditorCommand, ObjectKind as K, ObjectRef};
+    let (mut doc, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
+    assert!(doc.motion_resources().is_empty());
+    let plan = doc
+        .plan_animation_resource_creation(K::Expression, "Look".into(), None)
+        .unwrap();
+    doc.execute_animation_library(&plan).unwrap();
+    let id = doc.expression_resources()[0].id.clone();
+    let plan = doc
+        .plan_animation_resource_creation(
+            K::ExpressionEntry,
+            "Entry".into(),
+            Some(&ObjectRef::new(K::Expression, &id)),
+        )
+        .unwrap();
+    doc.execute_animation_library(&plan).unwrap();
+    let entry = doc.expression_definition(&id).unwrap().entries[0]
+        .id
+        .clone();
+    let h = setup_function_document(cx, doc, assets);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .open_expression(v.editor.active_id().unwrap(), &id)
+                .unwrap();
+            assert!(v.editor.animation().unwrap().motion.is_none());
+            assert!(v.editor.animation().unwrap().preview_expression().is_none());
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert!(w.try_find("timeline-graph").is_none());
+        w.click(format!("expression-blend-{entry}"), cx);
+        w.render_frame(cx);
+        w.click("entry-blend-Overwrite", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, _| {
+            let blend = |v: &crate::EditorView| {
+                v.editor
+                    .document()
+                    .unwrap()
+                    .expression_entry(&entry)
+                    .unwrap()
+                    .1
+                    .blend
+            };
+            assert_eq!(blend(v), Some(ExpressionBlend::Overwrite));
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_ne!(blend(v), Some(ExpressionBlend::Overwrite));
+        });
+    })
+    .unwrap();
 }

@@ -55,9 +55,8 @@ impl TimelineOperation {
             Self::Expression(binding, token, expression) => {
                 editor.timeline_binding_valid(*binding)
                     && editor.property_edit_owned(token)
-                    && expressions::at_expression_key(editor)
-                    && editor.animation().and_then(|a| a.preview_expression())
-                        == Some(expression.as_str())
+                    && expressions::can_edit_expression(editor)
+                    && editor.expression_target() == Some(expression.as_str())
             }
         }
     }
@@ -427,7 +426,11 @@ impl FunctionEditor {
                 }
             }
             Some(TimelineInteraction::Expression(edit)) => {
-                if let Some(control) = self.expression_overlay.inputs.get(&edit.token.object.id) {
+                if let Some(control) = self
+                    .expression_table_state
+                    .inputs
+                    .get(&edit.token.object.id)
+                {
                     control
                         .number
                         .update(cx, |number, cx| number.reset_drag(cx));

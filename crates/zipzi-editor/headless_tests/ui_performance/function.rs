@@ -2555,8 +2555,9 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
                 .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
                 .unwrap();
             v.editor.select_expression(id, add.clone()).unwrap();
+            v.editor.open_expression(id, &add).unwrap();
             v.editor
-                .update_timeline_view(id, |view| view.search = "Add".into())
+                .update_function_view(id, |view| view.search = "Add".into())
                 .unwrap();
             v.redraw(cx);
         });
@@ -2568,10 +2569,20 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, cx| {
         w.render_frame(cx);
-        w.click("function-name", cx);
-        w.press("cmd-a", cx);
-        w.input("0.5=0.3 2=0.8", cx);
-        w.click("function-submit", cx);
+        assert!(w.try_find("function-submit").is_none());
+        let set = |w: &mut gpui_kit::Window, cx: &mut gpui_kit::App, field: &str, value: &str| {
+            w.click(field.to_owned(), cx);
+            w.press("cmd-a", cx);
+            w.input(value, cx);
+        };
+        set(w, cx, "activation-time", "0.5");
+        set(w, cx, "activation-value", "0.3");
+        w.click("activation-save", cx);
+        w.render_frame(cx);
+        w.click(("activation-key", 1usize), cx);
+        w.render_frame(cx);
+        set(w, cx, "activation-value", "0.8");
+        w.click("activation-save", cx);
         w.render_frame(cx);
     })
     .unwrap();
@@ -2588,6 +2599,18 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
                     .id
             );
             assert_eq!(curve.segments[1].end.value, 0.8);
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_eq!(
+                v.editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .expression_curve(&add, &entry)
+                    .unwrap()
+                    .segments
+                    .len(),
+                2
+            );
             v.editor.execute(EditorCommand::Undo).unwrap();
             v.editor.enter_setup(v.editor.active_id().unwrap()).unwrap();
             v.dock

@@ -414,12 +414,33 @@ impl Render for FunctionEditor {
         let mut rows = Arc::from([]);
         let mut motion = None;
         let id = match active.channels {
+            FunctionChannels::Expression(id) => {
+                self.effects = effects::Plot::default();
+                self.channel_height = 0.;
+                return panel
+                    .child(
+                        toolbar
+                            .gap_2()
+                            .child(t!("timeline.entries").into_owned())
+                            .child(
+                                div().w(compact::rem(180.)).child(
+                                    crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
+                                        .id("timeline-search")
+                                        .label(t!("timeline.search").into_owned()),
+                                ),
+                            ),
+                    )
+                    .children(self.source_bar(None, cx))
+                    .when_some(self.error.clone(), |p, e| p.child(e))
+                    .child(self.expression_table(editor, &id, cx))
+                    .into_any_element();
+            }
             FunctionChannels::Motion(p) => {
-                let base = editor
+                rows = editor
                     .timeline_visible_rows()
                     .unwrap_or_else(|| Arc::from([]));
                 let state = self.view.clone();
-                rows = self.rows_with_expression(base, &state, editor);
+
                 let duration = editor
                     .document()
                     .and_then(|d| d.motion_duration(&p.clip_id))

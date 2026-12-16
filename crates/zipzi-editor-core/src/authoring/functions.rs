@@ -4,8 +4,8 @@ use anyhow::{Result, ensure};
 use zipzi_core::function::FunctionEdit;
 
 /// A hosted draft can survive a tab change without a document revision change.
-#[derive(Clone, Copy, Debug)]
-pub struct FunctionTarget(u64);
+#[derive(Clone, Debug)]
+pub struct FunctionTarget(u64, Option<String>);
 
 impl Document {
     pub fn plan_function(&self, edit: FunctionEdit) -> Result<EditPreview<FunctionTarget>> {
@@ -17,13 +17,20 @@ impl Document {
             !self.has_pending_edit(),
             "Finish the pending edit before changing calls"
         );
+        let expression = match edits.as_slice() {
+            [FunctionEdit::ExpressionCurve { entry, .. }] => self
+                .model()
+                .expression_entry(entry)
+                .map(|(e, _)| e.id.clone()),
+            _ => None,
+        };
         Ok(EditPreview::prepare(
             &self.session,
             "Edit function",
             None,
             |c| {
                 c.edit_function_batch(edits)
-                    .map(|_| FunctionTarget(self.tabs.generation))
+                    .map(|_| FunctionTarget(self.tabs.generation, expression))
             },
         )?)
     }
@@ -58,7 +65,8 @@ impl crate::Editor {
                 crate::EditTarget::Motion
                     | crate::EditTarget::Character
                     | crate::EditTarget::Definition
-            ),
+            ) || (self.expression_target().is_some()
+                && self.expression_target() == plan.outcome.1.as_deref()),
             "Choose an editable function"
         );
         self.active_session_mut()
@@ -108,7 +116,7 @@ impl Document {
             None,
             |c| {
                 c.edit_motion_curve(&mapping.source.clip, edit)
-                    .map(|_| FunctionTarget(self.tabs.generation))
+                    .map(|_| FunctionTarget(self.tabs.generation, None))
             },
         )?)
     }

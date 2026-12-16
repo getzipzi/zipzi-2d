@@ -9,6 +9,7 @@ pub enum FunctionChannels {
     Motion(Arc<TimelineProjection>),
     Character(Arc<ParameterTimeline>),
     Definition(DefinitionView),
+    Expression(String),
 }
 
 pub struct FunctionProjection {
@@ -69,6 +70,11 @@ impl FunctionView {
 impl Editor {
     pub fn function_projection(&self) -> Option<FunctionProjection> {
         let (channels, axis, cursor) = match self.edit_target() {
+            EditTarget::Expression => (
+                FunctionChannels::Expression(self.expression_target()?.to_owned()),
+                None,
+                0.,
+            ),
             EditTarget::Character => {
                 let p = self.document()?.parameter_timeline()?;
                 let cursor = p.cursor;
@@ -121,6 +127,10 @@ impl Editor {
 
     fn input_view_key(&self) -> Option<(String, String)> {
         match self.edit_target() {
+            EditTarget::Expression => Some((
+                format!("expression/{}", self.expression_target()?),
+                String::new(),
+            )),
             EditTarget::Character => Some((
                 CHARACTER_INSTANCE.into(),
                 self.document()?
