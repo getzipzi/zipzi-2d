@@ -1,0 +1,48 @@
+name: 🐛 Bug report
+description: Report a problem with the Zipzi 2D editor or Python SDK.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. English, 中文 and 日本語 are welcome.
+        Remove private details from logs, screenshots and sample files.
+  - type: input
+    id: version
+    attributes:
+      label: Zipzi version
+      description: Include the release tag or commit, and the SDK version if relevant.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: "e.g. Windows 11 24H2 or macOS 15.4"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: If the problem is intermittent, describe what you did before it happened.
+      placeholder: |
+        1. Open a project…
+        2. Select…
+        3. Click…
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include any error messages or screenshots that help explain the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
