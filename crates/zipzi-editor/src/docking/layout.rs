@@ -156,10 +156,9 @@ fn default_layout(
     let animation = workspace == Animation;
     let spine = preset == LayoutPreset::Spine;
     let live2d_animation = animation && !spine;
-    let controls: &[_] = match (preset, workspace) {
-        (LayoutPreset::Live2d, Modeling) => &[Parameters],
-        (_, Animation) => &[Parameters, Constraints],
-        (LayoutPreset::Spine, Modeling) => &[Constraints],
+    let controls: &[_] = match preset {
+        LayoutPreset::Live2d => &[Parameters, Constraints],
+        LayoutPreset::Spine => &[Constraints, Parameters],
     };
     let resources: &[_] = if spine {
         &[AnimationMotions]

@@ -787,7 +787,14 @@ fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestA
                             &["BoneTree", "Deformers", "PartsTree", "DrawOrder"][..],
                         ),
                         (&right.children[0], &["Properties", "Relations"]),
-                        (&right.children[1], &["Parameters", "Constraints"]),
+                        (
+                            &right.children[1],
+                            if preset == LayoutPreset::Spine {
+                                &["Constraints", "Parameters"]
+                            } else {
+                                &["Parameters", "Constraints"]
+                            },
+                        ),
                     ] {
                         assert_eq!(group.info.active_index(), Some(0));
                         assert_eq!(

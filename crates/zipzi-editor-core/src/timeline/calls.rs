@@ -8,7 +8,7 @@ use zipzi_core::function::{Arguments, CHARACTER_INSTANCE, FunctionDef, FunctionS
 #[derive(Clone)]
 pub(crate) struct ControlOrigin {
     inputs: Arguments,
-    call: String,
+    pub(super) call: String,
     child: String,
 }
 
@@ -16,7 +16,7 @@ pub(crate) struct ControlOrigin {
 pub(crate) struct Parent {
     pub(super) motion: MotionSelection,
     time: f32,
-    call: String,
+    pub(super) call: String,
     child: String,
 }
 
@@ -105,6 +105,10 @@ impl Editor {
     /// Open the mapped motion through its
     /// character edge. The parameter view and fixed values stay with the tab.
     pub fn enter_mapped_motion(&mut self, document: DocumentId, call: &str) -> Result<()> {
+        self.follow_source(|this| this.enter_mapped_motion_at(document, call))
+    }
+
+    fn enter_mapped_motion_at(&mut self, document: DocumentId, call: &str) -> Result<()> {
         ensure!(
             self.active_id() == Some(document)
                 && self.edit_target() == crate::EditTarget::Character,
@@ -152,6 +156,10 @@ impl Editor {
     }
 
     pub fn enter_function(&mut self, document: DocumentId, call: &str) -> Result<()> {
+        self.follow_source(|this| this.enter_function_at(document, call))
+    }
+
+    fn enter_function_at(&mut self, document: DocumentId, call: &str) -> Result<()> {
         self.ensure_animation_target(document)?;
         ensure!(
             self.timeline_edit().is_none(),

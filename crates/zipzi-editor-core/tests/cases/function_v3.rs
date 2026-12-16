@@ -145,6 +145,10 @@ fn physics_output_links_to_the_bound_node_and_input() -> anyhow::Result<()> {
     );
     assert!(e.can_return_to_function_source());
     e.return_to_function_source(id)?;
+    assert_eq!(e.edit_target(), EditTarget::Setup);
+    assert_eq!(e.active_inspection().unwrap().object(), Some(output));
+    assert!(e.can_return_to_function_source());
+    e.return_to_function_source(id)?;
     assert_eq!(e.edit_target(), EditTarget::Result);
     Ok(())
 }

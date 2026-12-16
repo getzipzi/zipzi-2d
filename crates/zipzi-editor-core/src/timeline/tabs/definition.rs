@@ -127,7 +127,9 @@ impl Editor {
             program.arguments_at(&definition, &local, &[call_id.to_owned()])?
         };
         path.push(call_id.to_owned());
-        self.open_definition_at(doc, &root, instance, parent, path, Some(args))
+        self.follow_source(|this| {
+            this.open_definition_at(doc, &root, instance, parent, path, Some(args))
+        })
     }
 
     fn open_definition_at(

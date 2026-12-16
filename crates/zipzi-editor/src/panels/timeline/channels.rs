@@ -114,7 +114,7 @@ impl Channels {
             width: panel.item_column_width(),
             share: panel.item_column_max_share(),
             curve_height: if panel.view.mode == TimelineDisplayMode::Curves {
-                78.
+                if panel.numeric(cx) { 60. } else { 78. }
             } else if panel.numeric(cx) {
                 36.
             } else {

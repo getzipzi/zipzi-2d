@@ -1116,3 +1116,42 @@ fn function_editor_remembers_camera_and_search_per_input_without_changing_sample
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }
+
+#[test]
+fn caller_return_is_scoped_to_the_drilled_tab_and_restores_its_camera() -> anyhow::Result<()> {
+    let (doc, _dir) = open_fixture("blink-v54")?;
+    let mut e = Editor::from_document(doc);
+    e.set_workspace(LayoutTemplate::Animation)?;
+    let id = e.active_id().unwrap();
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    e.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+    e.set_timeline_visible(TimelineId::new(), true);
+    e.seek_timeline(id, 48. / 30.)?;
+    e.update_timeline_view(id, |v| v.time_range = (0.4, 1.9))?;
+    e.enter_function(id, "blink")?;
+    let blink = e.timeline_projection().unwrap().context.definition.clone();
+    assert!(e.can_return_to_function_source());
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id: IDLE.into(),
+            entry: None,
+        },
+    )?;
+    assert!(!e.can_return_to_function_source());
+    e.activate_function_tab(id, &blink)?;
+    e.seek_timeline(id, 2. / 30.)?;
+    e.return_to_function_source(id)?;
+    assert_eq!(e.animation().unwrap().edit_time, 48. / 30.);
+    assert_eq!(e.timeline_view().unwrap().time_range, (0.4, 1.9));
+    assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
+    assert!(!e.can_return_to_function_source());
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}

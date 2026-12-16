@@ -22,8 +22,48 @@ pub struct SourceRoute {
 }
 
 #[derive(Clone)]
-pub(super) struct SourceOrigin {
+pub(super) struct ReturnPoint {
+    destination: Place,
+    origin: SourceOrigin,
+}
+
+impl ReturnPoint {
+    pub(super) fn references(&self, definition: &str) -> bool {
+        self.origin.tab.definition == definition
+            || self.destination.tab.as_deref() == Some(definition)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Place {
+    mode: TargetMode,
+    tab: Option<String>,
+    path: Vec<String>,
+}
+
+impl FunctionTabs {
+    fn place(&self) -> Place {
+        let tab = self.current();
+        let path = match tab.map(|t| &t.source) {
+            Some(Source::Character(axis)) => vec![axis.clone()],
+            Some(Source::Definition(view)) => view.path.clone(),
+            Some(Source::Motion { parents, .. }) => {
+                parents.iter().map(|p| p.call.clone()).collect()
+            }
+            _ => Vec::new(),
+        };
+        Place {
+            mode: self.mode,
+            tab: tab.map(|t| t.definition.clone()),
+            path,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SourceOrigin {
     tab: Tab,
+    setup_object: Option<ObjectRef>,
     view: Option<TimelineViewState>,
     preview: AnimationPreviewMode,
     time: f32,
@@ -203,9 +243,13 @@ impl Editor {
 
     fn source_origin(&self) -> Option<SourceOrigin> {
         let s = self.active_session()?;
-        if s.document.tabs.mode != TargetMode::Function {
-            return None;
-        }
+        let setup_object = match s.document.tabs.mode {
+            TargetMode::Function => None,
+            TargetMode::Setup if !s.document.tabs.source_path.is_empty() => {
+                Some(self.active_inspection()?.object()?)
+            }
+            _ => return None,
+        };
         let a = &s.animation.playback;
         let mut local = a.edit_time;
         let mut time = a.time;
@@ -223,6 +267,7 @@ impl Editor {
             }
         }
         Some(SourceOrigin {
+            setup_object,
             tab: s.document.tabs.current()?.clone(),
             view: self.timeline_view().cloned(),
             preview: a.preview_mode,
@@ -236,7 +281,38 @@ impl Editor {
         })
     }
 
+    /// Only explicit drill-down creates a return point. One operation can pass
+    /// through intermediate tabs without adding them to the user's return path.
+    pub(crate) fn follow_source(
+        &mut self,
+        open: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        let origin = self.source_origin();
+        let depth = self
+            .active_session()
+            .map_or(0, |s| s.document.tabs.source_path.len());
+        let result = open(self);
+        if let Some(s) = self.active_session_mut() {
+            let tabs = &mut s.document.tabs;
+            tabs.source_path.truncate(depth);
+            if result.is_ok()
+                && let Some(origin) = origin
+            {
+                let destination = tabs.place();
+                tabs.source_path.push(ReturnPoint {
+                    destination,
+                    origin,
+                });
+            }
+        }
+        result
+    }
+
     pub fn open_function_source(&mut self, doc: DocumentId, route: &SourceRoute) -> Result<()> {
+        self.follow_source(|this| this.open_source_route(doc, route))
+    }
+
+    fn open_source_route(&mut self, doc: DocumentId, route: &SourceRoute) -> Result<()> {
         ensure!(
             route.document == doc
                 && self.active_id() == Some(doc)
@@ -361,27 +437,28 @@ impl Editor {
                 }
             }
         }
-        if let Some(origin) = origin {
-            self.active_session_mut()
-                .unwrap()
-                .document
-                .tabs
-                .source_origin = Some(origin);
-        }
         Ok(())
     }
 
-    pub fn can_return_to_function_source(&self) -> bool {
-        self.active_session().is_some_and(|s| {
-            let tabs = &s.document.tabs;
-            tabs.source_origin.as_ref().is_some_and(|o| {
-                o.tab.valid(s.document())
-                    && tabs
-                        .entries
-                        .iter()
-                        .any(|t| t.definition == o.tab.definition)
-            })
+    fn return_index(&self) -> Option<usize> {
+        let s = self.active_session()?;
+        let tabs = &s.document.tabs;
+        if tabs.source_path.is_empty() {
+            return None;
+        }
+        let destination = tabs.place();
+        tabs.source_path.iter().rposition(|point| {
+            point.destination == destination
+                && point.origin.tab.valid(s.document())
+                && tabs
+                    .entries
+                    .iter()
+                    .any(|t| t.definition == point.origin.tab.definition)
         })
+    }
+
+    pub fn can_return_to_function_source(&self) -> bool {
+        self.return_index().is_some()
     }
 
     pub fn return_to_function_source(&mut self, doc: DocumentId) -> Result<()> {
@@ -389,14 +466,21 @@ impl Editor {
             self.active_id() == Some(doc) && self.can_return_to_function_source(),
             "Original function unavailable"
         );
-        let saved = self
-            .active_session()
-            .unwrap()
-            .document
-            .tabs
-            .source_origin
-            .clone()
-            .unwrap();
+        let index = self.return_index().unwrap();
+        let saved = self.active_session().unwrap().document.tabs.source_path[index]
+            .origin
+            .clone();
+        if let Some(object) = saved.setup_object {
+            self.enter_setup(doc)?;
+            self.inspect_authoring_object(doc, object)?;
+            self.active_session_mut()
+                .unwrap()
+                .document
+                .tabs
+                .source_path
+                .remove(index);
+            return Ok(());
+        }
         let definition = saved.tab.definition.clone();
         self.remember_cursor();
         let tabs = &mut self.active_session_mut().unwrap().document.tabs;
@@ -432,7 +516,8 @@ impl Editor {
             .unwrap()
             .document
             .tabs
-            .source_origin = None;
+            .source_path
+            .remove(index);
         Ok(())
     }
 }

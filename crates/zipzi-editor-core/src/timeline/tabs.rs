@@ -43,7 +43,7 @@ pub(crate) enum TargetMode {
 
 #[derive(Default)]
 pub(crate) struct FunctionTabs {
-    source_origin: Option<sources::SourceOrigin>,
+    source_path: Vec<sources::ReturnPoint>,
     pub(crate) generation: u64,
     entries: Vec<Tab>,
     recent: Vec<String>,
@@ -725,6 +725,11 @@ impl Editor {
             .entries
             .retain(|t| t.definition != definition);
         session.document.tabs.recent.retain(|id| id != definition);
+        session
+            .document
+            .tabs
+            .source_path
+            .retain(|point| !point.references(definition));
         if let Some(clip) = clip
             && t.active.as_ref() != Some(&clip)
         {

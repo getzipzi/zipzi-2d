@@ -250,7 +250,7 @@ impl FunctionEditor {
         };
         let tabs = editor.function_tabs();
         let owner = self.owner.clone();
-        let mut nav = div()
+        let nav = div()
             .flex()
             .items_center()
             .w_full()
@@ -270,23 +270,6 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.open_existing"))
                     .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, None, cx)),
             );
-        if !editor.can_return_to_function_source()
-            && editor.edit_target() != EditTarget::Motion
-            && let Some(last) = tabs.iter().find(|t| t.previous && t.valid)
-        {
-            let owner = self.owner.clone();
-            let to = Destination::Tab(last.definition.clone());
-            let tip = format!("{}  {}", t!("timeline.call_back"), last.name);
-            nav = nav.child(
-                compact::header_button(Button::new("function-back"))
-                    .ghost()
-                    .icon(IconName::ChevronLeft)
-                    .tooltip(tip.clone())
-                    .accessibility_label(tip)
-                    .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
-            );
-        }
-
         let active = tabs.iter().position(|tab| tab.active);
         let selected = active.map(|i| tabs[i].definition.clone());
         if self.revealed_tab != selected {
@@ -412,7 +395,7 @@ impl FunctionEditor {
             .bg(compact::workspace(cx))
             .border_b_1()
             .border_color(cx.theme().border);
-        if editor.can_return_to_function_source() {
+        if editor.can_return_to_function_source() && editor.motion_caller().is_none() {
             let owner = self.owner.clone();
             nav = nav.child(
                 compact::header_button(Button::new("function-source-return"))
@@ -428,7 +411,11 @@ impl FunctionEditor {
             && tabs.iter().any(|t| t.valid && t.definition == definition)
         {
             let owner = self.owner.clone();
-            let to = Destination::Tab(definition);
+            let to = if editor.can_return_to_function_source() {
+                Destination::ReturnToSource
+            } else {
+                Destination::Tab(definition)
+            };
             let label = format!(
                 "{name} {} {}",
                 axis::frame_label(time, fps),

@@ -402,6 +402,7 @@ impl Render for FunctionEditor {
                 .when_some(controls, |panel, controls| {
                     panel.child(toolbar.child(controls))
                 })
+                .children(self.source_bar(None, cx))
                 .child(self.start_view(target, hint.into_owned(), cx))
                 .into_any_element();
         };
