@@ -283,6 +283,9 @@ impl Editor {
 
     pub(crate) fn property_target_writable(&self, scope: &crate::PropertyScope) -> bool {
         use crate::PropertyScope as S;
+        if self.read_only_preview() {
+            return false;
+        }
 
         match self.edit_target() {
             EditTarget::Setup => matches!(scope, S::Object | S::Resource { .. }),
@@ -303,6 +306,7 @@ impl Editor {
     pub fn read_only_preview(&self) -> bool {
         match self.edit_target() {
             EditTarget::Result => true,
+            EditTarget::Character => self.document().is_some_and(|d| d.linked_preview()),
             EditTarget::Motion => self
                 .active_session()
                 .is_some_and(|s| s.document.tabs.showing_parent()),

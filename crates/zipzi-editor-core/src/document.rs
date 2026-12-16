@@ -759,6 +759,11 @@ impl Document {
         self.view().layers()
     }
 
+    pub(crate) fn replace_shape_slice(&mut self, values: zipzi_core::PreviewValues) {
+        self.session.preview.set_shape_slice(values);
+        self.preview_revision += 1;
+    }
+
     pub fn preview_revision(&self) -> u64 {
         self.preview_revision
     }
@@ -775,6 +780,12 @@ impl Document {
         values: &[(String, f32)],
         model_revision: Option<u64>,
     ) -> Result<()> {
+        ensure!(
+            !values
+                .iter()
+                .any(|(id, _)| self.session.preview.shape_slice().contains_key(id)),
+            "Switch to linked preview before changing an isolated input"
+        );
         let mut next = self.session.preview_values().clone();
         let mut changed = false;
         for (id, value) in values {
@@ -1064,6 +1075,7 @@ impl Document {
                     ActiveCandidate::ManualMesh(pending) => &mut pending.preview,
                     ActiveCandidate::MeshGeneration(pending) => &mut pending.preview,
                 };
+                preview.set_shape_slice(self.session.preview.shape_slice().clone());
                 preview
                     .replace(model, 0, self.session.preview_values().clone())
                     .map_err(|status| anyhow!("{}: {}", status.code, status.message))?;

@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use crate::{
-    evaluation::EvaluatedRigPose, state::DocumentState, DrawableFrame, FrameEvaluator,
-    PreviewValues, Status,
+    DrawableFrame, FrameEvaluator, PreviewValues, Status, evaluation::EvaluatedRigPose,
+    state::DocumentState,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +40,19 @@ impl PreviewState {
         self.rig_pose.clone()
     }
 
+    /// Local, post-control grid coordinates. Never part of the authored inputs.
+    pub fn shape_slice(&self) -> &PreviewValues {
+        &self.evaluator.shape_slice
+    }
+
+    pub fn set_shape_slice(&mut self, slice: PreviewValues) {
+        if self.evaluator.shape_slice != slice {
+            self.evaluator.shape_slice = slice;
+            self.revision += 1;
+            self.invalidate();
+        }
+    }
+
     pub fn values(&self) -> &PreviewValues {
         &self.values
     }
@@ -60,16 +73,20 @@ impl PreviewState {
     }
 
     pub fn reset(&mut self) {
+        self.evaluator.shape_slice.clear();
         self.values.clear();
         self.revision += 1;
         self.invalidate();
     }
 
     pub fn retain_parameters(&mut self, doc: &DocumentState) {
-        let before = self.values.len();
+        let before = self.values.len() + self.evaluator.shape_slice.len();
+        self.evaluator
+            .shape_slice
+            .retain(|id, _| doc.character_input(id).is_some());
         self.values
             .retain(|id, _| doc.character_input(id).is_some());
-        if before != self.values.len() {
+        if before != self.values.len() + self.evaluator.shape_slice.len() {
             self.revision += 1;
             self.invalidate();
         }

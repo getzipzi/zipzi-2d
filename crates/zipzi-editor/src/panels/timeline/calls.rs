@@ -735,27 +735,6 @@ impl FunctionEditor {
         );
         bar = bar.children(self.template_menu(&model, &address, enabled));
         channels.add = Some(bar.into_any_element());
-        for edge in model.function_calls(&projection.clip_id) {
-            if rows.iter().any(|lane| lane.call == edge.id) {
-                continue;
-            }
-            let Some(name) = model
-                .function_catalog()
-                .get(&edge.function_id)
-                .map(|t| t.name.clone())
-            else {
-                continue;
-            };
-            let (label, actions) = channels::source_controls(
-                &name,
-                format!("function-label-{}", edge.id),
-                format!("function-open-{}", edge.id),
-                self.port_controls(&model, &address, edge, enabled),
-                address.open_definition(self.owner.clone(), edge.id.clone()),
-                cx,
-            );
-            channels.properties(&edge.id, &name, label, actions);
-        }
         for lane in rows {
             self.lane(channels, &model, lane, state, enabled, window, cx);
         }

@@ -27,6 +27,9 @@ pub(super) struct EvalContext<'a> {
 
 #[derive(Debug, Default)]
 pub struct FrameEvaluator {
+    // Only owned by an editing PreviewState. Apply after the control pass,
+    // before any geometry or rig selections consume the parameter slots.
+    pub(crate) shape_slice: PreviewValues,
     rig_workspace: RigWorkspace,
     bone_worlds: Vec<crate::skeleton::BoneWorld>,
     bone_locals: Vec<crate::skeleton::BoneLocal>,
@@ -336,6 +339,7 @@ fn evaluate_into(
         };
     }
     let FrameEvaluator {
+        shape_slice,
         rig_workspace,
         bone_worlds,
         bone_locals,
@@ -419,6 +423,17 @@ fn evaluate_into(
     } else {
         None
     };
+    if !shape_slice.is_empty() {
+        for p in &mut state.frame.parameters {
+            if let Some(value) = shape_slice.get(&p.id) {
+                let domain = doc.control_domain(&p.id).unwrap();
+                if !value.is_finite() || !(domain.minimum..=domain.maximum).contains(value) {
+                    return Status::error("INVALID_SHAPE_COORDINATE", &p.id);
+                }
+                p.value = *value;
+            }
+        }
+    }
     record_stage!(parameters);
     state
         .selections

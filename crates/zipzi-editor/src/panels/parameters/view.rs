@@ -34,6 +34,7 @@ pub(super) struct ParameterRowView {
     pub(super) document_id: Option<DocumentId>,
     pub(super) parameter: ParameterValue,
     pub(super) applied: Option<f32>,
+    pub(super) isolated: bool,
     pub(super) visual: ParameterVisual,
     pub(super) slider: Entity<SliderState>,
     pub(super) input: Entity<InputState>,
@@ -57,7 +58,9 @@ impl Render for ParameterRowView {
         let _span = crate::benchmark::parameter_overlay::ui_span("ui.parameter_row_render");
         let parameter = &self.parameter;
         let slider = &self.slider;
-        let disabled = self.disabled || self.motion.as_ref().is_some_and(|m| m.value_disabled);
+        let disabled = self.disabled
+            || self.isolated
+            || self.motion.as_ref().is_some_and(|m| m.value_disabled);
         let document_id = self.document_id;
         let value = match slider.read(cx).value() {
             SliderValue::Single(value) => value,
@@ -86,8 +89,8 @@ impl Render for ParameterRowView {
             tooltip.push_str(&format!(
                 "\n{}   {} → {}",
                 t!("timeline.control_applied"),
-                format_value(value),
-                format_value(result)
+                format!("{:.*}", parameter.decimal_places, value),
+                format!("{:.*}", parameter.decimal_places, result)
             ));
         }
         div()
@@ -206,7 +209,7 @@ impl Render for ParameterRowView {
                                 .test_support()
                                 .flex_shrink_0()
                                 .text_color(theme.primary)
-                                .child(format!("→ {}", format_value(result))),
+                                .child(format!("→ {:.*}", parameter.decimal_places, result)),
                         )
                     })
                     .when(self.indirectly_related, |name| {

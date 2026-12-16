@@ -59,23 +59,31 @@ impl FunctionEditor {
         cx: &mut Context<Self>,
     ) {
         let axis = &view.context.axis;
-        let reading = if view.input_cursor != view.cursor {
+        let decimals = match axis.domain {
+            zipzi_core::function::Domain::Control(d) => d.decimal_places as usize,
+            _ => 2,
+        };
+        let label = if view.linked_preview {
             format!(
-                "{}   →   {} {}",
-                view.input_cursor,
-                t!("timeline.control_applied"),
-                view.cursor
+                "{}   {:.*} → {:.*}",
+                axis.name, decimals, view.input_cursor, decimals, view.cursor
             )
         } else {
-            view.cursor.to_string()
+            format!(
+                "{}   {} = {:.*}",
+                if view.isolated {
+                    t!("timeline.shape_coordinate")
+                } else {
+                    t!("timeline.axis_readout")
+                },
+                axis.name,
+                decimals,
+                view.cursor
+            )
         };
-        let label = format!(
-            "{}   {} = {reading}",
-            t!("timeline.axis_readout"),
-            axis.name
-        );
         let show_grid = !view.rows.is_empty();
-        let show_bar = show_grid || !view.fixed_names.is_empty();
+        let show_bar =
+            show_grid || !view.fixed_names.is_empty() || view.isolated || view.linked_preview;
         let mut bar = super::control_functions::grid_row(30.).child(
             div()
                 .id("function-input-readout")
@@ -84,6 +92,37 @@ impl FunctionEditor {
                 .text_color(cx.theme().primary)
                 .child(label),
         );
+        if view.linked_preview || view.isolated {
+            for (linked, id, label) in [
+                (false, "axis-shape", t!("timeline.edit_shape")),
+                (true, "axis-linked", t!("timeline.linked_preview")),
+            ] {
+                let owner = self.owner.clone();
+                let axis_id = axis.id.clone();
+                bar = bar.child(
+                    compact::header_button(Button::new(id))
+                        .label(label)
+                        .selected(view.linked_preview == linked)
+                        .on_click(move |_, w, cx| {
+                            _ = owner.update(cx, |o, cx| {
+                                if o.editor.active_id() == Some(document)
+                                    && o.editor
+                                        .document()
+                                        .and_then(|d| d.parameter_timeline())
+                                        .is_some_and(|v| {
+                                            v.context.axis.id == axis_id
+                                                && v.linked_preview != linked
+                                        })
+                                    && o.prepare_property_inputs(document, w, cx)
+                                {
+                                    let r = o.editor.set_linked_preview(document, linked);
+                                    o.complete_edit(r, cx);
+                                }
+                            });
+                        }),
+                );
+            }
+        }
         for (id, name) in &view.fixed_names {
             let value = view.context.fixed[id];
             let owner = self.owner.clone();
@@ -104,7 +143,7 @@ impl FunctionEditor {
                 compact::button(Button::new("grid-cell-key"))
                     .label(format!("{}  K", t!("timeline.keyform")))
                     .tooltip(t!("timeline.cell_legend"))
-                    .disabled(selection.is_none())
+                    .disabled(selection.is_none() || view.linked_preview)
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
         }
@@ -176,6 +215,15 @@ impl FunctionEditor {
                                         cx.theme().primary,
                                         window,
                                     );
+                                    if points.linked_preview {
+                                        let p = point(
+                                            b.left() + b.size.width * fraction(points.input_cursor),
+                                            b.center().y,
+                                        );
+                                        let r = compact::scaled(5., cx).as_f32();
+                                        drawing::diamond(window, p, r, ink);
+                                        drawing::diamond(window, p, r * 0.7, cx.theme().background);
+                                    }
                                     let row = &points.rows[n];
                                     let r = compact::scaled(5., cx).as_f32();
                                     for s in &row.axes[row.horizontal].samples {
@@ -234,13 +282,11 @@ impl FunctionEditor {
                                 let result =
                                     owner.editor.execute_for(document, select).and_then(|()| {
                                         if let Some(value) = value {
-                                            owner.editor.execute_for(
-                                                document,
-                                                EditorCommand::SetPreviewParameter {
-                                                    parameter_id: samples.context.axis.id.clone(),
-                                                    value,
-                                                },
-                                            )?;
+                                            if !samples.linked_preview {
+                                                owner
+                                                    .editor
+                                                    .locate_function_input(document, value)?;
+                                            }
                                         }
                                         Ok(())
                                     });
@@ -338,9 +384,14 @@ impl FunctionEditor {
                 return None;
             }
             let (input, start) = match p.channels {
-                zipzi_editor_core::FunctionChannels::Character(view) => {
-                    (Some(o.editor.parameter_preview_input()?), view.input_cursor)
-                }
+                zipzi_editor_core::FunctionChannels::Character(view) => (
+                    Some(o.editor.parameter_preview_input()?),
+                    if view.isolated {
+                        view.cursor
+                    } else {
+                        view.input_cursor
+                    },
+                ),
                 zipzi_editor_core::FunctionChannels::Definition(_) => (None, p.cursor),
                 _ => return None,
             };
@@ -415,10 +466,9 @@ impl FunctionEditor {
             return;
         }
         let result = self.owner.update(cx, |o, cx| {
-            let applied = o.editor.apply_parameter_preview_input(
-                drag.input.as_mut().unwrap(),
-                vec![(drag.axis.axis.id.clone(), value)],
-            );
+            let applied =
+                o.editor
+                    .apply_axis_input(drag.input.as_mut().unwrap(), &drag.axis.axis.id, value);
             let current = matches!(applied, Ok(true));
             if current || applied.is_err() {
                 o.complete_preview_edit(applied.map(|_| ()), cx);
@@ -447,23 +497,23 @@ impl FunctionEditor {
         let owner = self.owner.clone();
         let extra = plan.new_size() - plan.row().size;
         if extra == 0 || plan.coordinates().len() == 1 {
-            window.defer(cx, move |window, cx| {
-                _ = owner.update(cx, |o, cx| {
-                    if o.editor.active_id() != Some(document)
-                        || !o.prepare_property_inputs(document, window, cx)
-                    {
-                        return;
-                    }
-                    let result = if extra == 0 {
-                        Ok(())
-                    } else {
-                        o.editor.write_grid_cell(document, &plan, None).map(|_| ())
-                    };
-                    if result.is_ok() {
-                        o.show_panel(PanelKind::Properties, window, cx);
-                    }
-                    o.complete_edit(result, cx);
-                });
+            _ = owner.update(cx, |o, cx| {
+                let result = if extra == 0 {
+                    Ok(())
+                } else {
+                    o.editor.write_grid_cell(document, &plan, None).map(|_| ())
+                };
+                if result.is_ok() {
+                    let owner = owner.clone();
+                    window.defer(cx, move |window, cx| {
+                        _ = owner.update(cx, |o, cx| {
+                            if o.editor.active_id() == Some(document) {
+                                o.show_panel(PanelKind::Properties, window, cx);
+                            }
+                        });
+                    });
+                }
+                o.complete_edit(result, cx);
             });
             return;
         }

@@ -233,6 +233,15 @@ impl FunctionEditor {
                     });
                 }
             });
+        if channels.inspector {
+            channels.properties(
+                &m.call,
+                &m.source.name,
+                m.source.name.clone(),
+                grid_row(ROW).gap_1().child(enter).child(remove),
+            );
+            return;
+        }
         let mut row = grid_row(ROW).w_full().gap_1().child(label).child(sample);
         let actions = grid_row(ROW).w_full().gap_1().child(enter).child(remove);
         if let Some(program) = model.function_program()
@@ -248,14 +257,7 @@ impl FunctionEditor {
                 true,
                 cx,
             ));
-            let expanded = self.view.mode == TimelineDisplayMode::Curves;
-            let mut actions = Some(actions);
-            let controls = div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(row)
-                .when(expanded, |d| d.children(actions.take()));
+            let controls = row;
             channels.track(&m.source.name, controls, || {
                 self.curve_track(
                     at,
@@ -268,9 +270,6 @@ impl FunctionEditor {
                     cx,
                 )
             });
-            if let Some(actions) = actions {
-                channels.push(&m.source.name, ROW, actions);
-            }
         } else {
             channels.properties(&m.call, &m.source.name, row, actions);
         }

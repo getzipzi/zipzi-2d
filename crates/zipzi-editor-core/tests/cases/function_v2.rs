@@ -320,6 +320,86 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
 }
 
 #[test]
+fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+    )?;
+    let mut doc = Document::open(&path)?;
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter("55000000-0000-4000-8000-000000000001", 1.)?;
+    doc.set_preview_parameter(&eye, 0.5)?;
+    doc.open_parameter_timeline(&eye)?;
+    let view = doc.parameter_timeline().unwrap();
+    assert!(view.isolated);
+    assert_eq!((view.input_cursor, view.cursor), (0.5, 0.3));
+    let mesh = view.rows[0].mesh.clone();
+    doc.select_object(mesh.clone())?;
+    let original = doc.snapshot()?.runtime_frame;
+    doc.set_linked_preview(true)?;
+    assert!(doc.parameter_timeline().unwrap().cell(0).is_none());
+    doc.set_linked_preview(false)?;
+    assert_eq!(doc.history_lengths(), (0, 0));
+    let stale = doc.parameter_timeline().unwrap().cell(0).unwrap();
+    doc.set_linked_preview(true)?;
+    assert!(doc.write_grid_cell(&stale, None).is_err());
+    doc.set_linked_preview(false)?;
+    assert_eq!(
+        doc.snapshot()?.runtime_frame.parameters,
+        original.parameters
+    );
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &eye)?;
+    editor.locate_function_input(id, 0.5)?;
+    let axis = editor.document().unwrap().parameter_timeline().unwrap();
+    assert_eq!(
+        (axis.input_cursor, axis.linked_cursor, axis.cursor),
+        (0.5, 0.3, 0.5)
+    );
+    editor.execute(EditorCommand::SelectObject(mesh.clone()))?;
+    let cell = editor
+        .document()
+        .unwrap()
+        .parameter_timeline()
+        .unwrap()
+        .cell(0)
+        .unwrap();
+    assert_eq!(cell.coordinates()[0].value, 0.5);
+    editor.write_grid_cell(id, &cell, None)?;
+    assert!(matches!(
+        editor.document().unwrap().property_scope(&mesh),
+        PropertyScope::MeshKeyform { .. }
+    ));
+    editor.set_linked_preview(id, true)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .cursor,
+        0.3
+    );
+    assert!(editor.write_grid_cell(id, &cell, None).is_err());
+    editor.set_linked_preview(id, false)?;
+    editor.execute(EditorCommand::Undo)?;
+    assert_eq!(
+        editor
+            .document()
+            .unwrap()
+            .parameter_timeline()
+            .unwrap()
+            .rows[0]
+            .size,
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("joy.zipzi");

@@ -70,6 +70,46 @@ impl Editor {
         })
     }
 
+    pub fn set_linked_preview(&mut self, id: DocumentId, linked: bool) -> Result<()> {
+        ensure!(
+            self.active_id() == Some(id)
+                && self.edit_target() == crate::EditTarget::Character
+                && !self.editing_input_active(),
+            "Parameter axis changed"
+        );
+        let s = self.active_session_mut().unwrap();
+        s.document.set_linked_preview(linked)?;
+        s.invalidate_scene();
+        Ok(())
+    }
+
+    pub fn apply_axis_input(
+        &mut self,
+        input: &mut ParameterPreviewInput,
+        axis: &str,
+        value: f32,
+    ) -> Result<bool> {
+        if !self
+            .document()
+            .is_some_and(|d| d.shape_slice().contains_key(axis))
+        {
+            return self.apply_parameter_preview_input(input, vec![(axis.into(), value)]);
+        }
+        self.sync_runtime()?;
+        if !input.valid(self) || self.edit_target() != crate::EditTarget::Character {
+            return Ok(false);
+        }
+        let session = self.active_session_mut().unwrap();
+        session.document.locate_shape(axis, value)?;
+        if input.preview_revision != session.document.preview_revision() {
+            let floor = session.parameter_preview_floor;
+            session.invalidate_scene();
+            session.parameter_preview_floor = Some(floor.unwrap_or(session.scene_revision));
+            input.preview_revision = session.document.preview_revision();
+        }
+        Ok(true)
+    }
+
     pub fn apply_parameter_preview_input(
         &mut self,
         input: &mut ParameterPreviewInput,

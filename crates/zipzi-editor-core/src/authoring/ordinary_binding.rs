@@ -123,6 +123,7 @@ impl Document {
         action: ParameterKeyformAction,
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
+        ensure!(!self.linked_preview(), "Switch to shape editing first");
         let source = self.session.capture_authoring();
         let document = source.captured.snapshot.document();
         let parameter = document

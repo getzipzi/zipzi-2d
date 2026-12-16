@@ -34,6 +34,13 @@ impl Document {
         }
         let mut args = values.collect();
         let controls = model.apply_character_controls(&mut args)?;
+        args.extend(
+            self.session
+                .preview
+                .shape_slice()
+                .iter()
+                .map(|(k, v)| (k.clone(), *v)),
+        );
         Ok((args.into_iter().collect(), controls))
     }
 

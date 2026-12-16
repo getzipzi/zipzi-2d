@@ -59,8 +59,13 @@ pub(super) fn source_controls(
     let actions = control_functions::grid_row(30.)
         .gap_1()
         .child(
-            source_button(Button::new(SharedString::from(button_id)))
-                .on_click(move |_, w, cx| open(w, cx)),
+            action_button(
+                Button::new(SharedString::from(button_id)),
+                IconName::GitBranch,
+            )
+            .tooltip(t!("timeline.open_source_hint"))
+            .accessibility_label(t!("timeline.open_source").into_owned())
+            .on_click(move |_, w, cx| open(w, cx)),
         )
         .children(ports);
     (label.into_any_element(), actions)
@@ -82,6 +87,7 @@ pub(super) fn value_button(button: Button, label: String, keyed: bool, cx: &App)
 }
 
 pub(super) struct Channels {
+    pub inspector: bool,
     pub context: Option<AnyElement>,
     pub add: Option<AnyElement>,
     pub tools: Vec<AnyElement>,
@@ -103,6 +109,7 @@ impl Channels {
         Self {
             border: cx.theme().border,
             rail: cx.theme().foreground.opacity(0.025),
+            inspector: false,
             context: None,
             add: None,
             tools: vec![],
@@ -124,7 +131,9 @@ impl Channels {
     }
 
     pub fn tool(&mut self, element: impl IntoElement) {
-        self.tools.push(element.into_any_element());
+        if !self.inspector {
+            self.tools.push(element.into_any_element());
+        }
     }
 
     fn matches(&self, label: &str) -> bool {
@@ -132,7 +141,7 @@ impl Channels {
     }
 
     fn reserve(&mut self, label: &str, height: f32) -> Option<f32> {
-        if !self.matches(label) {
+        if self.inspector || !self.matches(label) {
             return None;
         }
         let top = self.height;
@@ -160,8 +169,8 @@ impl Channels {
         );
     }
 
-    /// Non-curve controls line up with the plot boundary. Extra input ports
-    /// can scroll without taking the name or the open button out of reach.
+    /// Configuration belongs to the inspector. Only axis-aligned tracks reserve
+    /// space below the ruler.
     pub fn properties(
         &mut self,
         id: &str,
@@ -169,43 +178,39 @@ impl Channels {
         name: impl IntoElement,
         actions: impl IntoElement,
     ) {
-        let (border, rail, width, share) = (self.border, self.rail, self.width, self.share);
+        if !self.inspector {
+            return;
+        }
         let scroll = SharedString::from(format!("function-properties-{id}"));
-        self.row(label, 32., || {
+        self.rows.push(
             div()
+                .w_full()
                 .flex()
-                .items_center()
-                .size_full()
+                .flex_col()
+                .flex_shrink_0()
                 .border_b_1()
-                .border_color(border)
+                .border_color(self.border)
                 .child(
                     div()
-                        .w(width)
-                        .max_w(relative(share))
-                        .h_full()
-                        .flex_shrink_0()
                         .flex()
                         .items_center()
-                        .min_w_0()
-                        .overflow_hidden()
+                        .h(compact::rem(22.))
                         .px_2()
-                        .gap_2()
-                        .bg(rail)
-                        .border_r_1()
-                        .border_color(border)
+                        .overflow_hidden()
                         .child(name),
                 )
                 .child(
                     div()
                         .id(scroll)
+                        .aria_label(label.to_owned())
+                        .w_full()
                         .flex()
-                        .flex_1()
-                        .min_w_0()
                         .items_center()
                         .overflow_x_scroll()
                         .child(actions),
                 )
-        });
+                .into_any_element(),
+        );
     }
 
     pub fn track(
@@ -260,5 +265,73 @@ impl FunctionEditor {
         }
         let left = left.max(0.);
         (left, left + span)
+    }
+}
+
+impl FunctionEditor {
+    pub(crate) fn drive_inspector(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let host = self.owner.upgrade()?;
+        let editor = &host.read(cx).editor;
+        let mut cards = Channels::new(self, cx);
+        cards.inspector = true;
+        match editor.edit_target() {
+            EditTarget::Character => {
+                let id = editor.active_id()?;
+                let axis = editor.document()?.parameter_timeline()?;
+                let selection = editor.workspace_selection().to_vec();
+                self.control_rows(&mut cards, id, &axis, &selection, div(), cx)?;
+            }
+            EditTarget::Definition => {
+                let view = editor.definition_view()?.clone();
+                self.definition_channels(&mut cards, &view, cx);
+            }
+            EditTarget::Motion => {
+                let model = editor.document()?.skeletal_document();
+                if model.function_catalog().is_empty() {
+                    return None;
+                }
+                let projection = editor.timeline_projection()?;
+                let address = calls::Address {
+                    target: editor.inspection_context_token()?,
+                    document: editor.active_id()?,
+                    revision: model.content_id(),
+                    view: projection.context.clone(),
+                    at: editor.animation()?.edit_time,
+                };
+                for edge in model.function_calls(&projection.clip_id) {
+                    if model.function_program().and_then(|p|p.definition(&edge.function_id)).is_some_and(|d|matches!(d, zipzi_core::function::FunctionDef::Composite(c) if c.inputs.iter().any(|p|p.domain.unit() == zipzi_core::function::Unit::Seconds))) {continue;}
+                    let Some(template) = model.function_catalog().get(&edge.function_id) else {
+                        continue;
+                    };
+                    let (label, actions) = source_controls(
+                        &template.name,
+                        format!("function-label-{}", edge.id),
+                        format!("function-open-{}", edge.id),
+                        self.port_controls(&model, &address, edge, self.can_edit(cx)),
+                        address.open_definition(self.owner.clone(), edge.id.clone()),
+                        cx,
+                    );
+                    cards.properties(&edge.id, &template.name, label, actions);
+                }
+            }
+            _ => return None,
+        }
+        if cards.rows.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .id("inspector-drivers")
+                .test_support()
+                .w_full()
+                .min_h_0()
+                .flex_shrink_0()
+                .max_h(compact::rem(136.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .children(cards.rows)
+                .into_any_element(),
+        )
     }
 }

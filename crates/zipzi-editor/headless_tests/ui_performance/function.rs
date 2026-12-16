@@ -2658,3 +2658,91 @@ fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestA
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("joy.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    doc.set_preview_parameter("55000000-0000-4000-8000-000000000001", 1.)
+        .unwrap();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    cx.update_window(h.window, |_, w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        let axis = |cx: &gpui_kit::App| {
+            h.view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .parameter_timeline()
+                .unwrap()
+        };
+        let preview = |cx: &mut gpui_kit::App| {
+            h.view.update(cx, |v, _| {
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
+            })
+        };
+        assert_eq!(axis(cx).cursor, 0.3);
+        assert!(w.try_find("control-name-HappyFace").is_none());
+        w.click(format!("axis-row-{}", axis(cx).rows[0].binding), cx);
+        w.render_frame(cx);
+        let b = w.find("parameter-ruler").bounds();
+        let xy = |x: f32| point(b.left() + x * b.size.width, b.center().y);
+        press(w, xy(0.3), cx);
+        for v in [0.4, 0.6, 0.5] {
+            slide(w, xy(v), false, cx);
+            w.render_frame(cx);
+            assert_eq!(preview(cx), v);
+            assert_eq!(axis(cx).input_cursor, 0.5);
+            assert_eq!(axis(cx).linked_cursor, 0.3);
+        }
+        release(w, xy(0.5), cx);
+        assert_eq!(axis(cx).selected, Some(0));
+        assert_eq!(axis(cx).cell(0).unwrap().coordinates()[0].value, 0.5);
+        w.press("k", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("grid-cell-dialog").is_none());
+        assert_eq!(
+            axis(cx).rows[0].axes[0].keys,
+            [0., 0.5, 1.],
+            "{:?}",
+            h.view.read(cx).feedback.error
+        );
+        w.click("axis-linked", cx);
+        w.render_frame(cx);
+        assert!(
+            axis(cx).linked_preview,
+            "{:?}",
+            h.view.read(cx).feedback.error
+        );
+        assert_eq!(preview(cx), 0.3);
+        assert!(axis(cx).cell(0).is_none());
+        assert!(h.view.read(cx).editor.read_only_preview());
+        w.click("axis-shape", cx);
+        w.render_frame(cx);
+        assert_eq!(axis(cx).cursor, 0.3);
+        assert_eq!(
+            h.view.read(cx).editor.document().unwrap().history_lengths(),
+            (1, 0)
+        );
+        h.view
+            .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+        assert_eq!(axis(cx).rows[0].axes[0].keys, [0., 1.]);
+    })
+    .unwrap();
+}

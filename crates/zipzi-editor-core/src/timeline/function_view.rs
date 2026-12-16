@@ -27,6 +27,7 @@ pub struct FunctionView {
 pub(crate) struct ParameterAxis {
     id: Uuid,
     pub(super) parameter: String,
+    linked_preview: bool,
     rows: Mutex<Option<(u64, Arc<[GridRow]>)>>,
 }
 
@@ -84,8 +85,10 @@ impl GridCellEdit {
 #[derive(Debug, Clone)]
 pub struct ParameterTimeline {
     pub context: FunctionView,
-    /// The ruler edits the incoming value. Grid coordinates and Call arguments
-    /// always use the resolved cursor, including when a link overrides it.
+    pub linked_preview: bool,
+    pub isolated: bool,
+    /// Public input and linked result remain independent of the grid cursor.
+    pub linked_cursor: f32,
     pub input_cursor: f32,
     pub controls: Option<Arc<zipzi_core::function::ControlFrame>>,
     pub cursor: f32,
@@ -108,6 +111,9 @@ impl ParameterTimeline {
     }
 
     pub fn cell(&self, index: usize) -> Option<GridCellEdit> {
+        if self.linked_preview {
+            return None;
+        }
         let row = self.rows.get(index)?;
         let mut size = 1usize;
         let mut coordinates = vec![];
@@ -151,13 +157,78 @@ impl ParameterTimeline {
 impl Document {
     pub fn open_parameter_timeline(&mut self, id: &str) -> Result<()> {
         self.focus_parameter(id)?;
+        self.clear_shape_slice();
         self.parameter_timeline = Some(ParameterAxis {
             id: Uuid::new_v4(),
             parameter: id.to_owned(),
+            linked_preview: false,
             rows: Default::default(),
         });
+        self.set_linked_preview(false)
+    }
+
+    pub(crate) fn linked_preview(&self) -> bool {
+        self.parameter_timeline
+            .as_ref()
+            .is_some_and(|s| s.linked_preview)
+    }
+    pub fn shape_slice(&self) -> &zipzi_core::PreviewValues {
+        self.session.preview.shape_slice()
+    }
+    pub(crate) fn clear_shape_slice(&mut self) {
+        if !self.shape_slice().is_empty() {
+            self.replace_shape_slice(Default::default());
+        }
+        if let Some(axis) = self.parameter_timeline.as_mut() {
+            axis.linked_preview = false;
+        }
+    }
+
+    pub fn set_linked_preview(&mut self, linked: bool) -> Result<()> {
+        anyhow::ensure!(!self.has_pending_edit(), "Finish the pending edit");
+        let view = self
+            .parameter_timeline()
+            .ok_or_else(|| anyhow::anyhow!("No parameter axis"))?;
+        let axis = view.context.axis.id;
+        let driven = view
+            .controls
+            .as_ref()
+            .is_some_and(|f| f.contributions.iter().any(|c| c.parameter == axis));
+        let mut slice = zipzi_core::PreviewValues::new();
+        if driven && !linked {
+            slice.insert(axis, view.linked_cursor);
+            for id in view.fixed_names.keys() {
+                slice.insert(id.clone(), view.context.fixed[id]);
+            }
+        }
+        let session = self.parameter_timeline.as_mut().unwrap();
+        session.linked_preview = linked && driven;
+        self.replace_shape_slice(slice);
         Ok(())
     }
+
+    pub(crate) fn locate_shape(&mut self, axis: &str, value: f32) -> Result<()> {
+        anyhow::ensure!(
+            self.parameter_timeline
+                .as_ref()
+                .is_some_and(|a| a.parameter == axis)
+                && self.shape_slice().contains_key(axis)
+                && !self.has_pending_edit(),
+            "Shape axis changed"
+        );
+        anyhow::ensure!(
+            self.model()
+                .parameter(axis)
+                .is_some_and(|p| (p.minimum..=p.maximum).contains(&value)),
+            "Invalid shape coordinate"
+        );
+        let mut slice = self.shape_slice().clone();
+        if slice.insert(axis.to_owned(), value) != Some(value) {
+            self.replace_shape_slice(slice);
+        }
+        Ok(())
+    }
+
     pub(crate) fn parameter_timeline_id(&self) -> Option<Uuid> {
         self.parameter_timeline.as_ref().map(|a| a.id)
     }
@@ -266,9 +337,18 @@ impl Document {
                     .map(|(id, v)| (id.clone(), *v)),
             );
         }
-        let selected = rows
-            .iter()
-            .position(|r| self.context().selection.as_ref() == Some(&r.mesh));
+        let selected = if self.context().selections.len() == 1 {
+            let mut matches = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| self.context().selection.as_ref() == Some(&r.mesh));
+            matches
+                .next()
+                .filter(|_| matches.next().is_none())
+                .map(|(i, _)| i)
+        } else {
+            None
+        };
         Some(ParameterTimeline {
             context: FunctionView {
                 instance: Some(CHARACTER_INSTANCE.into()),
@@ -278,6 +358,18 @@ impl Document {
                 fixed,
             },
             input_cursor,
+            linked_preview: session.linked_preview,
+            isolated: self.shape_slice().contains_key(&session.parameter),
+            linked_cursor: controls
+                .as_ref()
+                .and_then(|frame| {
+                    frame
+                        .contributions
+                        .iter()
+                        .rev()
+                        .find(|c| c.parameter == session.parameter)
+                })
+                .map_or(input_cursor, |c| c.after),
             controls,
             cursor: values[&session.parameter],
             rows,

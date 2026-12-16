@@ -230,6 +230,20 @@ impl Editor {
                 let (_, parameter_id) = self
                     .input_view_key()
                     .ok_or_else(|| anyhow::anyhow!("Missing parameter"))?;
+                if self
+                    .document()
+                    .is_some_and(|d| d.shape_slice().contains_key(&parameter_id))
+                {
+                    let mut capture = self
+                        .parameter_preview_input()
+                        .ok_or_else(|| anyhow::anyhow!("Finish editing"))?;
+                    anyhow::ensure!(
+                        self.active_id() == Some(doc)
+                            && self.apply_axis_input(&mut capture, &parameter_id, coordinate)?,
+                        "Axis changed"
+                    );
+                    return Ok(());
+                }
                 self.execute_for(
                     doc,
                     crate::EditorCommand::SetPreviewParameter {

@@ -271,7 +271,11 @@ impl FunctionEditor {
             } else if let Some(value) = sampled {
                 row = row.child(value.to_string());
             }
-            channels.push(&name, 26., row);
+            if address.is_none() {
+                channels.push(&name, 26., row);
+            } else {
+                channels.properties(&edge.id, &name, name.clone(), row);
+            }
         }
         if !view.path.is_empty()
             && let Ok(outputs) = editor.definition_samples(true)
@@ -280,9 +284,10 @@ impl FunctionEditor {
                 if sample.path.starts_with(&view.path)
                     && let Some(value) = sample.scalar()
                 {
-                    channels.push(
+                    channels.properties(
+                        &format!("output-{id}"),
                         &id,
-                        24.,
+                        t!("timeline.call_context"),
                         grid_row(24.).child(format!(
                             "{}  ·  {id}   {value}",
                             t!("timeline.call_context")

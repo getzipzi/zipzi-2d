@@ -190,17 +190,33 @@ impl ParametersPanel {
                 }
             }
         }
-        if next == self.linked_values {
+        let isolated_inputs = self
+            .owner
+            .upgrade()
+            .and_then(|h| {
+                h.read(cx).editor.document().map(|d| {
+                    d.shape_slice()
+                        .keys()
+                        .cloned()
+                        .collect::<std::collections::HashSet<_>>()
+                })
+            })
+            .unwrap_or_default();
+        if next == self.linked_values && isolated_inputs == self.isolated_inputs {
             return;
         }
-        self.linked_values = next;
+        let previous = std::mem::replace(&mut self.linked_values, next);
+        let old_isolated = std::mem::replace(&mut self.isolated_inputs, isolated_inputs);
         for &i in &self.active_rows {
             let row = &self.rows[i];
             let applied = self.linked_values.get(&row.parameter.id).copied();
+            let isolated = self.isolated_inputs.contains(&row.parameter.id);
             if let Some(controls) = &row.controls
-                && controls.view.read(cx).applied != applied
+                && (previous.get(&row.parameter.id).copied() != applied
+                    || old_isolated.contains(&row.parameter.id) != isolated)
             {
                 controls.view.update(cx, |v, cx| {
+                    v.isolated = isolated;
                     v.applied = applied;
                     cx.notify();
                 });
@@ -295,7 +311,14 @@ impl ParametersPanel {
             );
             number.readout_format(|v| format_value(v as f32))
         });
+        let isolated = self.owner.upgrade().is_some_and(|h| {
+            h.read(cx)
+                .editor
+                .document()
+                .is_some_and(|d| d.shape_slice().contains_key(&parameter.id))
+        });
         let view = cx.new(|cx| ParameterRowView {
+            isolated,
             panel: panel.clone(),
             document_id,
             parameter: parameter.clone(),

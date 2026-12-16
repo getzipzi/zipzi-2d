@@ -13,7 +13,8 @@ impl Document {
     ) -> Result<OperationResult> {
         self.ensure_authoring_idle()?;
         ensure!(
-            !self.has_pending_edit()
+            !self.linked_preview()
+                && !self.has_pending_edit()
                 && self.parameter_timeline_id() == Some(plan.view)
                 && self.session.version() == plan.version
                 && self.preview_revision() == plan.preview_revision

@@ -301,6 +301,12 @@ impl Editor {
         // A layout change keeps auditioning. An explicit target change restores
         // the timeline clock before we remember the previous tab's cursor.
         self.set_physics_manual(id, false)?;
+        if let Some(s) = self.active_session_mut()
+            && !s.document.shape_slice().is_empty()
+        {
+            s.document.clear_shape_slice();
+            s.invalidate_scene();
+        }
         if self.entry(id)?.context != context {
             // Keep the weight brush preset without copying captures, mesh bindings
             // or component picks between unlike geometry.
@@ -502,7 +508,15 @@ impl Editor {
         }
         if self.read_only_preview() {
             ensure!(
-                !matches!(policy.effect, E::History),
+                !matches!(
+                    policy.effect,
+                    E::History
+                        | E::Authoring
+                        | E::Property { .. }
+                        | E::AppearancePreview
+                        | E::Locks
+                        | E::Visibility
+                ),
                 "Exit read-only preview before editing"
             );
         }

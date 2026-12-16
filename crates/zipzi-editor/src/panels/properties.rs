@@ -895,6 +895,10 @@ impl Render for PropertiesPanel {
         let Some(owner) = self.owner.upgrade() else {
             return root.into_any_element();
         };
+        let timeline = owner.read(cx).dock.as_ref().map(|d| d.timeline.clone());
+        let cards = timeline
+            .and_then(|timeline| timeline.update(cx, |panel, cx| panel.drive_inspector(cx)));
+        let root = root.children(cards);
         let state = owner.read(cx);
         let Some(doc) = state.editor.document() else {
             self.scroll_key = None;
