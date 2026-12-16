@@ -362,6 +362,7 @@ impl EditorView {
                 | CommandId::Glue
                 | CommandId::Pose
                 | CommandId::Resources
+                | CommandId::Assets
                 | CommandId::Motions
                 | CommandId::FunctionEditor
                 | CommandId::Expressions

@@ -127,11 +127,12 @@ impl LayoutPreset {
         }
     }
 
-    pub(super) const ANIMATION_HIERARCHY: [PanelKind; 4] = [
+    pub(super) const ANIMATION_HIERARCHY: [PanelKind; 5] = [
         PanelKind::BoneTree,
         PanelKind::Deformers,
         PanelKind::PartsTree,
         PanelKind::DrawOrder,
+        PanelKind::Assets,
     ];
 }
 
@@ -156,9 +157,11 @@ fn default_layout(
     let animation = workspace == Animation;
     let spine = preset == LayoutPreset::Spine;
     let live2d_animation = animation && !spine;
-    let controls: &[_] = match preset {
-        LayoutPreset::Live2d => &[Parameters, Constraints],
-        LayoutPreset::Spine => &[Constraints, Parameters],
+    let controls: &[_] = match (preset, workspace) {
+        (LayoutPreset::Live2d, Modeling) => &[Parameters],
+        (LayoutPreset::Spine, Modeling) => &[Constraints],
+        (LayoutPreset::Live2d, Animation) => &[Parameters, Constraints],
+        (LayoutPreset::Spine, Animation) => &[Constraints, Parameters],
     };
     let resources: &[_] = if spine {
         &[AnimationMotions]
@@ -215,7 +218,7 @@ fn default_layout(
 
     let hierarchy = match workspace {
         Animation => tabs(&LayoutPreset::ANIMATION_HIERARCHY),
-        Modeling => column(&[preset.hierarchy_panel()], &[PartsTree, DrawOrder]),
+        Modeling => column(&[preset.hierarchy_panel(), Assets], &[PartsTree, DrawOrder]),
     };
 
     DockAreaState {

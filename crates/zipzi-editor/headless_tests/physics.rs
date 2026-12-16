@@ -361,7 +361,9 @@ fn adding_physics_channels_preserves_bindings_after_runtime_id_reuse(cx: &mut Te
                 window.click("physics-fold-physics-chain", cx);
                 window.render_frame(cx);
             }
-            window.click(format!("physics-channel-{output_channel}-0"), cx);
+            let id = format!("physics-channel-{output_channel}-0");
+            reveal_field(window, &id, cx);
+            window.click(id, cx);
             window.render_frame(cx);
             harness.view.read_with(cx, |view, _| {
                 let asset = view
@@ -1105,4 +1107,18 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
             .collect();
         assert_eq!(order, original);
     });
+}
+
+pub(super) fn reveal_field(window: &mut gpui_kit::Window, id: &str, cx: &mut gpui_kit::App) {
+    let target = window.find(id.to_owned());
+    if !target.visible() {
+        let delta =
+            window.find("physics-properties").bounds().center().y - target.bounds().center().y;
+        window.scroll(
+            "physics-properties",
+            gpui_kit::ScrollDelta::Pixels(point(px(0.), delta)),
+            cx,
+        );
+        window.render_frame(cx);
+    }
 }

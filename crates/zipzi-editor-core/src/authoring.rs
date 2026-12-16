@@ -182,11 +182,19 @@ impl crate::Editor {
         id: crate::DocumentId,
         context: &str,
     ) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
+        self.ensure_idle_session(id, context)
+    }
+
+    pub(crate) fn ensure_idle_session(
+        &self,
+        id: crate::DocumentId,
+        context: &str,
+    ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.active_id() == Some(id) && !self.is_busy() && !self.exiting(),
             "{context} context changed"
         );
-        anyhow::ensure!(!self.read_only_preview(), "Preview is read-only");
         self.active_session().unwrap().ensure_authoring_idle()
     }
 }

@@ -17,3 +17,4 @@ pub use document_panel::DocumentPanel;
 
 pub(crate) mod animation_feedback;
 pub mod animation_panel;
+pub(crate) mod assets;

@@ -2596,3 +2596,61 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
         );
     });
 }
+
+#[gpui_kit::test]
+fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    let (happy, blink) = cx
+        .update_window(h.window, |_, w, cx| {
+            h.view
+                .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
+            w.render_frame(cx);
+            let entries = h
+                .view
+                .read(cx)
+                .editor
+                .document()
+                .unwrap()
+                .motion_resources();
+            let index = |name: &str| {
+                entries
+                    .iter()
+                    .filter(|m| m.playable())
+                    .position(|m| m.name == name)
+                    .unwrap()
+            };
+            (index("Happy"), index("Blink"))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("assets-search", cx);
+        w.input("Blink", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(("workbench-asset", happy)).is_none());
+        w.click(("workbench-asset", blink), cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
+        assert_eq!(e.animation().unwrap().edit_time, 48. / 30.);
+        assert_eq!(
+            e.active_inspection().unwrap().object().unwrap().kind,
+            zipzi_editor_core::ObjectKind::Motion
+        );
+        w.click(("open-asset", blink), cx);
+        w.render_frame(cx);
+        let e = &h.view.read(cx).editor;
+        assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
+        assert!(e.motion_caller().is_none());
+        assert!(w.try_find("function-back").is_none());
+        assert!(w.find("function-uses").visible());
+        assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    })
+    .unwrap();
+}

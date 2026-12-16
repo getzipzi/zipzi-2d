@@ -124,6 +124,10 @@ minimize = "Minimize"
 zoom_window = "Zoom Window"
 
 [editor]
+assets = "Assets"
+asset_search = "Search names, types or uses"
+asset_uses = "Used in"
+asset_empty = "No matching assets"
 draw_bone_chain = "Create Bones"
 draw_bone_chain_hint = "Drag to draw a bone, or click for a zero-length bone. Click a bone to choose the parent. Shift keeps the parent. Cmd/Ctrl-click or drag to select meshes. Esc cancels or exits."
 draw_bone_chain_unavailable = "Open a Modeling viewport to create bones."

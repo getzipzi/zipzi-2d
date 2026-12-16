@@ -330,7 +330,7 @@ impl Editor {
         document: DocumentId,
         object: ObjectRef,
     ) -> anyhow::Result<()> {
-        self.ensure_authoring_session(document, "Inspection")?;
+        self.ensure_idle_session(document, "Inspection")?;
         match self.editing_context() {
             Some(EditingContext::Modeling) => {
                 self.execute_for(document, crate::EditorCommand::Navigate(object))

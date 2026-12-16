@@ -104,6 +104,8 @@ impl DockWorkspace {
             panels.insert(kind, handle);
         }
 
+        let assets = crate::panels::assets::Assets::new(owner.clone(), window, cx);
+        panels.insert(PanelKind::Assets, RegisteredPanel::new(assets.clone()));
         let mut document_panels = std::collections::HashMap::new();
         for kind in PanelKind::DOCUMENT_PANELS {
             let panel = crate::panels::DocumentPanel::new(owner.clone(), kind, window, cx);
@@ -133,6 +135,7 @@ impl DockWorkspace {
             crate::panels::PropertiesPanel::header_state,
         );
         header::register(&mut headers, &timeline, cx);
+        header::register(&mut headers, &assets, cx);
         header::register(&mut headers, &animation_motions, cx);
         header::register(&mut headers, &animation_expressions, cx);
         header::register(

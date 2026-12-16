@@ -686,6 +686,7 @@ specs![
     #[serde(rename = "panel.glue")]
     (Glue, "editor.glue", Window, false, []),
     #[serde(rename = "panel.motions")]
+    (Assets, "editor.assets", Window, false, []),
     (Motions, "editor.motions", Window, false, []),
     #[serde(rename = "panel.expressions")]
     (Expressions, "editor.expressions", Window, false, []),

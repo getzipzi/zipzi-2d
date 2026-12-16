@@ -784,7 +784,7 @@ fn preset_command_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestA
                     for (group, expected) in [
                         (
                             left,
-                            &["BoneTree", "Deformers", "PartsTree", "DrawOrder"][..],
+                            &["BoneTree", "Deformers", "PartsTree", "DrawOrder", "Assets"][..],
                         ),
                         (&right.children[0], &["Properties", "Relations"]),
                         (

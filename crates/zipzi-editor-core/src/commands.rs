@@ -351,7 +351,7 @@ impl Editor {
         let enabled = match command.id {
             PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
             | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
-            | Motions | FunctionEditor | Expressions | Physics => {
+            | Assets | Motions | FunctionEditor | Expressions | Physics => {
                 !self.exiting() && self.panel_for_command(command.id).is_some()
             }
             TimelineDelete
@@ -939,6 +939,7 @@ impl Editor {
             | Skins
             | Constraints
             | Glue
+            | Assets
             | Motions
             | Expressions
             | Physics

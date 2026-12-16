@@ -192,7 +192,11 @@ impl DockWorkspace {
                     .find(|kind| self.contains(*kind, cx)),
                 Placement::Bottom,
             ),
-            Deformers | BoneTree => (&[Deformers, BoneTree], Some(PartsTree), Placement::Top),
+            Deformers | BoneTree | Assets => (
+                &[Deformers, BoneTree, Assets],
+                Some(PartsTree),
+                Placement::Top,
+            ),
             AnimationMotions | AnimationExpressions | AnimationPhysics => (
                 &[AnimationMotions, AnimationExpressions, AnimationPhysics],
                 Some(FunctionEditor),

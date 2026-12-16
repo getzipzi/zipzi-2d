@@ -813,6 +813,7 @@ pub(super) fn panel_icon(name: &str) -> IconName {
         Some(AnimationExpressions) => IconName::Shapes,
         Some(AnimationPhysics) => IconName::Activity,
         Some(Pose | AnimationPose) => IconName::Bone,
+        Some(Assets) => IconName::FolderOpen,
         Some(Resources) => IconName::Folder,
         Some(FunctionEditor) => IconName::ChartLine,
         None => IconName::LayoutGrid,

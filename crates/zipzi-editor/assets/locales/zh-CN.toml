@@ -123,6 +123,10 @@ minimize = "最小化"
 zoom_window = "缩放窗口"
 
 [editor]
+assets = "资产"
+asset_search = "搜索名称、类型或使用位置"
+asset_uses = "使用位置"
+asset_empty = "没有匹配的资产"
 draw_bone_chain = "创建骨骼"
 draw_bone_chain_hint = "拖动建骨，单击创建零长度骨。单击已有骨切换父骨，按住 Shift 创建同级骨。按住 Cmd/Ctrl 点选或框选 Mesh，Esc 取消或退出。"
 draw_bone_chain_unavailable = "请在建模视口中创建骨骼。"

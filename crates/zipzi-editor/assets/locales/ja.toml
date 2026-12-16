@@ -125,6 +125,10 @@ import_spine = "Spine (.json, .skel)…"
 import_psd = "PSD…"
 
 [editor]
+assets = "アセット"
+asset_search = "名前・種類・使用箇所を検索"
+asset_uses = "使用箇所"
+asset_empty = "一致するアセットがありません"
 draw_bone_chain = "ボーンを作成"
 draw_bone_chain_hint = "ドラッグでボーンを作成、クリックで長さゼロのボーンを作成。既存のボーンをクリックして親を選択。Shift で親を維持。Cmd/Ctrl を押しながらクリックまたは範囲選択でメッシュを選択。Esc でキャンセルまたは終了。"
 draw_bone_chain_unavailable = "モデリングビューでボーンを作成できます。"

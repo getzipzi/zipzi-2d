@@ -642,7 +642,7 @@ fn default_layout_has_independent_document_panels(cx: &mut TestAppContext) {
                 .iter()
                 .map(|panel| panel.panel_name.as_str())
                 .collect::<Vec<_>>(),
-            ["Deformers"]
+            ["Deformers", "Assets"]
         );
         assert_eq!(columns[1].children[0].panel_name, "ModelingViewport");
         assert_eq!(

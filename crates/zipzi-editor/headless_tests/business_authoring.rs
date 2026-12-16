@@ -384,6 +384,10 @@ fn physics_child_inspection_tracks_same_input_after_native_reorder(cx: &mut Test
             &d.physics_definition().unwrap().data.settings[0].inputs[0].id,
         )
     });
+    cx.update_window(h.window, |_, w, cx| {
+        super::physics::reveal_field(w, "physics-input-row-0", cx)
+    })
+    .unwrap();
     click(&h, "physics-input-row-0", cx);
     action(&h, A::Step(selected.clone(), true), cx);
     cx.update_window(h.window, |_, window, cx| {

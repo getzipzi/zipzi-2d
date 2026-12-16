@@ -168,7 +168,8 @@ impl EditorInvalidation {
         if self.includes(MotionChannels)
             && matches!(
                 panel,
-                AnimationMotions
+                Assets
+                    | AnimationMotions
                     | FunctionEditor
                     | AnimationExpressions
                     | AnimationPhysics
@@ -184,7 +185,7 @@ impl EditorInvalidation {
         }
         match panel {
             PartsTree | Deformers | BoneTree | Skins | Constraints | Relations | BlendShapes
-            | Glue | Pose | Resources | AnimationMotions | AnimationExpressions
+            | Glue | Pose | Resources | Assets | AnimationMotions | AnimationExpressions
             | AnimationPhysics => self.includes(PropertyValues),
             Properties | DrawOrder | Parameters | Keyforms | FunctionEditor | AnimationPose
             | ModelingViewport | AnimationViewport => {
