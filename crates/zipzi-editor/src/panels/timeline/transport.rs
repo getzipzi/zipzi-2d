@@ -16,7 +16,7 @@ fn time_readouts(
     let frames_label = fps.map_or_else(
         || "—".into(),
         |fps| {
-            let frame = |t: f32| (f64::from(t) * f64::from(fps)).round();
+            let frame = |t: f32| axis::frame_label(t, fps);
             let current = frame(time);
             let unit = t!("timeline.frames_label");
             match duration.filter(|_| !compact || seconds) {
@@ -312,6 +312,10 @@ mod tests {
     #[test]
     fn time_readouts_follow_ruler_units_in_full_and_compact_headers() {
         let unit = t!("timeline.frames_label");
+        assert_eq!(
+            time_readouts(3.25 / 30., None, Some(30.), false, false).0,
+            format!("3.25 {unit}")
+        );
         let frames = format!("36 / 48 {unit}");
         let seconds = "1.500 / 2.000 s".to_owned();
         let labels = |seconds, compact| time_readouts(1.5, Some(2.), Some(24.), seconds, compact);

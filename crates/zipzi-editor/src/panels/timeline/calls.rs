@@ -528,7 +528,10 @@ impl Timeline {
             .gap_2()
             .h(compact::rem(26.))
             .flex_shrink_0();
-        if !projection.context.path.is_empty() {
+        if e.function_editor_enabled() {
+            bar = bar.child(div().flex_1().min_w_0().child(self.function_tabs(cx)));
+        }
+        if !e.function_editor_enabled() && !projection.context.path.is_empty() {
             let owner = self.owner.clone();
             bar = bar.child(
                 compact::header_button(Button::new("function-back"))
@@ -549,16 +552,22 @@ impl Timeline {
                     }),
             );
         }
-        bar = bar.child(
-            div()
-                .text_color(cx.theme().primary)
-                .child(e.function_breadcrumbs().join("  ›  ")),
-        );
+        if !e.function_editor_enabled() {
+            bar = bar.child(
+                div()
+                    .text_color(cx.theme().primary)
+                    .child(e.function_breadcrumbs().join("  ›  ")),
+            );
+        }
         if !projection.context.path.is_empty() {
             let host = self.owner.clone();
             bar = bar.child(
                 compact::header_button(Button::new("function-context"))
-                    .label(t!("timeline.call_context"))
+                    .label(if e.parent_preview().is_some() {
+                        t!("timeline.preview_parent")
+                    } else {
+                        t!("timeline.call_context")
+                    })
                     .dropdown_menu(move |menu, _, cx| {
                         let Some(host) = host.upgrade() else {
                             return menu;
@@ -606,6 +615,33 @@ impl Timeline {
                                 ))));
                             }
                         }
+                        if e.function_editor_enabled() && e.motion_head_editable() {
+                            let on = e.parent_preview().is_some();
+                            let weak = host.downgrade();
+                            let token = e.editing_context_token();
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, _| {
+                                    div().id("function-context-toggle").test_support().child(
+                                        if on {
+                                            t!("timeline.preview_local")
+                                        } else {
+                                            t!("timeline.preview_parent")
+                                        },
+                                    )
+                                })
+                                .on_click(move |_, _, cx| {
+                                    let _ = weak.update(cx, |o, cx| {
+                                        let Some(token) = token
+                                            .filter(|t| o.editor.editing_context_token_valid(*t))
+                                        else {
+                                            return;
+                                        };
+                                        let r = o.editor.toggle_parent_preview(token.document);
+                                        o.complete_edit(r, cx);
+                                    });
+                                }),
+                            );
+                        }
                         menu
                     }),
             );
@@ -623,7 +659,20 @@ impl Timeline {
                     format!("{} › {}", name, l.path.join(" › "))
                 })
                 .collect::<Vec<_>>();
-            if !callers.is_empty() {
+            if !callers.is_empty() && e.function_editor_enabled() {
+                bar = bar.child(
+                    compact::header_button(Button::new("function-uses"))
+                        .label(format!("{} · {}", t!("timeline.call_uses"), callers.len()))
+                        .dropdown_menu(move |menu, _, _| {
+                            let mut menu = compact::menu(menu);
+                            for name in &callers {
+                                menu =
+                                    menu.item(PopupMenuItem::new(SharedString::from(name.clone())));
+                            }
+                            menu
+                        }),
+                );
+            } else if !callers.is_empty() {
                 bar = bar.child(
                     div()
                         .overflow_hidden()
@@ -638,55 +687,104 @@ impl Timeline {
         }
         let owner = self.owner.clone();
         let here = address.clone();
-        bar = bar.child(div().flex_1()).child(
-            compact::header_button(Button::new("function-add"))
-                .label(t!("timeline.call_add"))
-                .disabled(!enabled || choices.is_empty())
-                .dropdown_menu(move |m, _, _| {
-                    let mut m = compact::menu(m);
-                    for (id, function, label, targets) in &choices {
-                        let (owner, here) = (owner.clone(), here.clone());
-                        let description =
-                            format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
-                        let title = format!("{}  ›  {label}", t!("timeline.call_add"));
-                        let function = function.clone();
-                        let item = SharedString::from(format!("function-add-{id}"));
-                        let name = label.clone();
-                        m = m.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(item.clone()).test_support().child(name.clone())
-                            })
-                            .on_click(move |_, w, cx| {
-                                let edit = FunctionEdit::AddCall {
-                                    owner: here.view.definition.clone(),
-                                    function: function.clone(),
-                                    id: Uuid::new_v4().to_string(),
-                                    outputs: None,
-                                    arguments: vec![FunctionArgument {
-                                        port: "time".into(),
-                                        value: FunctionValue::Input {
-                                            input: here.view.axis.id.clone(),
-                                        },
-                                    }],
-                                };
-                                confirm(
-                                    owner.clone(),
-                                    here.clone(),
-                                    title.clone(),
-                                    description.clone(),
-                                    Field::Confirm,
-                                    move |_| Ok(edit.clone()),
-                                    w,
-                                    cx,
-                                )
-                            }),
-                        );
-                    }
-                    m
-                }),
-        );
+        bar = bar
+            .when(!e.function_editor_enabled(), |b| b.child(div().flex_1()))
+            .child(
+                compact::header_button(Button::new("function-add"))
+                    .label(t!("timeline.call_add"))
+                    .disabled(!enabled || choices.is_empty())
+                    .dropdown_menu(move |m, _, _| {
+                        let mut m = compact::menu(m);
+                        for (id, function, label, targets) in &choices {
+                            let (owner, here) = (owner.clone(), here.clone());
+                            let description = format!(
+                                "{}  →  {}\n{}",
+                                t!("timeline.call_follow"),
+                                label,
+                                targets
+                            );
+                            let title = format!("{}  ›  {label}", t!("timeline.call_add"));
+                            let function = function.clone();
+                            let item = SharedString::from(format!("function-add-{id}"));
+                            let name = label.clone();
+                            m = m.item(
+                                PopupMenuItem::element(move |_, _| {
+                                    div().id(item.clone()).test_support().child(name.clone())
+                                })
+                                .on_click(move |_, w, cx| {
+                                    let edit = FunctionEdit::AddCall {
+                                        owner: here.view.definition.clone(),
+                                        function: function.clone(),
+                                        id: Uuid::new_v4().to_string(),
+                                        outputs: None,
+                                        arguments: vec![FunctionArgument {
+                                            port: "time".into(),
+                                            value: FunctionValue::Input {
+                                                input: here.view.axis.id.clone(),
+                                            },
+                                        }],
+                                    };
+                                    confirm(
+                                        owner.clone(),
+                                        here.clone(),
+                                        title.clone(),
+                                        description.clone(),
+                                        Field::Confirm,
+                                        move |_| Ok(edit.clone()),
+                                        w,
+                                        cx,
+                                    )
+                                }),
+                            );
+                        }
+                        m
+                    }),
+            );
+        let unified = e.function_editor_enabled();
+        if unified {
+            bar = bar.children(self.template_menu(&model, &address, enabled));
+        }
         let rows = lanes(&model, &address);
         let mut body = div().flex().flex_col().flex_shrink_0().text_sm().child(bar);
+        if unified {
+            for edge in model.function_calls(&projection.clip_id) {
+                if rows.iter().any(|lane| lane.call == edge.id) {
+                    continue;
+                }
+                let Some(name) = model
+                    .function_catalog()
+                    .get(&edge.function_id)
+                    .map(|t| t.name.clone())
+                else {
+                    continue;
+                };
+                let id = edge.id.clone();
+                let route = address.clone();
+                let host = self.owner.clone();
+                let label = div()
+                    .id(SharedString::from(format!("function-label-{id}")))
+                    .test_support()
+                    .child(format!("ƒ {name}"))
+                    .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                        if ev.click_count == 2 {
+                            let _ = host.update(cx, |o, cx| {
+                                if !route.valid(o)
+                                    || !o.prepare_property_inputs(route.document, w, cx)
+                                {
+                                    return;
+                                }
+                                let result = o.editor.open_definition_call(route.document, &id);
+                                o.complete_edit(result, cx);
+                            });
+                        }
+                    });
+                body = body.child(
+                    control_functions::grid_row(26.)
+                        .child(label)
+                        .children(self.port_controls(&model, &address, edge, enabled)),
+                );
+            }
+        }
         if !rows.is_empty() {
             let mut list = div()
                 .id("function-lanes")
@@ -695,7 +793,8 @@ impl Timeline {
                 .max_h(compact::rem(108.))
                 .overflow_y_scroll();
             for lane in rows {
-                let open = lane.private
+                let open = !unified
+                    && lane.private
                     && self
                         .selected_call
                         .as_ref()
@@ -704,7 +803,7 @@ impl Timeline {
                         });
                 let outputs = open.then(|| self.private_keys(&model, &lane, enabled, cx));
                 list = list
-                    .child(self.lane(&model, lane, state.time_range, enabled, cx))
+                    .child(self.lane(&model, lane, state, enabled, cx))
                     .children(outputs);
             }
             body = body.child(list);
@@ -716,10 +815,27 @@ impl Timeline {
         &self,
         model: &DocumentState,
         lane: Lane,
-        range: (f64, f64),
+        state: &TimelineViewState,
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let range = state.time_range;
+        let unified = self
+            .owner
+            .upgrade()
+            .is_some_and(|h| h.read(cx).editor.function_editor_enabled());
+        let curve = lane
+            .curve
+            .as_deref()
+            .filter(|_| unified)
+            .and_then(|source| {
+                let FunctionDef::Curve(curve) = model.function_program()?.definition(source)?
+                else {
+                    return None;
+                };
+                Some((source, curve))
+            });
+        let expanded = curve.is_some() && state.mode == TimelineDisplayMode::Curves;
         let id = lane.call.clone();
         let address = lane.address.clone();
         let selected = (address.document, address.view.clone(), id.clone());
@@ -729,12 +845,13 @@ impl Timeline {
         let edit = compact::header_button(Button::new(SharedString::from(format!(
             "function-key-{id}"
         ))))
-        .label(format!(
-            "{}  K",
-            axis::number(f64::from(lane.value * lane.fps))
-        ))
+        .label(format!("{}  K", axis::frame_label(lane.value, lane.fps)))
         .disabled(!enabled || lane.external)
         .on_click(move |_, w, cx| row.key(owner.clone(), false, w, cx));
+        let timeline = cx.weak_entity();
+        let name_id = id.clone();
+        let route = address.clone();
+        let private = lane.private && !unified;
         let left = div()
             .flex()
             .items_center()
@@ -750,9 +867,41 @@ impl Timeline {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(format!("{} / {}", lane.name, t!("timeline.call_sample"))),
+                    .child(format!("ƒ {}  {}", lane.name, t!("timeline.call_sample")))
+                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
+                        let enter = event.click_count == 2 && !private;
+                        let Ok(owner) = timeline.update(cx, |this, cx| {
+                            this.selected_call = (!enter).then(|| selected.clone());
+                            w.focus(&this.focus, cx);
+                            cx.notify();
+                            this.owner.clone()
+                        }) else {
+                            return;
+                        };
+                        if enter {
+                            let _ = owner.update(cx, |o, cx| {
+                                if !route.valid(o)
+                                    || !o.prepare_property_inputs(route.document, w, cx)
+                                {
+                                    return;
+                                }
+                                let r = o.editor.enter_function(route.document, &name_id);
+                                o.complete_edit(r, cx);
+                            });
+                        }
+                    }),
             )
             .child(edit)
+            .children(curve.and_then(|(source, curve)| {
+                function_curve::tools(
+                    self.owner.clone(),
+                    &address,
+                    source,
+                    curve,
+                    lane.fps,
+                    enabled && !lane.external,
+                )
+            }))
             .child(self.wiring_menu(model, &lane, enabled, cx));
         let fraction = |v: f32| ((f64::from(v) - range.0) / (range.1 - range.0)) as f32;
         let plot = div()
@@ -763,12 +912,15 @@ impl Timeline {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
+            .children(curve.filter(|_| expanded).map(|(_, curve)| {
+                function_curve::graph(curve, range, cx.theme().primary, None, None)
+            }))
             .children(
                 lane.keys
                     .iter()
                     .copied()
                     .map(fraction)
-                    .filter(|x| (0.0..=1.).contains(x))
+                    .filter(|x| !expanded && (0.0..=1.).contains(x))
                     .map(|x| {
                         div()
                             .absolute()
@@ -800,25 +952,10 @@ impl Timeline {
             .flex()
             .items_center()
             .flex_shrink_0()
-            .h(compact::rem(25.))
+            .h(compact::rem(if expanded { 55. } else { 25. }))
             .when(active, |d| d.bg(cx.theme().secondary))
             .child(left)
             .child(plot)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, w, cx| {
-                    this.selected_call = Some(selected.clone());
-                    w.focus(&this.focus, cx);
-                    if event.click_count == 2 && !lane.private {
-                        let _ = this.owner.update(cx, |o, cx| {
-                            let r = o.editor.enter_function(address.document, &id);
-                            o.complete_edit(r, cx);
-                        });
-                        this.selected_call = None;
-                    }
-                    cx.notify();
-                }),
-            )
             .into_any_element()
     }
 

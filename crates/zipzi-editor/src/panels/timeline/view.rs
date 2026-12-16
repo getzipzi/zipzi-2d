@@ -17,7 +17,13 @@ impl Timeline {
                     cx.stop_propagation();
                     return;
                 }
-                this.selected_call = None;
+                if this.selected_call.take().is_some()
+                    && let Some(target) = this.target(cx)
+                {
+                    let _ = this.owner.update(cx, |o, _| {
+                        o.editor.set_call_key_selection(target.binding, None)
+                    });
+                }
                 this.finish_number_outside(event.position, cx);
             }))
             .capture_any_mouse_up(cx.listener(move |this, _: &MouseUpEvent, _, cx| {
@@ -40,9 +46,24 @@ impl Timeline {
                 if event.keystroke.key == "k"
                     && event.keystroke.modifiers == Modifiers::default()
                     && this.focus.is_focused(window)
-                    && this.key_selected_call(window, cx)
                 {
-                    cx.stop_propagation();
+                    if this.key_selected_call(window, cx) {
+                        cx.stop_propagation();
+                    } else if this.editable(window, cx)
+                        && this
+                            .owner
+                            .upgrade()
+                            .is_some_and(|o| o.read(cx).editor.function_editor_enabled())
+                    {
+                        let _ = this.owner.update(cx, |o, cx| {
+                            let Some(doc) = o.editor.active_id() else {
+                                return;
+                            };
+                            let result = o.editor.key_function_selection(doc);
+                            o.complete_edit(result, cx);
+                        });
+                        cx.stop_propagation();
+                    }
                 } else if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
                     cx.stop_propagation();
                 } else {
@@ -151,6 +172,17 @@ impl crate::docking::header::PanelHeader for Timeline {
     }
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(host) = self.owner.upgrade() {
+            let editor = &host.read(cx).editor;
+            if editor.function_editor_enabled()
+                && !matches!(
+                    editor.edit_target(),
+                    zipzi_editor_core::EditTarget::Motion | zipzi_editor_core::EditTarget::Result
+                )
+            {
+                return div().child(t!("timeline.editor")).into_any_element();
+            }
+        }
         if self.modeling(cx) {
             return self.axis_header(cx);
         }
@@ -185,7 +217,53 @@ impl Render for Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
-        if self.modeling(cx) {
+        let editor = &owner.read(cx).editor;
+        let unified = editor.function_editor_enabled();
+        if unified {
+            use zipzi_editor_core::EditTarget;
+            let body = match editor.edit_target() {
+                EditTarget::Character => Some(self.axis_body(cx)),
+                EditTarget::Definition => Some(self.definition_body(cx)),
+                EditTarget::ChooseFunction => Some(
+                    div()
+                        .p_3()
+                        .child(t!("timeline.choose_function"))
+                        .into_any_element(),
+                ),
+                EditTarget::Setup => {
+                    Some(div().p_3().child(t!("timeline.setup")).into_any_element())
+                }
+                EditTarget::SetupWeights => Some(
+                    div()
+                        .p_3()
+                        .child(t!("timeline.setup_weights"))
+                        .into_any_element(),
+                ),
+                EditTarget::Unavailable => Some(
+                    div()
+                        .p_3()
+                        .child(t!("timeline.call_stale"))
+                        .into_any_element(),
+                ),
+                _ => None,
+            };
+            if let Some(body) = body {
+                return div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .overflow_hidden()
+                    .children(
+                        self.error
+                            .as_ref()
+                            .map(|s| div().text_xs().child(s.clone())),
+                    )
+                    .child(self.function_tabs(cx))
+                    .child(div().flex_1().min_h_0().child(body))
+                    .into_any_element();
+            }
+        } else if self.modeling(cx) {
             return self.axis_body(cx);
         }
         let projection = owner.read(cx).editor.timeline_projection();
@@ -254,6 +332,15 @@ impl Render for Timeline {
                 }
             });
         let mut panel = self.interactive_frame(panel, cx);
+        if unified
+            && !owner
+                .read(cx)
+                .editor
+                .document()
+                .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
+        {
+            panel = panel.child(self.function_tabs(cx));
+        }
         panel = panel.child(self.input_region.marker());
         let weak = cx.weak_entity();
         let resizing_items = self.item_column_resizing();

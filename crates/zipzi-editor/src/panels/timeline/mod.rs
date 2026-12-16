@@ -11,8 +11,10 @@ mod drawing;
 mod duration;
 mod effects;
 mod expressions;
+mod function_curve;
 mod input;
 mod item_column;
+mod tabs;
 pub(crate) use item_column::ItemColumnResized;
 mod lifecycle;
 mod loop_range;
@@ -388,8 +390,16 @@ impl BasePanel for Timeline {
     }
 }
 impl Panel for Timeline {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        t!("timeline.title")
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self
+            .owner
+            .upgrade()
+            .is_some_and(|o| o.read(cx).editor.function_editor_enabled())
+        {
+            t!("timeline.editor")
+        } else {
+            t!("timeline.title")
+        }
     }
 
     fn inner_padding(&self, _: &App) -> bool {

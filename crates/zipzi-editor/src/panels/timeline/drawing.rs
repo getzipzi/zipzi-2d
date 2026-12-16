@@ -787,7 +787,13 @@ pub(super) fn channel_color(
         .unwrap_or(0);
     rgb([0x55a9ed, 0xe7a65e, 0x79bb83, 0xc58de7, 0xe77e98, 0x61bfc3][index % 6]).into()
 }
-fn line(window: &mut Window, a: Point<Pixels>, b: Point<Pixels>, color: Hsla, width: f32) {
+pub(super) fn line(
+    window: &mut Window,
+    a: Point<Pixels>,
+    b: Point<Pixels>,
+    color: Hsla,
+    width: f32,
+) {
     let mut path = PathBuilder::stroke(px(width));
     path.move_to(a);
     path.line_to(b);
@@ -1203,7 +1209,7 @@ fn paint_scene(
             let channels = super::axis::channels(projection, state);
             let axis_color = super::axis::reference(&channels, state)
                 .map(|channel| channel_color(projection, &channel.id));
-            for tick in &scene.ticks {
+            for tick in scene.ticks.iter().filter(|_| !scene.strokes.is_empty()) {
                 let y = value_y(tick.value, range, height, row_height);
                 line(
                     window,
