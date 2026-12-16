@@ -1,0 +1,172 @@
+//! Dynamic contributions use activation-local seconds. The queue applies fades
+//! after sampling. Legacy value edits change the initial key and keep the tail.
+use super::*;
+use crate::function::{Curve, CurveSignature, Domain, Driver, FunctionProgram, Input};
+
+const TIME: &str = "time";
+
+impl Contribution {
+    pub(crate) fn curve(&self) -> Option<&Curve> {
+        match &self.value {
+            ContributionValue::Animated(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    fn animate(&mut self, mut curve: Curve) -> Result<(), Status> {
+        let ContributionValue::Fixed(c) = &self.value else {
+            unreachable!()
+        };
+        let Some(CurveSignature {
+            domain: Domain::Seconds { .. },
+            output,
+        }) = curve.signature
+        else {
+            return Err(Status::error(
+                "INVALID_FUNCTION_COORDINATE",
+                &self.call.function_id,
+            ));
+        };
+        if curve.input_id != TIME
+            || curve.output_id != Constant::OUTPUT
+            || curve.initial.time != 0.
+            || curve.segments.is_empty()
+            || output != c.unit
+        {
+            return Err(Status::error(
+                "INVALID_CONTRIBUTION_CURVE",
+                &self.call.function_id,
+            ));
+        }
+        curve.initial.value = c.value;
+        self.value = ContributionValue::Animated(Arc::new(curve));
+        self.call.arguments.insert(TIME.into(), TIME.into());
+        Ok(())
+    }
+}
+
+impl ExpressionSource {
+    pub(super) fn bind_clock(&self, body: &mut Composite, instance: &mut Instance) {
+        let longest = self
+            .calls
+            .iter()
+            .filter_map(|c| c.curve()?.signature)
+            .filter_map(|s| match s.domain {
+                Domain::Seconds { duration, .. } => Some((duration, s.domain)),
+                _ => None,
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, domain)) = longest {
+            body.inputs.push(Input {
+                id: TIME.into(),
+                name: TIME.into(),
+                domain,
+            });
+            instance
+                .drivers
+                .insert(TIME.into(), Driver::Clock { looping: false });
+        }
+    }
+}
+
+impl DocumentState {
+    pub fn expression_curve(&self, expression: &str, entry: &str) -> Option<&Curve> {
+        self.expression_function(expression)?
+            .calls
+            .iter()
+            .find(|c| c.call.id == entry)?
+            .curve()
+    }
+
+    pub fn check_expression_export(&self, id: &str) -> Result<(), Status> {
+        if let Some(item) = self
+            .expression_function(id)
+            .and_then(|s| s.calls.iter().find(|c| c.curve().is_some()))
+        {
+            return Err(Status::error(
+                "FUNCTION_EXPORT_UNSUPPORTED",
+                format!(
+                    "{} → {:?}: exp3 cannot represent an animated contribution",
+                    item.call.function_id, item.application.target
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(in crate::state) fn restore_contribution_curves(
+        self,
+        graph: &FunctionGraph,
+    ) -> Result<Self, Status> {
+        let mut b = self.builder();
+        for id in self.expression_order() {
+            for c in &self.expression_function(id).unwrap().calls {
+                if let Some(FunctionDef::Curve(curve)) = graph.functions.get(&c.call.function_id) {
+                    b.contribution_edits
+                        .insert(c.call.id.clone(), Some(curve.clone()));
+                    b.touched
+                        .entry(RecordDomain::Expression)
+                        .or_default()
+                        .insert(id.clone());
+                }
+            }
+        }
+        if b.contribution_edits.is_empty() {
+            Ok(self)
+        } else {
+            Ok(b.freeze()?.state)
+        }
+    }
+}
+
+impl DocumentBuilder {
+    // Resolve by stable entry ID so moves between expressions and edits made
+    // in one draft keep their curves even when the registration changes.
+    pub(in crate::state) fn prepare_contribution_curves(&mut self) -> Result<(), Status> {
+        let Some(ids) = self.touched.get(&RecordDomain::Expression) else {
+            return Ok(());
+        };
+        let mut curves = std::mem::take(&mut self.contribution_edits);
+        for id in ids {
+            if let Some(source) = self.base.expression_function(id) {
+                for item in &source.calls {
+                    if let Some(curve) = item.curve() {
+                        curves
+                            .entry(item.call.id.clone())
+                            .or_insert_with(|| Some(curve.clone()));
+                    }
+                }
+            }
+        }
+        if curves.is_empty() {
+            return Ok(());
+        }
+        for id in ids {
+            let Some(asset) = self.expression(id) else {
+                continue;
+            };
+            if !asset.entries.iter().any(|e| curves.contains_key(&e.id)) {
+                continue;
+            }
+            let mut source = asset
+                .clone()
+                .into_source(self.base.content.expressions.source_at(id));
+            for item in &mut source.calls {
+                if let Some(Some(curve)) = curves.remove(&item.call.id) {
+                    Arc::make_mut(item).animate(curve)?;
+                }
+            }
+            let mut graph = FunctionGraph::default();
+            source.append_graph(&mut graph)?;
+            FunctionProgram::compile(Arc::new(graph))?;
+            self.content.expressions.insert(
+                id.clone(),
+                FunctionRecord::Published {
+                    source: Arc::new(source),
+                    view: Default::default(),
+                },
+            );
+        }
+        Ok(())
+    }
+}

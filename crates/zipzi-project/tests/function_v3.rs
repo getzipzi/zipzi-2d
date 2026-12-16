@@ -869,3 +869,122 @@ fn ordinary_motion_and_control_paths_resolve_without_a_permanent_program() {
     assert_eq!(rows[1].0, ["use-NarrowEyes", "gain"]);
     assert_eq!(rows[1].1, Some(0.6));
 }
+
+#[test]
+fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
+    use zipzi_core::document::{MotionCurve, MotionKey, MotionSegment};
+    use zipzi_core::function::{
+        Curve, CurveSignature, Domain, Driver, FunctionDef, Input, SourceKind, Unit,
+    };
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = loaded.document.clone().with_stage_format();
+    let mut graph = base.native_stage_graph().unwrap();
+    let root = &base.expression_binding(ADD).unwrap().instance_id;
+    let domain = Domain::Seconds {
+        duration: 2.,
+        fps: 30.,
+        restricted_beziers: false,
+    };
+    let FunctionDef::Composite(body) = graph.functions.get_mut(root).unwrap() else {
+        panic!()
+    };
+    let entry = body.calls[0].id.clone();
+    let key = body.calls[0].function_id.clone();
+    body.inputs.push(Input {
+        id: "time".into(),
+        name: "time".into(),
+        domain,
+    });
+    body.calls[0].arguments.insert("time".into(), "time".into());
+    graph
+        .instances
+        .get_mut(root)
+        .unwrap()
+        .drivers
+        .insert("time".into(), Driver::Clock { looping: false });
+    let curve = Curve {
+        signature: Some(CurveSignature {
+            domain,
+            output: Unit::Control,
+        }),
+        input_id: "time".into(),
+        output_id: "value".into(),
+        initial: MotionKey {
+            id: "first".into(),
+            time: 0.,
+            value: 0.2,
+        },
+        segments: std::sync::Arc::new(vec![MotionSegment::new(
+            MotionKey {
+                id: "last".into(),
+                time: 2.,
+                value: 0.6,
+            },
+            MotionCurve::Linear {},
+        )]),
+    };
+    graph
+        .functions
+        .insert(key.clone(), FunctionDef::Curve(curve.clone()));
+    let doc = base.clone().restore_native_stages(&graph).unwrap();
+    let edited = edit_add(&doc);
+    let changed = edited.expression_curve(ADD, &entry).unwrap();
+    assert_eq!(changed.initial.value, 0.4);
+    assert_eq!(changed.segments, curve.segments);
+    let mut bad = graph.clone();
+    let FunctionDef::Curve(c) = bad.functions.get_mut(&key).unwrap() else {
+        panic!()
+    };
+    c.signature.as_mut().unwrap().output = Unit::Ratio;
+    assert!(base.clone().restore_native_stages(&bad).is_err());
+    let copy =
+        load_native_with_resources(&native_bytes_with_resources(&doc, &loaded.resources)).unwrap();
+    let doc = &copy.document;
+    assert_eq!(doc.native_stage_graph().unwrap(), graph);
+    for err in [
+        zipzi_project::export_expression3(doc, ADD).unwrap_err(),
+        zipzi_project::export_available_expression3(doc, ADD).unwrap_err(),
+    ] {
+        assert_eq!(err.code, "FUNCTION_EXPORT_UNSUPPORTED");
+        assert!(err.message.contains(&key));
+    }
+    assert_eq!(
+        doc.check_flat_export(None).unwrap_err().code,
+        "FUNCTION_EXPORT_UNSUPPORTED"
+    );
+    let mut schedule = Schedule::reference();
+    schedule.motions.clear();
+    schedule.manual = None;
+    let mut p = schedule.preview(doc);
+    let mut cold = schedule.preview(doc);
+    cold.set_seek_cache_budget(0);
+    let program = doc.function_snapshot().unwrap();
+    for t in [1.6, 2.9, 0.5, 1.6, 1.6] {
+        let tr = p.seek_with_trace(t, PARAM, |_, _| true).unwrap();
+        let before = p.snapshot().clone();
+        let rows = tr
+            .contributions
+            .iter()
+            .filter(|v| tr.sources[v.source].kind == SourceKind::Expression)
+            .collect::<Vec<_>>();
+        if t == 1.6 {
+            assert_eq!(rows.len(), 2);
+        }
+        for v in rows {
+            let elapsed = t - schedule.expressions[v.activation.unwrap()];
+            let sample = program
+                .sample_instance(root, &[("time".to_string(), elapsed)].into())
+                .unwrap();
+            near(sample[0].1.scalar().unwrap(), 0.2 + 0.2 * elapsed.min(2.));
+            near(v.value.unwrap(), sample[0].1.scalar().unwrap());
+            if t == 0.5 {
+                near(
+                    before.parameters[PARAM],
+                    v.value.unwrap() * v.manager_weight.unwrap(),
+                );
+            }
+        }
+        assert_eq!(p.snapshot(), &before);
+        assert_eq!(cold.seek(t).unwrap(), &before);
+    }
+}

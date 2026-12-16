@@ -1,6 +1,7 @@
 //! The queue plays ordered applications. The optional import scene remains a
 //! private, separately identified motion and never contributes a second time.
 use super::*;
+mod curves;
 use crate::function::{
     Application, Call, Composite, Constant, Export, FunctionDef, FunctionGraph, Instance, Stage,
     StageBinding, Target, Unit,
@@ -27,12 +28,18 @@ pub(super) struct Registration {
     pub(super) opaque_source_content_hash: Option<String>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Contribution {
     pub(crate) call: Call,
-    constant: Constant,
+    pub(super) value: ContributionValue,
     pub(crate) application: Application,
     pub(super) extensions: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum ContributionValue {
+    Fixed(Constant),
+    Animated(Arc<crate::function::Curve>),
 }
 
 impl Contribution {
@@ -48,10 +55,10 @@ impl Contribution {
                 id: entry.id.clone(),
                 ..Default::default()
             },
-            constant: Constant {
+            value: ContributionValue::Fixed(Constant {
                 unit,
                 value: entry.value,
-            },
+            }),
             application: Application {
                 id: entry.id.clone(),
                 output_id: entry.id,
@@ -72,7 +79,10 @@ impl Contribution {
             id: self.application.id.clone(),
             target: parameter.clone(),
             blend: *blend,
-            value: self.constant.value,
+            value: match &self.value {
+                ContributionValue::Fixed(c) => c.value,
+                ContributionValue::Animated(c) => c.initial.value,
+            },
             extensions: self.extensions.clone(),
         }
     }
@@ -147,11 +157,18 @@ impl ExpressionSource {
             drivers: Default::default(),
             applications: Vec::new(),
         };
+        self.bind_clock(&mut body, &mut instance);
         for c in &self.calls {
             let key = &c.call.function_id;
             if graph
                 .functions
-                .insert(key.clone(), FunctionDef::Constant(c.constant))
+                .insert(
+                    key.clone(),
+                    match &c.value {
+                        ContributionValue::Fixed(v) => FunctionDef::Constant(*v),
+                        ContributionValue::Animated(curve) => FunctionDef::Curve((**curve).clone()),
+                    },
+                )
                 .is_some()
             {
                 return Err(Status::error("CONFLICTING_FUNCTION", key));

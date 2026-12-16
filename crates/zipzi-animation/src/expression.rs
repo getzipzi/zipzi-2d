@@ -210,7 +210,9 @@ impl ExpressionRuntime {
             let weight = in_weight * out_weight;
             expression_weight += in_weight;
             latest_fade = weight;
-            let entries = &self.projections[&playing.id].entries;
+            let projection = &self.projections[&playing.id];
+            let elapsed = time - self.activations[playing.activation].time;
+            let entries = &projection.entries;
             for entry in entries {
                 if let ExpressionTarget::Resolved { parameter_id } = &entry.target {
                     components
@@ -230,6 +232,7 @@ impl ExpressionRuntime {
                 let entry = entries.iter().find(|entry| {
                     matches!(&entry.target, ExpressionTarget::Resolved { parameter_id } if parameter_id == id)
                 });
+                let value = entry.map_or(0., |e| projection.contribution(e, elapsed));
                 if let (Some(t), Some(e)) = (trace.as_deref_mut(), entry) {
                     t.write(
                         zipzi_core::function::SourceKind::Expression,
@@ -238,7 +241,7 @@ impl ExpressionRuntime {
                         crate::Contribution {
                             activation: Some(playing.activation),
                             before: Some(current),
-                            value: Some(e.value),
+                            value: Some(value),
                             weight: Some(weight),
                             ..Default::default()
                         },
@@ -252,19 +255,19 @@ impl ExpressionRuntime {
                     },
                     |entry| match entry.blend.unwrap_or(ExpressionBlend::Add) {
                         ExpressionBlend::Add => Components {
-                            additive: entry.value,
+                            additive: value,
                             multiply: 1.0,
                             overwrite: current,
                         },
                         ExpressionBlend::Multiply => Components {
                             additive: 0.0,
-                            multiply: entry.value,
+                            multiply: value,
                             overwrite: current,
                         },
                         ExpressionBlend::Overwrite => Components {
                             additive: 0.0,
                             multiply: 1.0,
-                            overwrite: entry.value,
+                            overwrite: value,
                         },
                     },
                 );

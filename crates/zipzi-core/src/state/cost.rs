@@ -263,7 +263,7 @@ fields! {
     crate::function::StageBinding => [owner,instance_id];
     expression_source::ExpressionSource => [binding,registration,calls,scene];
     expression_source::Registration => [name,file_type,extensions,opaque_source_ids,opaque_source_content_hash];
-    expression_source::Contribution => [call,application,extensions];
+    expression_source::Contribution => [call,value,application,extensions];
     zipzi_contract::document::ExpressionAsset => [id,name,file_type,entries,extensions,opaque_source_ids,opaque_source_content_hash];
     ExpressionAsset => [
         id,
@@ -1156,6 +1156,14 @@ impl Retained for crate::function::Argument {
                 output_id.retained(cost);
             }
             Self::Constant { .. } => {}
+        }
+    }
+}
+
+impl Retained for expression_source::ContributionValue {
+    fn retained(&self, cost: &mut Footprint) {
+        if let Self::Animated(c) = self {
+            c.retained(cost);
         }
     }
 }

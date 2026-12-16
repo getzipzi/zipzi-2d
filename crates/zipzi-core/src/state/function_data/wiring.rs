@@ -634,6 +634,9 @@ impl DocumentState {
     pub fn check_flat_export(&self, motion: Option<&str>) -> Result<(), Status> {
         if motion.is_none() {
             self.check_physics_export()?;
+            for id in self.expression_order() {
+                self.check_expression_export(id)?;
+            }
         }
         let Some(program) = self.function_program() else {
             return Ok(());

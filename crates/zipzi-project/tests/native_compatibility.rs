@@ -287,6 +287,14 @@ fn each_native_version_enforces_its_own_segment_schema() {
             "INVALID_PROJECT"
         );
     }
+    let mut mislabeled = original.clone();
+    mislabeled["format_version"] = zipzi_project::codec::STAGE_DOCUMENT_VERSION.into();
+    assert_eq!(
+        load_native(&replace_project_json(V22, &mislabeled))
+            .unwrap_err()
+            .code,
+        "INVALID_PROJECT"
+    );
     for version in [
         21,
         40,
@@ -294,7 +302,7 @@ fn each_native_version_enforces_its_own_segment_schema() {
         50,
         51,
         52,
-        zipzi_project::codec::CURRENT_DOCUMENT_VERSION + 1,
+        zipzi_project::codec::STAGE_DOCUMENT_VERSION + 1,
     ] {
         let mut unsupported = original.clone();
         unsupported["format_version"] = version.into();

@@ -156,6 +156,7 @@ impl DocumentState {
                 Arc::make_mut(&mut self.content).physics = record(source);
             }
         }
+        self = self.restore_contribution_curves(graph)?;
         if self.native_stage_graph()? != *graph {
             return Err(Status::error(
                 "INVALID_FUNCTION_LAYOUT",

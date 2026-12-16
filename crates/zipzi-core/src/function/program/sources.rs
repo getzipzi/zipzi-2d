@@ -324,6 +324,9 @@ impl Index {
                 let mut row = FunctionSource::new(SourceKind::Expression, id, &e.id, None);
                 row.instance = Some(doc.expression_binding(id).unwrap().instance_id.clone());
                 row.path.push(contribution.call.id.clone());
+                if let Some(c) = contribution.curve() {
+                    row.inputs.push(c.input_id.clone());
+                }
                 row.output = Some(e.output_id.clone());
                 row.definition = Some(contribution.call.function_id.clone());
                 row.status = match parameter {

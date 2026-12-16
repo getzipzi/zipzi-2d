@@ -349,6 +349,7 @@ enum EvaluationReuse {
 pub struct DocumentBuilder {
     base: DocumentState,
     content: Content,
+    contribution_edits: BTreeMap<String, Option<crate::function::Curve>>,
     touched_assets: BTreeSet<String>,
     touched_parameters: BTreeSet<String>,
     setup_touched: bool,
@@ -372,6 +373,7 @@ impl DocumentBuilder {
         Self {
             content: (*base.content).clone(),
             base,
+            contribution_edits: BTreeMap::new(),
             touched_assets: BTreeSet::new(),
             touched_parameters: BTreeSet::new(),
             setup_touched: false,
@@ -588,6 +590,7 @@ impl DocumentBuilder {
             &mut writes.records,
         );
         self.publish_mesh_functions();
+        self.prepare_contribution_curves()?;
         self.finish_domains(&mut writes);
         self.content.publish_functions(&writes, &self.base);
         self.content.sync_function_inputs(&self.base, &mut writes)?;

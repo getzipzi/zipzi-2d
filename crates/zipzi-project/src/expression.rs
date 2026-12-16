@@ -229,6 +229,9 @@ pub(crate) fn export_expression_entries(
     id: &str,
     mode: ExpressionExport,
 ) -> Result<String, ExpressionProjectError> {
+    document
+        .check_expression_export(id)
+        .map_err(|s| error(s.code, format!("expression/{id}"), s.message))?;
     let asset = document
         .expression(id)
         .ok_or_else(|| error("MISSING_EXPRESSION", "$", id))?;

@@ -6,7 +6,34 @@ impl DocumentState {
         let source = self
             .expression_function(id)
             .ok_or_else(|| Status::error("MISSING_EXPRESSION", id))?;
-        self.content.model().project_contributions(source.entries())
+        let mut projection = self
+            .content
+            .model()
+            .project_contributions(source.entries())?;
+        for item in &source.calls {
+            if let Some(curve) = item.curve() {
+                let crate::function::Domain::Seconds {
+                    fps,
+                    restricted_beziers,
+                    ..
+                } = curve.signature.unwrap().domain
+                else {
+                    unreachable!()
+                };
+                projection.curves.insert(
+                    item.call.id.clone(),
+                    (
+                        crate::curve::CompiledCurve::compile(
+                            curve.initial.point(),
+                            &curve.segments,
+                            fps,
+                        ),
+                        restricted_beziers,
+                    ),
+                );
+            }
+        }
+        Ok(projection)
     }
 
     pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {

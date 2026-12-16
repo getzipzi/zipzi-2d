@@ -148,8 +148,39 @@ macro_rules! assemble {
     };
 }
 
+const STAGE_LIMIT: usize = 1_000_000;
+
+// Count every use of shared configuration before expanding domain views.
+// Apply the same limit when saving so a writer cannot emit an unreadable file.
+fn charge(remaining: &mut usize, leaf: &str, def: &FunctionDef) -> Result<()> {
+    let size = match def {
+        FunctionDef::PhysicsRig(r) => r.inputs.len() + r.nodes.len(),
+        FunctionDef::Curve(c) => c.segments.len() + 1,
+        FunctionDef::PoseGroup(g) => g.entries.len(),
+        FunctionDef::RigSolver(_) | FunctionDef::Mapping(_) | FunctionDef::Constant(_) => 1,
+        _ => return Err(invalid(leaf)),
+    };
+    *remaining = remaining
+        .checked_sub(size + 1)
+        .ok_or_else(|| Status::error("RESOURCE_LIMIT", "Stage expansion limit exceeded"))?;
+    Ok(())
+}
+
 pub(super) fn encode(mut d: Document, state: &DocumentState) -> Result<Staged> {
     let graph = state.native_stage_graph()?;
+    let mut remaining = STAGE_LIMIT;
+    for def in graph.functions.values() {
+        if let FunctionDef::Composite(c) = def {
+            for call in &c.calls {
+                let key = &call.function_id;
+                charge(
+                    &mut remaining,
+                    key,
+                    graph.functions.get(key).ok_or_else(|| invalid(key))?,
+                )?;
+            }
+        }
+    }
     for (key, value) in graph.functions {
         if d.function_graph
             .functions
@@ -336,16 +367,7 @@ impl Reader<'_> {
                 .functions
                 .get(leaf)
                 .ok_or_else(|| invalid(leaf))?;
-            let size = match def {
-                FunctionDef::PhysicsRig(r) => r.inputs.len() + r.nodes.len(),
-                FunctionDef::PoseGroup(g) => g.entries.len(),
-                FunctionDef::RigSolver(_) | FunctionDef::Mapping(_) | FunctionDef::Constant(_) => 1,
-                _ => return Err(invalid(leaf)),
-            };
-            self.remaining = self
-                .remaining
-                .checked_sub(size + 1)
-                .ok_or_else(|| Status::error("RESOURCE_LIMIT", "Stage expansion limit exceeded"))?;
+            charge(&mut self.remaining, leaf, def)?;
         }
         self.stages.instances.insert(id.clone(), use_site);
         self.stages
@@ -364,12 +386,14 @@ impl Reader<'_> {
             let Target::Expression { parameter, blend } = &app.target else {
                 return Err(invalid(&app.id));
             };
-            let FunctionDef::Constant(value) = &stages.functions[&call.function_id] else {
-                return Err(invalid(&call.id));
+            let value = match &stages.functions[&call.function_id] {
+                FunctionDef::Constant(c) => c.value,
+                FunctionDef::Curve(c) => c.initial.value,
+                _ => return Err(invalid(&call.id)),
             };
             entries.push(ExpressionEntry {
                 id: app.id.clone(),
-                value: value.value,
+                value,
                 blend: *blend,
                 target: parameter.clone(),
                 extensions: r.entry_extensions.remove(&app.id).unwrap_or_default(),
@@ -642,7 +666,7 @@ pub(super) fn decode(mut d: Staged) -> Result<(Document, FunctionGraph)> {
     let mut reader = Reader {
         graph: &mut d.function_graph,
         stages: Default::default(),
-        remaining: 1_000_000,
+        remaining: STAGE_LIMIT,
     };
     let expressions = d
         .expressions
@@ -674,4 +698,18 @@ pub(super) fn decode(mut d: Staged) -> Result<(Document, FunctionGraph)> {
         assemble!(d, expressions, pose, physics, rig, model, editor),
         stages,
     ))
+}
+
+#[test]
+fn expansion_counts_each_call_before_materializing_views() {
+    let def = FunctionDef::Constant(zipzi_core::function::Constant {
+        unit: zipzi_core::function::Unit::Control,
+        value: 0.,
+    });
+    let mut budget = 2;
+    charge(&mut budget, "shared", &def).unwrap();
+    assert_eq!(
+        charge(&mut budget, "shared", &def).unwrap_err().code,
+        "RESOURCE_LIMIT"
+    );
 }
