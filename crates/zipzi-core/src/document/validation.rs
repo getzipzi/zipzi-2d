@@ -45,11 +45,11 @@ pub fn validate_draw_order(order: f32, id: &str) -> Status {
 }
 
 pub fn pose_valid(p: &RotationPose, id: &str) -> Status {
+    // Cubism interpolates rotation scale as a signed scalar.
     if !p.origin.x.is_finite()
         || !p.origin.y.is_finite()
         || !p.angle.is_finite()
         || !p.scale.is_finite()
-        || p.scale < 0.0
     {
         return Status::error("INVALID_ROTATION", id);
     }

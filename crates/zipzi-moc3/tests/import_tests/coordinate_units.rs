@@ -17,6 +17,60 @@ fn runtime_fixture() -> Vec<u8> {
 }
 
 #[test]
+fn signed_rotation_scale_survives_import_and_interpolation() {
+    let imported = import_from_bare_moc3(&runtime_fixture(), &fixture_textures()).unwrap();
+    let rotation_id = imported.report.id_mapping.deformers["RotChild"].clone();
+    let pose = imported
+        .document
+        .transform(&rotation_id)
+        .unwrap()
+        .rotation()
+        .unwrap()
+        .pose;
+    let doc = prepare(&imported.document, |builder| {
+        builder.create_scene_binding(SceneBinding {
+            id: id(914),
+            axes: vec![BindingAxis {
+                parameter_id: imported.report.id_mapping.parameters["ParamX"].clone(),
+                keys: vec![-1., 1.],
+                ..Default::default()
+            }],
+            track: SceneTrack::Rotation {
+                target_id: rotation_id.clone().into(),
+                keyforms: [-1., 1.]
+                    .into_iter()
+                    .map(|key| RotationKeyform {
+                        keys: vec![key],
+                        rotation: RotationPose { scale: key, ..pose },
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+    });
+    let encoded = encode_moc3(&capture_images(&doc).0).unwrap();
+    let imported = import_from_bare_moc3(&encoded.bytes, &fixture_textures()).unwrap();
+    let rotation_id = &imported.report.id_mapping.deformers["RotChild"];
+    let binding = imported.document.binding_for_scene(rotation_id).unwrap();
+    let SceneTrack::Rotation { keyforms, .. } = &binding.track else {
+        panic!("expected a Rotation track");
+    };
+    near(keyforms[0].rotation.scale, -1., 1.);
+    near(keyforms[1].rotation.scale, 1., 1.);
+    assert_runtime_matches(
+        &imported.document,
+        &encoded.bytes,
+        &[
+            vec![-1., 0.],
+            vec![-0.5, 0.],
+            vec![0., 0.],
+            vec![0.5, 0.],
+            vec![1., 0.],
+        ],
+    );
+}
+
+#[test]
 fn normalizes_first_rotation_beneath_warp_and_preserves_local_pixels() {
     let bytes = runtime_fixture();
     let imported = import_from_bare_moc3(&bytes, &fixture_textures()).unwrap();
