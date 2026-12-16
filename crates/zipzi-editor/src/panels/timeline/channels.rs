@@ -82,6 +82,8 @@ pub(super) fn value_button(button: Button, label: String, keyed: bool, cx: &App)
 }
 
 pub(super) struct Channels {
+    pub context: Option<AnyElement>,
+    pub add: Option<AnyElement>,
     pub tools: Vec<AnyElement>,
     pub rows: Vec<AnyElement>,
     pub height: f32,
@@ -101,6 +103,8 @@ impl Channels {
         Self {
             border: cx.theme().border,
             rail: cx.theme().foreground.opacity(0.025),
+            context: None,
+            add: None,
             tools: vec![],
             rows: vec![],
             height: 0.,
@@ -114,7 +118,7 @@ impl Channels {
             } else if panel.numeric(cx) {
                 36.
             } else {
-                54.
+                ROW
             },
         }
     }

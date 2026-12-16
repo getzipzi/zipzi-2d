@@ -81,6 +81,21 @@ impl TimelineSession {
 }
 
 impl Editor {
+    /// Immediate caller for the breadcrumb. The root playback clock may belong
+    /// to an earlier ancestor, and the previously active tab may be unrelated.
+    pub fn motion_caller(&self) -> Option<(String, String, f32, f32)> {
+        let session = self.active_session()?;
+        let parent = session.animation.timeline.parents.last()?;
+        let model = session.document().skeletal_document();
+        let source = model.motion_source(&parent.motion.clip_id)?;
+        Some((
+            source.function_id.clone(),
+            source.name.clone(),
+            parent.time,
+            source.fps(),
+        ))
+    }
+
     pub(crate) fn caller_playback(&self) -> Option<(MotionSelection, f32)> {
         let timeline = &self.active_session()?.animation.timeline;
         let root = timeline.parents.first()?;

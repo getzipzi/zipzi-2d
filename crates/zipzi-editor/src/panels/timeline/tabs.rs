@@ -272,19 +272,10 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.open_existing"))
                     .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, None, cx)),
             );
-        if editor.can_return_to_function_source() {
-            let owner = self.owner.clone();
-            nav = nav.child(
-                compact::header_button(Button::new("function-source-return"))
-                    .ghost()
-                    .icon(IconName::ChevronLeft)
-                    .tooltip(t!("timeline.source_return"))
-                    .accessibility_label(t!("timeline.source_return").into_owned())
-                    .on_click(move |_, w, cx| {
-                        Destination::ReturnToSource.open(&owner, token, w, cx)
-                    }),
-            );
-        } else if let Some(last) = tabs.iter().find(|t| t.previous && t.valid) {
+        if !editor.can_return_to_function_source()
+            && editor.edit_target() != EditTarget::Motion
+            && let Some(last) = tabs.iter().find(|t| t.previous && t.valid)
+        {
             let owner = self.owner.clone();
             let to = Destination::Tab(last.definition.clone());
             let tip = format!("{}  {}", t!("timeline.call_back"), last.name);
@@ -297,6 +288,7 @@ impl FunctionEditor {
                     .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
             );
         }
+
         let active = tabs.iter().position(|tab| tab.active);
         let selected = active.map(|i| tabs[i].definition.clone());
         if self.revealed_tab != selected {
@@ -436,14 +428,79 @@ impl FunctionEditor {
                     }),
             );
         }
+        nav.into_any_element()
+    }
+
+    pub(super) fn source_bar(&self, context: Option<AnyElement>, cx: &App) -> Option<AnyElement> {
+        let host = self.owner.upgrade()?;
+        let editor = &host.read(cx).editor;
+        let token = editor.editing_context_token()?;
+        let tabs = editor.function_tabs();
+        if context.is_none()
+            && !editor.can_return_to_function_source()
+            && editor.function_sample_time().is_none()
+        {
+            return None;
+        }
+        let mut nav = div()
+            .id("function-source-bar")
+            .test_support()
+            .w_full()
+            .flex()
+            .items_center()
+            .overflow_x_scroll()
+            .flex_shrink_0()
+            .h(compact::rem(24.))
+            .gap_1()
+            .px_1()
+            .bg(compact::workspace(cx))
+            .border_b_1()
+            .border_color(cx.theme().border);
+        if editor.can_return_to_function_source() {
+            let owner = self.owner.clone();
+            nav = nav.child(
+                compact::header_button(Button::new("function-source-return"))
+                    .ghost()
+                    .icon(IconName::ChevronLeft)
+                    .tooltip(t!("timeline.source_return"))
+                    .accessibility_label(t!("timeline.source_return").into_owned())
+                    .on_click(move |_, w, cx| {
+                        Destination::ReturnToSource.open(&owner, token, w, cx)
+                    }),
+            );
+        } else if let Some((definition, name, time, fps)) = editor.motion_caller()
+            && tabs.iter().any(|t| t.valid && t.definition == definition)
+        {
+            let owner = self.owner.clone();
+            let to = Destination::Tab(definition);
+            let label = format!(
+                "{name} {} {}",
+                axis::frame_label(time, fps),
+                t!("timeline.frames_label")
+            );
+            nav = nav.child(
+                compact::header_button(Button::new("function-back"))
+                    .ghost()
+                    .icon(IconName::ChevronLeft)
+                    .tooltip(label.clone())
+                    .accessibility_label(format!("{} {label}", t!("timeline.call_back")))
+                    .when(!self.header_tiny, |b| b.label(label))
+                    .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
+            );
+        }
+        nav = nav.children(context);
         if editor.edit_target() == EditTarget::Motion
             && let Some(sample) = editor.function_sample_time()
-            && editor.animation().is_some_and(|a| a.edit_time != sample)
         {
             let owner = self.owner.clone();
             nav = nav.child(
                 compact::button(Button::new("function-return-sample"))
                     .ghost()
+                    .disabled(
+                        editor
+                            .animation()
+                            .is_none_or(|a| a.playing || a.edit_time == sample),
+                    )
                     .icon(IconName::RotateCcw)
                     .tooltip(t!("timeline.return_sample"))
                     .accessibility_label(t!("timeline.return_sample").into_owned())
@@ -455,6 +512,7 @@ impl FunctionEditor {
                     }),
             );
         }
-        nav.into_any_element()
+
+        Some(nav.into_any_element())
     }
 }

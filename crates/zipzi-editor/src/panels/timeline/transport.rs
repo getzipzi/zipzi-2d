@@ -93,7 +93,12 @@ fn slot_width(
 }
 
 impl FunctionEditor {
-    pub(super) fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn toolbar(
+        &mut self,
+        add: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let allowed = self.allowed(window, cx);
         let owner = self.owner.upgrade().unwrap();
         let view = owner.read(cx);
@@ -333,7 +338,8 @@ impl FunctionEditor {
                     .flex()
                     .items_center()
                     .gap(compact::rem(6.))
-                    .child(curve_tools),
+                    .child(curve_tools)
+                    .children(add),
             )
             .child(center)
             .child(right)

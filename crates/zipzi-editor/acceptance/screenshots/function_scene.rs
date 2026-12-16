@@ -85,10 +85,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.cx.run_until_parked();
     save(&h.capture()?, directory, "Happy-keyboard.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("function-value", cx);
-        w.press("cmd-a", cx);
         w.input("5", cx);
-        w.click("function-submit", cx);
+        w.press("enter", cx);
         w.render_frame(cx);
         assert_eq!(h.view.read(cx).editor.motion_field_value(&eye), Some(0.5));
     })?;
@@ -143,10 +141,8 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     h.cx.run_until_parked();
     save(&h.capture()?, directory, "Happy-sample.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("function-value", cx);
-        w.press("cmd-a", cx);
         w.input("3.25", cx);
-        w.click("function-submit", cx);
+        w.press("enter", cx);
         w.render_frame(cx);
         w.click("function-open-blink", cx);
         w.render_frame(cx);
@@ -156,8 +152,6 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     })?;
     save(&h.capture()?, directory, "Blink-3.25.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
-        w.click("function-context", cx);
-        w.render_frame(cx);
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;

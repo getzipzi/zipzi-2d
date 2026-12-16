@@ -223,11 +223,9 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppContext) {
+fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     use zipzi_editor_core::{AnimationPreviewMode, MotionSelection};
     const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
-    const BLINK: &str = "54000000-0000-4000-8000-000000000003";
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
@@ -262,11 +260,124 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
     })
     .unwrap();
     cx.run_until_parked();
+    h
+}
+
+#[gpui_kit::test]
+fn motion_sample_drag_previews_only_this_mapping_and_publishes_once(cx: &mut TestAppContext) {
+    use super::super::canvas::common::present_motion;
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    let h = happy_at_48(cx);
+    let mut evaluator = zipzi_editor_core::AnimationEvaluator::default();
+    for cancel in [true, false] {
+        let (origin, projection, eye) = cx
+            .update_window(h.window, |_, w, cx| {
+                h.view.update(cx, |v, cx| {
+                    present_motion(v, cx, &mut evaluator);
+                });
+                w.render_frame(cx);
+                let origin = w.find("function-sample-blink").bounds().center();
+                let lane = w.find("function-lane-blink").bounds();
+                assert!(
+                    lane.size.height <= px(24.) && lane.contains(&origin),
+                    "{lane:?}"
+                );
+                let projection = h.view.read(cx).editor.timeline_projection().unwrap();
+                let eye = h
+                    .view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document()
+                    .parameter_order()[0]
+                    .clone();
+                press(w, origin, cx);
+                (origin, projection, eye)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let notifications = Rc::new(Cell::new(0));
+        let n = notifications.clone();
+        let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
+        for (dx, angle) in [(-8., 16.2), (-24., 12.6), (-40., 9.)] {
+            cx.update_window(h.window, |_, w, cx| {
+                slide(w, origin + point(px(dx), px(0.)), false, cx);
+                w.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            h.view.update(cx, |v, cx| {
+                assert!(v.editor.timeline_edit().is_some(), "{:?}", v.feedback.error);
+                assert!(Arc::ptr_eq(
+                    &projection,
+                    &v.editor.timeline_projection().unwrap()
+                ));
+                let result = v
+                    .editor
+                    .call_curve_model()
+                    .unwrap()
+                    .sample_motion_calls(HAPPY, 48. / 30.)
+                    .unwrap()[1]
+                    .1
+                    .scalar()
+                    .unwrap();
+                assert!((result - angle).abs() < 0.0001, "{result} expected {angle}");
+                assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0));
+                present_motion(v, cx, &mut evaluator);
+                let shown = v.displayed_animation().unwrap().parameters[&eye];
+                assert!(
+                    (shown - (1. - angle / 18.)).abs() < 0.0001,
+                    "{shown} {angle}"
+                );
+            });
+        }
+        drop(guard);
+        assert_eq!(notifications.get(), 0);
+        cx.update_window(h.window, |_, w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, origin - point(px(40.), px(0.)), cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        h.view.update(cx, |view, cx| {
+            assert!(view.editor.timeline_edit().is_none());
+            let doc = view.editor.document().unwrap();
+            assert_eq!(doc.history_lengths(), (usize::from(!cancel), 0));
+            let sample = |doc: &Document| {
+                doc.skeletal_document()
+                    .sample_motion_calls(HAPPY, 48. / 30.)
+                    .unwrap()[1]
+                    .1
+                    .scalar()
+            };
+            assert_eq!(sample(doc), Some(if cancel { 18. } else { 9. }));
+            if !cancel {
+                view.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(sample(view.editor.document().unwrap()), Some(18.));
+                view.redraw(cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppContext) {
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    const BLINK: &str = "54000000-0000-4000-8000-000000000003";
+    let h = happy_at_48(cx);
     cx.update_window(h.window, |_, w, cx| {
         w.render_frame(cx);
-        w.click("function-key-blink", cx);
+        w.click("function-sample-blink", cx);
         w.render_frame(cx);
-        w.click("function-cancel", cx);
+        assert!(w.try_find("function-submit").is_none());
+        w.press("cmd-a", cx);
+        w.input("4", cx);
+        w.press("escape", cx);
+        w.render_frame(cx);
         assert_eq!(
             h.view.read(cx).editor.document().unwrap().history_lengths(),
             (0, 0)
@@ -281,7 +392,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
     cx.update_window(h.window, |_, w, cx| {
         // K focuses the selected sample value so typing replaces it immediately.
         w.input("5", cx);
-        w.click("function-submit", cx);
+        w.press("enter", cx);
         w.render_frame(cx);
         let doc = h.view.read(cx).editor.document().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
@@ -303,6 +414,24 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
             h.view.read(cx).editor.animation().unwrap().edit_time,
             5. / 30.
         );
+        let play = w.find("animation-play-pause").bounds();
+        let reset = w.find("function-return-sample").bounds();
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .seek_timeline(v.editor.active_id().unwrap(), 2. / 30.)
+                .unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(w.find("animation-play-pause").bounds(), play);
+        assert_eq!(w.find("function-return-sample").bounds(), reset);
+        w.click("function-return-sample", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.view.read(cx).editor.animation().unwrap().edit_time,
+            5. / 30.
+        );
+        assert_eq!(w.find("animation-play-pause").bounds(), play);
         w.click("function-context", cx);
         w.render_frame(cx);
         let rows = w.within("popup-menu");
@@ -315,7 +444,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         );
         w.press("escape", cx);
         w.render_frame(cx);
-        w.click(format!("function-tab-motion/{HAPPY}"), cx);
+        w.click("function-back", cx);
         w.render_frame(cx);
         assert_eq!(
             h.view.read(cx).editor.animation().unwrap().edit_time,
@@ -435,8 +564,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.click("function-add", cx);
         w.render_frame(cx);
         w.click(format!("function-add-{BLINK}"), cx);
-        w.render_frame(cx);
-        w.click("function-submit", cx);
+        assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
         let doc = h.view.read(cx).editor.document().unwrap();
         assert_eq!(
@@ -730,8 +858,6 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
         assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Motion);
         assert!((editor.animation().unwrap().edit_time - 0.25).abs() < 1e-6);
-        w.click("function-context", cx);
-        w.render_frame(cx);
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
@@ -912,23 +1038,27 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
         })
         .unwrap();
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
-            w.render_frame(cx);
-            w.click("function-add", cx);
-            w.render_frame(cx);
-            w.click(format!("function-add-{BLINK}"), cx);
-            w.render_frame(cx);
-            w.click("function-submit", cx);
-            w.render_frame(cx);
-            let model = h
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .skeletal_document();
-            let id = model.function_calls(clip).next().unwrap().id.clone();
-            for &(frame, sample) in points {
+        let id = cx
+            .update_window(h.window, |_, w, cx| {
+                w.render_frame(cx);
+                w.click("function-add", cx);
+                w.render_frame(cx);
+                w.click(format!("function-add-{BLINK}"), cx);
+                assert!(w.try_find("function-submit").is_none());
+                w.render_frame(cx);
+                let model = h
+                    .view
+                    .read(cx)
+                    .editor
+                    .document()
+                    .unwrap()
+                    .skeletal_document();
+                model.function_calls(clip).next().unwrap().id.clone()
+            })
+            .unwrap();
+        cx.run_until_parked();
+        for &(frame, sample) in points {
+            cx.update_window(h.window, |_, w, cx| {
                 h.view.update(cx, |v, cx| {
                     v.editor
                         .seek_timeline(v.editor.active_id().unwrap(), frame as f32 / 30.)
@@ -938,15 +1068,17 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
                 w.render_frame(cx);
                 w.click(format!("function-key-{id}"), cx);
                 w.render_frame(cx);
-                w.click("function-value", cx);
-                w.press("cmd-a", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            cx.update_window(h.window, |_, w, cx| {
                 w.input(&sample.to_string(), cx);
-                w.click("function-submit", cx);
+                w.press("enter", cx);
                 w.render_frame(cx);
-            }
-        })
-        .unwrap();
-        cx.run_until_parked();
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
     }
     cx.update_window(h.window, |_, _, cx| {
         let doc = h.view.read(cx).editor.document().unwrap();
@@ -1358,10 +1490,8 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
     .unwrap();
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, cx| {
-        w.click("function-value", cx);
-        w.press("cmd-a", cx);
         w.input("3.25", cx);
-        w.click("function-submit", cx);
+        w.press("enter", cx);
         w.render_frame(cx);
         w.double_click("function-label-blink", cx);
         w.render_frame(cx);
@@ -1405,8 +1535,6 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         assert_eq!(editor.workspace(), LayoutTemplate::Animation);
         assert_eq!(editor.animation().unwrap().edit_time, 3.25 / 30.);
         let tabs = editor.function_tabs();
-        w.click("function-context", cx);
-        w.render_frame(cx);
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
         let parent = h.view.read(cx).editor.parent_preview().unwrap();
@@ -2319,7 +2447,8 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, cx| {
         w.render_frame(cx);
-        assert!(w.find("function-actions").visible());
+        assert!(w.find("function-add").visible());
+        assert!(w.try_find("function-source-bar").is_none());
         w.click("function-open-blink", cx);
         w.render_frame(cx);
         let tabs = h.view.read(cx).editor.function_tabs();

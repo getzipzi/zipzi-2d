@@ -59,6 +59,7 @@ enum TimelineInteraction {
     Pointer(input::Gesture),
     Number(values::NumberEdit),
     Expression(expressions::ValueEdit),
+    Sample(calls::sample::SampleDrag),
     Divider(item_column::ColumnDrag),
 }
 
@@ -77,6 +78,7 @@ pub struct FunctionEditor {
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
     expression_overlay: expressions::ExpressionTrackOverlay,
+    samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
     revealed_tab: Option<String>,
@@ -250,6 +252,7 @@ impl FunctionEditor {
                 search,
                 search_placeholder: t!("timeline.search").into_owned(),
                 playback_speed: None,
+                samples: Default::default(),
                 context: None,
                 graph: Rc::new(Cell::new(Bounds::default())),
                 item_column: Default::default(),

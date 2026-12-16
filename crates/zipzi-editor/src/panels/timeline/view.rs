@@ -89,11 +89,12 @@ impl FunctionEditor {
                     }
                     use zipzi_editor_core::CommandId::{CancelProperty, CommitProperty};
                     if matches!(action.id, CommitProperty | CancelProperty)
-                        && this.finish_focused_expression_input(
-                            action.id == CommitProperty,
-                            window,
-                            cx,
-                        )
+                        && (this.finish_focused_sample(action.id == CommitProperty, window, cx)
+                            || this.finish_focused_expression_input(
+                                action.id == CommitProperty,
+                                window,
+                                cx,
+                            ))
                     {
                         cx.stop_propagation();
                         return;
@@ -200,7 +201,7 @@ impl crate::docking::header::PanelHeader for FunctionEditor {
                             .flex_shrink_0()
                             .pr_2()
                             .font_semibold()
-                            .child(t!("timeline.editor")),
+                            .child(t!("timeline.workbench")),
                     )
                 })
                 .child(div().flex_1().min_w_0().h_full().child(tabs)),
@@ -211,7 +212,12 @@ impl crate::docking::header::PanelHeader for FunctionEditor {
 }
 
 impl FunctionEditor {
-    fn editing_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn editing_tools(
+        &mut self,
+        add: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let row = div()
             .id("timeline-header")
             .test_support()
@@ -222,7 +228,6 @@ impl FunctionEditor {
             .h_full();
         if let Some(host) = self.owner.upgrade() {
             if self.numeric(cx) {
-                self.sync(window, cx);
                 let (modes, tools) = self.header_tools(None, window, cx);
                 return Some(
                     row.overflow_x_scroll()
@@ -241,8 +246,7 @@ impl FunctionEditor {
                 return None;
             }
         }
-        self.sync(window, cx);
-        Some(row.child(self.toolbar(window, cx)).into_any_element())
+        Some(row.child(self.toolbar(add, window, cx)).into_any_element())
     }
 }
 
@@ -368,9 +372,8 @@ impl Render for FunctionEditor {
             .inset_0()
             .size_full(),
         );
-        let controls = self.editing_tools(window, cx);
-        let has_controls = controls.is_some();
-        let mut toolbar = div()
+        self.sync(window, cx);
+        let toolbar = div()
             .bg(compact::workspace(cx))
             .border_b_1()
             .border_color(cx.theme().border)
@@ -379,9 +382,7 @@ impl Render for FunctionEditor {
             .flex_shrink_0()
             .w_full()
             .h(compact::rem(34.))
-            .px_1()
-            .children(controls)
-            .child(self.preview_actions(cx));
+            .px_1();
         use zipzi_editor_core::FunctionChannels;
         let editor = &owner.read(cx).editor;
         let Some(active) = editor.function_projection() else {
@@ -395,9 +396,13 @@ impl Render for FunctionEditor {
                 EditTarget::ChooseFunction => t!("timeline.choose_function"),
                 _ => t!("timeline.empty"),
             };
+            let target = editor.edit_target();
+            let controls = self.editing_tools(None, window, cx);
             return panel
-                .when(has_controls, |panel| panel.child(toolbar))
-                .child(self.start_view(editor.edit_target(), hint.into_owned(), cx))
+                .when_some(controls, |panel, controls| {
+                    panel.child(toolbar.child(controls).child(self.preview_actions(cx)))
+                })
+                .child(self.start_view(target, hint.into_owned(), cx))
                 .into_any_element();
         };
         self.view = active.view;
@@ -417,7 +422,7 @@ impl Render for FunctionEditor {
                     .document()
                     .and_then(|d| d.motion_duration(&p.clip_id))
                     .map_or(p.duration, f64::from);
-                self.motion_channels(&mut channels, &p, &state, time, cx);
+                self.motion_channels(&mut channels, &p, &state, time, window, cx);
                 motion = Some((p, duration));
                 "motion-channels"
             }
@@ -440,6 +445,9 @@ impl Render for FunctionEditor {
         let mut state = self.view.clone();
         state.scroll = (scroll - channels.height).max(0.) as f64;
         let visible = (channels.height - scroll).max(0.);
+        let mut toolbar = toolbar
+            .children(self.editing_tools(channels.add, window, cx))
+            .child(self.preview_actions(cx));
         let mut tools = channels.tools.into_iter();
         if !self.header_compact
             && let Some(tool) = tools.next()
@@ -453,7 +461,9 @@ impl Render for FunctionEditor {
                     .child(tool),
             );
         }
-        panel = panel.child(toolbar);
+        panel = panel
+            .child(toolbar)
+            .children(self.source_bar(channels.context, cx));
         if tools.len() > 0 {
             panel = panel.child(
                 div()

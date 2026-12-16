@@ -127,7 +127,7 @@ impl TimelineInteraction {
 
     pub(super) fn captures_pointer(&self) -> bool {
         match self {
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) => true,
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_) => true,
             Self::Number(edit) => edit.sliding,
         }
     }
@@ -135,7 +135,7 @@ impl TimelineInteraction {
     pub(super) fn cancel_on_focus_loss(&self) -> bool {
         matches!(
             self,
-            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_)
+            Self::Pointer(_) | Self::Divider(_) | Self::Expression(_) | Self::Sample(_)
         ) || matches!(self, Self::Number(edit) if edit.sliding)
     }
 }
@@ -319,6 +319,7 @@ impl FunctionEditor {
                 self.curve_popover = None;
                 self.loop_range.reset();
                 self.fields.clear();
+                self.samples.clear();
                 self.range_key = None;
                 self.error = None;
             }
@@ -363,6 +364,12 @@ impl FunctionEditor {
             return Some(TimelineOperation::Scrub(token));
         }
         let binding = self.context.as_ref()?.binding;
+        if let Some(TimelineInteraction::Sample(drag)) = &self.interaction {
+            return Some(TimelineOperation::Curve(
+                drag.binding,
+                zipzi_editor_core::CurveCandidate::Playback(drag.token),
+            ));
+        }
         if let Some(input::Gesture::Curve(drag)) = self.gesture()
             && let Some(token) = drag.token
         {
@@ -413,6 +420,13 @@ impl FunctionEditor {
     ) -> InteractionCancellation {
         let cancellation = InteractionCancellation(self.operation());
         match self.interaction.take() {
+            Some(TimelineInteraction::Sample(drag)) => {
+                if let Some(control) = self.samples.get(&drag.call) {
+                    control
+                        .number
+                        .update(cx, |number, cx| number.reset_drag(cx));
+                }
+            }
             Some(TimelineInteraction::Expression(edit)) => {
                 if let Some(control) = self.expression_overlay.inputs.get(&edit.token.object.id) {
                     control

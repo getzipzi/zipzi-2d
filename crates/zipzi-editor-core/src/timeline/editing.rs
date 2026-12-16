@@ -274,6 +274,17 @@ impl TimelineCommand {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum MappingTarget {
+    Keys(String, Vec<String>),
+    Sample {
+        call: String,
+        port: String,
+        curve: String,
+        create: bool,
+    },
+}
+
 pub struct TimelineEdit {
     pub(crate) draft: crate::runtime_host::HostedDraft,
     pub owner: Option<crate::TimelineBinding>,
@@ -285,7 +296,7 @@ pub struct TimelineEdit {
     original_projection: Arc<TimelineProjection>,
     source: Arc<AnimationSource>,
     first_command: Option<TimelineCommand>,
-    function_key: Option<(String, Vec<String>)>,
+    function_key: Option<MappingTarget>,
     channel_ids: std::collections::HashMap<TimelineChannelId, [String; 2]>,
     // A gesture always writes against the original clip, even after a preview.
     mesh_poses: HashMap<String, (f32, zipzi_animation::MeshDeformPose)>,
@@ -1465,6 +1476,126 @@ impl Editor {
         change: crate::FunctionCurveEdit,
     ) -> Result<TimelineCandidateIdentity> {
         use zipzi_core::function::FunctionDef;
+        self.preview_mapping(
+            document,
+            gesture,
+            MappingTarget::Keys(source.to_owned(), keys.to_vec()),
+            |edit| {
+                let owner = &edit.original_projection.context.definition;
+                let program = edit
+                    .source
+                    .document()
+                    .function_program()
+                    .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
+                let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+                    anyhow::bail!("Missing owner");
+                };
+                ensure!(
+                    body.calls.iter().any(|call| call.function_id == source)
+                        && program.caller_count(source) == 1,
+                    "Select a local mapping"
+                );
+                let (_, next) = crate::document::changed_curve(program, source, keys, change)?;
+                preview_curve(&mut edit.draft, source, next)?;
+                Ok(())
+            },
+        )
+    }
+
+    /// One inline drag targets one call argument at a fixed parent coordinate.
+    /// Rebuild from the original graph so a previously unkeyed sample is inserted once.
+    pub fn preview_motion_sample(
+        &mut self,
+        binding: crate::TimelineBinding,
+        gesture: TimelineCandidateIdentity,
+        change: zipzi_core::function::FunctionEdit,
+    ) -> Result<TimelineCandidateIdentity> {
+        use zipzi_core::function::{Argument, FunctionDef, FunctionEdit};
+        ensure!(
+            self.timeline_edit_owned(binding, gesture),
+            "Sample gesture changed"
+        );
+        let FunctionEdit::ArgumentKey {
+            ref call,
+            ref port,
+            ref curve,
+            create,
+            ..
+        } = change
+        else {
+            anyhow::bail!("Expected a motion sample");
+        };
+        let target = MappingTarget::Sample {
+            call: call.clone(),
+            port: port.clone(),
+            curve: curve.clone(),
+            create,
+        };
+        self.preview_mapping(binding.document, gesture, target, |edit| {
+            let FunctionEdit::ArgumentKey {
+                owner,
+                axis,
+                coordinate,
+                call,
+                port,
+                curve,
+                ..
+            } = &change
+            else {
+                unreachable!()
+            };
+            let view = &edit.original_projection.context;
+            ensure!(
+                *owner == view.definition
+                    && *axis == view.axis.id
+                    && f64::from(*coordinate) == edit.local_time,
+                "Sample target changed"
+            );
+            if !create {
+                let program = edit
+                    .source
+                    .document()
+                    .function_program()
+                    .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
+                let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+                    anyhow::bail!("Missing owner")
+                };
+                let Some(Argument::Output { call_id, .. }) = body
+                    .calls
+                    .iter()
+                    .find(|c| &c.id == call)
+                    .and_then(|c| c.arguments.get(port))
+                else {
+                    anyhow::bail!("Missing mapping")
+                };
+                ensure!(
+                    program.caller_count(curve) == 1
+                        && !body.outputs.iter().any(|o| &o.call_id == call_id)
+                        && body
+                            .calls
+                            .iter()
+                            .flat_map(|c| c.arguments.values())
+                            .filter(
+                                |a| matches!(a, Argument::Output {call_id:id,..} if id==call_id)
+                            )
+                            .count()
+                            == 1,
+                    "Select a local mapping"
+                );
+            }
+            edit.draft
+                .preview_from_baseline(|commands| commands.edit_function_batch(vec![change]))?;
+            Ok(())
+        })
+    }
+
+    fn preview_mapping(
+        &mut self,
+        document: DocumentId,
+        gesture: TimelineCandidateIdentity,
+        target: MappingTarget,
+        update: impl FnOnce(&mut TimelineEdit) -> Result<()>,
+    ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
         ensure!(self.motion_target_writable(), "Function changed");
         let session = self.active_session_mut().unwrap();
@@ -1481,28 +1612,12 @@ impl Editor {
                 && edit
                     .function_key
                     .as_ref()
-                    .is_none_or(|(s, k)| s == source && k == keys),
+                    .is_none_or(|previous| previous == &target),
             "Gesture target changed"
         );
-        let owner = &edit.original_projection.context.definition;
-        let program = edit
-            .source
-            .document()
-            .function_program()
-            .ok_or_else(|| anyhow::anyhow!("Missing function"))?;
-        let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
-            anyhow::bail!("Missing owner");
-        };
-        ensure!(
-            body.calls.iter().any(|call| call.function_id == source)
-                && program.caller_count(source) == 1,
-            "Select a local mapping"
-        );
-        let (_, next) = crate::document::changed_curve(program, source, keys, change)?;
-        preview_curve(&mut edit.draft, source, next)?;
+        update(edit)?;
         let candidate = Arc::new(edit.draft.read_snapshot()?);
-        edit.function_key
-            .get_or_insert_with(|| (source.into(), keys.to_vec()));
+        edit.function_key.get_or_insert(target);
         edit.identity.revision += 1;
         session
             .animation

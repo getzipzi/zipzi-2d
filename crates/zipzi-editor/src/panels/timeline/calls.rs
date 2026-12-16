@@ -1,5 +1,6 @@
 //! Call lanes share the parent's ruler, seek gesture and display coordinates.
 //! Source values are displayed in the child's units and saved in native units.
+pub(super) mod sample;
 use super::*;
 use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
 use gpui_kit::{
@@ -311,26 +312,12 @@ struct Lane {
     follows_input: bool,
 }
 impl Lane {
-    fn key(&self, owner: WeakEntity<EditorView>, constant: bool, w: &mut Window, cx: &mut App) {
-        if self.external && !constant {
-            return;
-        }
-        let create = self.curve.is_none();
-        let curve = self
-            .curve
-            .clone()
-            .unwrap_or_else(|| Uuid::new_v4().to_string());
+    fn set_constant(&self, owner: WeakEntity<EditorView>, w: &mut Window, cx: &mut App) {
         let input = match self.address.view.axis.domain {
             Domain::Seconds { fps, .. } => axis::frame_label(self.address.at, fps),
             _ => axis::number(self.address.at.into()),
         };
-        let mode = if constant {
-            t!("timeline.call_fixed")
-        } else if create {
-            t!("timeline.call_create_curve")
-        } else {
-            t!("timeline.change_sample")
-        };
+        let mode = t!("timeline.call_fixed");
         let description = format!(
             "{mode}\n{}   {} {}    →    {}   0 … {} {}",
             self.caller,
@@ -353,29 +340,16 @@ impl Lane {
                 let owner = lane.address.view.definition.clone();
                 let call = lane.call.clone();
                 let port = lane.port.clone();
-                Ok(if constant {
-                    FunctionEdit::SetArgument {
-                        owner,
-                        call,
-                        argument: FunctionArgument {
-                            port,
-                            value: FunctionValue::Constant {
-                                unit: Unit::Seconds,
-                                value,
-                            },
-                        },
-                    }
-                } else {
-                    FunctionEdit::ArgumentKey {
-                        owner,
-                        call,
+                Ok(FunctionEdit::SetArgument {
+                    owner,
+                    call,
+                    argument: FunctionArgument {
                         port,
-                        axis: lane.address.view.axis.id.clone(),
-                        create,
-                        curve: curve.clone(),
-                        coordinate: lane.address.at,
-                        value,
-                    }
+                        value: FunctionValue::Constant {
+                            unit: Unit::Seconds,
+                            value,
+                        },
+                    },
                 })
             },
             w,
@@ -486,36 +460,20 @@ impl FunctionEditor {
             return false;
         };
         let e = &h.read(cx).editor;
-        let Some(id) = e
-            .function_view_state()
-            .and_then(|v| v.focused_call.as_ref())
-        else {
+        let Some(id) = e.function_view_state().and_then(|v| v.focused_call.clone()) else {
             return false;
         };
-        let Some(p) = e.timeline_projection() else {
-            return false;
-        };
-        let model = e.document().unwrap().skeletal_document();
-        let address = Address {
-            target: e.inspection_context_token().unwrap(),
-            document: e.active_id().unwrap(),
-            revision: model.content_id(),
-            view: p.context.clone(),
-            at: e.animation().unwrap().edit_time,
-        };
-        let Some(lane) = lanes(&model, &address).into_iter().find(|l| &l.call == id) else {
-            return false;
-        };
-        lane.key(self.owner.clone(), false, w, cx);
+        self.focus_sample(&id, w, cx);
         true
     }
 
     pub(super) fn motion_channels(
-        &self,
+        &mut self,
         channels: &mut Channels,
         projection: &TimelineProjection,
         state: &TimelineViewState,
         time: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<()> {
         let h = self.owner.upgrade()?;
@@ -547,23 +505,26 @@ impl FunctionEditor {
                 ))
             })
             .collect::<Vec<_>>();
+        let mut has_context = !projection.context.path.is_empty();
         let mut bar = div()
             .flex()
             .items_center()
             .px_2()
             .gap_1()
-            .h(compact::rem(30.))
+            .h(compact::rem(24.))
             .flex_shrink_0();
 
         let rows = lanes(&model, &address);
+        self.samples
+            .retain(|id, _| rows.iter().any(|row| &row.call == id));
         if !projection.context.path.is_empty() {
             let host = self.owner.clone();
             bar = bar.child(
-                action_button(Button::new("function-context"), IconName::Eye)
-                    .label(if e.parent_preview().is_some() {
-                        t!("timeline.preview_parent")
-                    } else {
-                        t!("timeline.call_context")
+                action_button(Button::new("function-context"), IconName::GitBranch)
+                    .accessibility_label(t!("timeline.call_context").into_owned())
+                    .tooltip(t!("timeline.call_context"))
+                    .when(!self.header_compact, |b| {
+                        b.label(t!("timeline.call_context"))
                     })
                     .dropdown_menu(move |menu, _, cx| {
                         let Some(host) = host.upgrade() else {
@@ -612,33 +573,6 @@ impl FunctionEditor {
                                 ))));
                             }
                         }
-                        if e.motion_head_editable() {
-                            let on = e.parent_preview().is_some();
-                            let weak = host.downgrade();
-                            let token = e.editing_context_token();
-                            menu = menu.item(
-                                PopupMenuItem::element(move |_, _| {
-                                    div().id("function-context-toggle").test_support().child(
-                                        if on {
-                                            t!("timeline.preview_local")
-                                        } else {
-                                            t!("timeline.preview_parent")
-                                        },
-                                    )
-                                })
-                                .on_click(move |_, _, cx| {
-                                    let _ = weak.update(cx, |o, cx| {
-                                        let Some(token) = token
-                                            .filter(|t| o.editor.editing_context_token_valid(*t))
-                                        else {
-                                            return;
-                                        };
-                                        let r = o.editor.toggle_parent_preview(token.document);
-                                        o.complete_edit(r, cx);
-                                    });
-                                }),
-                            );
-                        }
                         menu
                     }),
             );
@@ -657,6 +591,7 @@ impl FunctionEditor {
                 })
                 .collect::<Vec<_>>();
             if !callers.is_empty() {
+                has_context = true;
                 bar = bar.child(
                     action_button(Button::new("function-uses"), IconName::Link)
                         .tooltip(t!("timeline.open_source_hint"))
@@ -678,11 +613,68 @@ impl FunctionEditor {
         }
         let owner = self.owner.clone();
         let here = address.clone();
-        bar = bar.child(
+        if !projection.context.path.is_empty() {
+            let parent = e.parent_preview().is_some();
+            let token = e.editing_context_token();
+            let mut modes = Vec::new();
+            for (id, label, tip, selected) in [
+                (
+                    "function-context-local",
+                    t!("timeline.solo"),
+                    t!("timeline.preview_local"),
+                    !parent,
+                ),
+                (
+                    "function-context-toggle",
+                    t!("timeline.parent_pose"),
+                    t!("timeline.preview_parent"),
+                    parent,
+                ),
+            ] {
+                let weak = self.owner.clone();
+                modes.push(
+                    compact::header_button(compact::toggle(Button::new(id), selected))
+                        .role(Role::RadioButton)
+                        .label(label.clone().into_owned())
+                        .accessibility_label(label)
+                        .tooltip(tip)
+                        .disabled(!e.motion_head_editable())
+                        .on_click(move |_, _, cx| {
+                            _ = weak.update(cx, |o, cx| {
+                                let Some(token) =
+                                    token.filter(|t| o.editor.editing_context_token_valid(*t))
+                                else {
+                                    return;
+                                };
+                                if (o.editor.parent_preview().is_some())
+                                    == (id == "function-context-toggle")
+                                {
+                                    return;
+                                }
+                                let r = o.editor.toggle_parent_preview(token.document);
+                                o.complete_edit(r, cx);
+                            });
+                        }),
+                );
+            }
+            bar = bar.child(compact::group(
+                "function-preview-modes",
+                t!("timeline.call_context"),
+                Axis::Horizontal,
+                modes,
+            ));
+        }
+        if has_context {
+            channels.context = Some(bar.into_any_element());
+        }
+        let mut bar = div().flex().flex_shrink_0().items_center().gap_1().child(
             compact::button(Button::new("function-add"))
                 .primary()
                 .icon(IconName::Plus)
-                .label(t!("timeline.insert_motion"))
+                .accessibility_label(t!("timeline.insert_motion").into_owned())
+                .when(!self.header_compact, |b| {
+                    b.label(t!("timeline.insert_motion"))
+                })
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled || choices.is_empty())
                 .dropdown_menu(move |m, _, _| {
@@ -691,13 +683,19 @@ impl FunctionEditor {
                         let (owner, here) = (owner.clone(), here.clone());
                         let description =
                             format!("{}  →  {}\n{}", t!("timeline.call_follow"), label, targets);
-                        let title = format!("{}  ›  {label}", t!("timeline.call_add"));
                         let function = function.clone();
                         let item = SharedString::from(format!("function-add-{id}"));
                         let name = label.clone();
                         m = m.item(
                             PopupMenuItem::element(move |_, _| {
-                                div().id(item.clone()).test_support().child(name.clone())
+                                div()
+                                    .id(item.clone())
+                                    .test_support()
+                                    .child(name.clone())
+                                    .tooltip({
+                                        let summary = description.clone();
+                                        move |w, cx| Tooltip::new(summary.clone()).build(w, cx)
+                                    })
                             })
                             .on_click(move |_, w, cx| {
                                 let edit = FunctionEdit::AddCall {
@@ -712,16 +710,23 @@ impl FunctionEditor {
                                         },
                                     }],
                                 };
-                                confirm(
-                                    owner.clone(),
-                                    here.clone(),
-                                    title.clone(),
-                                    description.clone(),
-                                    Field::Confirm,
-                                    move |_| Ok(edit.clone()),
-                                    w,
-                                    cx,
-                                )
+                                _ = owner.update(cx, |o, cx| {
+                                    if !here.valid(o)
+                                        || !o.prepare_property_inputs(here.document, w, cx)
+                                    {
+                                        return;
+                                    }
+                                    let result = o
+                                        .editor
+                                        .document()
+                                        .unwrap()
+                                        .plan_function(edit)
+                                        .and_then(|plan| {
+                                            o.editor.execute_function(here.document, &plan)
+                                        })
+                                        .map(|_| ());
+                                    o.complete_edit(result, cx);
+                                });
                             }),
                         );
                     }
@@ -729,7 +734,7 @@ impl FunctionEditor {
                 }),
         );
         bar = bar.children(self.template_menu(&model, &address, enabled));
-        channels.tool(bar);
+        channels.add = Some(bar.into_any_element());
         for edge in model.function_calls(&projection.clip_id) {
             if rows.iter().any(|lane| lane.call == edge.id) {
                 continue;
@@ -752,18 +757,19 @@ impl FunctionEditor {
             channels.properties(&edge.id, &name, label, actions);
         }
         for lane in rows {
-            self.lane(channels, &model, lane, state, enabled, cx);
+            self.lane(channels, &model, lane, state, enabled, window, cx);
         }
         Some(())
     }
 
     fn lane(
-        &self,
+        &mut self,
         channels: &mut Channels,
         model: &DocumentState,
         lane: Lane,
         state: &TimelineViewState,
         enabled: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let curve = lane.curve.as_deref().and_then(|source| {
@@ -777,25 +783,20 @@ impl FunctionEditor {
         let address = lane.address.clone();
         let selected = id.clone();
         let active = state.focused_call.as_ref() == Some(&id);
-        let owner = self.owner.clone();
-        let row = lane.clone();
+        let sample = self.sample_input(&lane, enabled, window, cx);
         let keyed = curve.is_some_and(|(_, curve)| {
             function_curve::CurveSource::Local(curve).has_key(address.at)
         });
-        let value = format!(
-            "{} {}",
-            axis::frame_label(lane.value, lane.fps),
-            t!("timeline.frames_label")
-        );
-        let edit = value_button(
-            Button::new(SharedString::from(format!("function-key-{id}"))),
-            value,
-            keyed,
-            cx,
-        )
+        let input_id = id.clone();
+        let edit = compact::header_button(Button::new(SharedString::from(format!(
+            "function-key-{id}"
+        ))))
+        .ghost()
+        .icon(crate::ui::keyframe_mark::KeyframeMark::from(Some(keyed)).icon())
+        .accessibility_label(t!("timeline.change_sample").into_owned())
         .tooltip(format!("{}   K", t!("timeline.change_sample")))
         .disabled(!enabled || lane.external)
-        .on_click(move |_, w, cx| row.key(owner.clone(), false, w, cx));
+        .on_click(cx.listener(move |this, _, w, cx| this.focus_sample(&input_id, w, cx)));
         let timeline = cx.weak_entity();
         let name_id = id.clone();
         let route = address.clone();
@@ -854,14 +855,16 @@ impl FunctionEditor {
                 }
             });
         let host = self.owner.clone();
-        let wide = !self.header_tiny && self.item_column_width() >= compact::scaled(200., cx);
         let enter = action_button(
             Button::new(SharedString::from(format!("function-open-{id}"))),
             IconName::GitBranch,
         )
-        .when(wide, |b| b.label(t!("timeline.open_source")))
-        .accessibility_label(format!("{} {}", t!("timeline.open_source"), lane.name))
-        .tooltip(t!("timeline.open_source_hint"))
+        .accessibility_label(format!(
+            "{} {}",
+            t!("timeline.edit_source_motion"),
+            lane.name
+        ))
+        .tooltip(t!("timeline.edit_source_motion_hint"))
         .on_click(move |_, w, cx| open(&host, w, cx));
         let tools = curve.and_then(|(source, curve)| {
             function_curve::tools(
@@ -875,37 +878,30 @@ impl FunctionEditor {
             )
         });
         let menu = self.wiring_menu(model, &lane, enabled, cx);
-        let line = || {
-            div()
-                .flex()
-                .items_center()
-                .w_full()
-                .gap_1()
-                .px_1()
-                .min_w_0()
-        };
         let left = div()
             .flex()
-            .flex_col()
-            .justify_center()
+            .items_center()
             .size_full()
-            .gap_1()
-            .child(line().child(name).child(enter))
-            .child(
-                line()
-                    .child(
+            .px_1()
+            .min_w_0()
+            .child(name)
+            .when(
+                self.item_column_width() >= compact::scaled(240., cx),
+                |row| {
+                    row.child(
                         div()
-                            .min_w_0()
-                            .flex_1()
-                            .pl_1()
-                            .truncate()
+                            .text_size(compact::rem(compact::CAPTION))
                             .text_color(cx.theme().muted_foreground)
+                            .pr_1()
                             .child(t!("timeline.call_sample")),
                     )
-                    .child(edit)
-                    .children(tools)
-                    .child(menu),
-            );
+                },
+            )
+            .child(sample)
+            .child(edit)
+            .child(enter)
+            .children(tools)
+            .child(menu);
         let plot = || {
             if let Some((source, curve)) = curve {
                 self.curve_track(
@@ -1041,7 +1037,7 @@ impl FunctionEditor {
             let host = owner.clone();
             let mut m = compact::menu(m).item(
                 PopupMenuItem::element(|_, _| div().child(t!("timeline.call_fixed")))
-                    .on_click(move |_, w, cx| fixed.key(host.clone(), true, w, cx)),
+                    .on_click(move |_, w, cx| fixed.set_constant(host.clone(), w, cx)),
             );
             for entry in independent_keys(&snapshot, &lane) {
                 let (address, host) = (lane.address.clone(), owner.clone());
