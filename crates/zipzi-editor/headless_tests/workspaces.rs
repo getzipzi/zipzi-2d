@@ -903,6 +903,15 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut TestAppContext) {
+    draw_order(cx, false);
+}
+
+#[gpui_kit::test]
+fn function_editor_draw_order(cx: &mut TestAppContext) {
+    draw_order(cx, true);
+}
+
+fn draw_order(cx: &mut TestAppContext, unified: bool) {
     use super::canvas::common::present_motion;
     use zipzi_editor_core::{AnimationEvaluator, Document, ObjectKind, ObjectRef};
 
@@ -916,7 +925,8 @@ fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut Tes
     let slots: Vec<_> = rig.slots.iter().map(|slot| slot.id.clone()).collect();
     let sprite = format!("draw-order-{}", slots[0]);
     let empty = format!("draw-order-{}", slots[1]);
-    let harness = super::setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    let harness =
+        super::setup_with_document_mode(cx, document, tempfile::tempdir().unwrap(), unified);
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);

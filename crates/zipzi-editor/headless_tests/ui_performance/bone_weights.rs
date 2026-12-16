@@ -2398,6 +2398,15 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
 
 #[gpui_kit::test]
 fn animation_weight_strokes_edit_setup_across_clips_without_changing_keys(cx: &mut TestAppContext) {
+    weight_strokes_across_clips(false, cx);
+}
+
+#[gpui_kit::test]
+fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext) {
+    weight_strokes_across_clips(true, cx);
+}
+
+fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
     use super::super::canvas::common::present_motion;
     use zipzi_editor_core::{
         AnimationEvaluator, MotionSelection, TimelineChannelId, TimelineCommand,
@@ -2424,6 +2433,9 @@ fn animation_weight_strokes_edit_setup_across_clips_without_changing_keys(cx: &m
         });
         w.click("workspace-animation", cx);
         let clips = h.view.update(cx, |v, cx| {
+            if unified {
+                v.editor.enable_function_editor().unwrap();
+            }
             let clips = [12., -8.].map(|x| {
                 let clip = v.editor.create_timeline_motion(doc).unwrap();
                 v.editor
@@ -2519,6 +2531,27 @@ fn animation_weight_strokes_edit_setup_across_clips_without_changing_keys(cx: &m
             .min_by(|a, b| a.position.y.total_cmp(&b.position.y))
             .unwrap();
         let origin = canvas.origin + point(px(pie.position.x), px(pie.position.y));
+        if unified {
+            press(w, origin, cx);
+            slide(w, origin - point(px(0.), px(19.)), false, cx);
+            release(w, origin - point(px(0.), px(19.)), cx);
+            w.render_frame(cx);
+            let editor = &h.view.read(cx).editor;
+            assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Motion);
+            assert!(!editor.document().unwrap().has_pending_edit());
+            assert_eq!(editor.document().unwrap().history_lengths(), history);
+            w.click("edit-posed-weights", cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                assert_eq!(
+                    v.editor.edit_target(),
+                    zipzi_editor_core::EditTarget::SetupWeights
+                );
+                assert!(v.editor.seek_timeline(doc, 0.2).is_err());
+                assert_eq!(inspect(v, cx, &mut evaluator).0, first.0);
+            });
+            w.render_frame(cx);
+        }
         for cancel in [true, false] {
             press(w, origin, cx);
             for distance in [8., 19.] {

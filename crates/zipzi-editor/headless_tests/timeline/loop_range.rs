@@ -25,8 +25,17 @@ fn hover(window: &mut Window, position: Point<Pixels>, cx: &mut App) {
 fn timeline_ruler_routes_loop_and_playhead_gestures_and_switches_playing_clocks(
     cx: &mut TestAppContext,
 ) {
+    range_and_playback(cx, false);
+}
+
+#[gpui_kit::test]
+fn function_editor_range_and_playback(cx: &mut TestAppContext) {
+    range_and_playback(cx, true);
+}
+
+fn range_and_playback(cx: &mut TestAppContext, unified: bool) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_with_document_mode(cx, document, assets, unified);
     let range = |c: &App| h.view.read(c).editor.timeline_view().unwrap().loop_range();
     cx.update_window(h.window, |_, w, c| {
         w.click("workspace-animation", c);
