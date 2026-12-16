@@ -1,41 +1,7 @@
 //! Animation presentation, navigation and object selection.
 use super::*;
-pub struct AnimationViewport {
-    pub(crate) surface: Entity<ViewportSurface>,
-    _observe: Subscription,
-    header: Option<zoom_bar::HeaderState>,
-}
-impl AnimationViewport {
-    pub fn new(
-        owner: WeakEntity<EditorView>,
-        viewport: zipzi_editor_core::ViewportId,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        let surface = ViewportSurface::new(
-            owner,
-            viewport,
-            zipzi_editor_core::ViewportKind::Animation,
-            toolbar::ToolbarRegistry::animation(),
-            window,
-            cx,
-        );
-        surface.update(cx, |surface, _| {
-            surface.object_menu = Some(ViewportSurface::object_menu)
-        });
-        cx.new(|cx| Self {
-            _observe: cx.observe_in(&surface, window, |this: &mut Self, surface, window, cx| {
-                let next = ViewportSurface::header_state(&surface, window, cx);
-                if this.header != next {
-                    this.header = next;
-                    cx.notify();
-                }
-            }),
-            header: None,
-            surface,
-        })
-    }
-    pub(super) fn content(
+impl ViewportSurface {
+    pub(super) fn animation_content(
         owner: &EditorView,
         viewport: zipzi_editor_core::ViewportId,
     ) -> SurfaceContent {
@@ -273,4 +239,3 @@ impl ViewportSurface {
         }
     }
 }
-viewport_panel!(AnimationViewport, "dock.animation_viewport", 204.);

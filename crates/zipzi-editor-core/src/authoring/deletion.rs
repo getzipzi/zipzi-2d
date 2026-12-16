@@ -369,7 +369,11 @@ impl crate::Editor {
         id: crate::DocumentId,
         plan: &TreeDeletionPlan,
     ) -> Result<OperationResult> {
-        self.ensure_authoring_target(id, "Object deletion")?;
+        if plan.candidate.outcome.animation_resources_only() {
+            self.ensure_resource_edit(id)?;
+        } else {
+            self.ensure_authoring_target(id, "Object deletion")?;
+        }
         let previous_index = self.document().unwrap().object_index();
         let inspected = self.active_inspection().and_then(|i| i.object());
         let result = self

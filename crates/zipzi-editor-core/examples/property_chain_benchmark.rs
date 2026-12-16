@@ -111,7 +111,7 @@ fn visible(editor: &Editor, object: &ObjectRef, spec: PropertySpec) -> Result<Pr
 // CPU scene/evaluation, but no window layout, GPU rendering or display delivery.
 fn preview(editor: &mut Editor, evaluator: &mut AnimationEvaluator) -> Result<SceneSnapshot> {
     black_box(editor.document().unwrap().object_index());
-    if editor.workspace() == WorkspaceKind::Modeling {
+    if editor.editing_context() == Some(EditingContext::Modeling) {
         let result = editor.preview()?;
         ensure!(
             !result.scene.runtime_frame.drawables.is_empty(),
@@ -517,7 +517,8 @@ fn main() -> Result<()> {
     };
     let (document, diagnostics) = load.load()?;
     let mut editor = Editor::from_document(document);
-    for kind in [ViewportKind::Modeling, ViewportKind::Animation] {
+    editor.enter_setup(editor.active_id().unwrap())?;
+    for kind in zipzi_editor_core::WorkspaceKind::ALL {
         editor.register_primary_viewport(ViewportId::new(), kind)?;
     }
     editor.set_canvas_metrics(ViewportMetrics {
@@ -699,6 +700,7 @@ fn main() -> Result<()> {
         scale_factor: 1.,
     });
     let document = editor.active_id().unwrap();
+    editor.resume_function(document)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
     if let Some(motion) = motion {
         editor.select_motion(document, motion.selection.clone())?;
@@ -742,6 +744,7 @@ fn main() -> Result<()> {
             .push(json!({"type":"skip","case":"motion","reason":"no motion resource"}));
     }
     if let Some(expression) = expression {
+        editor.select_expression(document, expression.id.clone())?;
         let target = ObjectRef::new(ObjectKind::Expression, &expression.id);
         run!(
             "expression_read",
@@ -778,6 +781,7 @@ fn main() -> Result<()> {
             .push(json!({"type":"skip","case":"expression","reason":"no expression resource"}));
     }
     if let Some(target) = physics {
+        editor.enter_setup(document)?;
         let mut spec = schema::physics::MOBILITY;
         let asset = editor.document().unwrap().physics_definition().unwrap();
         let node = &schema::physics::group(&asset, &target)?.vertices[1];

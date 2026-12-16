@@ -285,10 +285,6 @@ impl ParametersPanel {
                 .step(0.1)
                 .default_value(format_value(parameter.value))
         });
-        let precise = self
-            .owner
-            .upgrade()
-            .is_some_and(|h| h.read(cx).editor.function_editor_enabled());
         let number_input = cx.new(|cx| {
             let number = SlideNumberInput::new(
                 input.clone(),
@@ -297,11 +293,7 @@ impl ParametersPanel {
                 window,
                 cx,
             );
-            if precise {
-                number.readout_format(|v| format_value(v as f32))
-            } else {
-                number
-            }
+            number.readout_format(|v| format_value(v as f32))
         });
         let view = cx.new(|cx| ParameterRowView {
             panel: panel.clone(),

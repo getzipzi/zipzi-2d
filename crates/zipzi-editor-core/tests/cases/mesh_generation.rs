@@ -2421,7 +2421,7 @@ fn manual_mesh_secondary_viewport_shows_model_and_cannot_own_uv_candidate() -> a
     let mut editor = crate::support::editor_from_document(doc);
     support::attach_viewports(&mut editor);
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     let metrics = ViewportMetrics {
         width: 640.,
         height: 480.,

@@ -453,8 +453,7 @@ impl Editor {
                 session.views.entry(viewport).or_default();
             }
             let workspace = self.entry(id)?.workspace;
-            *self.entry_mut(id)? =
-                Entry::new(id, workspace, session, self.function_editor_enabled());
+            *self.entry_mut(id)? = Entry::new(id, workspace, session);
             self.advance_editing_context();
             self.inspection_generation += 1;
             self.refresh_viewport_bindings();

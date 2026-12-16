@@ -273,13 +273,14 @@ fn physics_chain_topology_edits_keep_output_node_references_and_root_constraints
 fn physics_execution_order_rebuilds_manual_trial_without_changing_selection() -> anyhow::Result<()>
 {
     let (d, _assets) = support::combined_animation_document()?;
-    let mut editor = support::editor_from_document(d);
+    let mut editor = support::function_editor_from_document(d);
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     let plan = editor
         .document()
         .unwrap()
         .plan_business(&A::Create(K::PhysicsGroup, None), "Second".into())?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let result = editor.execute_business(document, &plan)?;
     let source = result
         .suggested_selection
@@ -316,7 +317,7 @@ fn physics_execution_order_rebuilds_manual_trial_without_changing_selection() ->
 fn removing_physics_singleton_retires_manual_trial_and_undo_does_not_restart_it()
 -> anyhow::Result<()> {
     let (d, _assets) = support::combined_animation_document()?;
-    let mut editor = support::editor_from_document(d);
+    let mut editor = support::function_editor_from_document(d);
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().motion_resources()[0]
@@ -329,12 +330,14 @@ fn removing_physics_singleton_retires_manual_trial_and_undo_does_not_restart_it(
         K::Physics,
         &editor.document().unwrap().physics_definition().unwrap().id,
     );
+    editor.enter_setup(document)?;
     editor.set_physics_manual(document, true)?;
     let plan = editor
         .document()
         .unwrap()
         .plan_business(&A::Delete(root.clone()), String::new())?;
     assert!(plan.removed.len() > 1);
+    assert!(editor.animation().unwrap().physics_preview.manual);
     editor.execute_business(document, &plan)?;
     assert!(!editor.animation().unwrap().physics_preview.manual);
     assert!(!editor.animation().unwrap().playing);

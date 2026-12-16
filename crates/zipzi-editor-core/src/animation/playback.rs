@@ -7,13 +7,13 @@ impl Editor {
         document: DocumentId,
         effects: AnimationPreviewEffects,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let animation = self.animation().unwrap();
         if animation.preview_effects() == effects {
             return Ok(());
         }
         let manual = animation.physics_preview.manual;
-        let mode_changed = if manual {
+        let mode_changed = if manual || self.edit_target() == crate::EditTarget::Setup {
             false
         } else {
             let mode = if effects.is_enabled() {
@@ -21,14 +21,9 @@ impl Editor {
             } else {
                 AnimationPreviewMode::Editing
             };
-            if self.function_editor_enabled() {
-                let changed = self.animation().unwrap().preview_mode != mode;
-                self.set_animation_preview_mode(document, mode)?;
-                changed
-            } else {
-                self.cancel_timeline_edit();
-                self.apply_animation_preview_mode(mode)?
-            }
+            let changed = self.animation().unwrap().preview_mode != mode;
+            self.set_animation_preview_mode(document, mode)?;
+            changed
         };
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         if !manual || animation.mode.cursor().is_some() {
@@ -50,13 +45,15 @@ impl Editor {
         mode: AnimationPreviewMode,
     ) -> Result<()> {
         self.ensure_animation_target(document)?;
-        if self.function_editor_enabled() && self.animation().unwrap().preview_mode != mode {
+        if self.animation().unwrap().preview_mode != mode {
             ensure!(
                 matches!(
                     self.edit_target(),
-                    crate::EditTarget::Motion | crate::EditTarget::Result
+                    crate::EditTarget::Motion
+                        | crate::EditTarget::Result
+                        | crate::EditTarget::ChooseFunction
                 ),
-                "Select a motion to preview"
+                "Leave the current editing target before changing the preview"
             );
             self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
             if mode == AnimationPreviewMode::Editing && self.previewing_caller() {
@@ -80,13 +77,12 @@ impl Editor {
         &mut self,
         mode: AnimationPreviewMode,
     ) -> Result<bool> {
-        let unified = self.function_editor_enabled();
         let session = self.active_session_mut().unwrap();
         let animation = &mut session.animation.playback;
         if animation.preview_mode == mode {
             return Ok(false);
         }
-        let local = if unified && mode == AnimationPreviewMode::Editing {
+        let local = if mode == AnimationPreviewMode::Editing {
             session
                 .document
                 .tabs
@@ -113,7 +109,7 @@ impl Editor {
         } else {
             local
         };
-        if unified && mode == AnimationPreviewMode::Result {
+        if mode == AnimationPreviewMode::Result {
             session.document.tabs.preview_cursor = Some(local);
         }
         animation.edit_time = local;
@@ -170,12 +166,12 @@ impl Editor {
         }
     }
     pub fn animation_playable(&self) -> bool {
-        if self.function_editor_enabled()
-            && !matches!(
-                self.edit_target(),
-                crate::EditTarget::Motion | crate::EditTarget::Result
-            )
-        {
+        if !matches!(
+            self.edit_target(),
+            crate::EditTarget::Motion
+                | crate::EditTarget::Result
+                | crate::EditTarget::ChooseFunction
+        ) {
             return false;
         }
         self.animation().is_some_and(|a| {
@@ -225,9 +221,7 @@ impl Editor {
                 .any(|r| r.selection == selection),
             "Motion registration no longer exists"
         );
-        if self.function_editor_enabled() {
-            self.prepare_motion_tab(document, &selection)?;
-        }
+        self.prepare_motion_tab(document, &selection)?;
         self.load_motion(document, selection)
     }
 
@@ -367,8 +361,7 @@ impl Editor {
     }
     pub fn reset_animation(&mut self) -> Result<()> {
         ensure!(
-            !self.function_editor_enabled()
-                || self.edit_target() != crate::EditTarget::SetupWeights,
+            self.edit_target() != crate::EditTarget::SetupWeights,
             "Return to the function to move the reference pose"
         );
         let id = self
@@ -426,8 +419,7 @@ impl Editor {
         self.set_physics_manual(document, false)?;
         self.timeline_scrub_owner = None;
         ensure!(
-            !self.function_editor_enabled()
-                || self.edit_target() != crate::EditTarget::SetupWeights,
+            self.edit_target() != crate::EditTarget::SetupWeights,
             "Return to the function to move the reference pose"
         );
         self.cancel_timeline_edit();
@@ -536,8 +528,7 @@ impl Editor {
     }
     pub fn toggle_animation(&mut self) -> Result<()> {
         ensure!(
-            !self.function_editor_enabled()
-                || self.edit_target() != crate::EditTarget::SetupWeights,
+            self.edit_target() != crate::EditTarget::SetupWeights,
             "Return to the function to move the reference pose"
         );
         self.timeline_scrub_owner = None;
@@ -651,17 +642,16 @@ impl Editor {
     }
     pub fn rewind_animation(&mut self) -> Result<()> {
         ensure!(
-            !self.function_editor_enabled()
-                || self.edit_target() != crate::EditTarget::SetupWeights,
+            self.edit_target() != crate::EditTarget::SetupWeights,
             "Return to the function to move the reference pose"
         );
         let id = self
             .active_id()
             .ok_or_else(|| anyhow::anyhow!("No active document"))?;
-        self.ensure_animation_target(id)?;
-        if self.animation().unwrap().physics_preview.manual {
+        if self.animation().is_some_and(|a| a.physics_preview.manual) {
             return self.reset_physics_inputs(id);
         }
+        self.ensure_animation_target(id)?;
         self.cancel_timeline_edit();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.locate(0.);
@@ -782,8 +772,7 @@ impl Editor {
     pub fn toggle_parent_preview(&mut self, document: DocumentId) -> Result<()> {
         self.ensure_animation_target(document)?;
         ensure!(
-            self.function_editor_enabled()
-                && self.motion_head_editable()
+            self.motion_head_editable()
                 && self
                     .timeline_projection()
                     .is_some_and(|p| p.context.instance.is_some() && !p.context.path.is_empty()),
@@ -816,14 +805,9 @@ impl Editor {
                         .is_some_and(|metrics| metrics.visible())
             })?;
         let workspace_revision = self.workspace_revision();
-        let workspace = if self.function_editor_enabled() {
-            self.workspace()
-        } else {
-            WorkspaceKind::Animation
-        };
+        let workspace = self.workspace();
         let metrics = self.viewport_metrics(binding.viewport)?;
         let viewport_id = binding.viewport;
-        let unified = self.function_editor_enabled();
         let function = self.parent_preview().or_else(|| {
             let view = self
                 .definition_view()
@@ -876,8 +860,7 @@ impl Editor {
         let object_states = session.document.object_state_index();
         Some(AnimationRequest {
             function,
-            editing_expression: (unified
-                && animation.expressions_enabled
+            editing_expression: (animation.expressions_enabled
                 && animation.preview_mode == AnimationPreviewMode::Editing)
                 .then(|| {
                     animation

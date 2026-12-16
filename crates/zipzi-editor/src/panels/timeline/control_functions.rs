@@ -7,9 +7,9 @@ use super::{
 use uuid::Uuid;
 use zipzi_core::function::{
     Argument, CHARACTER_INSTANCE, Domain, FunctionArgument, FunctionDef, FunctionEdit,
-    FunctionValue, Target, TimelineTarget, Unit,
+    FunctionValue, Target, Unit,
 };
-use zipzi_editor_core::{EditorCommand, ObjectRef, ParameterTimeline};
+use zipzi_editor_core::{ObjectRef, ParameterTimeline};
 
 fn new_id() -> String {
     Uuid::new_v4().to_string()
@@ -52,7 +52,7 @@ impl Timeline {
             revision: model.content_id(),
         };
         let axis_id = axis.id.clone();
-        let full_height = h.read(cx).editor.function_editor_enabled() && view.rows.is_empty();
+        let full_height = view.rows.is_empty();
         let mut rows = div()
             .flex()
             .flex_col()
@@ -162,10 +162,7 @@ impl Timeline {
         if let Some(add) = self.mapping_menu(&model, view, &address) {
             bar = bar.child(add);
         }
-        let unified = h.read(cx).editor.function_editor_enabled();
-        if unified {
-            bar = bar.children(self.template_menu(&model, &address, true));
-        }
+        bar = bar.children(self.template_menu(&model, &address, true));
         rows = rows.child(bar);
         let Some(program) = model.function_program() else {
             return Some(rows.into_any_element());
@@ -186,7 +183,7 @@ impl Timeline {
             }
         }
         for mapped in view.mapped_motions(&model) {
-            list = list.child(self.mapping_rows(view, &address, mapped, cx));
+            list = list.child(self.mapping_rows(&model, &address, mapped, cx));
         }
         for call in model.function_calls(CHARACTER_INSTANCE) {
             let Some(template) = model.function_catalog().get(&call.function_id) else {
@@ -199,9 +196,6 @@ impl Timeline {
                 call.arguments[&p.id].input() == Some(&axis_id)
                     || p.id == axis_id && matches!(call.arguments[&p.id], Argument::Constant { .. })
             });
-            if port.is_none() && !unified {
-                continue;
-            }
             let Ok(args) =
                 program.arguments_at(CHARACTER_INSTANCE, &values, std::slice::from_ref(&call.id))
             else {
@@ -214,44 +208,30 @@ impl Timeline {
             let target = address.clone();
             let owner = self.owner.clone();
             let edge = call.id.clone();
-            let title = if let Some(port) = port.filter(|_| !unified) {
-                format!(
-                    "{} ({})   {}",
-                    template.name,
-                    port.name,
-                    axis::number(f64::from(current))
-                )
-            } else {
-                format!("ƒ {}", template.name)
-            };
+            let title = format!("ƒ {}", template.name);
             let label = div()
                 .id(SharedString::from(format!("control-name-{edge}")))
                 .test_support()
                 .text_color(cx.theme().primary)
                 .child(title)
-                .when(unified, |d| {
-                    d.on_mouse_down(MouseButton::Left, move |ev, w, cx| {
-                        if ev.click_count == 2 {
-                            let _ = owner.update(cx, |o, cx| {
-                                if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
-                                    return;
-                                }
-                                let r = o.editor.open_definition_call(document, &edge);
-                                o.complete_edit(r, cx);
-                            });
-                        }
-                    })
+                .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                    if ev.click_count == 2 {
+                        let _ = owner.update(cx, |o, cx| {
+                            if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
+                                return;
+                            }
+                            let r = o.editor.open_definition_call(document, &edge);
+                            o.complete_edit(r, cx);
+                        });
+                    }
                 });
             let mut header = grid_row(26.).child(label);
-            if unified {
-                header = header.children(self.port_controls(&model, &address, call, true));
-                let id = call.id.clone();
-                let target = address.clone();
-                let owner = self.owner.clone();
-                header = header.child(
-                    compact::header_button(Button::new(SharedString::from(format!(
-                        "open-call-{id}"
-                    ))))
+            header = header.children(self.port_controls(&model, &address, call, true));
+            let id = call.id.clone();
+            let target = address.clone();
+            let owner = self.owner.clone();
+            header = header.child(
+                compact::header_button(Button::new(SharedString::from(format!("open-call-{id}"))))
                     .label(t!("timeline.call_go"))
                     .on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |o, cx| {
@@ -262,11 +242,8 @@ impl Timeline {
                             o.complete_edit(result, cx);
                         });
                     }),
-                );
-            }
-            if unified
-                && let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE)
-            {
+            );
+            if let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) {
                 for input in &body.inputs {
                     let Some((producer, false)) =
                         ports::mapping_curve(program, root, &call.arguments[&input.id], &axis_id)
@@ -300,7 +277,7 @@ impl Timeline {
                     );
                 }
             }
-            let Some(port) = port else {
+            let Some(_) = port else {
                 list = list.child(header);
                 continue;
             };
@@ -311,62 +288,6 @@ impl Timeline {
                 .iter()
                 .any(|a| matches!(a.target, Target::Mesh { .. }))
             {
-                if unified {
-                    list = list.child(header);
-                    continue;
-                }
-                let fixed = call.arguments[&port.id].input().is_none();
-                let label = if fixed {
-                    t!("timeline.call_restore")
-                } else {
-                    t!("timeline.call_fixed")
-                };
-                let (host, at, name, port, axis) = (
-                    self.owner.clone(),
-                    address.clone(),
-                    template.name.clone(),
-                    port.id.clone(),
-                    axis_id.clone(),
-                );
-                header = header.child(
-                    compact::header_button(Button::new(SharedString::from(format!(
-                        "control-fixed-{call_id}"
-                    ))))
-                    .label(label.clone())
-                    .on_click(move |_, w, cx| {
-                        let (id, axis, port) = (call_id.clone(), axis.clone(), port.clone());
-                        confirm(
-                            host.clone(),
-                            at.clone(),
-                            label.clone().into_owned(),
-                            name.clone(),
-                            if fixed {
-                                Field::Confirm
-                            } else {
-                                Field::Number(current, domain.minimum, domain.maximum)
-                            },
-                            move |s| {
-                                Ok(FunctionEdit::SetArgument {
-                                    owner: CHARACTER_INSTANCE.into(),
-                                    call: id.clone(),
-                                    argument: FunctionArgument {
-                                        port: port.clone(),
-                                        value: if fixed {
-                                            input(&axis)
-                                        } else {
-                                            FunctionValue::Constant {
-                                                unit: Unit::Control,
-                                                value: s.parse()?,
-                                            }
-                                        },
-                                    },
-                                })
-                            },
-                            w,
-                            cx,
-                        )
-                    }),
-                );
                 list = list.child(header);
                 continue;
             }
@@ -419,124 +340,6 @@ impl Timeline {
                 }),
             );
             list = list.child(header);
-            if unified {
-                continue;
-            }
-            let sampled = program.sample(&source, &args).ok()?;
-            for app in &template.applications {
-                let Target::Timeline {
-                    channel: TimelineTarget::Scalar { target, .. },
-                } = &app.target
-                else {
-                    continue;
-                };
-                let Some(sample) = sampled.get(&app.output_id) else {
-                    continue;
-                };
-                let FunctionDef::Curve(curve) = &graph.functions[&sample.definition] else {
-                    continue;
-                };
-                let bone = target.clone();
-                let name = model.bone(&bone)?.name.clone();
-                let (host, at, source, edge) = (
-                    self.owner.clone(),
-                    address.clone(),
-                    source.clone(),
-                    call_id.clone(),
-                );
-                let title = format!("{} › {name}   {current}", template.name);
-                let value = sample.scalar()?;
-                let button = compact::header_button(Button::new(SharedString::from(format!(
-                    "rotation-key-{source}-{bone}"
-                ))))
-                .label(format!("{}°  K", axis::number(value.into())))
-                .on_click(move |_, w, cx| {
-                    rotation_key(
-                        host.clone(),
-                        at.clone(),
-                        source.clone(),
-                        edge.clone(),
-                        bone.clone(),
-                        current,
-                        value,
-                        title.clone(),
-                        w,
-                        cx,
-                    )
-                });
-                let label = div()
-                    .w(self.item_column_width())
-                    .flex()
-                    .items_center()
-                    .child(div().flex_1().child(name))
-                    .child(button);
-                let mut plot = div().flex_1().h_full().relative().overflow_hidden();
-                let fraction = |x: f32| (x - domain.minimum) / (domain.maximum - domain.minimum);
-                for k in
-                    std::iter::once(&curve.initial).chain(curve.segments.iter().map(|s| &s.end))
-                {
-                    let host = self.owner.clone();
-                    let (time, parameter) = (k.time, axis_id.clone());
-                    let pos = address.clone();
-                    let source = sample.definition.clone();
-                    let key = k.clone();
-                    plot = plot.child(
-                        div()
-                            .id(SharedString::from(format!("rotation-point-{}", k.id)))
-                            .test_support()
-                            .absolute()
-                            .left(relative(fraction(time)))
-                            .ml(compact::rem(-4.))
-                            .text_color(cx.theme().primary)
-                            .child("◆")
-                            .on_mouse_down(MouseButton::Left, move |event, w, cx| {
-                                if event.click_count == 2 {
-                                    let (source, key) = (source.clone(), key.clone());
-                                    confirm(
-                                        host.clone(),
-                                        pos.clone(),
-                                        t!("timeline.call_move").into_owned(),
-                                        format!("{}°", key.value),
-                                        Field::Number(time, domain.minimum, domain.maximum),
-                                        move |s| {
-                                            Ok(FunctionEdit::MoveKey {
-                                                definition: source.clone(),
-                                                key: key.id.clone(),
-                                                coordinate: s.parse()?,
-                                                value: key.value,
-                                            })
-                                        },
-                                        w,
-                                        cx,
-                                    )
-                                } else {
-                                    let _ = host.update(cx, |o, cx| {
-                                        let result = o.editor.execute_for(
-                                            document,
-                                            EditorCommand::SetPreviewParameter {
-                                                parameter_id: parameter.clone(),
-                                                value: time,
-                                            },
-                                        );
-                                        o.complete_preview_edit(result, cx);
-                                    });
-                                }
-                            }),
-                    );
-                }
-                list = list.child(
-                    grid_row(ROW).child(label).child(
-                        plot.child(
-                            div()
-                                .absolute()
-                                .left(relative(fraction(view.cursor)))
-                                .w(px(1.))
-                                .h_full()
-                                .bg(cx.theme().primary),
-                        ),
-                    ),
-                );
-            }
         }
         Some(rows.child(list).into_any_element())
     }

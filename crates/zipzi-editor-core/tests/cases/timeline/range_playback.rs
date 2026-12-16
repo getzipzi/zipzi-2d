@@ -11,10 +11,11 @@ fn bind(editor: &mut Editor) -> TimelineBinding {
 fn range_playback_wraps_on_the_represented_frame_boundary() -> anyhow::Result<()> {
     let (mut editor, _temp) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
-    let binding = bind(&mut editor);
+
     editor.update_timeline_view(document, |view| view.snap = true)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
     crate::support::add_fixture_events(&mut editor, &[(2. / 30., "start"), (3. / 30., "end")])?;
+    let binding = bind(&mut editor);
     editor.set_timeline_loop_range(binding, 2. / 30., 3. / 30.)?;
     editor.toggle_animation()?;
     let mut evaluator = AnimationEvaluator::default();
@@ -107,6 +108,8 @@ fn range_playback_preserves_fractional_remainder_and_session_state() -> anyhow::
 
     let other = editor.create_timeline_motion(document)?;
     assert!(editor.timeline_view().unwrap().loop_range().is_none());
+    assert!(!editor.timeline_binding_valid(binding));
+    let binding = bind(&mut editor);
     editor.set_timeline_loop_range(binding, 0., 0.5)?;
     editor.select_motion(
         document,
@@ -158,7 +161,7 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
 -> anyhow::Result<()> {
     let (mut editor, _temp) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
-    let binding = bind(&mut editor);
+
     crate::support::add_fixture_events(
         &mut editor,
         &[(24. / 30., "24"), (26. / 30., "26"), (28. / 30., "28")],
@@ -177,6 +180,7 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
         .unwrap()
         .loop_index;
     assert_eq!(sdk_cycle, 2);
+    let binding = bind(&mut editor);
     editor.set_timeline_loop_range(binding, 24. / 30., 28. / 30.)?;
     editor.seek_timeline(document, 25. / 30.)?;
     editor.toggle_animation()?;
@@ -187,7 +191,7 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
     let older = evaluate(&mut editor, &mut evaluator)?;
     let bindings = {
         let other = ViewportId::new();
-        editor.register_viewport(other, ViewportKind::Animation)?;
+        editor.register_viewport(other);
         editor.set_viewport_metrics(other, editor.canvas_metrics());
         editor
             .visible_viewport_bindings()
@@ -275,7 +279,7 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
 #[test]
 fn range_playback_seek_parity_includes_physics_expression_and_motion_fade() -> anyhow::Result<()> {
     let (document, _assets) = crate::support::combined_animation_document()?;
-    let mut editor = crate::support::editor_from_document(document);
+    let mut editor = crate::support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
@@ -294,6 +298,7 @@ fn range_playback_seek_parity_includes_physics_expression_and_motion_fade() -> a
         .selection
         .clone();
     editor.select_motion(document, selection)?;
+    editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
     let expression = editor.document().unwrap().expression_resources()[0]
         .id
         .clone();
@@ -358,9 +363,10 @@ fn range_toggle_and_clear_handoff_uses_the_last_presented_frame() -> anyhow::Res
     for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
         let (mut editor, _temp) = fixture(false, false)?;
         let document = editor.active_id().unwrap();
-        let binding = bind(&mut editor);
+
         let mut evaluator = AnimationEvaluator::default();
         editor.set_animation_preview_mode(document, mode)?;
+        let binding = bind(&mut editor);
         editor.set_timeline_loop_range(binding, 0.75, 1.25)?;
         editor.seek_timeline(document, 0.875)?;
         editor.toggle_animation()?;

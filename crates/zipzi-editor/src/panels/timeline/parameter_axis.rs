@@ -4,7 +4,7 @@ use super::*;
 use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
 use zipzi_core::function::Domain;
 use zipzi_editor_core::{
-    EditorCommand, GridCellEdit, PanelKind, ParameterPreviewInput, ParameterTimeline, WorkspaceKind,
+    EditorCommand, GridCellEdit, PanelKind, ParameterPreviewInput, ParameterTimeline,
 };
 
 impl EditorView {
@@ -21,9 +21,7 @@ impl EditorView {
         {
             return;
         }
-        if !self.editor.function_editor_enabled() {
-            self.switch_workspace(WorkspaceKind::Modeling, window, cx);
-        }
+
         let result = self
             .editor
             .execute_for(document, EditorCommand::OpenParameterTimeline(id.into()));
@@ -42,37 +40,10 @@ pub(super) struct AxisDrag {
 }
 
 impl Timeline {
-    pub(super) fn modeling(&self, cx: &App) -> bool {
-        self.owner.upgrade().is_some_and(|o| {
-            o.read(cx).editor.editing_context() == Some(zipzi_editor_core::EditingContext::Modeling)
-        })
-    }
-
     fn parameter_view(&self, cx: &App) -> Option<(DocumentId, ParameterTimeline)> {
         let owner = self.owner.upgrade()?;
         let e = &owner.read(cx).editor;
         Some((e.active_id()?, e.document()?.parameter_timeline()?))
-    }
-
-    pub(super) fn axis_header(&self, _cx: &mut Context<Self>) -> AnyElement {
-        let owner = self.owner.clone();
-        div()
-            .id("parameter-timeline-header")
-            .test_support()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(t!("timeline.character"))
-            .child(
-                compact::header_button(Button::new("axis-back-motion"))
-                    .label(t!("timeline.back_motion"))
-                    .on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |owner, cx| {
-                            owner.switch_workspace(WorkspaceKind::Animation, w, cx)
-                        });
-                    }),
-            )
-            .into_any_element()
     }
 
     pub(super) fn axis_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -97,22 +68,9 @@ impl Timeline {
         } else {
             view.cursor.to_string()
         };
-        let unified = self
-            .owner
-            .upgrade()
-            .is_some_and(|o| o.read(cx).editor.function_editor_enabled());
-        let label = if unified {
-            format!("{} = {reading}", axis.name)
-        } else {
-            format!(
-                "{}  ›  {}   {}",
-                t!("timeline.character"),
-                axis.name,
-                reading
-            )
-        };
+        let label = format!("{} = {reading}", axis.name);
         let show_grid = !view.rows.is_empty();
-        let show_bar = !unified || show_grid || !view.fixed_names.is_empty();
+        let show_bar = show_grid || !view.fixed_names.is_empty();
         let ruler_label = if show_bar {
             axis.name.clone()
         } else {
@@ -141,7 +99,7 @@ impl Timeline {
             );
         }
         let selection = view.selected.and_then(|i| view.rows.get(i));
-        if !unified || show_grid {
+        if show_grid {
             bar = bar.child(div().flex_1()).child(
                 compact::button(Button::new("grid-cell-key"))
                     .label(format!("{}  K", t!("timeline.keyform")))
@@ -285,7 +243,7 @@ impl Timeline {
         } else if view.rows.is_empty() {
             body = body.child(div().p_2().child(t!("timeline.axis_empty")));
         }
-        if unified && !show_grid {
+        if !show_grid {
             return body.into_any_element();
         }
         let panel = cx.weak_entity();

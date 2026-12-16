@@ -728,7 +728,7 @@ fn lasso_isolation_and_viewport_ownership_keep_other_geometry_out_of_the_gesture
     editor.execute(EditorCommand::SetTool(ToolId::Lasso))?;
     shown(&mut editor)?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, editor.canvas_metrics());
     let other = editor.viewport_binding(other).unwrap();
     let frame = editor.preview_for(other)?.canvas.unwrap();

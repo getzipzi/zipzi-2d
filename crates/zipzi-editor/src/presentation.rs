@@ -111,7 +111,7 @@ impl EditorView {
         }
         #[cfg(any(test, feature = "test-support"))]
         if let Some(scene) = &self.presentation.viewport_scene {
-            return scene.instances.iter().any(|(id, _)| *id == viewport);
+            return scene.instances.contains(&viewport);
         }
         self.dock
             .as_ref()

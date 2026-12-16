@@ -8,7 +8,6 @@ use std::sync::{
 #[cfg(test)]
 use std::time::Duration;
 use std::time::Instant;
-use zipzi_core::SceneTrackEvaluation;
 use zipzi_editor_core::{
     AnimationEvaluated, AnimationEvaluator, AnimationIdentity, AnimationRequest,
 };
@@ -294,12 +293,12 @@ impl EditorView {
         }
     }
     pub(super) fn sync_animation_clock(&mut self, cx: &mut Context<Self>) {
-        let playing = self.editor.editing_context()
-            == Some(zipzi_editor_core::EditingContext::Animation)
-            && self
-                .editor
-                .animation()
-                .is_some_and(|animation| animation.playing);
+        let playing = self.editor.animation().is_some_and(|animation| {
+            animation.playing
+                && (animation.physics_preview.manual
+                    || self.editor.editing_context()
+                        == Some(zipzi_editor_core::EditingContext::Animation))
+        });
         if !playing {
             self.presentation.animation_anchor = None;
             return;
@@ -399,7 +398,7 @@ mod tests {
         let mut editor = Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::ViewportKind::Animation,
+            zipzi_editor_core::WorkspaceKind::Animation,
         )?;
         editor.set_workspace(WorkspaceKind::Animation)?;
         let doc = editor.active_id().unwrap();
@@ -415,6 +414,11 @@ mod tests {
         let (mut worker, receiver) = AnimationWorker::start();
         for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
             editor.set_animation_preview_mode(doc, mode)?;
+            if mode == AnimationPreviewMode::Result {
+                assert!(editor.begin_timeline_edit(doc, "Read only").is_err());
+                assert!(editor.timeline_edit().is_none());
+                continue;
+            }
             let projection = editor.timeline_projection().unwrap();
             let row = projection
                 .rows
@@ -474,7 +478,7 @@ mod tests {
         let mut editor = zipzi_editor_core::Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::ViewportKind::Animation,
+            zipzi_editor_core::WorkspaceKind::Animation,
         )?;
         editor.set_workspace(WorkspaceKind::Animation)?;
         editor.set_animation_preview_mode(

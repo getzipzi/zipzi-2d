@@ -118,6 +118,7 @@ fn weighted_spine_mesh_moves_with_the_pointer_in_modeling_and_mesh_edit() -> any
     let mesh = ObjectRef::new(ObjectKind::Mesh, &id);
     doc.select_object(mesh)?;
     let mut editor = Editor::from_document(doc);
+    editor.enter_setup(editor.active_id().unwrap())?;
     support::attach_viewports(&mut editor);
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -255,7 +256,7 @@ fn double_click_entry_retains_multi_selection_and_binds_the_clicked_viewport() -
     let original = meshes(&editor);
     editor.exit_manual_mesh();
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(
         other,
         ViewportMetrics {
@@ -677,7 +678,7 @@ fn glue_external_publication_retires_paint_capture() -> anyhow::Result<()> {
 fn manual_cursor_gestures_keep_the_pressed_operation_and_scope() -> anyhow::Result<()> {
     let (mut editor, _dir) = setup()?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(
         other,
         ViewportMetrics {
@@ -1434,7 +1435,7 @@ fn glue_mesh_edit_separates_artwork_handles_and_drag_from_runtime_attachment() -
     editor.hover_canvas(edit.version.binding, None)?;
     // Other viewports and retained frames must keep the final Glue pose.
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(
         other,
         ViewportMetrics {

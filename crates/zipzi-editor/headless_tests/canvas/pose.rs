@@ -56,6 +56,12 @@ fn check_modeling_bone_drag(cx: &mut TestAppContext, bind_parameter: bool) {
         if bind_parameter {
             let parameter_id = view.editor.document().unwrap().parameters()[0].id.clone();
             view.editor
+                .open_character_axis(document, &parameter_id)
+                .unwrap();
+            view.editor
+                .inspect_authoring_object(document, ObjectRef::new(ObjectKind::Bone, &bone_id))
+                .unwrap();
+            view.editor
                 .execute(EditorCommand::EditSelectedParameterKeyforms {
                     parameter_id,
                     action: ParameterKeyformAction::AddEndpointsAndMidpoint,

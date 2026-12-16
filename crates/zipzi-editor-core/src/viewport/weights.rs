@@ -29,7 +29,7 @@ impl Editor {
     ) -> Result<ViewportInputUpdate> {
         self.ensure_animation_target(binding.document)?;
         ensure!(
-            !self.function_editor_enabled() || self.edit_target() == EditTarget::SetupWeights,
+            self.edit_target() == EditTarget::SetupWeights,
             "Enter Setup to edit weights"
         );
         let frame = self

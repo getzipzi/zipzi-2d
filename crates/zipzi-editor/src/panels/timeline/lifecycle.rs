@@ -229,8 +229,7 @@ impl Timeline {
         self.target(cx).is_some()
             && self.owner.upgrade().is_some_and(|owner| {
                 let view = owner.read(cx);
-                (!view.editor.function_editor_enabled()
-                    || view.editor.edit_target() == zipzi_editor_core::EditTarget::Motion)
+                (view.editor.edit_target() == zipzi_editor_core::EditTarget::Motion)
                     && !view.editor.animation().unwrap().playing
                     && view
                         .editor

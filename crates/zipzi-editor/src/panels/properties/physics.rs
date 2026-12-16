@@ -80,6 +80,13 @@ impl PhysicsInspectorView {
     }
 
     fn physics_allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
+        self.physics_preview_allowed(epoch, window, cx)
+            && self.owner.upgrade().is_some_and(|o| {
+                o.read(cx).editor.edit_target() == zipzi_editor_core::EditTarget::Setup
+            })
+    }
+
+    fn physics_preview_allowed(&self, epoch: u64, window: &mut Window, cx: &mut App) -> bool {
         self.physics.epoch == epoch
             && !window.has_active_dialog(cx)
             && self
@@ -93,8 +100,6 @@ impl PhysicsInspectorView {
                         && !owner.modal
                         && !owner.editor.is_busy()
                         && !owner.editor.exiting()
-                        && (!owner.editor.function_editor_enabled()
-                            || owner.editor.edit_target() == zipzi_editor_core::EditTarget::Setup)
                         && self.target(cx).is_some()
                         && panel.resolved_target(&owner.editor) == panel.target
                         && self.physics.context.is_some_and(|context| {
@@ -511,7 +516,6 @@ impl Render for PhysicsInspectorView {
                 trace.as_ref(),
                 &final_values,
                 manual.then_some(&settings),
-                disabled,
                 window,
                 cx,
             ));
@@ -641,7 +645,6 @@ impl Render for PhysicsInspectorView {
                 trace.as_ref(),
                 &final_values,
                 None,
-                disabled,
                 window,
                 cx,
             ));

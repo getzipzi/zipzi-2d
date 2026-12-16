@@ -157,13 +157,9 @@ fn targeted_navigation_actions_update_only_their_instance(cx: &mut TestAppContex
     let harness = setup(cx);
     let ids = cx
         .update_window(harness.window, |_, window, cx| {
-            let ids = harness.view.update(cx, |view, cx| {
-                view.install_viewport_scene(
-                    &[zipzi_editor_core::ViewportKind::Modeling; 2],
-                    window,
-                    cx,
-                )
-            });
+            let ids = harness
+                .view
+                .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
             window.render_frame(cx);
             ids
         })
@@ -213,11 +209,7 @@ fn viewport_render_failures_stay_with_their_owner_and_stale_errors_are_ignored(
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
-            let ids = view.install_viewport_scene(
-                &[zipzi_editor_core::ViewportKind::Modeling; 2],
-                window,
-                cx,
-            );
+            let ids = view.install_viewport_scene(2, window, cx);
             for state in view.presentation.viewport_frames.values_mut() {
                 state.error = None;
             }
@@ -263,13 +255,9 @@ fn local_shortcuts_follow_the_focused_instance_in_a_dual_viewport_scene(cx: &mut
     let harness = setup(cx);
     let ids = cx
         .update_window(harness.window, |_, window, cx| {
-            let ids = harness.view.update(cx, |view, cx| {
-                view.install_viewport_scene(
-                    &[zipzi_editor_core::ViewportKind::Modeling; 2],
-                    window,
-                    cx,
-                )
-            });
+            let ids = harness
+                .view
+                .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
             window.render_frame(cx);
             ids
         })

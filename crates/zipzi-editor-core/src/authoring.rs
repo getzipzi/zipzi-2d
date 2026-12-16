@@ -151,22 +151,17 @@ impl crate::Editor {
     pub(crate) fn ensure_resource_edit(&self, id: crate::DocumentId) -> anyhow::Result<()> {
         self.ensure_animation_target(id)?;
         anyhow::ensure!(
-            !self.function_editor_enabled()
-                || matches!(
-                    self.edit_target(),
-                    crate::EditTarget::ChooseFunction | crate::EditTarget::Motion
-                ),
+            matches!(
+                self.edit_target(),
+                crate::EditTarget::ChooseFunction | crate::EditTarget::Motion
+            ),
             "Choose a motion or exit preview to edit animation resources"
         );
         Ok(())
     }
 
     pub(crate) fn ensure_setup_resource(&self, id: crate::DocumentId) -> anyhow::Result<()> {
-        if self.function_editor_enabled() {
-            self.ensure_authoring_target(id, "Setup")
-        } else {
-            self.ensure_animation_target(id)
-        }
+        self.ensure_authoring_target(id, "Setup")
     }
 
     pub(crate) fn ensure_authoring_target(
@@ -175,7 +170,7 @@ impl crate::Editor {
         context: &str,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            !self.function_editor_enabled() || self.edit_target() == crate::EditTarget::Setup,
+            self.edit_target() == crate::EditTarget::Setup,
             "Enter Setup to edit base data"
         );
         self.ensure_authoring_session(id, context)

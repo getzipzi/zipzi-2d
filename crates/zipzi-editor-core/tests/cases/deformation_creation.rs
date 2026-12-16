@@ -357,6 +357,7 @@ fn deformation_commands_expose_their_projection_and_native_destination_availabil
     }
     editor.execute(EditorCommand::Undo).unwrap();
     editor.set_workspace(WorkspaceKind::Animation).unwrap();
+    editor.resume_function(editor.active_id().unwrap()).unwrap();
     for id in commands {
         assert!(!editor.command_available(editor.command(id)));
     }

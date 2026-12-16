@@ -32,7 +32,6 @@ pub struct FunctionTab {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum TargetMode {
     #[default]
-    Legacy,
     Setup,
     SetupWeights,
     Function,
@@ -125,6 +124,11 @@ impl FunctionTabs {
         }
     }
 
+    pub(crate) fn start_editing(&mut self, values: &zipzi_core::PreviewValues) {
+        self.mode = TargetMode::Function;
+        self.setup_values = values.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    }
+
     fn current(&self) -> Option<&Tab> {
         let key = self.recent.last()?;
         self.entries.iter().find(|t| &t.definition == key)
@@ -132,6 +136,15 @@ impl FunctionTabs {
     fn current_mut(&mut self) -> Option<&mut Tab> {
         let key = self.recent.last()?;
         self.entries.iter_mut().find(|t| &t.definition == key)
+    }
+
+    pub(crate) fn activate_character(&mut self, axis: &str, name: &str) {
+        self.activate(Tab {
+            definition: CHARACTER_INSTANCE.into(),
+            name: format!("Character · {name}"),
+            show_parent: false,
+            source: Source::Character(axis.into()),
+        });
     }
 
     fn activate(&mut self, tab: Tab) {
@@ -183,12 +196,7 @@ impl Editor {
         let Some(s) = self.active_session() else {
             return Unavailable;
         };
-        if !self.function_editor_enabled() {
-            return match self.editing_context() {
-                Some(EditingContext::Modeling) => Setup,
-                _ => Motion,
-            };
-        }
+
         let a = &s.animation;
         let tabs = &s.document.tabs;
         match tabs.mode {
@@ -199,7 +207,6 @@ impl Editor {
                 });
                 return if pinned { SetupWeights } else { Unavailable };
             }
-            TargetMode::Legacy => return Unavailable,
             TargetMode::Function => {}
         }
         let Some(tab) = tabs.current() else {
@@ -230,9 +237,13 @@ impl Editor {
         scope: &crate::PropertyScope,
     ) -> bool {
         use crate::ObjectKind as K;
-        if self.function_editor_enabled()
-            && matches!(object.kind, K::Motion | K::MotionRegistration)
-        {
+        if object.kind == K::MotionGroup {
+            return matches!(
+                self.edit_target(),
+                EditTarget::Motion | EditTarget::ChooseFunction
+            );
+        }
+        if matches!(object.kind, K::Motion | K::MotionRegistration) {
             return self.motion_head_editable()
                 && self
                     .animation()
@@ -243,9 +254,7 @@ impl Editor {
                         _ => false,
                     });
         }
-        if self.function_editor_enabled()
-            && matches!(object.kind, K::Expression | K::ExpressionEntry)
-        {
+        if matches!(object.kind, K::Expression | K::ExpressionEntry) {
             let current = self.animation().and_then(|a| a.expression.as_ref());
             return matches!(
                 self.edit_target(),
@@ -266,9 +275,7 @@ impl Editor {
 
     pub(crate) fn property_target_writable(&self, scope: &crate::PropertyScope) -> bool {
         use crate::PropertyScope as S;
-        if !self.function_editor_enabled() {
-            return true;
-        }
+
         match self.edit_target() {
             EditTarget::Setup => matches!(scope, S::Object | S::Resource { .. }),
             EditTarget::Character => matches!(
@@ -285,7 +292,7 @@ impl Editor {
     }
 
     pub(crate) fn motion_target_writable(&self) -> bool {
-        !self.function_editor_enabled() || self.edit_target() == EditTarget::Motion
+        self.edit_target() == EditTarget::Motion
     }
 
     pub fn function_tabs(&self) -> Vec<FunctionTab> {
@@ -408,6 +415,17 @@ impl Editor {
     }
 
     pub fn resume_function(&mut self, doc: DocumentId) -> Result<()> {
+        // Setup leaves the paused motion and its absolute result clock in place.
+        // Re-loading that same clip would restart playback and expression fades.
+        if self.edit_target() == EditTarget::Setup && self.active_session().is_some_and(|s| {
+            s.document.tabs.current().is_some_and(|t| t.valid(s.document()) &&
+                matches!(&t.source, Source::Motion { motion, .. } if Some(motion) == s.animation.playback.motion.as_ref()))
+        }) {
+            self.change_function_target(doc, EditingContext::Animation)?;
+            self.remember_cursor();
+            self.active_session_mut().unwrap().document.tabs.mode = TargetMode::Function;
+            return Ok(());
+        }
         if let Some(id) = self
             .active_session()
             .and_then(|s| s.document.tabs.recent.last())
@@ -416,6 +434,7 @@ impl Editor {
             return self.activate_function_tab(doc, &id);
         }
         self.change_function_target(doc, EditingContext::Animation)?;
+        self.remember_cursor();
         self.active_session_mut().unwrap().document.tabs.mode = TargetMode::Function;
         self.clear_active_motion();
         Ok(())
@@ -467,12 +486,7 @@ impl Editor {
             s.document.set_preview_parameters(&inputs)?;
         }
         s.document.open_parameter_timeline(axis)?;
-        s.document.tabs.activate(Tab {
-            definition: CHARACTER_INSTANCE.into(),
-            name: format!("Character · {name}"),
-            show_parent: false,
-            source: Source::Character(axis.into()),
-        });
+        s.document.tabs.activate_character(axis, &name);
         s.invalidate_scene();
         Ok(())
     }
@@ -513,9 +527,6 @@ impl Editor {
     }
 
     pub(super) fn record_call_tab(&mut self, sample_time: f32, first: bool) {
-        if !self.function_editor_enabled() {
-            return;
-        }
         let session = self.active_session_mut().unwrap();
         let t = &mut session.animation.timeline;
         if first && let Some(clip) = t.current_mut() {
@@ -627,10 +638,7 @@ impl Editor {
     }
 
     pub fn close_function_tab(&mut self, doc: DocumentId, definition: &str) -> Result<()> {
-        ensure!(
-            self.function_editor_enabled() && self.active_id() == Some(doc),
-            "Document changed"
-        );
+        ensure!(self.active_id() == Some(doc), "Document changed");
         let s = self
             .active_session()
             .ok_or_else(|| anyhow!("Document unavailable"))?;

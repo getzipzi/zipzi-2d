@@ -102,7 +102,6 @@ impl AnimationRequest {
             && self.source.physics_edit == other.source.physics_edit
             && self.identity.acceptance_floor == other.identity.acceptance_floor
             && self.identity.preview_mode == AnimationPreviewMode::Result
-            && !self.physics.manual
             && self.eye_blink_seed.is_none()
             && self.identity.candidate.is_none()
             && self.source.candidate.is_none()
@@ -208,12 +207,7 @@ impl AnimationSession {
 
 impl Editor {
     fn animation_owner_matches(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace
-            == (if self.function_editor_enabled() {
-                self.workspace()
-            } else {
-                WorkspaceKind::Animation
-            })
+        identity.workspace == self.workspace()
             && self.workspace_revision() == identity.workspace_revision
             && self.active_id() == Some(identity.document)
     }
@@ -247,8 +241,7 @@ impl Editor {
     /// Incoming CPU/GPU results must still pass `accepts_animation` / `present_animation`.
     pub fn can_display_animation_image(&self, identity: AnimationIdentity) -> bool {
         self.animation_owner_matches(identity)
-            && (self.function_editor_enabled() || self.workspace() == WorkspaceKind::Animation)
-            && self.editing_context() == Some(crate::EditingContext::Animation)
+            && self.viewport_context() == Some(crate::EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.model_generation == identity.model_generation
                     && a.frames.shown != 0

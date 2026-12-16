@@ -89,12 +89,17 @@ pub(super) fn setup(
     eval: &mut AnimationEvaluator,
 ) -> anyhow::Result<ViewportBinding> {
     editor.set_workspace(workspace)?;
+    if workspace == WorkspaceKind::Modeling {
+        editor.enter_setup(editor.active_id().unwrap())?;
+    } else {
+        editor.resume_function(editor.active_id().unwrap())?;
+    }
     editor.set_canvas_metrics(ViewportMetrics {
         width: 400.,
         height: 360.,
         scale_factor: 1.,
     });
-    let b = editor.primary_viewport_binding().unwrap();
+    let mut b = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(b, 1., None)?;
     if workspace == WorkspaceKind::Animation {
         editor.select_motion(
@@ -106,6 +111,7 @@ pub(super) fn setup(
         )?;
         editor.pause_animation();
         editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Editing)?;
+        b = editor.primary_viewport_binding().unwrap();
         let overlay = present(editor, b, eval)?;
         let bone = overlay.bones.iter().find(|b| !b.foreground).unwrap();
         let point = if bone.tip == bone.origin {
@@ -135,8 +141,7 @@ pub(super) fn setup(
 }
 
 #[test]
-fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_frame()
--> anyhow::Result<()> {
+fn ring_drag_commits_on_release_at_the_exact_input() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut evaluator = AnimationEvaluator::default();
     let b = setup(&mut editor, WorkspaceKind::Animation, &mut evaluator)?;
@@ -161,7 +166,6 @@ fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_f
         Ok(())
     })?;
     editor.sync_runtime()?;
-    editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Result)?;
     editor.seek_timeline(b.document, 0.7 * frame)?;
     let ring = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
     let press = ViewportPoint {
@@ -178,11 +182,11 @@ fn result_ring_drag_uses_the_shown_joint_and_commits_on_release_at_the_snapped_f
         .unwrap();
     editor.update_canvas_gesture(token, CanvasInput::Up { point: release })?;
     let authored = present(&mut editor, b, &mut evaluator)?.bone_ring.unwrap();
-    assert!((authored.origin.x - ring.origin.x).abs() > 5.);
-    assert_eq!(editor.animation().unwrap().edit_time, frame);
+    assert!((authored.origin.x - ring.origin.x).abs() < 0.001);
+    assert_eq!(editor.animation().unwrap().edit_time, 0.7 * frame);
     let model = editor.document().unwrap().skeletal_document();
     let clip = zipzi_animation::skeletal::SkeletalClip::bind_motion(&model, &id(5))?;
-    let pose = clip.sample(frame)?;
+    let pose = clip.sample(0.7 * frame)?;
     assert!((pose.locals[0].rotation - 90.).abs() < 0.001);
     Ok(())
 }

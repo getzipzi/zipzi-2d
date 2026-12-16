@@ -69,7 +69,7 @@ fn empty_rotation_retains_the_last_modeling_viewport_after_leave_and_selection_c
     let primary = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(primary, 1., None)?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, metrics);
     let binding = editor.viewport_binding(other).unwrap();
     editor.pan_viewport(binding, ViewportPoint { x: -500., y: 300. })?;

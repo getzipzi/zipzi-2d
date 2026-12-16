@@ -433,7 +433,7 @@ fn explicitly_selected_subframe_key_keeps_exact_time_with_snap_enabled() -> anyh
         .last()
         .unwrap()
         .clone();
-    assert_eq!(track.initial.time, 0.1);
+    assert_eq!(track.initial.time, 0.1137);
     assert_eq!(track.initial.value, 0.3);
     Ok(())
 }
@@ -501,8 +501,8 @@ fn inspector_value_and_event_text_edits_preserve_subframe_times() -> anyhow::Res
         },
     )?;
     let clip = e.document().unwrap().motion_definition(&id(4)).unwrap();
-    assert_eq!(clip.tracks[0].initial.time, 7. / 30.);
-    assert_eq!(clip.events[0].time, 7. / 30.);
+    assert_eq!(clip.tracks[0].initial.time, 0.24);
+    assert_eq!(clip.events[0].time, 0.24);
     Ok(())
 }
 

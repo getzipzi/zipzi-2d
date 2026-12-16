@@ -191,6 +191,8 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
         },
     )?;
     editor.sync_runtime()?;
+    editor.open_character_axis(document, &id(100))?;
+    let modeling = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(modeling, 2.1, None)?;
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
@@ -234,7 +236,7 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let animation = editor.primary_viewport_binding().unwrap();
     editor.set_viewport_zoom(animation, 2., None)?;
     let peer = ViewportId::new();
-    editor.register_viewport(peer, ViewportKind::Animation)?;
+    editor.register_viewport(peer);
     editor.set_viewport_metrics(
         peer,
         ViewportMetrics {
@@ -246,6 +248,8 @@ fn canvas_arm_cuff_and_wave_roundtrip_and_continue_editing() -> anyhow::Result<(
     let peer = editor.viewport_binding(peer).unwrap();
     editor.set_viewport_zoom(peer, 1.4, None)?;
     let clip = editor.create_timeline_motion(document)?;
+    let animation = editor.primary_viewport_binding().unwrap();
+    let peer = editor.viewport_binding(peer.viewport).unwrap();
     let mut evaluator = AnimationEvaluator::default();
     for (time, degrees) in [(0., 12.), (12. / 30., -20.)] {
         editor.seek_timeline(document, time)?;

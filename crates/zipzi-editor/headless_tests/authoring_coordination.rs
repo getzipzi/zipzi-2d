@@ -516,9 +516,9 @@ fn created_resource_locates_when_shared_collection_tab_reopens(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn legacy_new_motion_keeps_its_existing_activation(cx: &mut TestAppContext) {
+fn new_motion_opens_its_function_tab(cx: &mut TestAppContext) {
     let (d, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, d, assets);
+    let h = super::setup_function_document(cx, d, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

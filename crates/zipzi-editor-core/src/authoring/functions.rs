@@ -53,13 +53,12 @@ impl crate::Editor {
     ) -> Result<OperationResult> {
         self.ensure_authoring_session(document, "Function")?;
         ensure!(
-            !self.function_editor_enabled()
-                || matches!(
-                    self.edit_target(),
-                    crate::EditTarget::Motion
-                        | crate::EditTarget::Character
-                        | crate::EditTarget::Definition
-                ),
+            matches!(
+                self.edit_target(),
+                crate::EditTarget::Motion
+                    | crate::EditTarget::Character
+                    | crate::EditTarget::Definition
+            ),
             "Choose an editable function"
         );
         self.active_session_mut()

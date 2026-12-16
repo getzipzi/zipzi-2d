@@ -10,9 +10,7 @@ impl PropertiesPanel {
         object: &ObjectRef,
     ) -> Option<AnyElement> {
         let editor = &state.editor;
-        if !editor.function_editor_enabled() {
-            return None;
-        }
+
         let token = editor.inspection_context_token()?;
         let doc = editor.active_id()?;
         let target = editor.edit_target();

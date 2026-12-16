@@ -176,9 +176,7 @@ pub(crate) fn menu(
         }) else {
             return menu;
         };
-        let clipboard = source.kind.is_library_object()
-            && entity.read(cx).editor.editing_context()
-                == Some(zipzi_editor_core::EditingContext::Animation);
+        let clipboard = source.kind.is_library_object();
         let mut actions = vec![];
         for kind in match source.kind {
             K::Pose => vec![K::PoseGroup],

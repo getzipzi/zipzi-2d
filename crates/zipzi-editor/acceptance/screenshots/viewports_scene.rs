@@ -111,9 +111,8 @@ pub(super) fn viewport_screenshots(directory: &Path) -> anyhow::Result<()> {
             })?;
         }
         let ids = h.cx.update_window(h.window, |_, window, cx| {
-            h.view.update(cx, |view, cx| {
-                view.install_viewport_scene(&[kind, kind], window, cx)
-            })
+            h.view
+                .update(cx, |view, cx| view.install_viewport_scene(2, window, cx))
         })?;
         let before = settled(&mut h, &ids)?;
         let (bounds, second_request) = h.view.read_with(&h.cx, |view, cx| {

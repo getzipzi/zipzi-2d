@@ -277,6 +277,10 @@ fn creation_menu_cache_reuses_pose_previews_and_tracks_structural_changes(cx: &m
     assert_eq!(builds(cx), initial + 6);
     h.view
         .update(cx, |view, _| view.editor.new_document().unwrap());
+    assert!(native_action(&h, C::CreateMesh, cx).2);
+    h.view.update(cx, |v, _| {
+        v.editor.enter_setup(v.editor.active_id().unwrap()).unwrap()
+    });
     assert!(!native_action(&h, C::CreateMesh, cx).2);
     assert_eq!(
         builds(cx),

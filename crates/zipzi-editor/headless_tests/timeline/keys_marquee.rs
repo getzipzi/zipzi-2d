@@ -1,5 +1,5 @@
 use super::super::slide_number_input::{press, release, slide};
-use super::super::{document_fixture, setup_with_document};
+use super::super::{document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext as _, TestAppContext, point, px};
 use zipzi_editor_core::{CommandId, TimelineKeyRef};
@@ -7,7 +7,7 @@ use zipzi_editor_core::{CommandId, TimelineKeyRef};
 #[gpui_kit::test]
 fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let (before, origin, dest) = cx
         .update_window(harness.window, |_, w, cx| {
             w.click("workspace-animation", cx);
@@ -117,7 +117,7 @@ fn select_all_stays_on_the_focused_timeline_when_the_pointer_moves_to_the_canvas
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
         window.click("workspace-animation", cx);
@@ -159,7 +159,7 @@ fn select_all_stays_on_the_focused_timeline_when_the_pointer_moves_to_the_canvas
 #[gpui_kit::test]
 fn keyboard_copy_paste_delete_is_scoped_and_number_text_has_priority(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let (key, _pasted) = cx
         .update_window(harness.window, |_, window, cx| {
             window.click("workspace-animation", cx);
@@ -256,7 +256,7 @@ fn keyboard_copy_paste_delete_is_scoped_and_number_text_has_priority(cx: &mut Te
 #[gpui_kit::test]
 fn marquee_batch_drag_preserves_spacing_and_has_one_undo_entry(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -368,7 +368,7 @@ fn marquee_batch_drag_preserves_spacing_and_has_one_undo_entry(cx: &mut TestAppC
 #[gpui_kit::test]
 fn modal_cancels_a_candidate_and_late_pointer_events_do_not_restart_it(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -442,7 +442,7 @@ fn rebound_timeline_commands_replace_defaults_and_ignore_repeated_writes(cx: &mu
     use gpui_kit::InputEvent as _;
     use zipzi_editor_core::{ShortcutOverride, ShortcutOverrides};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

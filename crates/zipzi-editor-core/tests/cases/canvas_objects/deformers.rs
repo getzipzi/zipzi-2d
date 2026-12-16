@@ -663,6 +663,11 @@ fn unqueried_warp_snapshot_retains_keyform_and_parent_space_after_edits() -> any
             .unwrap()
             .points[0];
         for target in [&parent, &object] {
+            if target == &parent {
+                editor.enter_setup(editor.active_id().unwrap())?;
+            } else {
+                editor.resume_function(editor.active_id().unwrap())?;
+            }
             editor.execute(EditorCommand::AdjustDeformer {
                 object: target.clone(),
                 adjustment: DeformerAdjustment {
@@ -1405,7 +1410,7 @@ fn regular_deformer_visibility_is_independent_between_viewports() -> anyhow::Res
     let (mut editor, _dir, _) = deformer_editor(false)?;
     let binding = shown(&mut editor)?.version.binding;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     let other = editor.viewport_binding(other).unwrap();
     let evaluations = editor.evaluation_count();
     for kind in [ControlKind::Warp, ControlKind::Rotation] {

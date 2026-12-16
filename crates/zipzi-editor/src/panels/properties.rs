@@ -38,6 +38,7 @@ pub struct PropertiesPanel {
     cursor_mapping: Option<Entity<cursor_mapping::CursorMappingView>>,
     pub(crate) timeline_id: zipzi_editor_core::TimelineId,
     target: Option<InspectorTarget>,
+    mapping_context: Option<zipzi_editor_core::InspectionContextToken>,
     locked_target: Option<(zipzi_editor_core::InspectionContextToken, InspectorTarget)>,
     form: PropertyForm,
     definition: properties::FormDefinition,
@@ -133,6 +134,7 @@ impl PropertiesPanel {
                 cursor_mapping: None,
                 timeline_id: zipzi_editor_core::TimelineId::new(),
                 target: None,
+                mapping_context: None,
                 locked_target: None,
                 form: PropertyForm::default(),
                 definition: Default::default(),
@@ -305,7 +307,14 @@ impl PropertiesPanel {
                 return Some(target);
             }
         }
-        properties::target(editor)
+        let mut target = properties::target(editor)?;
+        if target.object.kind == zipzi_editor_core::ObjectKind::Document
+            && self.mapping_context.is_some()
+            && self.mapping_context == editor.inspection_context_token()
+        {
+            target.subject = properties::InspectorSubject::CursorMapping;
+        }
+        Some(target)
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -917,20 +926,14 @@ impl Render for PropertiesPanel {
                         "{clip} · {} {:.0} · {}",
                         t!("timeline.frame"),
                         frame,
-                        t!("skeletal.locate_modeling")
+                        t!("skeletal.locate_constraint")
                     ))
                     .on_click(move |_, win, cx| {
                         _ = owner.update(cx, |v, cx| {
                             if v.editor.active_id() != Some(document) {
                                 return;
                             }
-                            if !v.editor.function_editor_enabled() {
-                                v.switch_workspace(
-                                    zipzi_editor_core::WorkspaceKind::Modeling,
-                                    win,
-                                    cx,
-                                );
-                            }
+
                             let result = v.show_object_properties(
                                 document,
                                 zipzi_editor_core::ObjectRef::new(

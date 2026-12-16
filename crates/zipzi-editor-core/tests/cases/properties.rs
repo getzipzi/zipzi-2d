@@ -57,7 +57,7 @@ fn animation_motion_effect_properties_publish_groups_and_support_undo() -> anyho
     );
     export_update.expected.extend(update.expected.clone());
     export_update.changes.extend(update.changes.clone());
-    let mut editor = support::editor_from_document(doc);
+    let mut editor = support::function_editor_from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
     let context = editor.editing_context_token().unwrap();
     assert!(
@@ -65,6 +65,8 @@ fn animation_motion_effect_properties_publish_groups_and_support_undo() -> anyho
             .commit_properties(context, object.clone(), export_update)
             .is_err()
     );
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let context = editor.editing_context_token().unwrap();
     editor.commit_properties(context, object.clone(), update.clone())?;
     let index_view = editor.document().unwrap().view();
     let details = index_view.object_details_json(&object).unwrap();
@@ -176,6 +178,7 @@ fn mesh_properties_preview_updates_evaluation_and_cancels_or_commits_once() -> a
     let (doc, _assets) = support::sample_document()?;
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let mut editor = Editor::from_document(doc);
+    editor.enter_setup(editor.active_id().unwrap())?;
     support::attach_viewports(&mut editor);
     for (id, value) in [
         (schema::mesh::OPACITY.key, PropertyValue::Float(0.4)),
@@ -368,6 +371,7 @@ fn properties_lock_type_and_dependency_baselines_guard_writes() -> anyhow::Resul
 #[test]
 fn properties_preview_isolated_cancelable_and_commits_one_history_step() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = editor.document().unwrap().object_index().objects[0]
         .reference
         .clone();
@@ -425,6 +429,7 @@ fn properties_preview_isolated_cancelable_and_commits_one_history_step() -> anyh
 fn properties_preview_old_tokens_and_changed_targets_cannot_mutate_new_edits() -> anyhow::Result<()>
 {
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = editor.document().unwrap().object_index().objects[0]
         .reference
         .clone();
@@ -470,6 +475,7 @@ fn properties_preview_old_tokens_and_changed_targets_cannot_mutate_new_edits() -
 #[test]
 fn properties_preview_returning_to_baseline_and_navigation_do_not_commit() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = editor.document().unwrap().object_index().objects[0]
         .reference
         .clone();
@@ -507,6 +513,7 @@ fn properties_preview_returning_to_baseline_and_navigation_do_not_commit() -> an
 #[test]
 fn properties_rejected_commands_preserve_the_active_preview() -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = editor.document().unwrap().object_index().objects[0]
         .reference
         .clone();
@@ -586,6 +593,7 @@ fn properties_rejected_commands_preserve_the_active_preview() -> anyhow::Result<
 fn properties_new_preview_replaces_previous_candidate_without_publishing_it() -> anyhow::Result<()>
 {
     let mut editor = Editor::new()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = editor.document().unwrap().object_index().objects[0]
         .reference
         .clone();
@@ -719,6 +727,7 @@ fn rejected_range_drag_keeps_the_last_valid_candidate_until_release() -> anyhow:
     let (doc, _assets) = support::sample_document_with_parameters(1)?;
     let parameter = ObjectRef::new(ObjectKind::Parameter, &doc.parameters()[0].id);
     let mut editor = Editor::from_document(doc);
+    editor.enter_setup(editor.active_id().unwrap())?;
     let context = editor.editing_context_token().unwrap();
     let valid = patch(
         editor.document().unwrap(),
@@ -759,7 +768,7 @@ fn rejected_range_drag_keeps_the_last_valid_candidate_until_release() -> anyhow:
 #[test]
 fn animation_property_candidates_are_detached_and_disappear_on_cancel() -> anyhow::Result<()> {
     let (doc, _assets) = support::animation_document()?;
-    let mut editor = support::editor_from_document(doc);
+    let mut editor = support::function_editor_from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -830,6 +839,7 @@ fn parameter_range_preview_clamps_display_value_and_committed_value_on_release()
     doc.set_object_property(&object, "default_value", serde_json::json!(15.))?;
     doc.set_preview_parameter(&object.id, 0.)?;
     let mut editor = Editor::from_document(doc);
+    editor.enter_setup(editor.active_id().unwrap())?;
     let edit = patch(
         editor.document().unwrap(),
         &object,

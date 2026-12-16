@@ -72,6 +72,12 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             return None;
         }
         view.editor
+            .open_character_axis(doc_id, &parameter_id)
+            .unwrap();
+        view.editor
+            .inspect_authoring_object(doc_id, bone_obj.clone())
+            .unwrap();
+        view.editor
             .execute(EditorCommand::EditSelectedParameterKeyforms {
                 parameter_id: parameter_id.clone(),
                 action: ParameterKeyformAction::AddEndpointsAndMidpoint,

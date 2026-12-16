@@ -2,10 +2,10 @@ use super::support;
 use std::sync::Arc;
 use zipzi_editor_core::*;
 
-fn pair(editor: &mut Editor, kind: ViewportKind) -> [ViewportBinding; 2] {
+fn pair(editor: &mut Editor) -> [ViewportBinding; 2] {
     let ids = [ViewportId::new(), ViewportId::new()];
     for (index, id) in ids.into_iter().enumerate() {
-        editor.register_viewport(id, kind).unwrap();
+        editor.register_viewport(id);
         editor.set_viewport_metrics(
             id,
             ViewportMetrics {
@@ -22,7 +22,8 @@ fn pair(editor: &mut Editor, kind: ViewportKind) -> [ViewportBinding; 2] {
 fn cancel_command_only_releases_its_target_viewport() -> anyhow::Result<()> {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
-    let [a, b] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [a, b] = pair(&mut editor);
     let frame = editor.preview_for(a)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
     let original = editor.document().unwrap().selected_vertex_positions();
@@ -87,7 +88,8 @@ fn modeling_instances_share_content_but_keep_requests_images_and_hit_geometry_in
 -> anyhow::Result<()> {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
-    let [a, b] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [a, b] = pair(&mut editor);
     let first = editor.preview_for(a)?.canvas.unwrap();
     let second = editor.preview_for(b)?.canvas.unwrap();
     assert_eq!(first.version.request, second.version.request);
@@ -156,11 +158,12 @@ fn animation_instances_reuse_one_content_evaluation_and_accept_independent_inter
     let (document, _assets) = support::animation_document()?;
     let mut editor = Editor::from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
-    let [a, b] = pair(&mut editor, ViewportKind::Animation);
+    let [a, b] = pair(&mut editor);
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
     editor.select_motion(a.document, motion)?;
+    let [a, b] = [a, b].map(|binding| editor.viewport_binding(binding.viewport).unwrap());
     let mut evaluator = AnimationEvaluator::default();
     let content = evaluator.evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
 
@@ -225,7 +228,8 @@ fn animation_instances_reuse_one_content_evaluation_and_accept_independent_inter
 fn hover_and_marquee_overlays_belong_to_their_instance_and_binding() -> anyhow::Result<()> {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
-    let [a, b] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [a, b] = pair(&mut editor);
     for binding in [a, b] {
         let frame = editor.preview_for(binding)?.canvas.unwrap();
         assert!(editor.present_frame(frame));
@@ -297,7 +301,8 @@ fn hiding_or_destroying_a_domain_input_owner_cancels_its_candidate_without_a_ui_
     for destroy in [false, true] {
         let (document, _assets) = support::sample_document()?;
         let mut editor = Editor::from_document(document);
-        let [a, b] = pair(&mut editor, ViewportKind::Modeling);
+        editor.enter_setup(editor.active_id().unwrap())?;
+        let [a, b] = pair(&mut editor);
         let frame = editor.preview_for(a)?.canvas.unwrap();
         assert!(editor.present_frame(frame));
         let original = editor.document().unwrap().selected_vertex_positions();
@@ -359,7 +364,7 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
     let (doc, _) = Document::import_spine(&json)?;
     let mut editor = Editor::from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
-    let [viewport, _] = pair(&mut editor, ViewportKind::Animation);
+    let [viewport, _] = pair(&mut editor);
     let id = viewport.document;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
@@ -379,6 +384,7 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
         Ok(active.positions[0].x)
     };
     assert!((sample(&mut editor, &mut eval)? - 4.).abs() < 1e-5);
+    editor.enter_setup(id)?;
     let doc = editor.document().unwrap();
     let state = doc.skeletal_document();
     let rig = state.rig().unwrap();
@@ -395,7 +401,9 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
             expected_revision: doc.model_generation(),
         },
     )?;
+    editor.resume_function(id)?;
     assert!((sample(&mut editor, &mut eval)? - 6.).abs() < 1e-5);
+    editor.enter_setup(id)?;
     editor.execute_for(
         id,
         EditorCommand::SetSetupSkins {
@@ -403,6 +411,7 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
             expected_revision: editor.document().unwrap().model_generation(),
         },
     )?;
+    editor.resume_function(id)?;
     assert!((sample(&mut editor, &mut eval)? - 3.).abs() < 1e-5);
     editor.execute_for(id, EditorCommand::Undo)?;
     assert!((sample(&mut editor, &mut eval)? - 6.).abs() < 1e-5);
@@ -453,7 +462,8 @@ fn modeling_imported_skin_mapping_slot_selection_and_signed_bone_picking() -> an
     assert!(node(&tree, &slot.placeholders[0].id).is_none());
 
     let mut editor = Editor::from_document(doc);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     editor.set_viewport_zoom(view, 1., None)?;
     let frame = editor.preview_for(view)?.canvas.unwrap();
     let t = frame.transform;
@@ -568,7 +578,8 @@ fn modeling_bone_icons_use_authored_transforms_and_pick_the_top_ik_control() -> 
     let goal = object("goal");
     let overlap = object("overlap");
     let mut editor = Editor::from_document(doc);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     for zoom in [0.5, 1., 4.] {
         editor.set_viewport_zoom(view, zoom, None)?;
         let frame = editor.preview_for(view)?.canvas.unwrap();
@@ -691,7 +702,8 @@ fn modeling_edits_bone_handles_when_two_bone_ik_cannot_solve() -> anyhow::Result
         .unwrap();
     assert_eq!(bone.inherit, zipzi_core::skeleton::Inherit::OnlyTranslation);
     let mut editor = Editor::from_document(document);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     editor.execute(EditorCommand::SelectObject(ObjectRef::new(
         ObjectKind::Bone,
         &bone.id,
@@ -765,7 +777,8 @@ fn modeling_rotates_spine_bones_with_translation_only_constraints() -> anyhow::R
     let model = document.skeletal_document();
     let rig = model.rig().unwrap();
     let mut editor = Editor::from_document(document);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     for (name, can_rotate) in [("translation", true), ("rotation", false)] {
         let before = rig.bones.iter().find(|bone| bone.name == name).unwrap();
         let object = ObjectRef::new(ObjectKind::Bone, &before.id);
@@ -844,7 +857,8 @@ fn local_char000202_rotates_the_sword_control_with_a_translation_constraint() ->
         .find(|bone| bone.name == "sword_touch_X_con_re")
         .unwrap();
     let mut editor = Editor::from_document(document);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     editor.execute(EditorCommand::SelectObject(ObjectRef::new(
         ObjectKind::Bone,
         &before.id,
@@ -942,7 +956,8 @@ fn local_char000202_picks_parent_arm_icon_above_child_joint() -> anyhow::Result<
         )
     });
     let mut editor = Editor::from_document(doc);
-    let [view, _] = pair(&mut editor, ViewportKind::Modeling);
+    editor.enter_setup(editor.active_id().unwrap())?;
+    let [view, _] = pair(&mut editor);
     let frame = editor.preview_for(view)?.canvas.unwrap();
     for (object, origin) in shoulder_controls {
         assert_eq!(

@@ -177,14 +177,7 @@ impl Editor {
             (CommandTargetKind::Objects, CommandTarget::AnimationLibrary { document, panel }) => {
                 command.id.is_object_clipboard()
                     && self.active_id() == Some(document)
-                    && self.editing_context() == Some(crate::EditingContext::Animation)
-                    && matches!(
-                        panel,
-                        crate::PanelKind::AnimationMotions
-                            | crate::PanelKind::AnimationExpressions
-                            | crate::PanelKind::AnimationPose
-                            | crate::PanelKind::AnimationPhysics
-                    )
+                    && self.library_clipboard_available(panel)
             }
             (CommandTargetKind::Objects, CommandTarget::Hierarchy { document, .. }) => {
                 self.active_id() == Some(document)
@@ -324,14 +317,12 @@ impl Editor {
         if !valid_target {
             return Err(disabled());
         }
-        if self.function_editor_enabled() {
-            use crate::EditTarget;
-            if (matches!(command.id, Undo | Redo) && self.edit_target() == EditTarget::Result)
-                || (command.id.scene_creation_type().is_some()
-                    && self.edit_target() != EditTarget::Setup)
-            {
-                return Err(disabled());
-            }
+        use crate::EditTarget;
+        if (matches!(command.id, Undo | Redo) && self.edit_target() == EditTarget::Result)
+            || (command.id.scene_creation_type().is_some()
+                && self.edit_target() != EditTarget::Setup)
+        {
+            return Err(disabled());
         }
         let target = command.document().is_some();
         let modeling = match command.target {
@@ -388,12 +379,8 @@ impl Editor {
             | CreatePoseGroup
             | CreatePoseEntry
             | CreatePoseLink => {
-                let creation_in_modeling = command.id.scene_creation_type().is_some();
-                (if self.function_editor_enabled() {
-                    self.edit_target() == crate::EditTarget::Setup
-                } else {
-                    modeling == creation_in_modeling
-                }) && target
+                self.edit_target() == crate::EditTarget::Setup
+                    && target
                     && !self.is_busy()
                     && !self.exiting()
                     && authoring_available()

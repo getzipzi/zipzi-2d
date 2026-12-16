@@ -89,8 +89,7 @@ impl crate::Editor {
     ) -> Result<OperationResult> {
         ensure!(
             self.editing_context() == Some(crate::EditingContext::Modeling)
-                && (!self.function_editor_enabled()
-                    || self.edit_target() == crate::EditTarget::Character),
+                && (self.edit_target() == crate::EditTarget::Character),
             "Modeling context changed"
         );
         self.ensure_authoring_session(document, "Function")?;

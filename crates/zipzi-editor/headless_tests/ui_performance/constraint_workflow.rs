@@ -1925,12 +1925,15 @@ fn constraint_workflow_creates_missing_slot_with_path_in_one_undo(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut TestAppContext) {
+fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
+    cx: &mut TestAppContext,
+) {
     let (h, _, _) = arm(cx, true);
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
             v.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, w, cx);
             let doc = v.editor.active_id().unwrap();
+            v.editor.resume_function(doc).unwrap();
             v.editor
                 .set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)
                 .unwrap();
@@ -1985,17 +1988,14 @@ fn constraint_workflow_keys_mix_from_properties_and_locates_modeling(cx: &mut Te
         let v = h.view.read(cx);
         assert_eq!(
             v.editor.workspace(),
-            zipzi_editor_core::WorkspaceKind::Modeling
+            zipzi_editor_core::WorkspaceKind::Animation
         );
         assert_eq!(
-            v.editor
-                .document()
-                .unwrap()
-                .context()
-                .inspected
-                .as_ref()
-                .unwrap()
-                .kind,
+            v.editor.edit_target(),
+            zipzi_editor_core::EditTarget::Motion
+        );
+        assert_eq!(
+            v.editor.active_inspection().unwrap().object().unwrap().kind,
             ObjectKind::RigConstraint
         );
     })

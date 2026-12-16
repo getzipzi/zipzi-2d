@@ -17,7 +17,12 @@ pub(super) struct CursorMappingPicker {
 }
 
 impl PropertiesPanel {
-    pub(crate) fn reveal_parameter_mapping(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reveal_parameter_mapping(
+        &mut self,
+        context: zipzi_editor_core::InspectionContextToken,
+        cx: &mut Context<Self>,
+    ) {
+        self.mapping_context = Some(context);
         self.locked_target = None;
         cx.notify();
     }

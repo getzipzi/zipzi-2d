@@ -154,9 +154,11 @@ fn editor_binding_authoring_uses_modeling_context_and_rechecks_execution() -> an
     let plan = editor.plan_binding_authoring(document, intent.clone())?;
     let history = editor.document().unwrap().history_lengths();
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.plan_binding_authoring(document, intent).is_err());
     assert!(editor.execute_binding_authoring(document, &plan).is_err());
     assert_eq!(editor.document().unwrap().history_lengths(), history);
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
     assert!(
         editor
@@ -170,7 +172,7 @@ fn editor_binding_authoring_uses_modeling_context_and_rechecks_execution() -> an
 
 #[test]
 fn cancelled_binding_plan_keeps_editor_projection_history_and_redo() -> anyhow::Result<()> {
-    let (mut d, _) = support::sample_document_with_binding(true)?;
+    let (d, _) = support::sample_document_with_binding(true)?;
     let binding = d.object_index().bindings[0].reference.id.clone();
     let axis = d.object_index().bindings[0].axes[0].clone();
     let history = d.history_lengths();

@@ -6,17 +6,14 @@ impl ViewportSurface {
     pub(super) fn input_target(
         editor: &Editor,
         viewport: zipzi_editor_core::ViewportId,
-        kind: zipzi_editor_core::ViewportKind,
     ) -> Option<crate::input_routing::InputTarget> {
         use crate::input_routing::{InputTarget, LocalTarget};
-        let binding = editor
-            .viewport_binding(viewport)
-            .filter(|binding| binding.kind == kind)?;
+        let binding = editor.viewport_binding(viewport)?;
         let mut target = InputTarget::new(LocalTarget::Viewport(binding));
         if !editor.gesture_active_for(binding)
             && editor.viewport_interaction_binding() != Some(binding)
         {
-            target.idle_escape = if kind == zipzi_editor_core::ViewportKind::Animation {
+            target.idle_escape = if binding.kind == zipzi_editor_core::ViewportKind::Animation {
                 (!editor.cursor_physics_active()).then_some(if editor.picking_weight_bones() {
                     CommandId::CancelGesture
                 } else {

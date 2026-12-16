@@ -130,7 +130,7 @@ impl Editor {
         }
         if let Some(token) = self.viewport_interaction.filter(|token| {
             token.binding.document == document
-                && ((self.function_editor && reason == EditingLifecycle::ContextChange)
+                && (reason == EditingLifecycle::ContextChange
                     || matches!(
                         token.kind,
                         crate::ViewportInteractionKind::AnimationSelection

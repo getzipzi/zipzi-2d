@@ -1,4 +1,4 @@
-use super::{document_fixture, setup_with_document};
+use super::{document_fixture, setup_function_document};
 use gpui_kit::component::{WindowExt, dock::PanelId};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -9,7 +9,7 @@ use zipzi_editor_core::{CommandId, WorkspaceKind};
 #[gpui_kit::test]
 fn hiding_animation_during_evaluation_reissues_content_when_shown(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     harness.view.update(cx, |view, _| {
         view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
         let viewport = view.presentation.viewport_slots[1];
@@ -73,7 +73,7 @@ fn viewport_preview_effects_are_independent_session_controls(cx: &mut TestAppCon
     use zipzi_editor_core::{AnimationPreviewEffects, AnimationPreviewMode};
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -102,6 +102,16 @@ fn viewport_preview_effects_are_independent_session_controls(cx: &mut TestAppCon
                 .is_none()
         );
         window.click(("animation-motion", 0usize), cx);
+        window.render_frame(cx);
+        harness.view.update(cx, |v, cx| {
+            v.editor
+                .set_animation_preview_mode(
+                    v.editor.active_id().unwrap(),
+                    AnimationPreviewMode::Result,
+                )
+                .unwrap();
+            v.redraw(cx);
+        });
         window.render_frame(cx);
         assert_eq!(window.find("animation-preview-loop").checked(), Some(true));
         window.click("animation-preview-loop", cx);
@@ -162,7 +172,7 @@ fn viewport_preview_effects_are_independent_session_controls(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn immediate_replay_after_natural_end_starts_with_a_fresh_clock(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -193,7 +203,7 @@ fn motion_selection_space_button_and_menu_share_transport_and_repeat_guard(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -287,7 +297,7 @@ fn navigation_keeps_playing_modal_and_workspace_switch_pause_and_panels_reopen(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -344,7 +354,7 @@ fn navigation_keeps_playing_modal_and_workspace_switch_pause_and_panels_reopen(
 #[gpui_kit::test]
 fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -416,7 +426,7 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
 fn expression_row_keeps_interactive_preview_running(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let expression = document.expression_resources()[0].id.clone();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -444,7 +454,7 @@ fn ruler_press_pauses_immediately_and_scrubbing_preserves_nonloop_triggers(
 ) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point, px};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -563,7 +573,7 @@ fn ruler_press_pauses_immediately_and_scrubbing_preserves_nonloop_triggers(
 fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut TestAppContext) {
     use gpui_kit::point;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -629,7 +639,7 @@ fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut Te
 fn leaving_animation_cancels_ruler_drag_and_old_pointer_events(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, point};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let end = cx
         .update_window(harness.window, |_, window, cx| {
             window.click("workspace-animation", cx);
@@ -742,7 +752,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::diagnostic_animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let authoring = harness
         .view
         .read_with(cx, |view, _| view.editor.document().unwrap().parameters());
@@ -849,7 +859,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
 #[gpui_kit::test]
 fn display_callbacks_sample_fractional_time_and_stop_after_pause(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -890,7 +900,7 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
     use zipzi_editor_core::AnimationPreviewMode;
 
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

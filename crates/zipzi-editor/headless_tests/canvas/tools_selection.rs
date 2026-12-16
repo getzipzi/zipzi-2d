@@ -655,6 +655,14 @@ fn assert_preview_slider_quiet_until_edit_at(
         0.65
     });
     let harness = super::super::setup_with_document(cx, document, assets);
+    if is_blend && expected_reason.is_empty() {
+        harness.view.update(cx, |v, cx| {
+            v.editor
+                .open_character_axis(v.editor.active_id().unwrap(), &parameter)
+                .unwrap();
+            v.redraw(cx);
+        });
+    }
     cx.update_window(harness.window, |_, window, _| window.activate_window())
         .unwrap();
     cx.run_until_parked();

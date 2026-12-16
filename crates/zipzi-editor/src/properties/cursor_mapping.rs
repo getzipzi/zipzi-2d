@@ -194,7 +194,7 @@ pub(crate) fn edit_bindings(
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         editor.active_id() == Some(document)
-            && editor.editing_context() == Some(EditingContext::Animation),
+            && editor.edit_target() == zipzi_editor_core::EditTarget::Setup,
         "Editing context changed"
     );
     let doc = editor

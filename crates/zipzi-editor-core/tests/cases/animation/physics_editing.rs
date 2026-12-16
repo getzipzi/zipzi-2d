@@ -3,7 +3,7 @@ use zipzi_editor_core::*;
 
 fn setup() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let (document, assets) = support::combined_animation_document()?;
-    let mut editor = crate::support::editor_from_document(document);
+    let mut editor = crate::support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     let id = editor.active_id().unwrap();
     editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
@@ -86,6 +86,7 @@ fn returning_from_manual_physics_rebuilds_missing_or_other_document_editing_cach
 fn physics_candidates_cancel_commit_and_undo_as_one_edit() -> anyhow::Result<()> {
     use property::physics as schema;
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = target(&editor);
     let original = editor
         .document()
@@ -166,6 +167,7 @@ fn rejected_physics_write_preserves_candidate_and_context_switch_cancels_it() ->
 {
     use property::physics as schema;
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let object = target(&editor);
     let original = editor
         .document()
@@ -226,6 +228,7 @@ fn cursor_preview_drives_physics_returns_to_default_and_restores_timeline() -> a
         },
     )]
     .into();
+    editor.enter_setup(id)?;
     editor.replace_cursor_preview_bindings(id, revision, Some(bindings))?;
     editor.select_motion(id, motion.clone())?;
     editor.seek_timeline(id, 0.35)?;
@@ -292,6 +295,7 @@ fn cursor_preview_switches_physics_groups_without_replaying_elapsed_time() -> an
     use zipzi_core::document::PhysicsEdit;
 
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let id = editor.active_id().unwrap();
     let first = target(&editor);
     let asset = editor.document().unwrap().physics_definition().unwrap();
@@ -399,7 +403,7 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
     let object = document.object_index().objects[0].reference.clone();
     document.set_object_property(&object, "eye_blink_parameters", serde_json::json!([eye]))?;
     let history = document.history_lengths();
-    let mut editor = support::editor_from_document(document);
+    let mut editor = support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -407,6 +411,7 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
         scale_factor: 1.,
     });
     let id = editor.active_id().unwrap();
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.set_physics_cursor(id, true)?;
     let mut evaluator = AnimationEvaluator::default();
     let start = sample(&mut editor, &mut evaluator)?;
@@ -463,6 +468,7 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
         1.
     );
     editor.set_physics_cursor(id, false)?;
+    editor.resume_function(id)?;
     let stopped = sample(&mut editor, &mut evaluator)?;
     assert_eq!(stopped.snapshot.parameters[&eye], 1.);
     assert_eq!(stopped.snapshot.parameters[&breath], 0.);
@@ -480,7 +486,7 @@ fn cursor_preview_drag_overrides_blink_until_release_and_replays() -> anyhow::Re
     })?;
     let object = document.object_index().objects[0].reference.clone();
     document.set_object_property(&object, "eye_blink_parameters", serde_json::json!([eye]))?;
-    let mut editor = support::editor_from_document(document);
+    let mut editor = support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -498,6 +504,7 @@ fn cursor_preview_drag_overrides_blink_until_release_and_replays() -> anyhow::Re
         },
     )]
     .into();
+    editor.enter_setup(id)?;
     editor.replace_cursor_preview_bindings(id, revision, Some(bindings))?;
     editor.set_physics_cursor(id, true)?;
     let mut evaluator = AnimationEvaluator::default();
@@ -555,7 +562,7 @@ fn cursor_preview_breath_mapping_updates_live_and_empty_disables() -> anyhow::Re
         document.property_values(&object)?[&field],
         PropertyValue::References(vec![standard.clone()])
     );
-    let mut editor = support::editor_from_document(document);
+    let mut editor = support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
@@ -563,6 +570,7 @@ fn cursor_preview_breath_mapping_updates_live_and_empty_disables() -> anyhow::Re
         scale_factor: 1.,
     });
     let id = editor.active_id().unwrap();
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.set_physics_cursor(id, true)?;
     editor.advance_animation_clock(3.2345 / 4.);
     let mut evaluator = AnimationEvaluator::default();
@@ -978,6 +986,7 @@ fn physics_authoring_preserves_field_identity_after_reordering_and_does_not_acti
 -> anyhow::Result<()> {
     use zipzi_core::document::{PhysicsEdit, PhysicsTarget};
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let doc = editor.active_id().unwrap();
     let rig = editor
         .document()
@@ -1052,6 +1061,7 @@ fn physics_projection_slots_repair_in_place_without_misidentifying_observation()
         PhysicsEdit, PhysicsPatch, PhysicsProperty, PhysicsRigPatch, PhysicsTarget,
     };
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let doc = editor.active_id().unwrap();
     let asset = editor
         .document()
@@ -1235,6 +1245,8 @@ fn start_mobility_drag(editor: &mut Editor) -> anyhow::Result<(PropertyEditToken
 #[test]
 fn physics_drag_can_present_in_flight_values_without_replaying_old_errors() -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    editor.set_physics_manual(editor.active_id().unwrap(), true)?;
     let binding = editor
         .visible_viewport_bindings()
         .into_iter()
@@ -1290,6 +1302,8 @@ fn physics_drag_can_present_in_flight_values_without_replaying_old_errors() -> a
 fn ending_a_physics_drag_invalidates_all_pending_samples() -> anyhow::Result<()> {
     for commit in [false, true] {
         let (mut editor, _assets) = setup()?;
+        editor.enter_setup(editor.active_id().unwrap())?;
+        editor.set_physics_manual(editor.active_id().unwrap(), true)?;
         let binding = editor
             .visible_viewport_bindings()
             .into_iter()
@@ -1328,6 +1342,8 @@ fn ending_a_physics_drag_invalidates_all_pending_samples() -> anyhow::Result<()>
 #[test]
 fn finishing_a_physics_drag_back_at_baseline_retires_older_values() -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
+    editor.set_physics_manual(editor.active_id().unwrap(), true)?;
     let (token, mut change) = start_mobility_drag(&mut editor)?;
     let pending = editor.animation_request().unwrap();
     change.changes.clear();
@@ -1347,8 +1363,16 @@ fn physics_drag_rebuilds_geometry_when_a_solved_output_changes() -> anyhow::Resu
     let doc = editor.active_id().unwrap();
     super::common::select(&mut editor, 0)?;
     editor.seek_animation(doc, 0.35)?;
+    editor.enter_setup(doc)?;
+    editor.set_physics_manual(doc, true)?;
     let object = target(&editor);
     let asset = editor.document().unwrap().physics_definition().unwrap();
+    let input = asset.data.settings[0].inputs[0]
+        .source
+        .parameter_id()
+        .unwrap();
+    editor.set_physics_input(doc, input, 1.)?;
+    editor.advance_animation_clock(0.35);
     let output = &asset.data.settings[0].outputs[0];
     let parameter = output.destination.parameter_id().unwrap();
     let mut spec = property::physics::OUTPUT_WEIGHT;

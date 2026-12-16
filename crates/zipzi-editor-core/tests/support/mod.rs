@@ -80,10 +80,7 @@ pub fn attach_viewports(editor: &mut Editor) {
     if editor.primary_viewport_binding().is_some() {
         return;
     }
-    for kind in [
-        zipzi_editor_core::ViewportKind::Modeling,
-        zipzi_editor_core::ViewportKind::Animation,
-    ] {
+    for kind in zipzi_editor_core::WorkspaceKind::ALL {
         editor
             .register_primary_viewport(zipzi_editor_core::ViewportId::new(), kind)
             .unwrap();
@@ -739,6 +736,12 @@ pub fn diagnostic_animation_document() -> anyhow::Result<(Document, TempDir)> {
 
 #[allow(dead_code)]
 pub fn editor_from_document(document: Document) -> Editor {
+    let mut editor = function_editor_from_document(document);
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
+    editor
+}
+#[allow(dead_code)]
+pub fn function_editor_from_document(document: Document) -> Editor {
     let mut editor = Editor::from_document(document);
     attach_viewports(&mut editor);
     editor

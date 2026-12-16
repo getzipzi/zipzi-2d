@@ -182,7 +182,7 @@ pub(super) fn fixture(
         })
     })?;
     let receipt = crate::support::save_fixture(&mut s, &temp.path().join("fixture.zipzi"))?;
-    let mut editor = crate::support::editor_from_document(Document::open(&receipt.path)?);
+    let mut editor = crate::support::function_editor_from_document(Document::open(&receipt.path)?);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,

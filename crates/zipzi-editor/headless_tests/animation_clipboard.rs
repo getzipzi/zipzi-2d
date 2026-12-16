@@ -1,11 +1,11 @@
-use super::{Harness, document_fixture, setup_with_document};
+use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{ObjectKind as K, PanelKind};
 
 fn setup(cx: &mut TestAppContext) -> Harness {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -174,7 +174,7 @@ fn physics_clipboard_warns_before_shared_writes_and_cancel_keeps_the_clipboard(
 ) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, w, cx| {
         w.click("workspace-animation", cx);
         w.render_frame(cx);
@@ -236,7 +236,7 @@ fn pose_clipboard_range_includes_owner_and_children_once_and_restores_selection(
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let original = document.pose_definition().unwrap();
     let group = &original.groups[0];
-    let h = setup_with_document(cx, document, assets);
+    let h = super::setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, w, cx| {
         w.click("workspace-animation", cx);
         w.render_frame(cx);

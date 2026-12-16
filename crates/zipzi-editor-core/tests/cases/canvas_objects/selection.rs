@@ -106,6 +106,10 @@ fn select_all_selects_editable_components_without_history_or_evaluation() -> any
         let (document, _dir) = support::sample_document_with_binding(true)?;
         let parameter = document.parameters()[0].id.clone();
         let mut editor = crate::support::editor_from_document(document);
+        editor.open_character_axis(
+            editor.active_id().unwrap(),
+            &editor.document().unwrap().parameters()[0].id,
+        )?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,
@@ -793,6 +797,10 @@ fn bound_mesh_is_selectable_and_edits_only_a_stored_keyform() -> anyhow::Result<
     let base = doc.selected_vertex_positions();
     let param = doc.parameters()[0].id.clone();
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

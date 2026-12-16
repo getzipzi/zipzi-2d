@@ -261,9 +261,7 @@ impl EditAccess {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        CanvasFrame, Document, Editor, EditorCommand, ViewportId, ViewportKind, ViewportMetrics,
-    };
+    use crate::{CanvasFrame, Document, Editor, EditorCommand, ViewportId, ViewportMetrics};
     use std::sync::atomic::Ordering;
     use std::time::Instant;
     use zipzi_core::*;
@@ -347,7 +345,8 @@ mod tests {
         let mut document = Document::open(&saved.path)?;
         document.select(&id(3))?;
         let mut editor = Editor::from_document(document);
-        editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+        editor.open_character_axis(editor.active_id().unwrap(), &id(4))?;
+        editor.register_primary_viewport(ViewportId::new(), crate::WorkspaceKind::Modeling)?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,
@@ -428,6 +427,8 @@ mod tests {
             overlay.feedback.point_unavailable
         );
 
+        editor.enter_setup(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         editor.execute(EditorCommand::SetObjectsLocked {
             objects: vec![ObjectRef::new(ObjectKind::Mesh, id(3))],
             locked: true,
@@ -492,8 +493,8 @@ mod tests {
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
         assert_eq!(
             builds(&editor),
-            before + 2,
-            "focus can choose a different write destination"
+            before + 1,
+            "refocusing the open character axis preserves the write destination"
         );
         editor.execute(EditorCommand::SetPreviewParameter {
             parameter_id: id(4),
@@ -519,6 +520,8 @@ mod tests {
         })?;
         show(&mut editor)?;
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
+        editor.enter_setup(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         editor.execute(EditorCommand::SetObjectsLocked {
             objects: vec![ObjectRef::new(ObjectKind::Mesh, id(3))],
             locked: true,
@@ -527,6 +530,8 @@ mod tests {
         assert_eq!(locked.vertices.len(), 10_000);
         assert!(locked.vertices.iter().all(|v| !v.editable));
         editor.execute(EditorCommand::Undo)?;
+        editor.resume_function(editor.active_id().unwrap())?;
+        show(&mut editor)?;
         assert!(editor.overlay().vertices.iter().all(|v| v.editable));
         Ok(())
     }

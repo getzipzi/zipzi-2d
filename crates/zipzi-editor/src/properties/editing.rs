@@ -358,14 +358,12 @@ impl InspectorTarget {
         }
     }
     pub(crate) fn editable(&self, editor: &Editor) -> bool {
-        if editor.function_editor_enabled() {
-            if self.motion_object() || self.timeline().is_some() {
-                if !editor.motion_head_editable() {
-                    return false;
-                }
-            } else if !editor.property_write_allowed(&self.object, &self.scope) {
+        if self.motion_object() || self.timeline().is_some() {
+            if !editor.motion_head_editable() {
                 return false;
             }
+        } else if !editor.property_write_allowed(&self.object, &self.scope) {
+            return false;
         }
         if self.motion_object() {
             return editor.motion_head_editable();
@@ -392,8 +390,7 @@ impl InspectorTarget {
         {
             return false;
         }
-        let setup_resource = editor.function_editor_enabled()
-            && editor.edit_target() == zipzi_editor_core::EditTarget::Setup
+        let setup_resource = editor.edit_target() == zipzi_editor_core::EditTarget::Setup
             && matches!(
                 self.object.kind,
                 ObjectKind::PhysicsGroup

@@ -1,5 +1,5 @@
 use super::slide_number_input::{press, release, slide};
-use super::{Harness, document_fixture, setup_with_document};
+use super::{Harness, document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, Focusable, InputEvent as _, Modifiers, MouseButton, MouseDownEvent,
@@ -10,7 +10,7 @@ use zipzi_editor_core::{AnimationPreviewMode, CommandId, TimelineCommand};
 
 fn animation(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -684,7 +684,7 @@ fn escape_stops_edge_pan_and_restores_asset_after_late_pointer_input(cx: &mut Te
 #[gpui_kit::test]
 fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(24).unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let pointer = cx
         .update_window(harness.window, |_, window, cx| {
             window.click("workspace-animation", cx);

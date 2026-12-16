@@ -356,7 +356,7 @@ fn object_display_color_previews_in_tree_and_viewport_without_evaluating_model(
     use std::{cell::Cell, rc::Rc, sync::Arc};
     use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
 
-    let (mut doc, assets) = super::document_fixture::rectangle_document(true).unwrap();
+    let (mut doc, assets) = super::document_fixture::rectangle_document(false).unwrap();
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     doc.navigate(object.clone()).unwrap();
     let h = setup_with_document(cx, doc, assets);
@@ -1460,7 +1460,6 @@ fn dense_document_properties_virtualize_and_remain_scrollable_after_resize(
     use gpui_kit::component::dock::DockPlacement;
     use gpui_kit::{prelude::*, *};
     use zipzi_core::{Canvas, Vec2, document::CdiParameterGroup};
-    use zipzi_sdk::AuthoringSession;
     let assets = tempfile::tempdir().unwrap();
     let mut session = crate::test_fixture::fixture_session(
         &uuid::Uuid::new_v4().to_string(),

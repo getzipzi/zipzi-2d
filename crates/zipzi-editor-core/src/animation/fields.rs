@@ -9,15 +9,6 @@ enum MotionFieldEdit {
     ToggleKey,
 }
 
-fn keys_at_playhead(track: &TimelineTrack, playhead: f64, snapped: f64) -> &[TimelineKey] {
-    let exact = track.visible_keys(playhead, playhead);
-    if exact.is_empty() {
-        track.visible_keys(snapped, snapped)
-    } else {
-        exact
-    }
-}
-
 impl TimelineChannelId {
     pub fn property_key(&self) -> Option<PropertyKey> {
         Some(match self {
@@ -130,20 +121,16 @@ impl Editor {
         };
         let source = source.or(selected.as_deref());
         let playhead = f64::from(self.animation()?.edit_time);
-        let snapped = f64::from(
-            timeline_time(
-                playhead,
-                projection.fps,
-                !self.function_editor_enabled() && self.timeline_view()?.snap,
-            )
-            .ok()?,
-        );
         Some(
             channel
                 .tracks
                 .iter()
                 .filter(|id| source.is_none_or(|s| s == *id))
-                .any(|id| !keys_at_playhead(&projection.tracks[id], playhead, snapped).is_empty()),
+                .any(|id| {
+                    !projection.tracks[id]
+                        .visible_keys(playhead, playhead)
+                        .is_empty()
+                }),
         )
     }
 
@@ -457,16 +444,11 @@ impl Editor {
             self.field_track(channel)?
         };
         let playhead = f64::from(self.animation().unwrap().edit_time);
-        let snap = !self.function_editor_enabled() && self.timeline_view().unwrap().snap;
-        let time = f64::from(timeline_time(playhead, projection.fps, snap)?);
+        let time = f64::from(timeline_time(playhead, projection.fps, false)?);
         let mut selected_key = None;
         if let Some(track) = &track_id {
             let track = &projection.tracks[track];
-            let keys = if matches!(edit, MotionFieldEdit::ToggleKey) {
-                keys_at_playhead(track, playhead, time)
-            } else {
-                track.visible_keys(time, time)
-            };
+            let keys = track.visible_keys(time, time);
             if keys.len() > 1 {
                 let mut selected = keys
                     .iter()

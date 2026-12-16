@@ -1,4 +1,4 @@
-use super::super::{document_fixture, setup_with_document};
+use super::super::{document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, InputEvent as _, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
@@ -11,14 +11,14 @@ use zipzi_editor_core::{
 use super::super::canvas::common::present_motion;
 
 #[gpui_kit::test]
-fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestAppContext) {
+fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use gpui_kit::RelativeMouseMoveEvent;
     use zipzi_core::skeleton::BoneChannel;
     use zipzi_editor_core::{AnimationPreviewEffects, EditorCommand, PanelKind, TimelineChannelId};
 
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_with_document(cx, document, assets);
     let bone = h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         let plan = view
@@ -80,9 +80,9 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
             assert_eq!(
                 view.editor.animation().unwrap().preview_effects(),
                 AnimationPreviewEffects {
-                    expressions: true,
-                    motion_fades: true,
-                    physics: true
+                    expressions: false,
+                    motion_fades: false,
+                    physics: false
                 }
             );
             assert_eq!(view.editor.motion_field_key_at_head(&channel), Some(false));
@@ -186,7 +186,7 @@ fn object_properties_drag_writes_motion_keys_with_effects_enabled(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext) {
+fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestAppContext) {
     use super::super::slide_number_input::{press, release, slide};
     use gpui_kit::Focusable as _;
     use zipzi_editor_core::{
@@ -211,7 +211,7 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
             )
         })
         .unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     let raw_value = |view: &crate::EditorView| {
         let projection = view.editor.timeline_projection().unwrap();
@@ -283,7 +283,7 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
                         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
                         assert_eq!(
                             view.editor.animation().unwrap().preview_mode,
-                            AnimationPreviewMode::Result
+                            AnimationPreviewMode::Editing
                         );
                         let raw = raw_value(view);
                         present_motion(view, cx, &mut evaluator);
@@ -396,16 +396,7 @@ fn timeline_edits_raw_values_with_full_effects_and_undo(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn timeline_expression_drag_previews_and_commits_only_at_zero(cx: &mut TestAppContext) {
-    expression_drag(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_expression_drag(cx: &mut TestAppContext) {
-    expression_drag(cx, true);
-}
-
-fn expression_drag(cx: &mut TestAppContext, unified: bool) {
     use super::super::slide_number_input::{press, release, slide};
     use std::{cell::Cell, rc::Rc, sync::Arc};
     use zipzi_editor_core::EditorCommand;
@@ -422,7 +413,7 @@ fn expression_drag(cx: &mut TestAppContext, unified: bool) {
     let entry = doc.expression_definition(&expression).unwrap().entries[0]
         .id
         .clone();
-    let h = super::super::setup_with_document_mode(cx, doc, assets, unified);
+    let h = super::super::setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     let (origin, control) = cx
         .update_window(h.window, |_, window, cx| {
@@ -559,13 +550,19 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
         .unwrap()
         .id
         .clone();
-    let h = setup_with_document(cx, doc, assets);
+    let h = setup_function_document(cx, doc, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.click(("animation-motion", 0usize), cx);
         h.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             view.editor.select_expression(document, expression).unwrap();
+            view.editor
+                .set_animation_preview_mode(
+                    document,
+                    zipzi_editor_core::AnimationPreviewMode::Result,
+                )
+                .unwrap();
             view.editor
                 .update_timeline_view(document, |state| {
                     state.mode = TimelineDisplayMode::Curves;
@@ -613,7 +610,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
     use zipzi_editor_core::{ModelPoint, ObjectKind, PropertyValue, property::deformer};
 
     let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -758,23 +755,12 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn animation_bone_handles_preview_commit_and_cancel_through_viewport(cx: &mut TestAppContext) {
-    bone_handles(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_bone_handles(cx: &mut TestAppContext) {
-    bone_handles(cx, true);
-}
-
-fn bone_handles(cx: &mut TestAppContext, unified: bool) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = super::super::setup_with_document_mode(cx, document, assets, unified);
+    let h = super::super::setup_function_document(cx, document, assets);
     h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
-        if unified {
-            view.editor.enter_setup(document).unwrap();
-        }
+        view.editor.enter_setup(document).unwrap();
         let plan = view
             .editor
             .plan_scene_object_creation_in(
@@ -830,14 +816,7 @@ fn bone_handles(cx: &mut TestAppContext, unified: bool) {
             window.click(("animation-motion", 0usize), cx);
             let mode =
                 |cx: &gpui_kit::App| h.view.read(cx).editor.animation().unwrap().preview_mode;
-            assert_eq!(
-                mode(cx),
-                if unified {
-                    zipzi_editor_core::AnimationPreviewMode::Editing
-                } else {
-                    zipzi_editor_core::AnimationPreviewMode::Result
-                }
-            );
+            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
             window.render_frame(cx);
             assert!(window.try_find("canvas-toolbar").is_some());
 
@@ -868,14 +847,7 @@ fn bone_handles(cx: &mut TestAppContext, unified: bool) {
             let before = view.editor.document().unwrap().history_lengths();
             window.dispatch_event(press(origin), cx);
             window.dispatch_event(release(origin), cx);
-            assert_eq!(
-                mode(cx),
-                if unified {
-                    zipzi_editor_core::AnimationPreviewMode::Editing
-                } else {
-                    zipzi_editor_core::AnimationPreviewMode::Result
-                }
-            );
+            assert_eq!(mode(cx), zipzi_editor_core::AnimationPreviewMode::Editing);
             assert_eq!(
                 h.view.read(cx).editor.document().unwrap().history_lengths(),
                 before
@@ -1054,7 +1026,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
         EditorCommand, ObjectKind, ObjectRef, PanelKind, TimelineChannelId, TimelineRowId,
     };
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_with_document(cx, document, assets);
     let bone = h.view.update(cx, |v, _| {
         let id = v.editor.active_id().unwrap();
         let plan = v
@@ -1324,7 +1296,9 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
 }
 
 #[gpui_kit::test]
-fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestAppContext) {
+fn animation_effects_preview_is_read_only_and_exiting_restores_raw_field_edits(
+    cx: &mut TestAppContext,
+) {
     use zipzi_editor_core::{
         AnimationPreviewMode, EditorCommand, PanelKind, TimelineChannelId, TimelineRowId, property,
         timeline_time,
@@ -1332,7 +1306,7 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
     let (doc, assets) = document_fixture::animation_document().unwrap();
     let parameter = doc.parameters()[0].id.clone();
     let channel = TimelineChannelId::Parameter(parameter.clone());
-    let h = setup_with_document(cx, doc, assets);
+    let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(h.window, |_, w, cx| {
         w.click("workspace-animation", cx);
@@ -1391,20 +1365,15 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
                 .field_input(property::parameter::MOTION_VALUE.key);
             let field = field.read(cx);
             let value = field.value().parse::<f32>().unwrap();
-            let expected = if playing {
-                shown
-            } else {
-                let projection = v.editor.timeline_projection().unwrap();
-                let raw = projection
-                    .raw_value(&channel, None, f64::from(time as f32))
-                    .unwrap();
-                assert!((shown - raw).abs() > 0.01);
-                raw
-            };
-            assert_eq!(slider, expected);
-            assert!((value - expected).abs() < 0.001);
-            assert_eq!(field.presentation().is_disabled(), playing);
-            if playing {
+            let projection = v.editor.timeline_projection().unwrap();
+            let raw = projection
+                .raw_value(&channel, None, f64::from(time as f32))
+                .unwrap();
+            assert!((shown - raw).abs() > 0.01);
+            assert_eq!(slider, shown);
+            assert!((value - shown).abs() < 0.001);
+            assert!(field.presentation().is_disabled());
+            {
                 let history = v.editor.document().unwrap().history_lengths();
                 assert!(v.editor.toggle_motion_key(&channel, None).is_err());
                 w.click(format!("parameter-motion-key-{parameter}"), cx);
@@ -1421,6 +1390,15 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
         w.render_frame(cx);
         assert!(!h.view.read(cx).editor.animation().unwrap().playing);
         let shown = last.unwrap();
+        h.view.update(cx, |v, cx| {
+            v.editor
+                .set_animation_preview_mode(document, AnimationPreviewMode::Editing)
+                .unwrap();
+            assert_eq!(v.editor.animation().unwrap().edit_time, 0.);
+            v.editor.seek_timeline(document, 1.2).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
         let row = TimelineRowId::Channel(channel.clone());
         for (seek, button) in [
             (None, "motion-key-motion_value".to_owned()),
@@ -1458,7 +1436,7 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
             let editor = &h.view.read(cx).editor;
             assert_eq!(
                 editor.animation().unwrap().preview_mode,
-                AnimationPreviewMode::Result
+                AnimationPreviewMode::Editing
             );
             assert_eq!(editor.document().unwrap().history_lengths().0, history + 1);
             assert_eq!(editor.motion_field_key_at_head(&channel), Some(true));
@@ -1495,20 +1473,11 @@ fn animation_effects_preview_fields_edit_raw_values_when_paused(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn animation_vertex_click_drag_cancel_and_undo(cx: &mut TestAppContext) {
-    vertex_drag(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_vertex_drag(cx: &mut TestAppContext) {
-    vertex_drag(cx, true);
-}
-
-fn vertex_drag(cx: &mut TestAppContext, unified: bool) {
     use super::super::slide_number_input::{press, release, slide};
     use zipzi_editor_core::{AnimationPreviewMode, EditorCommand, ObjectKind, TimelineChannelId};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = super::super::setup_with_document_mode(cx, document, assets, unified);
+    let h = super::super::setup_function_document(cx, document, assets);
     let mesh = document_fixture::object(ObjectKind::Mesh, 909);
     let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
     let mut evaluator = AnimationEvaluator::default();
@@ -1526,15 +1495,8 @@ fn vertex_drag(cx: &mut TestAppContext, unified: bool) {
                 let doc = e.active_id().unwrap();
                 e.pause_animation();
                 e.seek_timeline(doc, 0.5).unwrap();
-                e.set_animation_preview_mode(
-                    doc,
-                    if unified {
-                        AnimationPreviewMode::Editing
-                    } else {
-                        AnimationPreviewMode::Result
-                    },
-                )
-                .unwrap();
+                e.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)
+                    .unwrap();
                 let b = e.primary_viewport_binding().unwrap();
                 e.set_viewport_zoom(b, 0.5, None).unwrap();
                 e.select_workspace_objects(doc, vec![mesh.clone()]).unwrap();
@@ -1564,11 +1526,7 @@ fn vertex_drag(cx: &mut TestAppContext, unified: bool) {
             assert_eq!(e.mesh_deform_target(&mesh.id, None), Some((v.id, None)));
             assert_eq!(
                 e.animation().unwrap().preview_mode,
-                if unified {
-                    AnimationPreviewMode::Editing
-                } else {
-                    AnimationPreviewMode::Result
-                }
+                AnimationPreviewMode::Editing
             );
             assert!(e.timeline_edit().is_none());
             assert_eq!(e.motion_field_key_at_head(&channel), None);
@@ -1696,11 +1654,7 @@ fn vertex_drag(cx: &mut TestAppContext, unified: bool) {
                 } else {
                     assert_eq!(
                         e.animation().unwrap().preview_mode,
-                        if unified {
-                            AnimationPreviewMode::Editing
-                        } else {
-                            AnimationPreviewMode::Result
-                        }
+                        AnimationPreviewMode::Editing
                     );
                     assert_eq!(e.document().unwrap().history_lengths(), history);
                 }
@@ -1718,16 +1672,7 @@ fn vertex_drag(cx: &mut TestAppContext, unified: bool) {
 }
 
 #[gpui_kit::test]
-fn independent_curve_drag_previews_one_call_and_undo_restores_sharing(cx: &mut TestAppContext) {
-    independent_curve(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_independent_curve(cx: &mut TestAppContext) {
-    independent_curve(cx, true);
-}
-
-fn independent_curve(cx: &mut TestAppContext, unified: bool) {
     use super::super::slide_number_input::{press, release, slide};
     use gpui_kit::RelativeMouseMoveEvent;
     use zipzi_editor_core::{EditorCommand, TimelineCommand};
@@ -1737,7 +1682,7 @@ fn independent_curve(cx: &mut TestAppContext, unified: bool) {
     let source = model.motion(&model.motion_order()[1]).unwrap().tracks[0]
         .id
         .clone();
-    let h = super::super::setup_with_document_mode(cx, doc, assets, unified);
+    let h = super::super::setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     let (key, history) = cx
         .update_window(h.window, |_, window, cx| {

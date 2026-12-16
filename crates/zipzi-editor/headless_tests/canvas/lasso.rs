@@ -1,4 +1,4 @@
-use super::super::{Harness, setup, setup_with_document};
+use super::super::{Harness, setup};
 use super::common::present_canvas;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
@@ -179,7 +179,7 @@ fn idle_lasso_cursor_updates_modifiers_while_canvas_is_not_focused(cx: &mut Test
     let (document, assets) =
         super::super::document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
-    let h = setup_with_document(cx, document, assets);
+    let h = super::super::setup_character_document(cx, document, assets);
     present_canvas(&h, cx);
     super::common::select_first_vertex(&h, cx);
     cx.update_window(h.window, |_, window, cx| {
@@ -296,7 +296,7 @@ fn select_all_shortcut_selects_canvas_vertices_and_leaves_text_selection_to_inpu
         let (document, assets) =
             super::super::document_fixture::sample_document_with_binding(true).unwrap();
         let parameter = document.parameters()[0].id.clone();
-        let harness = super::super::setup_with_document(cx, document, assets);
+        let harness = super::super::setup_character_document(cx, document, assets);
         present_canvas(&harness, cx);
         cx.update_window(harness.window, |_, window, cx| {
             window.click(

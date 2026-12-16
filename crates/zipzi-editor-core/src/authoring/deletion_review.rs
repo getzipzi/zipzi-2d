@@ -151,6 +151,17 @@ impl DeletionReview {
         review.index = Arc::new(DeletionPageIndex::build(&review));
         Ok(review)
     }
+    pub(super) fn animation_resources_only(&self) -> bool {
+        use DeletionKind::*;
+        !self.native.requested.is_empty()
+            && self.native.requested.iter().all(|root| {
+                matches!(
+                    root.kind,
+                    MotionGroup | MotionRegistration | Motion | Expression | ExpressionEntry
+                )
+            })
+    }
+
     pub(super) fn executable(&self) -> bool {
         self.export_analysis_complete
             && matches!(

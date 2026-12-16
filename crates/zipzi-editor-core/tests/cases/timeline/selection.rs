@@ -224,7 +224,7 @@ fn two_mesh_motion() -> anyhow::Result<(
     String,
 )> {
     let (doc, assets) = crate::support::sample_document_with_two_layers()?;
-    let mut editor = crate::support::editor_from_document(doc);
+    let mut editor = crate::support::function_editor_from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 800.,
@@ -236,6 +236,7 @@ fn two_mesh_motion() -> anyhow::Result<(
     let clip = editor.create_timeline_motion(b.document)?;
     editor.pause_animation();
     editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Editing)?;
+    let b = editor.primary_viewport_binding().unwrap();
     editor.seek_timeline(b.document, 0.5)?;
     let mut eval = AnimationEvaluator::default();
     present(&mut editor, b, &mut eval)?;
@@ -436,6 +437,17 @@ fn result_drag_released_at_origin_restores_preview_without_a_key() -> anyhow::Re
     let (mut editor, _assets, b, mut eval, _) = two_mesh_motion()?;
     editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Result)?;
     let history = editor.document().unwrap().history_lengths();
+    let b = editor.primary_viewport_binding().unwrap();
+    let origin = present(&mut editor, b, &mut eval)?.vertices[0].position;
+    assert!(
+        editor
+            .begin_canvas_gesture(b, origin, false, false, false)?
+            .capture
+            .is_none()
+    );
+    assert!(editor.timeline_edit().is_none());
+    editor.set_animation_preview_mode(b.document, AnimationPreviewMode::Editing)?;
+    let b = editor.primary_viewport_binding().unwrap();
     let origin = present(&mut editor, b, &mut eval)?.vertices[0].position;
     let token = editor
         .begin_canvas_gesture(b, origin, false, false, false)?
@@ -462,10 +474,10 @@ fn result_drag_released_at_origin_restores_preview_without_a_key() -> anyhow::Re
     }
     let release = editor.update_canvas_gesture(token, CanvasInput::Up { point: origin })?;
     assert!(release.capture.is_none());
-    assert!(release.model_changed);
+    assert!(!release.model_changed);
     assert_eq!(
         editor.animation().unwrap().preview_mode,
-        AnimationPreviewMode::Result
+        AnimationPreviewMode::Editing
     );
     assert!(editor.timeline_projection().unwrap().tracks.is_empty());
     assert_eq!(editor.document().unwrap().history_lengths(), history);
@@ -497,6 +509,7 @@ fn dense_multi_mesh_drag_reuses_the_preview_and_preserves_all_offsets() -> anyho
     editor.create_timeline_motion(d)?;
     editor.pause_animation();
     editor.set_animation_preview_mode(d, AnimationPreviewMode::Editing)?;
+    let b = editor.primary_viewport_binding().unwrap();
     editor.seek_timeline(d, 0.5)?;
     editor.select_workspace_objects(d, vec![first, second])?;
     let mut eval = AnimationEvaluator::default();

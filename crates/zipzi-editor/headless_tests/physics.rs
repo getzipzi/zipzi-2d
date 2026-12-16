@@ -41,6 +41,12 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         window.render_frame(cx);
         window
             .within("canvas-zoom-toolbar")
+            .click("physics-parameter-mapping", cx);
+        window.render_frame(cx);
+        assert!(window.find("cursor-mapping-actions").visible());
+        assert!(!harness.view.read(cx).editor.cursor_physics_active());
+        window
+            .within("canvas-zoom-toolbar")
             .click("physics-cursor-preview", cx);
         window.render_frame(cx);
         let bounds = window.find("canvas-body").bounds();
@@ -484,10 +490,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
             view.run_command(CommandId::AnimationWorkspace, window, cx);
             view.run_command(CommandId::ResetLayout, window, cx);
             view.editor
-                .set_animation_preview_mode(
-                    view.editor.active_id().unwrap(),
-                    zipzi_editor_core::AnimationPreviewMode::Editing,
-                )
+                .set_physics_bypass(view.editor.active_id().unwrap(), true)
                 .unwrap();
             view.dock
                 .as_ref()
@@ -610,10 +613,10 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         harness.view.read_with(cx, |view, _| {
             let animation = view.editor.animation().unwrap();
             assert!(!animation.physics_preview.manual);
-            assert!(!animation.preview_effects().is_enabled());
+            assert!(animation.physics_preview.bypass);
             assert_eq!(
-                animation.preview_mode,
-                zipzi_editor_core::AnimationPreviewMode::Editing
+                view.editor.edit_target(),
+                zipzi_editor_core::EditTarget::Setup
             );
         });
     })

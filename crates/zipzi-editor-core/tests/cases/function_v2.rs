@@ -217,7 +217,7 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     assert!(e.motion_field_command(&lid, Some(7.)).is_err());
     e.enter_function(doc, "blink")?;
     assert!(e.toggle_motion_key(&eye, None).is_ok());
-    assert_eq!(e.function_breadcrumbs(), ["Happy", "Blink"]);
+    assert_eq!(e.current_function_name().as_deref(), Some("Blink"));
     assert_eq!(e.timeline_projection().unwrap().context.path, ["blink"]);
     assert_eq!(e.animation().unwrap().edit_time, 10. / 30.);
     assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
@@ -240,11 +240,11 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
             value: 24.,
         },
     )?;
-    e.leave_function(doc)?;
+    e.activate_function_tab(doc, &before.motion_source(HAPPY).unwrap().function_id)?;
     assert_eq!(e.motion_field_value(&lid), Some(24.));
     assert_eq!(e.timeline_view().unwrap().time_range, (0.1, 1.8));
     assert_eq!(e.animation().unwrap().edit_time, 1.);
-    assert_eq!(e.function_breadcrumbs(), ["Happy"]);
+    assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
     assert!(!e.animation().unwrap().playing);
     let after = e.document().unwrap().skeletal_document();
     for (parent, time) in [(HAPPY, 1.), (HAPPY, 48. / 30.), (IDLE, 20. / 30.)] {
@@ -284,10 +284,11 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
         .remove(0)
         .call;
     let mut editor = Editor::from_document(doc);
-    for kind in [ViewportKind::Modeling, ViewportKind::Animation] {
+    for kind in zipzi_editor_core::WorkspaceKind::ALL {
         editor.register_primary_viewport(ViewportId::new(), kind)?;
     }
     let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, smile)?;
     assert_eq!(
         editor.preview()?.scene.runtime_frame.parameters[0].value,
         1.
@@ -297,8 +298,8 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
     let cmd =
         editor.motion_field_command(&TimelineChannelId::Parameter(eye.clone()), Some(0.375))?;
     editor.execute_timeline(id, cmd)?;
-    editor.leave_function(id)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    editor.activate_function_tab(id, zipzi_core::function::CHARACTER_INSTANCE)?;
+    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
     let axis = editor.document().unwrap().parameter_timeline().unwrap();
     assert_eq!(axis.context.fixed[eye], 0.375);
     assert_eq!(
@@ -432,6 +433,7 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
         let id = e.active_id().unwrap();
         e.set_workspace(WorkspaceKind::Animation)?;
         e.set_timeline_visible(TimelineId::new(), true);
+        e.open_character_axis(id, &eye)?;
         e.enter_mapped_motion(id, &mapping.call)?;
         assert_eq!(
             e.timeline_projection().unwrap().context.instance.as_deref(),
@@ -447,8 +449,8 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
                 .iter()
                 .any(|(_, s)| s.scalar() == Some(14.))
         );
-        e.leave_function(id)?;
-        assert_eq!(e.workspace(), WorkspaceKind::Modeling);
+        e.activate_function_tab(id, CHARACTER_INSTANCE)?;
+        assert_eq!(e.workspace(), WorkspaceKind::Animation);
         assert_eq!(
             e.document().unwrap().parameter_timeline().unwrap().cursor,
             0.25
@@ -541,7 +543,6 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
     use zipzi_core::{function::FunctionEdit, skeleton::BoneChannel};
     let (doc, dir) = open_fixture("blink-v54")?;
     let mut e = Editor::from_document(doc);
-    e.enable_function_editor()?;
     let id = e.active_id().unwrap();
     let panel = TimelineId::new();
     e.set_timeline_visible(panel, true);
@@ -660,7 +661,6 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
 fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::Result<()> {
     let (doc, _dir) = open("face")?;
     let mut editor = Editor::from_document(doc);
-    editor.enable_function_editor()?;
     let id = editor.active_id().unwrap();
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.open_character_axis(id, X)?;
@@ -731,7 +731,6 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
     ])?;
     doc.execute_function(&plan)?;
     let mut e = Editor::from_document(doc);
-    e.enable_function_editor()?;
     let id = e.active_id().unwrap();
     e.open_function_definition(id, "turn")?;
     assert_eq!(e.edit_target(), EditTarget::Definition);
@@ -843,7 +842,6 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
     assert!(e.finish_scalar_curve(binding, token).is_err());
     assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(15.));
     let mut reopened = Editor::from_document(Document::open(&saved.path)?);
-    reopened.enable_function_editor()?;
     assert_eq!(reopened.edit_target(), EditTarget::ChooseFunction);
     let doc = reopened.active_id().unwrap();
     reopened.open_function_definition(doc, "turn")?;
@@ -859,7 +857,6 @@ fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -
 {
     let (doc, dir) = open_fixture("blink-v54")?;
     let mut editor = Editor::from_document(doc);
-    editor.enable_function_editor()?;
     let first = editor.active_id().unwrap();
     editor.select_motion(
         first,
@@ -916,7 +913,6 @@ fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() ->
     use zipzi_core::{document::MotionPoint, function::FunctionDef};
     let (doc, dir) = open_fixture("blink-v54")?;
     let mut editor = Editor::from_document(doc);
-    editor.enable_function_editor()?;
     let id = editor.active_id().unwrap();
     editor.select_motion(
         id,
@@ -1012,7 +1008,6 @@ fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() ->
 fn function_editor_result_rejects_resource_edits_and_setup_is_explicit() -> anyhow::Result<()> {
     let (doc, _dir) = open_fixture("blink-v54")?;
     let mut editor = Editor::from_document(doc);
-    editor.enable_function_editor()?;
     let id = editor.active_id().unwrap();
     let physics = editor
         .document()

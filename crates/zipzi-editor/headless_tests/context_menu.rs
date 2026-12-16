@@ -83,7 +83,7 @@ fn open(h: &Harness, position: ModelPoint, cx: &mut TestAppContext) {
 }
 
 fn root_labels(window: &mut gpui_kit::Window) -> Vec<String> {
-    let mut menu = window.within("popup-menu");
+    let menu = window.within("popup-menu");
     (0..12usize)
         .filter_map(|row| {
             menu.try_find(row)
@@ -97,6 +97,12 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
     use gpui_kit::{MouseDownEvent, MouseMoveEvent, MouseUpEvent};
     use zipzi_editor_core::ToolId;
     let h = fixture(cx, 2);
+    h.view.update(cx, |v, cx| {
+        v.editor
+            .resume_function(v.editor.active_id().unwrap())
+            .unwrap();
+        v.redraw(cx);
+    });
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
         window.click("workspace-animation", cx);
@@ -215,6 +221,12 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext) {
     let h = fixture(cx, 2);
+    h.view.update(cx, |v, cx| {
+        v.editor
+            .resume_function(v.editor.active_id().unwrap())
+            .unwrap();
+        v.redraw(cx);
+    });
     let transform = cx
         .update_window(h.window, |_, window, cx| {
             window.click("workspace-animation", cx);
@@ -345,7 +357,7 @@ fn canvas_context_menu_only_puts_the_fourth_candidate_in_more_objects(cx: &mut T
         window.within("popup-menu").hover(3usize, cx);
         window.render_frame(cx);
         let mut submenu = window.within("submenu");
-        let mut more = submenu.within("popup-menu");
+        let more = submenu.within("popup-menu");
         assert_eq!(more.find(0usize).label(), Some("Mesh 0"));
         assert!(more.try_find(1usize).is_none());
     })

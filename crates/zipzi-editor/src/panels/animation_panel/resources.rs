@@ -150,6 +150,7 @@ impl AnimationPanel {
                 }
             }
             if !play
+                && owner.editor.edit_target() == zipzi_editor_core::EditTarget::Motion
                 && let Choice::Motion(selection) = &choice
                 && owner
                     .editor

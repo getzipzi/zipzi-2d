@@ -5,7 +5,12 @@ use zipzi_editor_core::*;
 fn library_organization_keeps_registration_selection_clock_and_playback_run() -> anyhow::Result<()>
 {
     let (mut editor, _assets) = setup()?;
-    select(&mut editor, 0)?;
+    editor.select_motion(
+        editor.active_id().unwrap(),
+        editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone(),
+    )?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(0.4);
     let document = editor.active_id().unwrap();
@@ -53,7 +58,12 @@ fn library_organization_keeps_registration_selection_clock_and_playback_run() ->
 #[test]
 fn deleting_active_registration_does_not_activate_another_shared_entry() -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
-    select(&mut editor, 0)?;
+    editor.select_motion(
+        editor.active_id().unwrap(),
+        editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone(),
+    )?;
     let doc = editor.active_id().unwrap();
     let selection = editor.animation().unwrap().motion.clone().unwrap();
     let plan = editor.plan_motion_authoring(
@@ -72,7 +82,12 @@ fn deleting_active_registration_does_not_activate_another_shared_entry() -> anyh
 fn shared_registration_changes_keep_playback_and_new_entries_can_be_selected() -> anyhow::Result<()>
 {
     let (mut editor, _assets) = setup()?;
-    select(&mut editor, 0)?;
+    editor.select_motion(
+        editor.active_id().unwrap(),
+        editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone(),
+    )?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(0.4);
     let document = editor.active_id().unwrap();

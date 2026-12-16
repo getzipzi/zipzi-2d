@@ -37,8 +37,40 @@ impl PhysicsPreviewInput {
 }
 
 impl Editor {
+    pub fn supports_physics_preview(&self) -> bool {
+        matches!(
+            self.edit_target(),
+            EditTarget::Setup
+                | EditTarget::Motion
+                | EditTarget::Result
+                | EditTarget::ChooseFunction
+        )
+    }
+
+    pub(crate) fn ensure_physics_preview_target(&self, document: DocumentId) -> Result<()> {
+        ensure!(
+            self.supports_physics_preview(),
+            "Physics preview target changed"
+        );
+        self.ensure_preview_session(document)
+    }
+
+    fn ensure_preview_session(&self, document: DocumentId) -> Result<()> {
+        ensure!(
+            self.active_id() == Some(document) && !self.is_busy() && !self.exiting(),
+            "Physics preview session changed"
+        );
+        Ok(())
+    }
+
     pub fn set_physics_manual(&mut self, document: DocumentId, manual: bool) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        // Loading a different motion can temporarily leave the old tab without
+        // a source. Stopping its preview must still work for the same document.
+        if manual {
+            self.ensure_physics_preview_target(document)?;
+        } else {
+            self.ensure_preview_session(document)?;
+        }
         if self.animation().unwrap().physics_preview.manual == manual {
             if self.cursor_physics_active() {
                 self.cancel_cursor_preview_drag();
@@ -57,10 +89,11 @@ impl Editor {
         if !manual && !animation.preview_effects().is_enabled() {
             self.apply_animation_preview_mode(AnimationPreviewMode::Editing)?;
         }
+        self.refresh_viewport_bindings();
         Ok(())
     }
     pub fn set_physics_bypass(&mut self, document: DocumentId, bypass: bool) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         if animation.physics_preview.bypass != bypass {
             animation.physics_preview.bypass = bypass;
@@ -74,7 +107,7 @@ impl Editor {
         parameter: &str,
         value: f32,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         ensure!(value.is_finite(), "Invalid physics input");
         let model = self.document().unwrap();
         let p = model.parameter_draft(parameter)?;
@@ -100,7 +133,7 @@ impl Editor {
         Ok(())
     }
     pub fn reset_physics_inputs(&mut self, document: DocumentId) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         self.cancel_cursor_preview_drag();
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         ensure!(
@@ -119,7 +152,7 @@ impl Editor {
         Ok(())
     }
     pub fn stabilize_physics_preview(&mut self, document: DocumentId) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         let session = self.active_session_mut().unwrap();
         let animation = &mut session.animation.playback;
         ensure!(

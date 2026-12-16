@@ -4,7 +4,7 @@ use zipzi_core::{BindingAxis, BindingAxisEditing, MeshBinding, MeshKeyform, Para
 use zipzi_editor_core::*;
 
 #[test]
-fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> anyhow::Result<()> {
+fn mesh_vertex_write_uses_the_exact_pose_and_preserves_the_selected_key() -> anyhow::Result<()> {
     let (doc, _asset) = crate::support::rectangle_document(false)?;
     let model = doc.skeletal_document();
     let mut mesh = model.mesh(&model.mesh_order()[0]).unwrap().clone();
@@ -87,14 +87,14 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
     editor.update_timeline_edit(document, token, write(15., None))?;
     let candidate = &editor.timeline_edit().unwrap().candidate;
     let track = &candidate.skeletal.as_ref().unwrap().channels.deforms[&mesh_id];
-    assert_eq!(track.keys[0].time, 0.5);
+    assert_eq!(track.keys[0].time, 0.51);
     assert_eq!(
         track.keys[0].vertex_offsets.as_ref().unwrap()[0].offset.x,
         2.
     );
     let model = editor.document().unwrap().skeletal_document();
     let mut playback = MotionEditingPreview::new(&model);
-    playback.sample_clip(Some(candidate), 0.5)?;
+    playback.sample_clip(Some(candidate), 0.51)?;
     let draw = playback
         .evaluate_drawables()?
         .drawables
@@ -105,7 +105,7 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
     assert!(model.motion(&clip).unwrap().skeletal.is_none());
     editor.cancel_timeline_edit();
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.51)?.x,
         13.
     );
 
@@ -122,7 +122,7 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
             .key(&reference)
             .unwrap()
             .time,
-        0.5
+        f64::from(0.51f32)
     );
     assert_eq!(
         editor.timeline_projection().unwrap().tracks[track_id]
@@ -131,7 +131,7 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
         1
     );
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.51)?.x,
         16.
     );
     let baseline = editor.document().unwrap().skeletal_document();
@@ -139,35 +139,35 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
         &baseline,
         baseline.motion(&clip).unwrap(),
         &mesh_id,
-        0.5,
+        0.51,
     )?;
     for &id in &mesh.vertex_ids {
         let sample = pose.get(id, None).unwrap();
-        let position = editor.mesh_deform_position(&mesh_id, id, None, 0.5)?;
+        let position = editor.mesh_deform_position(&mesh_id, id, None, 0.51)?;
         assert_eq!(sample.base.x + sample.offset.x, position.x);
         assert_eq!(sample.base.y + sample.offset.y, position.y);
     }
     editor.execute(EditorCommand::Undo)?;
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.51)?.x,
         15.
     );
     editor.execute(EditorCommand::Redo)?;
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.51)?.x,
         16.
     );
     editor.execute(EditorCommand::Undo)?;
 
-    editor.seek_timeline(document, 0.5)?;
+    editor.seek_timeline(document, 0.51)?;
     editor.execute_timeline(document, parameter_key(0.))?;
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, vertex, None, 0.5)?.x,
+        editor.mesh_deform_position(&mesh_id, vertex, None, 0.51)?.x,
         12.
     );
     let other = mesh.vertex_ids[1];
     assert_eq!(
-        editor.mesh_deform_position(&mesh_id, other, None, 0.5)?,
+        editor.mesh_deform_position(&mesh_id, other, None, 0.51)?,
         mesh.base_positions[1]
     );
     let assets = tempfile::tempdir()?;
@@ -178,7 +178,7 @@ fn mesh_vertex_write_uses_the_snapped_pose_and_preserves_the_selected_key() -> a
     let model = doc.skeletal_document();
     assert_eq!(model.mesh(&mesh_id), Some(&mesh));
     let mut playback = MotionEditingPreview::new(&model);
-    playback.sample(Some(&clip), 0.5)?;
+    playback.sample(Some(&clip), 0.51)?;
     let draw = playback
         .evaluate_drawables()?
         .drawables
@@ -245,8 +245,8 @@ fn weighted_mesh_editor() -> anyhow::Result<(Editor, tempfile::TempDir)> {
 }
 
 #[test]
-fn weighted_vertex_drag_snaps_to_clip_and_only_updates_the_active_influence() -> anyhow::Result<()>
-{
+fn weighted_vertex_drag_preserves_subframes_and_only_updates_the_active_influence()
+-> anyhow::Result<()> {
     let (mut editor, _asset) = weighted_mesh_editor()?;
     let model = editor.document().unwrap().skeletal_document();
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
@@ -263,6 +263,7 @@ fn weighted_vertex_drag_snaps_to_clip_and_only_updates_the_active_influence() ->
     editor.create_timeline_motion(doc)?;
     editor.pause_animation();
     editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+    let b = editor.primary_viewport_binding().unwrap();
     editor.seek_timeline(doc, 0.51)?;
     editor.select_workspace_objects(doc, vec![ObjectRef::new(ObjectKind::Mesh, &mesh.id)])?;
     editor.select_mesh_deform_influence(doc, &mesh.id, vertex, 111)?;
@@ -291,14 +292,14 @@ fn weighted_vertex_drag_snaps_to_clip_and_only_updates_the_active_influence() ->
         y: origin.y - 5.,
     };
     editor.update_canvas_gesture(token, CanvasInput::Up { point })?;
-    assert_eq!(editor.animation().unwrap().edit_time, 0.5);
+    assert_eq!(editor.animation().unwrap().edit_time, 0.51);
     assert_eq!(present(&mut editor, &mut eval)?, point);
     assert_eq!(
-        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.5)?,
+        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.51)?,
         zipzi_core::Vec2::new(16., 10.)
     );
     assert_eq!(
-        editor.mesh_deform_position(&mesh.id, vertex, Some(110), 0.5)?,
+        editor.mesh_deform_position(&mesh.id, vertex, Some(110), 0.51)?,
         zipzi_core::Vec2::default()
     );
     // Another drag at the same time updates the key without accumulating intermediate poses.
@@ -318,7 +319,7 @@ fn weighted_vertex_drag_snaps_to_clip_and_only_updates_the_active_influence() ->
         .unwrap();
     assert_eq!(projection.tracks[&channel.tracks[0]].keys.len(), 1);
     assert_eq!(
-        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.5)?,
+        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.51)?,
         zipzi_core::Vec2::new(4., 10.)
     );
     Ok(())
@@ -343,6 +344,7 @@ fn weighted_drag_uses_the_selected_keys_influence_until_explicitly_overridden() 
     editor.create_timeline_motion(doc)?;
     editor.pause_animation();
     editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+    let b = editor.primary_viewport_binding().unwrap();
     editor.seek_timeline(doc, 0.5)?;
     editor.execute_timeline(
         doc,
@@ -443,10 +445,10 @@ fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> 
     editor.update_timeline_edit(document, token, write(111, Some(2.), Some(3.), None))?;
     let candidate = &editor.timeline_edit().unwrap().candidate;
     let track = &candidate.skeletal.as_ref().unwrap().channels.deforms[&mesh.id];
-    assert_eq!(track.keys[0].time, 0.5);
+    assert_eq!(track.keys[0].time, 0.51);
     let model = editor.document().unwrap().skeletal_document();
     let mut playback = MotionEditingPreview::new(&model);
-    playback.sample_clip(Some(candidate), 0.5)?;
+    playback.sample_clip(Some(candidate), 0.51)?;
     let draw = playback
         .evaluate_drawables()?
         .drawables
@@ -480,13 +482,13 @@ fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> 
         .channels
         .deforms[&mesh.id];
     assert_eq!(track.keys[0].id, key.key_id);
-    assert_eq!(track.keys[0].time, 0.5);
+    assert_eq!(track.keys[0].time, 0.51);
     assert_eq!(
-        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.5)?,
+        editor.mesh_deform_position(&mesh.id, vertex, Some(111), 0.51)?,
         zipzi_core::Vec2::new(8., 3.)
     );
     assert_eq!(
-        editor.mesh_deform_position(&mesh.id, vertex, Some(110), 0.5)?,
+        editor.mesh_deform_position(&mesh.id, vertex, Some(110), 0.51)?,
         zipzi_core::Vec2::new(4., 0.)
     );
     editor.execute_timeline(

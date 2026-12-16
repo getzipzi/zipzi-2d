@@ -1057,7 +1057,6 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
     use uuid::Uuid;
     use zipzi_core::{Canvas, Parameter, Vec2};
     use zipzi_editor_core::Document;
-    use zipzi_sdk::AuthoringSession;
 
     let assets = tempfile::tempdir().unwrap();
     let mut session = crate::test_fixture::fixture_session(
@@ -1205,7 +1204,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.375);
     });
 
-    // An unedited, truncated value must not overwrite the exact preview on blur.
+    // An unedited value must not overwrite the exact preview on blur.
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(
@@ -1213,7 +1212,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
                 .within(format!("parameter-value-{id}"))
                 .find_by_label(&label)
                 .value(),
-            Some("0.3")
+            Some("0.375")
         );
         window.click(format!("parameter-value-{id}"), cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
@@ -1550,7 +1549,7 @@ fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
             .contains(&0.5)
     );
     let history = document.history_lengths();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_character_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
@@ -1587,7 +1586,7 @@ fn parameter_titlebar_deletes_the_current_keyform(cx: &mut TestAppContext) {
     let parameter = document.parameters()[0].id.clone();
     let target = document.context().selection.clone().unwrap();
     let history = document.history_lengths();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_character_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
@@ -1617,7 +1616,7 @@ fn parameter_titlebar_adds_endpoint_keyforms(cx: &mut TestAppContext) {
             zipzi_editor_core::ParameterKeyformAction::DeleteAll,
         )
         .unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_character_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-name-{}", parameter.id), cx);
@@ -1671,7 +1670,7 @@ fn parameter_titlebar_adds_endpoint_and_midpoint_keyforms(cx: &mut TestAppContex
             zipzi_editor_core::ParameterKeyformAction::DeleteAll,
         )
         .unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_character_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-name-{}", parameter.id), cx);
@@ -1699,7 +1698,7 @@ fn parameter_titlebar_deletes_all_keyforms(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let parameter = document.parameters()[0].id.clone();
     let target = document.context().selection.clone().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_character_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);

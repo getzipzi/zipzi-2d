@@ -366,13 +366,13 @@ fn timeline_sdk_and_protocol_share_event_edits_and_mixed_delete_history() -> any
     let retime = MotionEdit::PatchEvent {
         clip: clip_id.clone(),
         id: id(40),
-        time: Some(0.7),
+        time: Some(0.71),
         value: None,
     };
     let mut renamed = original.events[0].clone();
     renamed.value = "Renamed".into();
     let mut retimed = renamed.clone();
-    retimed.time = 0.7;
+    retimed.time = 0.71;
     let second = original.events[1].clone();
     let undo_delete = [retimed.clone(), second.clone()];
     let steps = [

@@ -3,43 +3,8 @@ use super::*;
 use crate::frame_input::{FrameInput, FrameTicket, Offer};
 use zipzi_editor_core::ViewportInteractionToken;
 
-pub struct ModelingViewport {
-    pub(crate) surface: Entity<ViewportSurface>,
-    _observe: Subscription,
-    header: Option<zoom_bar::HeaderState>,
-}
-impl ModelingViewport {
-    pub fn new(
-        owner: WeakEntity<EditorView>,
-        viewport: zipzi_editor_core::ViewportId,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        let surface = ViewportSurface::new(
-            owner,
-            viewport,
-            zipzi_editor_core::ViewportKind::Modeling,
-            toolbar::ToolbarRegistry::with_defaults(),
-            window,
-            cx,
-        );
-        surface.update(cx, |surface, _| {
-            surface.object_menu = Some(ViewportSurface::object_menu)
-        });
-        cx.new(|cx| Self {
-            _observe: cx.observe_in(&surface, window, |this: &mut Self, surface, window, cx| {
-                let next = ViewportSurface::header_state(&surface, window, cx);
-                if this.header != next {
-                    this.header = next;
-                    cx.notify();
-                }
-            }),
-            header: None,
-            surface,
-        })
-    }
-
-    pub(super) fn content(
+impl ViewportSurface {
+    pub(super) fn modeling_content(
         owner: &EditorView,
         viewport: zipzi_editor_core::ViewportId,
     ) -> SurfaceContent {
@@ -87,7 +52,6 @@ impl ModelingViewport {
         }
     }
 }
-viewport_panel!(ModelingViewport, "dock.modeling_viewport", 260.);
 
 #[derive(Default)]
 pub(super) struct MeshInputScheduling {

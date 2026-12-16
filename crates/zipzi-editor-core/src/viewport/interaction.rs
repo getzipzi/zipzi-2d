@@ -274,7 +274,7 @@ impl Editor {
         }
         self.validate_modeling_binding(binding)?;
         self.validate_modeling_press(binding)?;
-        if self.function_editor_enabled() && self.edit_target() != crate::EditTarget::Setup {
+        if self.edit_target() != crate::EditTarget::Setup {
             ensure!(
                 !matches!(
                     self.active_tool(),

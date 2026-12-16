@@ -1,7 +1,7 @@
 use super::{
     document_fixture,
     properties::{fill, show},
-    setup_with_document,
+    setup_function_document,
 };
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
@@ -12,7 +12,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -76,7 +76,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
 #[gpui_kit::test]
 fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -112,7 +112,7 @@ fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut 
 #[gpui_kit::test]
 fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         super::animation::show_resource_panel(
@@ -171,7 +171,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
 #[gpui_kit::test]
 fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
         window.click("workspace-animation", cx);
@@ -223,7 +223,7 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
         window.click("workspace-animation", cx);
@@ -280,7 +280,7 @@ fn resource_moves_do_not_activate_and_deferred_actions_reject_changed_context(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -321,7 +321,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
     use super::slide_number_input::{press, release, slide};
     use gpui_kit::{point, px};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     let (expression, entry) = h.view.read_with(cx, |v, _| {
         let d = v.editor.document().unwrap();
         let expression = d.expression_resources()[0].id.clone();
@@ -399,7 +399,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
     let (document, assets) = document_fixture::animation_document().unwrap();
     let motion = R::new(K::Motion, &document.motion_resources()[0].selection.clip_id);
     let expression = R::new(K::Expression, &document.expression_resources()[0].id);
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         window.click("workspace-animation", cx);
@@ -412,7 +412,16 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
     ] {
         cx.update_window(h.window, |_, window, cx| {
             h.view.update(cx, |v, cx| {
-                v.show_object_properties(v.editor.active_id().unwrap(), object.clone(), window, cx)
+                let id = v.editor.active_id().unwrap();
+                if object.kind == K::Motion {
+                    let motion = v.editor.document().unwrap().motion_resources()[0]
+                        .selection
+                        .clone();
+                    v.editor.select_motion(id, motion).unwrap();
+                } else {
+                    v.editor.select_expression(id, object.id.clone()).unwrap();
+                }
+                v.show_object_properties(id, object.clone(), window, cx)
                     .unwrap();
                 v.redraw(cx);
             });
@@ -501,7 +510,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
 fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut TestAppContext) {
     use gpui_kit::{point, px};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         window.click("workspace-animation", cx);
@@ -566,7 +575,7 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
 ) {
     use gpui_kit::{MouseButton, px};
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
@@ -670,7 +679,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
     use gpui_kit::{MouseButton, px, size, test::ClickOptions};
     use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(size(px(1200.), px(1500.)));
         window.click("workspace-animation", cx);

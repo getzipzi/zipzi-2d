@@ -5,18 +5,9 @@ use gpui_kit::{AppContext as _, TestAppContext, point, px};
 use zipzi_editor_core::TimelineRowId;
 
 #[gpui_kit::test]
-fn overlapping_events_can_be_selected_and_edited_individually(cx: &mut TestAppContext) {
-    overlapping_events(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_overlapping_events(cx: &mut TestAppContext) {
-    overlapping_events(cx, true);
-}
-
-fn overlapping_events(cx: &mut TestAppContext, unified: bool) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = super::super::setup_with_document_mode(cx, document, assets, unified);
+    let harness = super::super::setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

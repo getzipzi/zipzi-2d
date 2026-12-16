@@ -81,14 +81,40 @@ pub(crate) fn setup_with_document(
     document: Document,
     assets: tempfile::TempDir,
 ) -> Harness {
-    setup_with_document_mode(cx, document, assets, false)
+    let mut editor = Editor::from_document(document);
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
+    setup_with_editor(cx, editor, assets)
 }
 
-pub(crate) fn setup_with_document_mode(
+/// Use a stored shape as the write target and restore the object being inspected.
+fn setup_character_document(
     cx: &mut TestAppContext,
     document: Document,
     assets: tempfile::TempDir,
-    unified: bool,
+) -> Harness {
+    let axis = document.parameters()[0].id.clone();
+    let object = document.context().selection.clone();
+    let mut editor = Editor::from_document(document);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, &axis).unwrap();
+    if let Some(object) = object {
+        editor.inspect_authoring_object(id, object).unwrap();
+    }
+    setup_with_editor(cx, editor, assets)
+}
+
+pub(crate) fn setup_function_document(
+    cx: &mut TestAppContext,
+    document: Document,
+    assets: tempfile::TempDir,
+) -> Harness {
+    setup_with_editor(cx, Editor::from_document(document), assets)
+}
+
+fn setup_with_editor(
+    cx: &mut TestAppContext,
+    editor: Editor,
+    assets: tempfile::TempDir,
 ) -> Harness {
     i18n::activate(Some("en"));
     let config_dir = tempfile::tempdir().unwrap();
@@ -112,16 +138,12 @@ pub(crate) fn setup_with_document_mode(
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, unified)),
+            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
         )
         .unwrap()
     });
     cx.update_window(window, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let mut editor = Editor::from_document(document);
-            if unified {
-                editor.enable_function_editor().unwrap();
-            }
             view.replace_editor(editor, cx);
             cx.notify();
         });

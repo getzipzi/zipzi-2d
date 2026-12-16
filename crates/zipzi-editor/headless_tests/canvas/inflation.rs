@@ -1,8 +1,8 @@
 use super::super::setup;
 use super::common::{advance_zoom, present_canvas};
 use gpui_kit::{
-    AppContext as _, BorrowAppContext as _, InputEvent as _, Modifiers, ModifiersChangedEvent,
-    MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext, point, px, test::TestWindowExt,
+    AppContext as _, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseUpEvent, TestAppContext, point, px, test::TestWindowExt,
 };
 use zipzi_editor_core::{BrushMode, BrushSelectionSettings, CanvasGestureKind, EditorCommand};
 

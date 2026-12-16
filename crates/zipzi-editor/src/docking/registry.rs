@@ -17,10 +17,20 @@ impl DockWorkspace {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let modeling =
-            crate::viewports::ModelingViewport::new(owner.clone(), viewport_slots[0], window, cx);
-        let animation =
-            crate::viewports::AnimationViewport::new(owner.clone(), viewport_slots[1], window, cx);
+        let modeling = crate::viewports::ViewportPanel::new(
+            owner.clone(),
+            viewport_slots[0],
+            PanelKind::ModelingViewport,
+            window,
+            cx,
+        );
+        let animation = crate::viewports::ViewportPanel::new(
+            owner.clone(),
+            viewport_slots[1],
+            PanelKind::AnimationViewport,
+            window,
+            cx,
+        );
         let timeline = crate::panels::timeline::Timeline::new(owner.clone(), window, cx);
         let properties = crate::panels::PropertiesPanel::new(owner.clone(), window, cx);
         use zipzi_editor_core::HierarchyKind;
@@ -102,20 +112,15 @@ impl DockWorkspace {
             document_panels.insert(kind, panel);
         }
         let mut headers = header::PanelHeaders::new();
-        header::register_with_state(
-            &mut headers,
-            &modeling,
-            window,
-            cx,
-            crate::viewports::ModelingViewport::header_state,
-        );
-        header::register_with_state(
-            &mut headers,
-            &animation,
-            window,
-            cx,
-            crate::viewports::AnimationViewport::header_state,
-        );
+        for panel in [&modeling, &animation] {
+            header::register_with_state(
+                &mut headers,
+                panel,
+                window,
+                cx,
+                crate::viewports::ViewportPanel::header_state,
+            );
+        }
         header::register(&mut headers, &part_tree, cx);
         header::register(&mut headers, &deformer_tree, cx);
         header::register(&mut headers, &bone_tree, cx);

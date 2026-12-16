@@ -12,22 +12,34 @@ fn project_modes_survive_background_save_and_closing_the_active_tab() -> anyhow:
     let mut editor = crate::support::new_editor()?;
     support::attach_viewports(&mut editor);
     let first = editor.active_id().unwrap();
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     let second = editor.new_document()?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    let clip = editor.create_timeline_motion(second)?;
+    editor.seek_timeline(second, 0.75)?;
+    let cursor = editor.animation().unwrap().edit_time;
     editor.set_workspace(WorkspaceKind::Animation)?;
     let output = tempfile::tempdir()?;
     let save = editor.prepare_save(second, &output.path().join("second"), false)?;
     editor.activate(first)?;
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     editor.finish_save(&mut save.run())?;
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     editor.activate(second)?;
     assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.edit_target(), EditTarget::Motion);
+    let playback = editor.animation().unwrap();
+    assert_eq!(playback.motion.as_ref().unwrap().clip_id, clip);
+    assert_eq!(playback.edit_time, cursor);
     assert_eq!(editor.active_tool(), ToolId::Select);
     // Closing after an asynchronous save must restore the surviving tab's mode.
     let save = editor.prepare_save(second, &output.path().join("second"), true)?;
     editor.finish_save(&mut save.run())?;
     assert_eq!(editor.active_id(), Some(first));
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
     let third = editor.new_document()?;
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.close_document(third, true)?;
@@ -68,6 +80,9 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
     };
     for workspace in WorkspaceKind::ALL {
         editor.set_workspace(workspace)?;
+        if workspace == WorkspaceKind::Animation {
+            editor.resume_function(editor.active_id().unwrap())?;
+        }
         let mut initial = None;
         for (width, height, scale_factor) in [(800., 600., 1.), (420., 280., 2.)] {
             editor.set_canvas_metrics(ViewportMetrics {
@@ -109,7 +124,9 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
         assert_view(editor.view(), ViewState::default());
     }
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let second = editor.new_document()?;
+    editor.enter_setup(second)?;
     editor.preview_if_needed()?.unwrap();
     assert_view(editor.view(), fitted(&editor));
     editor.activate(first)?;
@@ -194,6 +211,8 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
 
     editor.set_workspace(WorkspaceKind::Animation)?;
+    assert_eq!(editor.active_tool(), ToolId::Glue);
+    editor.resume_function(editor.active_id().unwrap())?;
     assert_view(editor.view(), ViewState::default());
     assert_eq!(editor.active_tool(), ToolId::Select);
     editor.zoom_by(-0.5);
@@ -241,7 +260,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
         PanelKind::for_command(CommandId::AnimationTimeline, editor.workspace()),
         Some(PanelKind::AnimationTimeline)
     );
-    assert!(!editor.command_available(editor.command(CommandId::Motions)));
+    assert!(editor.command_available(editor.command(CommandId::Motions)));
     assert_eq!(
         PanelKind::for_command(CommandId::Properties, editor.workspace()),
         Some(PanelKind::Properties)
@@ -259,6 +278,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert_eq!(editor.workspace(), WorkspaceKind::Animation);
     assert_view(editor.view(), animation);
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert_view(editor.view(), modeling);
     assert_eq!(editor.active_tool(), ToolId::Glue);
     assert_eq!(editor.document().unwrap().parameters()[0].value, 0.75);
@@ -266,6 +286,7 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert!(!editor.document().unwrap().modified());
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert_view(editor.view(), animation);
     assert_eq!(editor.active_tool(), ToolId::Lasso);
     editor.activate(second)?;

@@ -820,7 +820,7 @@ fn check_animation_opacity(
             let mut editor = Editor::from_document(Document::open(&manifest)?);
             editor.register_primary_viewport(
                 zipzi_editor_core::ViewportId::new(),
-                zipzi_editor_core::ViewportKind::Animation,
+                zipzi_editor_core::WorkspaceKind::Animation,
             )?;
             editor.set_workspace(WorkspaceKind::Animation)?;
             editor.set_canvas_metrics(ViewportMetrics {
@@ -959,7 +959,7 @@ fn check_modeling_isolation_composite(nested: bool, overlap_opacity: f32) -> any
         use zipzi_core::{Canvas, Vec2};
         use zipzi_editor_core::{
             Editor, EditorCommand, IsolationDisplay, ObjectKind, ObjectRef, ViewportId,
-            ViewportKind, ViewportMetrics,
+            ViewportMetrics,
         };
         let directory = tempfile::tempdir()?;
         let mut sdk = support::fixture_session(
@@ -1055,8 +1055,9 @@ fn check_modeling_isolation_composite(nested: bool, overlap_opacity: f32) -> any
         })?;
         let saved = support::save_fixture(&mut sdk, &directory.path().join("isolation.zipzi"))?;
         let mut editor = Editor::from_document(Document::open(&saved.path)?);
+        editor.enter_setup(editor.active_id().unwrap())?;
         let viewport = ViewportId::new();
-        editor.register_primary_viewport(viewport, ViewportKind::Modeling)?;
+        editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Modeling)?;
         let binding = editor.viewport_binding(viewport).unwrap();
         editor.set_viewport_metrics(
             viewport,

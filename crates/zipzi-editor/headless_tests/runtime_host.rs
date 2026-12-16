@@ -493,6 +493,9 @@ fn connect_peer(host: &DesktopHost) -> (zipzi_runtime::ClientId, u64) {
 fn modify(harness: &Harness, cx: &mut TestAppContext) {
     harness.view.update(cx, |view, cx| {
         view.editor
+            .enter_setup(view.editor.active_id().unwrap())
+            .unwrap();
+        view.editor
             .execute(zipzi_editor_core::EditorCommand::CreateParameter(
                 zipzi_editor_core::NewParameter {
                     name: "Unsaved".into(),

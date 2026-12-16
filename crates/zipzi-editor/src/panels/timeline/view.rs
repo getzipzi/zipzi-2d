@@ -49,12 +49,7 @@ impl Timeline {
                 {
                     if this.key_selected_call(window, cx) {
                         cx.stop_propagation();
-                    } else if this.editable(window, cx)
-                        && this
-                            .owner
-                            .upgrade()
-                            .is_some_and(|o| o.read(cx).editor.function_editor_enabled())
-                    {
+                    } else if this.editable(window, cx) {
                         let _ = this.owner.update(cx, |o, cx| {
                             let Some(doc) = o.editor.active_id() else {
                                 return;
@@ -174,18 +169,20 @@ impl crate::docking::header::PanelHeader for Timeline {
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(host) = self.owner.upgrade() {
             let editor = &host.read(cx).editor;
-            if editor.function_editor_enabled()
-                && !matches!(
-                    editor.edit_target(),
-                    zipzi_editor_core::EditTarget::Motion | zipzi_editor_core::EditTarget::Result
-                )
+            if !matches!(
+                editor.edit_target(),
+                zipzi_editor_core::EditTarget::Motion | zipzi_editor_core::EditTarget::Result
+            ) && !(editor.edit_target() == zipzi_editor_core::EditTarget::ChooseFunction
+                && editor.animation().is_some_and(|a| a.expression.is_some()))
             {
-                return div().child(t!("timeline.editor")).into_any_element();
+                return div()
+                    .id("timeline-header")
+                    .test_support()
+                    .child(t!("timeline.editor"))
+                    .into_any_element();
             }
         }
-        if self.modeling(cx) {
-            return self.axis_header(cx);
-        }
+
         self.sync(window, cx);
         let toolbar = self.toolbar(window, cx);
         self.interactive_frame(
@@ -218,60 +215,55 @@ impl Render for Timeline {
             return div().into_any_element();
         };
         let editor = &owner.read(cx).editor;
-        let unified = editor.function_editor_enabled();
-        if unified {
-            use zipzi_editor_core::EditTarget;
-            let body = match editor.edit_target() {
-                EditTarget::Character => Some(self.axis_body(cx)),
-                EditTarget::Definition => Some(self.definition_body(cx)),
-                EditTarget::ChooseFunction => Some(
-                    div()
-                        .p_3()
-                        .child(t!("timeline.choose_function"))
-                        .into_any_element(),
-                ),
-                EditTarget::Setup => {
-                    Some(div().p_3().child(t!("timeline.setup")).into_any_element())
-                }
-                EditTarget::SetupWeights => Some(
-                    div()
-                        .p_3()
-                        .child(t!("timeline.setup_weights"))
-                        .into_any_element(),
-                ),
-                EditTarget::Unavailable => Some(
-                    div()
-                        .p_3()
-                        .child(t!("timeline.call_stale"))
-                        .into_any_element(),
-                ),
-                _ => None,
-            };
-            if let Some(body) = body {
-                return div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .overflow_hidden()
-                    .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if this.scalar_active() && event.keystroke.key == "escape" {
-                            this.cancel_scalar(cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .child(self.scalar_capture(cx))
-                    .children(
-                        self.error
-                            .as_ref()
-                            .map(|s| div().text_xs().child(s.clone())),
-                    )
-                    .child(self.function_tabs(cx))
-                    .child(div().flex_1().min_h_0().child(body))
-                    .into_any_element();
-            }
-        } else if self.modeling(cx) {
-            return self.axis_body(cx);
+        use zipzi_editor_core::EditTarget;
+        let body = match editor.edit_target() {
+            EditTarget::Character => Some(self.axis_body(cx)),
+            EditTarget::Definition => Some(self.definition_body(cx)),
+            EditTarget::ChooseFunction => Some(
+                div()
+                    .p_3()
+                    .child(t!("timeline.choose_function"))
+                    .into_any_element(),
+            ),
+            EditTarget::Setup => Some(div().p_3().child(t!("timeline.setup")).into_any_element()),
+            EditTarget::SetupWeights => Some(
+                div()
+                    .p_3()
+                    .child(t!("timeline.setup_weights"))
+                    .into_any_element(),
+            ),
+            EditTarget::Unavailable => Some(
+                div()
+                    .p_3()
+                    .child(t!("timeline.call_stale"))
+                    .into_any_element(),
+            ),
+            _ => None,
+        };
+        if let Some(body) = body {
+            return div()
+                .id("animation-timeline")
+                .test_support()
+                .relative()
+                .flex()
+                .flex_col()
+                .size_full()
+                .overflow_hidden()
+                .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if this.scalar_active() && event.keystroke.key == "escape" {
+                        this.cancel_scalar(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(self.scalar_capture(cx))
+                .children(
+                    self.error
+                        .as_ref()
+                        .map(|s| div().text_xs().child(s.clone())),
+                )
+                .child(self.function_tabs(cx))
+                .child(div().flex_1().min_h_0().child(body))
+                .into_any_element();
         }
         let projection = owner.read(cx).editor.timeline_projection();
         let mut state = owner
@@ -339,12 +331,11 @@ impl Render for Timeline {
                 }
             });
         let mut panel = self.interactive_frame(panel, cx);
-        if unified
-            && !owner
-                .read(cx)
-                .editor
-                .document()
-                .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
+        if !owner
+            .read(cx)
+            .editor
+            .document()
+            .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
         {
             panel = panel.child(self.function_tabs(cx));
         }

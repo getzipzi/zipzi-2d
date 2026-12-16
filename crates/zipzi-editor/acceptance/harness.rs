@@ -30,10 +30,6 @@ impl Harness {
         Self::with_size(1100., 740.)
     }
     pub(super) fn with_size(width: f32, height: f32) -> anyhow::Result<Self> {
-        Self::with_editor_mode(width, height, false)
-    }
-
-    pub(super) fn with_editor_mode(width: f32, height: f32, unified: bool) -> anyhow::Result<Self> {
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
             Arc::new(AllAssets),
@@ -67,7 +63,7 @@ impl Harness {
                     ..crate::workspace::title_bar::window_options()
                 },
                 cx,
-                |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, unified)),
+                |window, cx| cx.new(|cx| EditorView::new(window, cx)),
             )
         })?;
         cx.update_window(window, |_, window, cx| {
@@ -78,10 +74,9 @@ impl Harness {
             view.update(cx, |view, cx| {
                 view.dev_session = None;
                 let mut editor = Editor::from_document(document);
-                if unified {
-                    editor.enable_function_editor().unwrap();
-                }
-                if !unified {
+
+                editor.enter_setup(editor.active_id().unwrap()).unwrap();
+                {
                     editor
                         .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
                         .unwrap();
@@ -127,8 +122,12 @@ impl Harness {
                     );
                     let current = if view.editor.active_id().is_none() {
                         true
-                    } else if view.editor.editing_context()
-                        == Some(zipzi_editor_core::EditingContext::Animation)
+                    } else if view
+                        .editor
+                        .primary_viewport_binding()
+                        .is_some_and(|binding| {
+                            binding.kind == zipzi_editor_core::ViewportKind::Animation
+                        })
                     {
                         view.animation_frame().is_some_and(|frame| {
                             view.editor

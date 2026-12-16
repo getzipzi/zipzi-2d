@@ -8,8 +8,9 @@ fn fixture() -> (Editor, tempfile::TempDir) {
     editor.set_workspace(WorkspaceKind::Animation).unwrap();
     let asset = editor.document().unwrap().physics_definition().unwrap();
     let object = ObjectRef::new(ObjectKind::PhysicsGroup, asset.data.settings[0].id.clone());
+    editor.enter_setup(editor.active_id().unwrap()).unwrap();
     editor
-        .inspect_animation_resource(editor.active_id().unwrap(), object)
+        .inspect_authoring_object(editor.active_id().unwrap(), object)
         .unwrap();
     (editor, assets)
 }
@@ -202,6 +203,7 @@ fn shared_form_commits_mapping_name_and_rejects_stale_or_invalid_physics_fields(
             )
             .is_err()
     );
+    editor.resume_function(editor.active_id().unwrap()).unwrap();
     editor
         .inspect_timeline_selection(editor.active_id().unwrap())
         .unwrap();

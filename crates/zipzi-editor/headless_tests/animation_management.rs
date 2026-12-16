@@ -1,4 +1,4 @@
-use super::{Harness, document_fixture, setup_with_document};
+use super::{Harness, document_fixture, setup_function_document};
 use crate::authoring::{AuthoringContext, animation::AnimationAction as A};
 use gpui_kit::{
     AppContext as _, MouseButton, TestAppContext, px,
@@ -9,7 +9,7 @@ use zipzi_editor_core::{
 };
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
@@ -523,10 +523,12 @@ fn expression_deletion_clears_only_expression_preview_and_empty_group_requires_r
         )
     });
     cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |v, _| {
+        h.view.update(cx, |v, cx| {
             v.editor
                 .select_expression(v.editor.active_id().unwrap(), expression.id.clone())
-                .unwrap()
+                .unwrap();
+            super::canvas::common::present_motion(v, cx, &mut Default::default());
+            assert_eq!(v.editor.animation().unwrap().edit_time, 0.4);
         })
     })
     .unwrap();

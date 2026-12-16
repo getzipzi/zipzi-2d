@@ -24,6 +24,10 @@ fn timeline_with_document(
     snap: bool,
 ) -> Harness {
     let h = setup_with_document(cx, document, assets);
+    h.view.update(cx, |v, _| {
+        v.presentation._frames = None;
+        v.presentation.requests = Some(crate::preview::RequestSender::deferred());
+    });
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
         window.resize(size(px(1440.), px(900.)));

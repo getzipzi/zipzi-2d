@@ -73,7 +73,6 @@ impl PhysicsInspectorView {
         trace: Option<&zipzi_contract::animation::PhysicsRigSnapshot>,
         values: &BTreeMap<String, f32>,
         manual: Option<&zipzi_editor_core::PhysicsPreviewSettings>,
-        disabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -206,8 +205,7 @@ impl PhysicsInspectorView {
                     },
                     |input| input.value.unwrap_or(parameter.default_value),
                 );
-                value = value
-                    .child(self.physics_manual_input(parameter, temporary, disabled, window, cx));
+                value = value.child(self.physics_manual_input(parameter, temporary, window, cx));
             } else {
                 value = value
                     .child(observed.map_or_else(|| "—".into(), |v| format_one_decimal(v as f64)));

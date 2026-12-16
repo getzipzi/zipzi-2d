@@ -2216,6 +2216,12 @@ fn animation_weight_binding_and_vertex_selection_use_the_animation_mesh(cx: &mut
         w.click("workspace-animation", cx);
         let doc = h.view.read(cx).editor.active_id().unwrap();
         h.view.update(cx, |v, cx| {
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor.enter_setup_weights(doc).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
             v.editor
                 .select_workspace_objects(doc, vec![ObjectRef::new(ObjectKind::Mesh, &mesh.id)])
                 .unwrap();
@@ -2254,7 +2260,7 @@ fn animation_weight_binding_and_vertex_selection_use_the_animation_mesh(cx: &mut
             assert_eq!(v.editor.workspace_selection()[0].id, mesh.id);
             let document = v.editor.document().unwrap();
             assert!(document.context().selections.is_empty());
-            assert_eq!(document.history_lengths(), (1, 0));
+            assert_eq!(document.history_lengths(), (2, 0));
             v.editor.execute(EditorCommand::Undo).unwrap();
             assert!(v.editor.bone_weight_controls().is_none());
         });
@@ -2274,6 +2280,12 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
     cx.update_window(h.window, |_, w, cx| {
         w.click("workspace-animation", cx);
         let doc = h.view.read(cx).editor.active_id().unwrap();
+        h.view.update(cx, |v, cx| {
+            v.editor.create_timeline_motion(doc).unwrap();
+            v.editor.enter_setup_weights(doc).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.editor.select_workspace_objects(doc, Vec::new()).unwrap();
             v.redraw(cx);
@@ -2387,8 +2399,12 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.active_tool(), ToolId::BoneWeights);
         assert_eq!(
+            editor.edit_target(),
+            zipzi_editor_core::EditTarget::SetupWeights
+        );
+        assert_eq!(
             editor.bone_weight_controls().unwrap().mode,
-            zipzi_editor_core::BoneWeightMode::Direct
+            zipzi_editor_core::BoneWeightMode::Add
         );
         assert!(!editor.document().unwrap().has_pending_edit());
         assert_eq!(editor.document().unwrap().history_lengths().0, history.0);
@@ -2397,19 +2413,11 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
 }
 
 #[gpui_kit::test]
-fn animation_weight_strokes_edit_setup_across_clips_without_changing_keys(cx: &mut TestAppContext) {
-    weight_strokes_across_clips(false, cx);
-}
-
-#[gpui_kit::test]
 fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext) {
-    weight_strokes_across_clips(true, cx);
-}
-
-fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
     use super::super::canvas::common::present_motion;
     use zipzi_editor_core::{
-        AnimationEvaluator, MotionSelection, TimelineChannelId, TimelineCommand,
+        AnimationEvaluator, MotionSelection, PropertyPatch, PropertyScope, PropertyValue,
+        TimelineChannelId, TimelineCommand, property::motion::NAME,
     };
     let (h, mesh, path, bones) = enter_with_mesh(false, cx);
     let other = h.view.read_with(cx, |v, _| {
@@ -2432,10 +2440,34 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
                 .unwrap()
         });
         w.click("workspace-animation", cx);
-        let clips = h.view.update(cx, |v, cx| {
-            if unified {
-                v.editor.enable_function_editor().unwrap();
-            }
+        let inspect = |v: &mut crate::EditorView,
+                       cx: &mut gpui_kit::Context<_>,
+                       eval: &mut AnimationEvaluator| {
+            let (id, _, frame) = present_motion(v, cx, eval);
+            let overlay = v.editor.animation_object_overlay(id);
+            (
+                frame
+                    .drawables
+                    .iter()
+                    .find(|d| d.id == mesh.id)
+                    .unwrap()
+                    .positions
+                    .clone(),
+                overlay.weight_pies.clone(),
+            )
+        };
+        let select = |v: &mut crate::EditorView, clip: &str| {
+            v.editor
+                .select_motion(
+                    doc,
+                    MotionSelection {
+                        clip_id: clip.to_owned(),
+                        entry: None,
+                    },
+                )
+                .unwrap()
+        };
+        let (clips, other_pose) = h.view.update(cx, |v, cx| {
             let clips = [12., -8.].map(|x| {
                 let clip = v.editor.create_timeline_motion(doc).unwrap();
                 v.editor
@@ -2467,13 +2499,52 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
                     .unwrap();
                 clip
             });
+            select(v, &clips[0]);
+            let other_pose = inspect(v, cx, &mut evaluator).0;
+            select(v, &clips[1]);
             v.editor
                 .select_workspace_objects(doc, vec![ObjectRef::new(ObjectKind::Mesh, &mesh.id)])
                 .unwrap();
+            let d = v.editor.document().unwrap();
+            let object = ObjectRef::new(ObjectKind::Motion, &clips[1]);
+            let patch = PropertyPatch {
+                scope: PropertyScope::Resource {
+                    revision: d.model_generation(),
+                },
+                expected: [(
+                    NAME.key,
+                    d.property_values(&object).unwrap()[&NAME.key].clone(),
+                )]
+                .into(),
+                changes: [(NAME.key, PropertyValue::Text("Idle".into()))].into(),
+            };
+            v.editor
+                .commit_properties(v.editor.editing_context_token().unwrap(), object, patch)
+                .unwrap();
+            let fps = v.editor.timeline_projection().unwrap().fps;
+            v.editor.seek_timeline(doc, 30. / fps).unwrap();
             v.redraw(cx);
-            clips
+            (clips, other_pose)
         });
         w.render_frame(cx);
+        let label = w.find("edit-function").label().unwrap().to_owned();
+        assert!(label.contains("Idle") && label.contains("30"), "{label}");
+        let d = h.view.read(cx).editor.document().unwrap();
+        let skinning = d
+            .skeletal_document()
+            .mesh(&mesh.id)
+            .unwrap()
+            .skinning
+            .clone();
+        let history = d.history_lengths();
+        let keys = clips.clone().map(|id| d.motion_definition(&id).unwrap());
+        w.click("dock-toggle-Bottom", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("animation-timeline").is_none());
+        w.click("workspace-modeling", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("animation-timeline").is_none());
+        assert_eq!(w.find("edit-function").label(), Some(label.as_str()));
         w.click("tool_bone_weights", cx);
         w.render_frame(cx);
         assert_eq!(
@@ -2483,75 +2554,57 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
         assert!(w.try_find("weight-setup").is_none());
         assert!(w.try_find("weight-vertex-count").is_none());
         assert!(w.find("weight-direct").visible());
-        let inspect = |v: &mut crate::EditorView,
-                       cx: &mut gpui_kit::Context<_>,
-                       eval: &mut AnimationEvaluator| {
-            let (id, _, frame) = present_motion(v, cx, eval);
-            let overlay = v.editor.animation_object_overlay(id);
-            (
-                frame
-                    .drawables
-                    .iter()
-                    .find(|d| d.id == mesh.id)
-                    .unwrap()
-                    .positions
-                    .clone(),
-                overlay.weight_pies.clone(),
-            )
-        };
-        let select = |v: &mut crate::EditorView, clip: &str| {
-            v.editor
-                .select_motion(
-                    doc,
-                    MotionSelection {
-                        clip_id: clip.to_owned(),
-                        entry: None,
-                    },
-                )
-                .unwrap()
-        };
-        let (first, second, keys, history) = h.view.update(cx, |v, cx| {
-            let second = inspect(v, cx, &mut evaluator);
-            select(v, &clips[0]);
-            let first = inspect(v, cx, &mut evaluator);
-            let d = v.editor.document().unwrap();
-            (
-                first,
-                second,
-                clips.clone().map(|id| d.motion_definition(&id).unwrap()),
-                d.history_lengths(),
-            )
-        });
+        assert_eq!(w.find("edit-function").label(), Some(label.as_str()));
+        let idle_pose = h.view.update(cx, |v, cx| inspect(v, cx, &mut evaluator));
         w.render_frame(cx);
         let canvas = w.find("canvas-body").bounds();
-        let pie = first
+        let pie = idle_pose
             .1
             .iter()
             .filter(|p| p.position.y > 50.)
             .min_by(|a, b| a.position.y.total_cmp(&b.position.y))
             .unwrap();
         let origin = canvas.origin + point(px(pie.position.x), px(pie.position.y));
-        if unified {
-            press(w, origin, cx);
-            slide(w, origin - point(px(0.), px(19.)), false, cx);
-            release(w, origin - point(px(0.), px(19.)), cx);
-            w.render_frame(cx);
-            let editor = &h.view.read(cx).editor;
-            assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Motion);
-            assert!(!editor.document().unwrap().has_pending_edit());
-            assert_eq!(editor.document().unwrap().history_lengths(), history);
-            w.click("edit-posed-weights", cx);
-            w.render_frame(cx);
-            h.view.update(cx, |v, cx| {
-                assert_eq!(
-                    v.editor.edit_target(),
-                    zipzi_editor_core::EditTarget::SetupWeights
-                );
-                assert!(v.editor.seek_timeline(doc, 0.2).is_err());
-                assert_eq!(inspect(v, cx, &mut evaluator).0, first.0);
-            });
-            w.render_frame(cx);
-        }
+        press(w, origin, cx);
+        slide(w, origin - point(px(0.), px(19.)), false, cx);
+        release(w, origin - point(px(0.), px(19.)), cx);
+        w.render_frame(cx);
+        let view = h.view.read(cx);
+        assert!(
+            view.feedback
+                .error
+                .as_ref()
+                .is_some_and(|s| s.contains("Setup")),
+            "{:?}",
+            view.feedback.error
+        );
+        assert_eq!(w.find("edit-function").label(), Some(label.as_str()));
+        let d = view.editor.document().unwrap();
+        assert!(!d.has_pending_edit());
+        assert_eq!(d.history_lengths(), history);
+        assert_eq!(
+            d.skeletal_document().mesh(&mesh.id).unwrap().skinning,
+            skinning
+        );
+        assert_eq!(
+            clips.clone().map(|id| d.motion_definition(&id).unwrap()),
+            keys
+        );
+        assert_eq!(
+            view.editor.edit_target(),
+            zipzi_editor_core::EditTarget::Motion
+        );
+        w.click("edit-posed-weights", cx);
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            assert_eq!(
+                v.editor.edit_target(),
+                zipzi_editor_core::EditTarget::SetupWeights
+            );
+            assert!(v.editor.seek_timeline(doc, 0.2).is_err());
+            assert_eq!(inspect(v, cx, &mut evaluator).0, idle_pose.0);
+        });
+        w.render_frame(cx);
         for cancel in [true, false] {
             press(w, origin, cx);
             for distance in [8., 19.] {
@@ -2572,8 +2625,8 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
                     );
                     assert!(v.editor.timeline_edit().is_none());
                     let (vertices, pies) = inspect(v, cx, &mut evaluator);
-                    assert_ne!(vertices, first.0);
-                    assert_ne!(pies, first.1);
+                    assert_ne!(vertices, idle_pose.0);
+                    assert_ne!(pies, idle_pose.1);
                     let controls = v.editor.bone_weight_controls().unwrap();
                     assert!((controls.uniform.unwrap() - (0.5 + distance / 100.)).abs() < 1e-5);
                     let d = v.editor.document().unwrap();
@@ -2593,12 +2646,16 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
             h.view.update(cx, |v, cx| {
                 assert!(!v.editor.document().unwrap().has_pending_edit());
                 let (result, _) = inspect(v, cx, &mut evaluator);
-                assert_eq!(result == first.0, cancel);
+                assert_eq!(result == idle_pose.0, cancel);
             });
         }
         h.view.update(cx, |v, cx| {
             let d = v.editor.document().unwrap();
             assert_eq!(d.history_lengths().0, history.0 + 1);
+            assert_ne!(
+                d.skeletal_document().mesh(&mesh.id).unwrap().skinning,
+                skinning
+            );
             assert_eq!(
                 keys,
                 clips.clone().map(|id| d.motion_definition(&id).unwrap())
@@ -2627,12 +2684,22 @@ fn weight_strokes_across_clips(unified: bool, cx: &mut TestAppContext) {
                     .clone()
                     .map(|id| reopened.motion_definition(&id).unwrap())
             );
-            select(v, &clips[1]);
-            assert_ne!(inspect(v, cx, &mut evaluator).0, second.0);
-            v.editor.execute(EditorCommand::Undo).unwrap();
-            assert_eq!(inspect(v, cx, &mut evaluator).0, second.0);
             select(v, &clips[0]);
-            assert_eq!(inspect(v, cx, &mut evaluator).0, first.0);
+            assert_ne!(inspect(v, cx, &mut evaluator).0, other_pose);
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            let d = v.editor.document().unwrap();
+            assert_eq!(d.history_lengths().0, history.0);
+            assert_eq!(
+                d.skeletal_document().mesh(&mesh.id).unwrap().skinning,
+                skinning
+            );
+            assert_eq!(
+                clips.clone().map(|id| d.motion_definition(&id).unwrap()),
+                keys
+            );
+            assert_eq!(inspect(v, cx, &mut evaluator).0, other_pose);
+            select(v, &clips[1]);
+            assert_eq!(inspect(v, cx, &mut evaluator).0, idle_pose.0);
         });
     })
     .unwrap();

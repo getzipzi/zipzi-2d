@@ -364,7 +364,7 @@ fn invalid_part_destinations_and_noops_do_not_discard_redo() -> anyhow::Result<(
 }
 
 fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDir, Vec<String>)> {
-    use zipzi_core::{BindingAxis, Canvas, MeshBinding, MeshKeyform, Parameter, Part, Vec2};
+    use zipzi_core::{BindingAxis, MeshBinding, MeshKeyform, Parameter, Part};
     let (mut document, assets) = support::sample_document_with_two_layers()?;
     let saved = document.save(&assets.path().join("drawing.zipzi"))?;
     let mut session = crate::support::open_fixture(&saved.path)?;

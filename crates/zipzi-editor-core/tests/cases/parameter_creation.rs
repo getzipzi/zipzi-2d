@@ -75,7 +75,7 @@ fn new_parameter_is_one_history_entry_with_stable_identity_and_exact_persistence
     let saved = document.save(&destination.path().join("parameter.zipzi"))?;
     let reopened = Document::open(&saved.path)?;
     assert_eq!(reopened.parameters()[0], parameter);
-    let mut session = crate::support::open_fixture(&saved.path)?;
+    let session = crate::support::open_fixture(&saved.path)?;
     let model = session.snapshot().document();
     assert_eq!(model.character_input(&id), Some((input, driver)));
     assert_eq!(model.parameter(&id).unwrap().runtime_id, "ParamExact");

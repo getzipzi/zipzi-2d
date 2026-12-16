@@ -53,7 +53,6 @@ impl DocumentSummary {
 pub struct Editor {
     runtime: crate::RuntimeHost,
     workspace: WorkspaceKind,
-    function_editor: bool,
     pub(crate) viewports: crate::ViewportRegistry,
     pub(crate) timeline_panels: crate::TimelinePanels,
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
@@ -136,7 +135,6 @@ impl Editor {
         Self {
             runtime,
             workspace: WorkspaceKind::default(),
-            function_editor: false,
             viewports: Default::default(),
             timeline_panels: Default::default(),
             timeline_scrub_owner: None,
@@ -179,12 +177,7 @@ impl Editor {
         for viewport in self.viewport_ids() {
             session.views.entry(viewport).or_default();
         }
-        self.documents.push(Entry::new(
-            id,
-            self.workspace,
-            session,
-            self.function_editor,
-        ));
+        self.documents.push(Entry::new(id, self.workspace, session));
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
@@ -209,46 +202,22 @@ impl Editor {
     pub fn workspace(&self) -> WorkspaceKind {
         self.workspace
     }
-    /// During migration this is enabled once, before the first interaction.
-    /// Legacy windows retain their original workspace and tool policy.
-    pub fn enable_function_editor(&mut self) -> Result<()> {
-        if self.function_editor {
-            return Ok(());
+    /// Manual physics can be auditioned while Setup owns all writes.
+    pub(crate) fn viewport_context(&self) -> Option<crate::EditingContext> {
+        if self.animation().is_some_and(|a| a.physics_preview.manual) {
+            return Some(crate::EditingContext::Animation);
         }
-        if let Some(id) = self.active {
-            self.end_editing(id, EditingLifecycle::ContextChange)?;
-        }
-        self.function_editor = true;
-        for entry in &mut self.documents {
-            entry.enable_function_editor();
-        }
-        self.inspection_generation += 1;
-        self.invalidate_viewport_bindings();
-        Ok(())
-    }
-    pub fn function_editor_enabled(&self) -> bool {
-        self.function_editor
+        self.editing_context()
     }
     pub fn editing_context(&self) -> Option<crate::EditingContext> {
         Some(self.entry(self.active?).ok()?.context)
     }
     pub fn set_editing_context(&mut self, context: crate::EditingContext) -> Result<()> {
         let id = self.active.ok_or_else(|| anyhow!("No active document"))?;
-        if self.function_editor {
-            return match context {
-                crate::EditingContext::Modeling => self.enter_setup(id),
-                crate::EditingContext::Animation => self.resume_function(id),
-            };
+        match context {
+            crate::EditingContext::Modeling => self.enter_setup(id),
+            crate::EditingContext::Animation => self.resume_function(id),
         }
-        if self.entry(id)?.context == context {
-            return Ok(());
-        }
-        ensure!(!self.exiting(), "Workspace is closing");
-        self.end_editing(id, EditingLifecycle::ContextChange)?;
-        self.entry_mut(id)?.context = context;
-        self.inspection_generation += 1;
-        self.invalidate_primary_presentation();
-        Ok(())
     }
     pub(crate) fn change_function_target(
         &mut self,
@@ -256,12 +225,17 @@ impl Editor {
         context: crate::EditingContext,
     ) -> Result<()> {
         ensure!(
-            self.function_editor && self.active == Some(id) && !self.is_busy() && !self.exiting(),
+            self.active == Some(id) && !self.is_busy() && !self.exiting(),
             "Editing target changed"
         );
         self.end_editing(id, EditingLifecycle::ContextChange)?;
-        self.entry_mut(id)?.context = context;
-        self.inspection_generation += 1;
+        // A layout change keeps auditioning. An explicit target change restores
+        // the timeline clock before we remember the previous tab's cursor.
+        self.set_physics_manual(id, false)?;
+        if self.entry(id)?.context != context {
+            self.entry_mut(id)?.context = context;
+            self.inspection_generation += 1;
+        }
         self.invalidate_viewport_bindings();
         Ok(())
     }
@@ -269,26 +243,17 @@ impl Editor {
         self.workspace_revision
     }
     /// Finish property edits and roll back unfinished canvas gestures before
-    /// changing modes. View revisions also reject frames from the old mode.
+    /// changing layouts. The active edit target belongs to the document.
     pub fn set_workspace(&mut self, workspace: WorkspaceKind) -> Result<()> {
         if self.workspace == workspace {
-            return if !self.function_editor && self.active.is_some() {
-                self.set_editing_context(workspace.into())
-            } else {
-                Ok(())
-            };
+            return Ok(());
         }
         ensure!(!self.exiting(), "Workspace is closing");
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
         if let Some(id) = self.active {
-            let legacy = !self.function_editor;
-            let entry = self.entry_mut(id)?;
-            entry.workspace = workspace;
-            if legacy {
-                entry.context = workspace.into();
-            }
+            self.entry_mut(id)?.workspace = workspace;
         }
         self.update_workspace(workspace);
         Ok(())
@@ -298,7 +263,6 @@ impl Editor {
             return;
         }
         self.workspace = workspace;
-        self.inspection_generation += 1;
         self.advance_editing_context();
         self.workspace_revision += 1;
         self.refresh_viewport_bindings();
@@ -406,41 +370,50 @@ impl Editor {
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
         let policy = command.policy();
-        if self.function_editor {
-            use crate::EditTarget as T;
-            use crate::editor::CommandEffect as E;
-            let target = self.edit_target();
-            ensure!(self.active == Some(id), "Document changed");
-            if let EditorCommand::OpenParameterTimeline(axis) = &command {
-                return self.open_character_axis(id, axis);
-            }
-            if command.is_weight_command() {
-                ensure!(
-                    matches!(target, T::Setup | T::SetupWeights),
-                    "Enter Setup to edit weights"
-                );
-            } else if let EditorCommand::SetObjectProperties { object, patch } = &command {
-                ensure!(
-                    self.property_write_allowed(object, &patch.scope),
-                    "Property target changed"
-                );
-            } else if matches!(command, EditorCommand::EditSelectedParameterKeyforms { .. }) {
-                ensure!(
-                    target == T::Character,
-                    "Open a character axis to edit keyforms"
-                );
-            } else if matches!(
-                policy.effect,
-                E::Authoring | E::Property { .. } | E::AppearancePreview | E::Locks | E::Visibility
-            ) {
-                ensure!(target == T::Setup, "Enter Setup to change base data");
-            }
-            if target == T::Result {
-                ensure!(
-                    !matches!(policy.effect, E::History),
-                    "Exit read-only preview before editing"
-                );
-            }
+        use crate::EditTarget as T;
+        use crate::editor::CommandEffect as E;
+        let target = self.edit_target();
+        ensure!(self.active == Some(id), "Document changed");
+        if let EditorCommand::OpenParameterTimeline(axis) = &command {
+            return self.open_character_axis(id, axis);
+        }
+        if command.is_weight_command() {
+            ensure!(
+                matches!(target, T::Setup | T::SetupWeights),
+                "Enter Setup to edit weights"
+            );
+        } else if let EditorCommand::SetObjectProperties { object, patch } = &command {
+            ensure!(
+                self.property_write_allowed(object, &patch.scope),
+                "Property target changed"
+            );
+        } else if matches!(
+            command,
+            EditorCommand::AdjustDeformer { .. }
+                | EditorCommand::AdjustWarp { .. }
+                | EditorCommand::WarpShape { .. }
+        ) {
+            // The control resolver distinguishes a base shape from a stored keyform.
+            ensure!(
+                matches!(target, T::Setup | T::Character),
+                "Choose Setup or a character axis"
+            );
+        } else if matches!(command, EditorCommand::EditSelectedParameterKeyforms { .. }) {
+            ensure!(
+                target == T::Character,
+                "Open a character axis to edit keyforms"
+            );
+        } else if matches!(
+            policy.effect,
+            E::Authoring | E::Property { .. } | E::AppearancePreview | E::Locks | E::Visibility
+        ) {
+            ensure!(target == T::Setup, "Enter Setup to change base data");
+        }
+        if target == T::Result {
+            ensure!(
+                !matches!(policy.effect, E::History),
+                "Exit read-only preview before editing"
+            );
         }
         if self.entry(id)?.context == crate::EditingContext::Animation
             && command.is_weight_command()

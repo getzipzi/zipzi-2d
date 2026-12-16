@@ -1,4 +1,4 @@
-use super::{document_fixture, setup_with_document};
+use super::{document_fixture, setup_function_document};
 use gpui_kit::{
     AppContext as _, TestAppContext, component::WindowExt, prelude::*, test::TestWindowExt,
 };
@@ -8,7 +8,7 @@ use zipzi_editor_core::{AnimationEvaluator, CommandId};
 fn animation_export_opens_through_document_command_without_editing(cx: &mut TestAppContext) {
     use zipzi_editor_core::WorkspaceKind;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         assert!(!window.has_active_dialog(cx));
@@ -84,7 +84,7 @@ fn animation_slot_lock_is_inherited_by_its_mesh(cx: &mut TestAppContext) {
     let slot = &model.rig().unwrap().slots[0];
     let mesh = ObjectRef::new(ObjectKind::Mesh, slot.members[0].mesh_id().unwrap());
     let slot = ObjectRef::new(ObjectKind::Slot, &slot.id);
-    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    let h = super::setup_with_document(cx, document, tempfile::tempdir().unwrap());
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         h.view.update(cx, |view, cx| {
@@ -121,7 +121,7 @@ fn animation_slot_properties_expose_sampled_color_dark_color_and_write_keys(
         .id
         .clone();
     let slot = ObjectRef::new(ObjectKind::Slot, &slot_id);
-    let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
+    let h = setup_function_document(cx, document, tempfile::tempdir().unwrap());
     cx.update_window(h.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         h.view.update(cx, |view, cx| {
@@ -296,7 +296,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
     let part = document_fixture::object(ObjectKind::Part, 101);
     let deformer = document_fixture::object(ObjectKind::Deformer, 501);
     let mesh = ObjectRef::new(ObjectKind::Mesh, &document.layers()[0].id);
-    let h = setup_with_document(cx, document, assets);
+    let h = super::setup_with_document(cx, document, assets);
     let (bone, child) = h.view.update(cx, |view, _| {
         let document = view.editor.active_id().unwrap();
         let mut create = |projection, name: &str, parents: &[ObjectRef]| {
@@ -344,6 +344,20 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 )
             })
         };
+        // Visibility and locks are document properties. Explicitly enter Setup
+        // for each change, then check the same motion's newly presented frame.
+        let set_state = |button: String, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+            window.click("edit-setup", cx);
+            window.render_frame(cx);
+            window.click(button, cx);
+            window.render_frame(cx);
+            window.click("edit-function", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                h.view.read(cx).editor.edit_target(),
+                zipzi_editor_core::EditTarget::Motion
+            );
+        };
         for (panel, prefix, object) in [
             (PanelKind::PartsTree, "parts", &part),
             (PanelKind::Deformers, "deformer", &deformer),
@@ -360,7 +374,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             let (initial, _, _) = present(cx);
             let eye = format!("{prefix}-vis-{}", object.id);
             let lock = format!("{prefix}-lock-{}", object.id);
-            window.click(eye.clone(), cx);
+            set_state(eye.clone(), window, cx);
             assert!(
                 !h.view
                     .read(cx)
@@ -387,8 +401,8 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 );
             }
             window.render_frame(cx);
-            window.click(eye, cx);
-            let (visible, frame, overlay) = present(cx);
+            set_state(eye, window, cx);
+            let (_, frame, overlay) = present(cx);
             assert!(
                 frame
                     .drawables
@@ -409,12 +423,13 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
             }
             window.render_frame(cx);
 
-            window.click(lock.clone(), cx);
+            set_state(lock.clone(), window, cx);
             let editor = &h.view.read(cx).editor;
             let doc = editor.document().unwrap();
             assert!(doc.object_state(object).explicit.locked);
             if panel == PanelKind::BoneTree {
                 assert_eq!(doc.object_state(&child).locked_by, [bone.clone()]);
+                let (visible, _, _) = present(cx);
                 window.render_frame(cx);
                 window.click(format!("bone-label-{}", child.id), cx);
                 assert_eq!(
@@ -434,7 +449,7 @@ fn animation_hierarchy_visibility_and_locks_update_the_viewport(cx: &mut TestApp
                 assert!(doc.object_state(&mesh).locked());
             }
             window.render_frame(cx);
-            window.click(lock, cx);
+            set_state(lock, window, cx);
             h.view.read_with(cx, |view, _| {
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();
@@ -474,7 +489,7 @@ fn motion_and_expression_rows_share_compact_height_at_every_ui_scale(cx: &mut Te
     use crate::settings::{Settings, UiScale};
     use gpui_kit::component::ThemeMode;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     for scale in UiScale::ALL {
         cx.update_window(harness.window, |_, window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
@@ -542,7 +557,7 @@ fn double_click_play_restart_and_keyboard_browsing_preserve_transport_contract(
     cx: &mut TestAppContext,
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -617,7 +632,7 @@ fn double_click_play_restart_and_keyboard_browsing_preserve_transport_contract(
 #[gpui_kit::test]
 fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -682,7 +697,7 @@ fn motion_groups_collapse_without_changing_selection(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -748,7 +763,7 @@ fn expression_rows_show_active_icon_at_the_end_and_clear_without_editing(cx: &mu
 #[gpui_kit::test]
 fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let original = harness
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
@@ -796,7 +811,7 @@ fn motion_group_folding_is_restored_per_document(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn properties_follow_registration_and_expression_without_authoring_edits(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(1500.)));
         window.click("workspace-animation", cx);
@@ -884,7 +899,7 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
         .id
         .clone();
     let pose_row = format!("animation-pose-part-{pose_entry_id}");
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let original = harness
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
@@ -1029,7 +1044,7 @@ fn physics_and_pose_inspect_presented_values_and_clear_on_document_switch(cx: &m
 fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext) {
     use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);
@@ -1082,7 +1097,7 @@ fn inspector_commands_restore_separate_workspace_layouts(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn paused_expression_clicks_show_only_the_latest_expression_as_active(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
@@ -1152,7 +1167,7 @@ fn paused_expression_clicks_show_only_the_latest_expression_as_active(cx: &mut T
 #[gpui_kit::test]
 fn inspection_lock_keeps_motion_registration_and_sound(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(1500.)));
         window.click("workspace-animation", cx);
@@ -1241,7 +1256,7 @@ fn motion_group_titles_show_unnamed_and_empty_groups_and_align_left_at_all_scale
         document.execute_motion_authoring(&plan).unwrap();
     }
     let group_count = document.motion_groups().len();
-    let h = setup_with_document(cx, document, assets);
+    let h = setup_function_document(cx, document, assets);
     for scale in UiScale::ALL {
         cx.update_window(h.window, |_, window, cx| {
             cx.update_global::<Settings, _>(|s, _| s.set_ui_scale(scale).unwrap());

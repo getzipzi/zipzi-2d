@@ -1,5 +1,5 @@
 use super::super::slide_number_input::{press, release, slide};
-use super::super::{document_fixture, setup_with_document};
+use super::super::{document_fixture, setup_function_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext as _, TestAppContext, point, px};
 use zipzi_editor_core::CommandId;
@@ -9,7 +9,7 @@ fn timeline_panel_close_reopen_and_collapse_cancel_live_edits(cx: &mut TestAppCo
     use gpui_kit::component::dock::{DockPlacement, PanelId};
     use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let (area, panel) = cx
         .update_window(harness.window, |_, window, cx| {
             window.click("workspace-animation", cx);
@@ -109,7 +109,7 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
     use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
     use zipzi_editor_core::WorkspaceKind;
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     let (area, panel, info) = cx
         .update_window(harness.window, |_, window, cx| {
             window.click("workspace-animation", cx);
@@ -167,7 +167,7 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
 #[gpui_kit::test]
 fn cached_tracks_are_not_repainted_for_clock_only_updates(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

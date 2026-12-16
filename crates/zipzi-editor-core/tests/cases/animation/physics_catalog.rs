@@ -13,7 +13,7 @@ fn combined_physics_pose_expression_replay_matches_continuous_and_cancelled_seek
         .unwrap()
         .id
         .clone();
-    let mut editor = crate::support::editor_from_document(document);
+    let mut editor = crate::support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     editor.set_canvas_metrics(ViewportMetrics {
@@ -112,6 +112,7 @@ fn catalog_preserves_registration_fades_and_reuses_only_the_current_model_revisi
         &editor.document().unwrap().animation_catalog()
     ));
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectProperty {
         object: ObjectRef::new(ObjectKind::Expression, first.expressions[0].id.clone()),
         field: "fade_in".into(),
@@ -135,7 +136,7 @@ fn catalog_preserves_registration_fades_and_reuses_only_the_current_model_revisi
 #[test]
 fn diagnostics_are_available_before_play_and_do_not_duplicate_sdk_coverage() -> anyhow::Result<()> {
     let (document, _assets) = support::diagnostic_animation_document()?;
-    let mut editor = crate::support::editor_from_document(document);
+    let mut editor = crate::support::function_editor_from_document(document);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     editor.set_canvas_metrics(ViewportMetrics {

@@ -325,7 +325,7 @@ fn frame_visibility_is_per_viewport_hidden_handles_do_not_hit_and_points_remain_
     let (mut editor, _dir, object) = deformer_editor(false)?;
     let first = shown(&mut editor)?;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, first.transform.metrics);
     let binding = editor.viewport_binding(other).unwrap();
     let second = editor.preview_for(binding)?.canvas.unwrap();

@@ -199,6 +199,7 @@ fn blink_editor(doc: Document) -> anyhow::Result<Editor> {
         height: 256.,
         scale_factor: 1.,
     });
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
     editor.select_motion(id, selection)?;
     editor.seek_timeline(id, 0.5)?;

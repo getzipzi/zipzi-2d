@@ -102,7 +102,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let before = sdk.snapshot().document().motion(&id(5)).unwrap().clone();
     let path = temp.path().join("bone.zipzi");
     crate::support::save_fixture(&mut sdk, &path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
@@ -648,7 +648,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
 
     let path = temp.path().join("parameter-bone.zipzi");
     modeling.save(&path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
     editor.set_workspace(WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(
@@ -1123,6 +1123,9 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         })
     })?;
     editor.sync_runtime()?;
+    editor.open_character_axis(doc, &id(4))?;
+    let modeling = editor.primary_viewport_binding().unwrap();
+
     let frame = editor.preview_for(modeling)?.canvas.unwrap();
     assert!(editor.present_frame(frame));
     near(angle(&editor), 30.);
@@ -1164,6 +1167,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     )?;
     editor.pause_animation();
     editor.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+    let animation = editor.primary_viewport_binding().unwrap();
     let mut evaluator = AnimationEvaluator::default();
     let channel = TimelineChannelId::Bone {
         bone_id: id(3),
@@ -1286,27 +1290,18 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         1.5,
     );
     near(f64::from(keys(&editor)[1].value), 30.);
-    // At a fractional playhead time, the same capture waits for the snapped
-    // pose. A move against the stale image never creates a candidate.
+    // A fractional edit inserts its own key and leaves frame 12 intact.
     editor.seek_timeline(doc, 11.6 / 30.)?;
     present_motion(&mut editor, &mut evaluator, animation)?;
     let token = down(&mut editor, animation, ring(origin, 60.))?
         .capture
         .unwrap();
-    near(f64::from(editor.animation().unwrap().edit_time), 0.4);
-    editor.update_canvas_gesture(
-        token,
-        CanvasInput::Move {
-            point: ring(origin, 75.),
-            left_down: true,
-        },
-    )?;
-    assert!(editor.timeline_edit().is_none());
-    present_motion(&mut editor, &mut evaluator, animation)?;
+    near(f64::from(editor.animation().unwrap().edit_time), 11.6 / 30.);
     release(&mut editor, token, ring(origin, 75.))?;
-    let snapped = keys(&editor);
-    assert_eq!(snapped[1].reference, written[1].reference);
-    near(f64::from(snapped[1].value), 45.);
+    let updated = keys(&editor);
+    near(updated[1].time, 11.6 / 30.);
+    assert_eq!(updated[2].reference, written[1].reference);
+    near(f64::from(updated[2].value), 30.);
     Ok(())
 }
 
@@ -1364,7 +1359,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         })
     })?;
     crate::support::save_fixture(&mut sdk, &path)?;
-    let mut editor = crate::support::editor_from_document(Document::open(&path)?);
+    let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
     editor.set_workspace(WorkspaceKind::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 420.,
@@ -1382,6 +1377,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         },
     )?;
     editor.pause_animation();
+    let binding = editor.primary_viewport_binding().unwrap();
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
     let mut evaluator = AnimationEvaluator::default();
     let mut show = |editor: &mut Editor| -> anyhow::Result<ViewportPoint> {
@@ -1399,7 +1395,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
         Ok(editor.animation_object_overlay(identity).bones[1].origin)
     };
     let peer = ViewportId::new();
-    editor.register_viewport(peer, ViewportKind::Animation)?;
+    editor.register_viewport(peer);
     editor.set_viewport_metrics(peer, editor.viewport_metrics(binding.viewport).unwrap());
     let peer = editor.viewport_binding(peer).unwrap();
     let joint = show(&mut editor)?;
@@ -1463,15 +1459,6 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
 
 #[test]
 fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result<()> {
-    constraint_and_physics(false)
-}
-
-#[test]
-fn function_editor_constraint_and_physics() -> anyhow::Result<()> {
-    constraint_and_physics(true)
-}
-
-fn constraint_and_physics(unified: bool) -> anyhow::Result<()> {
     use zipzi_core::skeleton::ConstraintChannel;
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");
@@ -1483,11 +1470,6 @@ fn constraint_and_physics(unified: bool) -> anyhow::Result<()> {
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
     editor.set_workspace(WorkspaceKind::Animation)?;
-    if unified {
-        editor.enable_function_editor()?;
-    } else {
-        editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
-    }
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let clip = editor.create_timeline_motion(document)?;

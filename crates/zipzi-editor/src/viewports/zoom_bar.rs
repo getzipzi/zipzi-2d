@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 use std::rc::Rc;
-use zipzi_editor_core::{CommandId, ControlKind, ViewportKind};
+use zipzi_editor_core::{CommandId, ControlKind};
 
 use super::cursor_preview;
 
@@ -42,7 +42,7 @@ pub(super) fn state(
     let display = canvas.display_options(&owner.editor);
     HeaderState {
         isolation: super::isolation::state(owner, canvas, modal),
-        preview: if canvas.kind() == ViewportKind::Animation {
+        preview: if owner.editor.supports_physics_preview() {
             cursor_preview::state(
                 &owner.editor,
                 modal || owner.editor.is_busy() || canvas.binding(&owner.editor).is_none(),

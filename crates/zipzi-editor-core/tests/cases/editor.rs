@@ -198,9 +198,11 @@ fn same_model_uuid_in_two_files_has_distinct_document_identity() -> anyhow::Resu
     load(&mut editor, &original)?;
     let first = editor.active_id().unwrap();
     let mesh = editor.layers()[0].id.clone();
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::Select(mesh.clone()))?;
     load(&mut editor, &copy)?;
     let second = editor.active_id().unwrap();
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::Select(mesh))?;
     assert_ne!(first, second);
     editor.execute(EditorCommand::SetObjectVisible {
@@ -340,6 +342,7 @@ fn previews_and_load_completions_never_target_the_tab_active_at_completion() -> 
     let original = editor.preview()?;
     let first = editor.active_id().unwrap();
     editor.new_document()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert!(!editor.accepts_preview(original.revision));
     let latest = editor.preview()?;
     assert!(editor.accepts_preview(latest.revision));
@@ -444,6 +447,7 @@ fn saving_a_background_document_does_not_invalidate_the_active_preview() -> anyh
     let first = editor.active_id().unwrap();
     editor.execute(EditorCommand::PreviewName("Background".into()))?;
     editor.new_document()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let preview = editor.preview()?;
     let output = tempfile::tempdir()?;
     let task = editor.prepare_save(first, &output.path().join("saved"), false)?;

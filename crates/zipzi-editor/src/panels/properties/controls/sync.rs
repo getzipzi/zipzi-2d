@@ -28,6 +28,12 @@ impl PropertiesPanel {
         } else {
             self.resolved_target(&owner.read(cx).editor)
         };
+        if !next
+            .as_ref()
+            .is_some_and(InspectorTarget::is_parameter_mapping)
+        {
+            self.mapping_context = None;
+        }
         let context = owner.read(cx).editor.editing_context_token();
         let mut reused_controls = false;
         let target_changed = self.target != next || self.context != context;

@@ -40,33 +40,18 @@ impl Entry {
         id: DocumentId,
         workspace: WorkspaceKind,
         mut session: DocumentSession,
-        unified: bool,
     ) -> Self {
-        if unified {
-            session.document.tabs.mode = crate::timeline::TargetMode::Function;
-        }
+        session
+            .document
+            .tabs
+            .start_editing(session.document.session.preview_values());
         Self {
             id,
             workspace,
-            context: if unified {
-                crate::EditingContext::Animation
-            } else {
-                workspace.into()
-            },
+            context: crate::EditingContext::Animation,
             state: EntryState::Ready(session),
         }
     }
-    /// A window may attach during a hosted save. Only change the retained
-    /// UI target. Runtime still owns the operation and its frozen snapshot.
-    pub(super) fn enable_function_editor(&mut self) {
-        self.context = crate::EditingContext::Animation;
-        let session = match &mut self.state {
-            EntryState::Ready(s) => s,
-            EntryState::Busy(s) => s.session.as_mut().expect("busy entry retains session"),
-        };
-        session.document.tabs.mode = crate::timeline::TargetMode::Function;
-    }
-
     pub(super) fn restore_session(&mut self) -> Option<DeferredClose> {
         let saving = match &mut self.state {
             EntryState::Busy(saving) => saving,

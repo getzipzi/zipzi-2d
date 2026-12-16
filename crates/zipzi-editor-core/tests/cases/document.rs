@@ -60,7 +60,6 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
     use zipzi_core::{
         BindingAxis, Canvas, Parameter, Part, PartKeyform, SceneBinding, SceneTrack, Vec2,
     };
-    use zipzi_sdk::AuthoringSession;
 
     let directory = tempfile::tempdir()?;
     let parameter_id = Uuid::new_v4().to_string();
@@ -359,8 +358,8 @@ fn failed_save_keeps_live_document_and_bad_open_does_not_require_replacing_it() 
 #[test]
 fn opening_multiple_layers_edits_only_the_selected_mesh() -> anyhow::Result<()> {
     use uuid::Uuid;
-    use zipzi_core::{Canvas, Vec2};
-    use zipzi_sdk::{AuthoringSession, rectangle_mesh};
+    use zipzi_core::Vec2;
+    use zipzi_sdk::rectangle_mesh;
 
     let output = tempfile::tempdir()?;
     let (mut source_document, _source) = sample_document()?;
@@ -420,10 +419,7 @@ fn assert_no_selection(document: &Document) {
 #[test]
 fn parts_and_deformer_trees_follow_their_distinct_parent_links() -> anyhow::Result<()> {
     use uuid::Uuid;
-    use zipzi_core::{
-        Canvas, Part, RotationTransform, Transform, TransformData, Vec2, WarpTransform,
-    };
-    use zipzi_sdk::AuthoringSession;
+    use zipzi_core::{Part, RotationTransform, Transform, TransformData, Vec2, WarpTransform};
 
     let output = tempfile::tempdir()?;
     let (mut source, _texture) = support::sample_document_with_two_layers()?;
@@ -553,7 +549,6 @@ fn key_coverage_distinguishes_partial_selection_from_unselected_targets() -> any
 fn unused_blend_key_table_does_not_claim_bound_keyforms() -> anyhow::Result<()> {
     use uuid::Uuid;
     use zipzi_core::{BlendShapeKeyTable, Canvas, Parameter, ParameterKind, Vec2};
-    use zipzi_sdk::AuthoringSession;
     let assets = tempfile::tempdir()?;
     let parameter_id = Uuid::new_v4().to_string();
     let mut session = crate::support::fixture_session(

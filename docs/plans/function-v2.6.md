@@ -1,8 +1,8 @@
 # Function v2.6 · 统一工作区与 Function Editor
 
-2026-12-16 · 桌面端默认启用，保留回退入口 · 基于 [Function v2.5](function-v2.5.md) 与原生工程 v55
+2026-12-16 · 第 5 阶段已完成，桌面端统一入口 · 基于 [Function v2.5](function-v2.5.md) 与原生工程 v55
 
-**在同一张画布上做角色、调形态、做动作。每次动手前，用户都能看出这次修改会保存在哪里。** Modeling 和 Animation 逐步变成两套面板布局。两个布局共用 Viewport、Parameter Panel、Inspector 和 Function Editor。用户可以一直停在自己习惯的布局里。
+**在同一张画布上做角色、调形态、做动作。每次动手前，用户都能看出这次修改会保存在哪里。** Modeling 和 Animation 只切换面板布局。两个布局共用 Viewport、Parameter Panel、Inspector 和 Function Editor。用户可以一直停在自己习惯的布局里。
 
 首版把 **Setup / Function** 切换放在 Viewport 顶部左侧。即使只用画布刷权重，或在 Inspector 里输入角度，作者也能看到修改目标。下方的标签栏只管理函数。入口位置可以调整，有一条规则始终成立。
 
@@ -21,11 +21,8 @@ uv run --locked python tools/dev.py editor run
 - 打开 [blink-v54.zipzi](../../fixtures/function_v2/blink-v54.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
 - 在 Happy 中打开“曲线”，拖动菱形键，或用采样值旁的插值按钮选择 Bézier，直接拖动圆形手柄。横向时间按 Happy 的帧率换算，纵向采样值按 Blink 的帧率换算。按住 Shift 在同一行的空白处拖动可框选多个键，支持移动、复制、粘贴和删除。粘贴使用当前精确位置，范围越界或键重叠时整次拒绝。
 - 打开 [face-v53.zipzi](../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v55.zipzi](../../fixtures/function_v2_5/joy-v55.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
-- 新布局保存在 `layout-function-modeling.json` 和 `layout-function-animation.json`。旧布局文件保留。需要对照旧入口时，退出编辑器，用下方命令启动。两套入口读写相同的工程数据。切回旧入口会保留已保存的工程修改，标签、试摆位置和编辑目标只在会话内有效。
-
-```sh
-ZIPZI_FUNCTION_EDITOR=0 uv run --locked python tools/dev.py editor run
-```
+- 首次打开每套布局时，若缺少新配置，就从相应的 `layout-modeling.json` 或 `layout-animation.json` 导入分栏、面板状态和通道列宽。编辑器校验布局后分别保存到 `layout-function-modeling.json` 和 `layout-function-animation.json`，保留原文件。单份配置损坏时，仅该布局恢复当前模板的默认值。
+- 当前版本已移除旧编辑入口和启动开关。原布局文件可供旧版编辑器读取。工程数据沿用 v55，标签、试摆位置和编辑目标只在文档会话内有效。
 
 已接入动作、参数轴、无注册函数、结果预览和固定姿势刷权重。实参菜单提供常量、当前函数输入和单位相容的其他调用输出。接线检查和提交使用同一份草稿。无注册函数可以独立调整输入和源键，独立预览使用模板声明的骨骼输出，从角色调用进入时保留父级输入和角色应用顺序。
 
@@ -33,9 +30,9 @@ ZIPZI_FUNCTION_EDITOR=0 uv run --locked python tools/dev.py editor run
 
 ### 迁移进度
 
-- 两种桌面布局使用统一入口。旧的面板标识和布局解码器保留，避免破坏自定义布局和回退路径。旧入口仍可运行对照测试。
+- Modeling 和 Animation 共用视口实现、Function Editor 和写入规则。旧配置中的 `ModelingViewport`、`AnimationViewport` 和 `AnimationTimeline` 仍可识别。停靠位置和镜头按布局保留，画面和编辑目标跟随文档。
 - 已覆盖动作调用与共享源、参数轴和网格、无注册定义、跨文档切换与后台存盘、面板关闭、撤销、视口动作编辑与固定姿势刷权重。原生截图验收使用 Blink 和 Joy，命令见 [Editor 验证入口](../../crates/zipzi-editor/README.md#function-editor)。
-- 旧入口的删除放在最后。保留复杂共享路径、不同视口工具和工程导入的回归覆盖，清理时继续用相同样例核对文档、历史和求值结果。
+- [连续操作验收](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)覆盖 Idle 第 30 帧收起面板、换布局、误落笔、显式进入 Setup、取消与重画，核对权重、两段动作的源键、保存重开与撤销。
 
 ## 一次完整操作
 
@@ -241,7 +238,7 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 ## 分阶段迁移
 
-**先交付一条可以完整操作的路径，再扩展到另一种输入和另一套工具。** 开发期间保留旧入口供对照。新旧界面共享同一份文档、候选和历史。每次只让一个界面拥有当前手势。新入口遇到尚未迁移的操作时显示原因，由用户决定是否回到旧入口。
+下表记录各阶段的迁移顺序和当时的回退条件。阶段 5 收尾后只保留布局文件的兼容读取。
 
 | 阶段 | 可以直接试用的成果 | 切换条件与退路 |
 | --- | --- | --- |
@@ -252,9 +249,7 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 | 4　完成旧能力对照 | 接入调用创建与改接、提取和独立、曲线与 Frame Step、动作播放和循环、事件、附件、绘制顺序、变形、表情、物理、剪贴板与快捷键 | 按实际任务对照旧入口，覆盖只读结果、共享源与丢失引用。将函数编辑和视口分别切为默认，可分别回退 |
 | 5　工作区只保留布局职责 | 切换 Modeling / Animation 只重排面板。读取已有自定义布局，关窗重开后仍可使用 | 验证旧配置回退、不同模板、跨文档和后台保存。全部入口通过后，删除重复的写入分支、旧视口类型与旧 Timeline 状态 |
 
-第一批改动先在 EditorCore 验证两件事。切换布局后，同一个旋转命令仍定位到原函数键。关闭最后一个函数后，重放之前捕获的命令会被拒绝，基础旋转和历史长度都不变。随后接入顶部切换和 Happy 的一条采样曲线，在真实窗口中验收。此时保留两种视口实现，避免同时改动绘制、播放和存储。
-
-回退时先结束旧手势并解除绑定，再把同一文档交给仍受支持的入口。若该入口不能表达当前函数，停在只读选择状态。回退不改工程数据，也不将当前 Function 解释成 Setup。
+现在切换布局会先完成原绑定上的输入校验，取消未完成的拖动，再恢复目标布局。切换布局不会选择函数或进入 Setup。关闭最后一个标签后，旧命令不能重放到基础数据。
 
 ### 验证入口
 

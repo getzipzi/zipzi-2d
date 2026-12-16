@@ -285,7 +285,7 @@ fn resolve_target<'a>(
     let check_destination = |base: bool| -> Result<()> {
         use crate::timeline::TargetMode as T;
         match (document.tabs.mode, base) {
-            (T::Legacy, _) | (T::Setup, true) => Ok(()),
+            (T::Setup, true) => Ok(()),
             (T::Function, false) if document.character_axis_active() => Ok(()),
             (_, true) => bail!("Enter Setup to edit the base shape"),
             _ => bail!("Open a character axis to edit the keyform"),

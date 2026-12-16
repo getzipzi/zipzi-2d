@@ -98,11 +98,16 @@ runs are more expensive than focused tests.
 
 ## Function Editor
 
-The desktop editor starts in the [unified workspace](../../docs/plans/function-v2.6.md#启动和回退).
-Use the viewport toolbar to select Setup or a function. Modeling and Animation
-select dock layouts. Each layout is initialized from its original file and saved
-separately. Start a new process with `ZIPZI_FUNCTION_EDITOR=0` to use the original
-layout files and editing behavior.
+The [unified workspace](../../docs/plans/function-v2.6.md#启动和回退) opens each
+document in Choose Function. Select Setup or a function from the viewport
+toolbar. Modeling and Animation change the dock layout while preserving the
+document's target, cursor and history.
+
+When a layout has no saved configuration, the editor imports the corresponding
+`layout-modeling.json` or `layout-animation.json` and keeps the original file.
+It saves subsequent changes in `layout-function-modeling.json` and
+`layout-function-animation.json`. An invalid layout falls back to the current
+preset independently. The previous editor switch has been removed.
 
 ```sh
 uv run --locked python tools/dev.py editor run
@@ -119,9 +124,10 @@ empty lane space to select several keys. The timeline copy, paste and delete
 commands operate on this selection. Choose Bézier for an interval to expose
 its two handles. Escape cancels a drag and release commits one undo step.
 
-The screenshot test needs macOS and Metal. Focused tests exercise both
-workspace modes with explicit fixtures. Keep the environment variable unset
-for the full regression suite so the desktop default is also tested.
+The screenshot test needs macOS and Metal. Run
+`./tools/test-editor.sh ui workspaces::` to exercise layout migration, window restoration and both
+presets. The `function_editor_requires_setup_before_weight_strokes` UI test
+checks the Idle frame 30 workflow, including cancellation, save and Undo.
 
 ## Animation interval curves
 

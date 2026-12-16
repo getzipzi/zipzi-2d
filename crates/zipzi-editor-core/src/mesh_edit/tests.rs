@@ -281,6 +281,9 @@ fn fixture_with_setup(
     let receipt = crate::test_sdk::save_fixture(&mut s, &dir.path().join("fixture.zipzi"))?;
     let mut doc = Document::open(&receipt.path)?;
     doc.select(&id(1))?;
+    if blend {
+        doc.tabs.activate_character(&id(5), "Smile");
+    }
     Ok((doc, dir))
 }
 fn capture_scene(doc: &mut Document) -> anyhow::Result<CanvasScene> {
@@ -751,6 +754,7 @@ fn blend_zero_base_keyform_allows_warp_and_rotation_base_edits() -> anyhow::Resu
                 },
             )
         })?;
+        doc.tabs.mode = crate::timeline::TargetMode::Setup;
         let object = ObjectRef::new(ObjectKind::Deformer, id(20));
         doc.select_object(object.clone())?;
         doc.focus_parameter(&id(5))?;

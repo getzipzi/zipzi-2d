@@ -36,7 +36,7 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
     let store = cx.update(|cx| cx.global::<Settings>().store.clone());
     let saved_width = || {
         store
-            .read::<LayoutConfig>("layout-animation.json")
+            .read::<LayoutConfig>("layout-function-animation.json")
             .unwrap()
             .unwrap()
             .timeline_item_width
@@ -178,7 +178,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, false)),
+            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
         )
         .unwrap()
     });
@@ -223,7 +223,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
             window.simulate_next_frame(cx);
             assert_eq!(item_width(window), default);
             let config = store
-                .read::<LayoutConfig>("layout-animation.json")
+                .read::<LayoutConfig>("layout-function-animation.json")
                 .unwrap()
                 .unwrap();
             assert_eq!(config.timeline_item_width, None);

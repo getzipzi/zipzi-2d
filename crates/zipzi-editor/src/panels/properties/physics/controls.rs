@@ -71,7 +71,6 @@ impl PhysicsInspectorView {
         &mut self,
         parameter: &zipzi_editor_core::ParameterValue,
         value: f32,
-        disabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -84,7 +83,7 @@ impl PhysicsInspectorView {
             max: decimal(parameter.maximum.max(value)),
             step: 0.1,
             drag_distance: Some(400.),
-            disabled,
+            disabled: !self.physics_preview_allowed(self.physics.epoch, window, cx),
         };
         if !self.physics.numbers.contains_key(id) {
             let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
@@ -96,7 +95,7 @@ impl PhysicsInspectorView {
                 &input,
                 window,
                 move |this, source, event: &InputEvent, window, cx| {
-                    if !this.physics_allowed(epoch, window, cx) {
+                    if !this.physics_preview_allowed(epoch, window, cx) {
                         return;
                     }
                     let change = matches!(event, InputEvent::Change)
@@ -128,7 +127,7 @@ impl PhysicsInspectorView {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberGesture, window, cx| {
-                    if !this.physics_allowed(epoch, window, cx) {
+                    if !this.physics_preview_allowed(epoch, window, cx) {
                         this.physics_cancel(cx);
                         return;
                     }
@@ -147,7 +146,7 @@ impl PhysicsInspectorView {
                 &number,
                 window,
                 move |this, _, event: &SlideNumberChange, window, cx| {
-                    if this.physics_allowed(epoch, window, cx) {
+                    if this.physics_preview_allowed(epoch, window, cx) {
                         this.set_manual_physics_input(&key, event.0 as f32, cx);
                     }
                 },

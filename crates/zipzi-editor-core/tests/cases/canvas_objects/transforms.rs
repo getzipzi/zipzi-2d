@@ -386,6 +386,10 @@ fn pose_updates_share_topology_but_publish_independent_positions() -> anyhow::Re
     let (doc, _dir) = support::sample_document_with_binding(true)?;
     let parameter_id = doc.parameters()[0].id.clone();
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

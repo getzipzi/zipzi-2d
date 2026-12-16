@@ -843,7 +843,7 @@ fn properties_save_reverts_invalid_input_and_saves_the_visible_committed_value(
 #[gpui_kit::test]
 fn properties_optional_fade_distinguishes_default_from_explicit_zero(cx: &mut TestAppContext) {
     use zipzi_editor_core::{ObjectKind, PropertyValue};
-    let (mut document, assets) = document_fixture::animation_document().unwrap();
+    let (document, assets) = document_fixture::animation_document().unwrap();
     let motion = document
         .object_index()
         .objects
@@ -852,9 +852,21 @@ fn properties_optional_fade_distinguishes_default_from_explicit_zero(cx: &mut Te
         .unwrap()
         .reference
         .clone();
-    document.navigate(motion.clone()).unwrap();
-    let harness = setup_with_document(cx, document, assets);
+    let selection = document
+        .motion_resources()
+        .into_iter()
+        .find(|m| m.selection.clip_id == motion.id)
+        .unwrap()
+        .selection;
+    let harness = super::setup_function_document(cx, document, assets);
+    harness.view.update(cx, |view, cx| {
+        view.editor
+            .select_motion(view.editor.active_id().unwrap(), selection)
+            .unwrap();
+        view.redraw(cx);
+    });
     cx.update_window(harness.window, |_, window, cx| {
+        window.render_frame(cx);
         window.click("property-custom-fade_in", cx);
         window.render_frame(cx);
         assert!(window.try_find("property-input-fade_in").is_none());
@@ -1460,7 +1472,7 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
             window.find("property-title-name").label(),
             Some(second_name.as_str())
         );
-        // A workspace round trip must discard the pin even when the panel was hidden.
+        // A layout round trip keeps the inspector pin on the same target.
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -1474,6 +1486,12 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
                 .unwrap();
             view.redraw(cx);
         });
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("property-title-name").label(),
+            Some(second_name.as_str())
+        );
+        window.click("property-inspection-lock", cx);
         window.render_frame(cx);
         assert_eq!(
             window.find("property-title-name").label(),

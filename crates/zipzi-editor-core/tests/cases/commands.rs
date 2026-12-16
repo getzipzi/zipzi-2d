@@ -54,12 +54,15 @@ fn scene_creation_commands_share_native_owner_availability_and_reject_stale_targ
     }
     editor.execute(EditorCommand::Undo)?;
     editor.set_workspace(WorkspaceKind::Animation)?;
+    assert_eq!(editor.edit_target(), zipzi_editor_core::EditTarget::Setup);
+    editor.resume_function(editor.active_id().unwrap())?;
     for id in commands {
         assert!(!editor.command_available(editor.command(id)));
     }
     editor.set_workspace(WorkspaceKind::Modeling)?;
     let saved = editor.command(CommandId::CreateMesh);
     editor.new_document()?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert!(editor.dispatch(saved).is_err());
     assert!(matches!(
         editor.dispatch(editor.command(CommandId::CreateMesh))?,
@@ -75,7 +78,7 @@ fn commands_check_targets_busy_state_and_workspace_availability() -> anyhow::Res
     assert!(!editor.can_bind_selected_mesh());
     assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
     for id in [CommandId::Motions, CommandId::Expressions] {
-        assert!(!editor.command_available(editor.command(id)));
+        assert!(editor.command_available(editor.command(id)));
     }
     editor.set_workspace(WorkspaceKind::Animation)?;
     assert!(editor.command_available(editor.command(CommandId::BoneWeightsTool)));
@@ -375,6 +378,7 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
         );
     }
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert_eq!(
         editor.command_state_with_authoring_capability(command, &available),
         editor.command_state(command)
@@ -385,6 +389,7 @@ fn prefetched_authoring_state_keeps_context_guards_and_dispatch_revalidates() ->
             .enabled
     );
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectsLocked {
         objects: vec![owner],
         locked: true,

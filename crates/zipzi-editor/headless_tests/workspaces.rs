@@ -9,7 +9,7 @@ use gpui_kit::{
 use zipzi_editor_core::{CommandId, PanelKind, ToolId, WorkspaceKind};
 
 #[gpui_kit::test]
-fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut TestAppContext) {
+fn changing_layout_without_a_brush_does_not_create_brush_controls(cx: &mut TestAppContext) {
     let _setup = setup(cx);
     let (window, editor) = cx.update(|cx| {
         cx.global_mut::<crate::settings::Settings>()
@@ -18,9 +18,7 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
         crate::host::open_test_window(
             crate::workspace::title_bar::window_options(),
             cx,
-            |window, cx| {
-                cx.new(|cx| crate::EditorView::new_with_function_editor(window, cx, false))
-            },
+            |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
         )
         .unwrap()
     });
@@ -45,11 +43,11 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
             .unwrap()
             .active_viewport()
             .clone();
-        let bar = modeling.read(cx).brush_bar_id().unwrap();
+        assert!(modeling.read(cx).brush_bar_id().is_none());
         editor.update(cx, |view, cx| {
             view.switch_workspace(WorkspaceKind::Animation, window, cx);
         });
-        assert_eq!(modeling.read(cx).brush_bar_id(), Some(bar));
+        assert!(modeling.read(cx).brush_bar_id().is_none());
         assert!(animation.read(cx).brush_bar_id().is_none());
     })
     .unwrap();
@@ -83,7 +81,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, false)),
+            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
         )
         .unwrap()
     };
@@ -137,9 +135,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
-    cx: &mut TestAppContext,
-) {
+fn switching_layout_preserves_setup_tools_and_per_layout_viewports(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let (document, canvas) = harness.view.read_with(cx, |view, _| {
         (
@@ -155,10 +151,10 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
         window.render_frame(cx);
         assert!(window.try_find("tool_select").is_some());
         assert!(window.try_find("tool_lasso").is_some());
-        assert!(window.try_find("tool_brush_select").is_none());
-        assert!(window.try_find("tool_glue").is_none());
-        assert!(window.try_find("tool_generate_mesh").is_none());
-        assert!(window.try_find("tool_hand").is_none());
+        assert!(window.try_find("tool_brush_select").is_some());
+        assert!(window.try_find("tool_glue").is_some());
+        assert!(window.try_find("tool_manual_mesh").is_some());
+        assert!(window.try_find("draw-bone-chain").is_some());
         assert!(window.try_find("animation-timeline").is_some());
         assert!(window.try_find("AnimationMotions").is_some());
         assert!(window.try_find("properties-panel").is_some());
@@ -216,7 +212,7 @@ fn switching_uses_distinct_viewport_types_and_keeps_document_and_modeling_tool(
             assert!(view.modeling_frame().is_none());
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         });
-        window.click("animation-play-pause", cx);
+        assert!(window.try_find("animation-play-pause").is_none());
         window.press("space", cx);
         window.click("workspace-modeling", cx);
         window.render_frame(cx);
@@ -295,9 +291,7 @@ fn project_select_restores_mode_tools_and_layout(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeling(
-    cx: &mut TestAppContext,
-) {
+fn middle_button_trackpad_and_hand_tool_pan_both_layouts_in_setup(cx: &mut TestAppContext) {
     let harness = setup(cx);
     for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
         cx.update_window(harness.window, |_, window, cx| {
@@ -361,13 +355,9 @@ fn middle_button_and_trackpad_pan_both_workspaces_and_hand_tool_only_pans_modeli
             harness.view.read_with(cx, |view, _| {
                 assert_eq!(
                     view.editor.view().pan,
-                    if workspace == WorkspaceKind::Modeling {
-                        zipzi_editor_core::ViewportPoint {
-                            x: navigated.x + 12.,
-                            y: navigated.y + 8.,
-                        }
-                    } else {
-                        navigated
+                    zipzi_editor_core::ViewportPoint {
+                        x: navigated.x + 12.,
+                        y: navigated.y + 8.
                     }
                 );
                 assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
@@ -496,11 +486,11 @@ fn layouts_are_independent_and_pending_reset_captures_its_workspace(cx: &mut Tes
     })
     .unwrap();
     let modeling = store
-        .read::<LayoutConfig>("layout-modeling.json")
+        .read::<LayoutConfig>("layout-function-modeling.json")
         .unwrap()
         .unwrap();
     let animation = store
-        .read::<LayoutConfig>("layout-animation.json")
+        .read::<LayoutConfig>("layout-function-animation.json")
         .unwrap()
         .unwrap();
     assert_eq!(modeling.workspace, WorkspaceKind::Modeling);
@@ -517,7 +507,7 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
     let store = harness.view.read_with(cx, |_, cx| {
         cx.global::<crate::settings::Settings>().store.clone()
     });
-    std::fs::write(store.root().join("layout-animation.json"), "{").unwrap();
+    std::fs::write(store.root().join("layout-function-animation.json"), "{").unwrap();
     // The retired layout is ignored, even when malformed.
     std::fs::write(store.root().join("layout.json"), "{").unwrap();
     cx.update_window(harness.window, |_, window, cx| {
@@ -526,14 +516,20 @@ fn invalid_animation_layout_falls_back_without_resetting_modeling(cx: &mut TestA
             view.run_command(CommandId::PartsTree, window, cx)
         });
         window.render_frame(cx);
+        window.click("edit-function", cx);
+        window.render_frame(cx);
+        let target = harness.view.read(cx).editor.edit_target();
+        assert_eq!(target, zipzi_editor_core::EditTarget::ChooseFunction);
         window.click("workspace-animation", cx);
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         assert!(harness.view.read(cx).feedback.error.is_some());
+        assert_eq!(harness.view.read(cx).editor.edit_target(), target);
         assert!(window.try_find("animation-timeline").is_some());
         window.click("workspace-modeling", cx);
         window.render_frame(cx);
         harness.view.read_with(cx, |view, cx| {
+            assert_eq!(view.editor.edit_target(), target);
             let dock = view.dock.as_ref().unwrap();
             assert!(
                 dock.area
@@ -583,9 +579,7 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| {
-                cx.new(|cx| crate::EditorView::new_with_function_editor(window, cx, false))
-            },
+            |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
         )
         .unwrap()
     });
@@ -612,6 +606,20 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
                 crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Modeling).is_err()
             );
         });
+        let (document, _assets) = super::document_fixture::animation_document().unwrap();
+        let mut editor = zipzi_editor_core::Editor::from_document(document);
+        editor.set_workspace(WorkspaceKind::Animation).unwrap();
+        let motion = editor.document().unwrap().motion_resources()[0]
+            .selection
+            .clone();
+        editor
+            .select_motion(editor.active_id().unwrap(), motion)
+            .unwrap();
+        view.update(cx, |view, cx| {
+            view.replace_editor(editor, cx);
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
         for id in [
             "workspace-modeling",
             "workspace-animation",
@@ -777,8 +785,8 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
             let store = settings.store.clone();
             for workspace in WorkspaceKind::ALL {
                 let name = match workspace {
-                    WorkspaceKind::Animation => "layout-animation.json",
-                    WorkspaceKind::Modeling => "layout-modeling.json",
+                    WorkspaceKind::Animation => "layout-function-animation.json",
+                    WorkspaceKind::Modeling => "layout-function-modeling.json",
                 };
                 let layout = store.read::<LayoutConfig>(name).unwrap().unwrap().layout;
                 crate::docking::validate_layout(&layout, workspace).unwrap();
@@ -902,16 +910,7 @@ fn window_menu_resets_both_workspaces_and_remembers_the_preset(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn animation_draw_order_follows_presented_frames_and_only_navigates(cx: &mut TestAppContext) {
-    draw_order(cx, false);
-}
-
-#[gpui_kit::test]
 fn function_editor_draw_order(cx: &mut TestAppContext) {
-    draw_order(cx, true);
-}
-
-fn draw_order(cx: &mut TestAppContext, unified: bool) {
     use super::canvas::common::present_motion;
     use zipzi_editor_core::{AnimationEvaluator, Document, ObjectKind, ObjectRef};
 
@@ -925,8 +924,7 @@ fn draw_order(cx: &mut TestAppContext, unified: bool) {
     let slots: Vec<_> = rig.slots.iter().map(|slot| slot.id.clone()).collect();
     let sprite = format!("draw-order-{}", slots[0]);
     let empty = format!("draw-order-{}", slots[1]);
-    let harness =
-        super::setup_with_document_mode(cx, document, tempfile::tempdir().unwrap(), unified);
+    let harness = super::setup_function_document(cx, document, tempfile::tempdir().unwrap());
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
@@ -1075,19 +1073,23 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |w, cx| {
-                cx.new(|cx| {
-                    if std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() == Ok("0") {
-                        crate::EditorView::new_with_function_editor(w, cx, true)
-                    } else {
-                        crate::EditorView::new(w, cx)
-                    }
-                })
-            },
+            |w, cx| cx.new(|cx| crate::EditorView::new(w, cx)),
         )
         .unwrap()
     };
-    for reopen in [false, true] {
+    let store = cx.update(|cx| cx.global::<crate::settings::Settings>().store.clone());
+    for pass in 0..3 {
+        let reopen = pass != 0;
+        if pass == 1 {
+            // Use the actual saved dock trees as the two pre-migration files.
+            for layout in ["modeling", "animation"] {
+                std::fs::rename(
+                    store.root().join(format!("layout-function-{layout}.json")),
+                    store.root().join(format!("layout-{layout}.json")),
+                )
+                .unwrap();
+            }
+        }
         let (window, view) = cx.update(open);
         cx.update_window(window, |_, w, cx| {
             w.activate_window();
@@ -1162,5 +1164,16 @@ fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext
         })
         .unwrap();
         cx.run_until_parked();
+        if reopen {
+            for layout in ["modeling", "animation"] {
+                assert!(store.root().join(format!("layout-{layout}.json")).exists());
+                assert!(
+                    store
+                        .root()
+                        .join(format!("layout-function-{layout}.json"))
+                        .exists()
+                );
+            }
+        }
     }
 }

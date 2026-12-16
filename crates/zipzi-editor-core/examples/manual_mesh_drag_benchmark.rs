@@ -29,8 +29,9 @@ fn main() -> Result<()> {
     };
     let (document, _) = load.load()?;
     let mut editor = Editor::from_document(document);
+    editor.enter_setup(editor.active_id().unwrap())?;
     let viewport = ViewportId::new();
-    editor.register_primary_viewport(viewport, ViewportKind::Modeling)?;
+    editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Modeling)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1100.,
         height: 740.,

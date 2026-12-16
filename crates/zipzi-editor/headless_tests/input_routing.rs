@@ -5,7 +5,7 @@ use gpui_kit::{
     AppContext as _, Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseExitEvent,
     MouseMoveEvent, TestAppContext,
 };
-use zipzi_editor_core::{CommandId, CommandSource, ViewportKind};
+use zipzi_editor_core::{CommandId, CommandSource};
 
 #[gpui_kit::test]
 fn isolate_shortcut_toggles_hovered_viewport_and_protects_text_and_repeat(cx: &mut TestAppContext) {
@@ -124,10 +124,11 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
         window.click("workspace-modeling", cx);
         window.render_frame(cx);
         window.hover("properties-panel", cx);
-        assert_eq!(
-            h.view.read(cx).hovered_target(window, cx),
-            Some(LocalTarget::Panel(PanelKind::Properties))
-        );
+        let Some(LocalTarget::Timeline(current)) = h.view.read(cx).hovered_target(window, cx)
+        else {
+            panic!("Changing the layout must preserve the inspected event");
+        };
+        assert_ne!(current, binding);
         assert!(!h.view.read(cx).editor.command_available(saved));
     })
     .unwrap();
@@ -223,9 +224,9 @@ fn viewport_toolbar_retains_local_shortcut_and_menu_target(cx: &mut TestAppConte
 fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut TestAppContext) {
     let h = setup(cx);
     cx.update_window(h.window, |_, window, cx| {
-        let ids = h.view.update(cx, |view, cx| {
-            view.install_viewport_scene(&[ViewportKind::Modeling; 2], window, cx)
-        });
+        let ids = h
+            .view
+            .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
         window.render_frame(cx);
         let first = h.view.read(cx).viewport_surface(ids[0], cx).unwrap();
         let second = h.view.read(cx).viewport_surface(ids[1], cx).unwrap();
@@ -403,9 +404,9 @@ fn captured_navigation_keeps_its_owner_across_another_viewport(cx: &mut TestAppC
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, point, px};
     let h = setup(cx);
     cx.update_window(h.window, |_, window, cx| {
-        let ids = h.view.update(cx, |view, cx| {
-            view.install_viewport_scene(&[ViewportKind::Modeling; 2], window, cx)
-        });
+        let ids = h
+            .view
+            .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
         window.render_frame(cx);
         let first = h.view.read(cx).viewport_surface(ids[0], cx).unwrap();
         let second = h.view.read(cx).viewport_surface(ids[1], cx).unwrap();

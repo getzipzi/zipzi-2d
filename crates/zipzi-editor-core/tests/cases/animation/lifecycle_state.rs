@@ -59,12 +59,14 @@ fn changed_resources_pause_revalidate_and_rebuild_expression_recipe() -> anyhow:
     let before = editor.animation_request().unwrap();
     let expression_id = editor.animation().unwrap().expression.clone().unwrap();
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectProperty {
         object: ObjectRef::new(ObjectKind::Expression, expression_id.clone()),
         field: "fade_in".into(),
         value: serde_json::json!(0.7),
     })?;
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     let changed = editor.animation_request().unwrap();
     assert!(changed.identity.model_generation > before.identity.model_generation);
@@ -75,6 +77,8 @@ fn changed_resources_pause_revalidate_and_rebuild_expression_recipe() -> anyhow:
     assert_eq!(editor.animation().unwrap().expressions.len(), 1);
     assert_eq!(editor.animation().unwrap().expressions[0].time, 0.);
     assert!(!editor.animation().unwrap().playing);
+    editor
+        .set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Editing)?;
     editor.dispatch(editor.command(CommandId::Undo))?;
     editor.select_expression(editor.active_id().unwrap(), expression_id)?;
     assert_eq!(editor.animation().unwrap().expressions[0].time, 0.);
@@ -101,12 +105,14 @@ fn model_changes_preserve_the_absolute_loop_time_and_expression_schedule() -> an
     let expression_id = editor.animation().unwrap().expression.clone().unwrap();
 
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectProperty {
         object: ObjectRef::new(ObjectKind::Expression, expression_id),
         field: "fade_in".into(),
         value: serde_json::json!(0.7),
     })?;
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     assert_eq!(editor.animation().unwrap().time, 4.25);
     assert_eq!(editor.animation().unwrap().expressions, schedule);
@@ -127,6 +133,7 @@ fn detached_runtime_uses_defaults_and_editor_visibility_only_affects_the_viewpor
 -> anyhow::Result<()> {
     let (mut editor, _assets) = setup()?;
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     let parameter = editor.document().unwrap().parameters()[0].id.clone();
     let mesh = editor.document().unwrap().part_tree()[0].children[0]
         .id
@@ -143,6 +150,7 @@ fn detached_runtime_uses_defaults_and_editor_visibility_only_affects_the_viewpor
     let modified = editor.document().unwrap().modified();
     let mut evaluator = AnimationEvaluator::default();
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     for mode in [AnimationPreviewMode::Editing, AnimationPreviewMode::Result] {
         editor.set_animation_preview_mode(editor.active_id().unwrap(), mode)?;
         let baseline = evaluate(&mut editor, &mut evaluator)?;
@@ -157,6 +165,7 @@ fn detached_runtime_uses_defaults_and_editor_visibility_only_affects_the_viewpor
     assert!((frame.snapshot.parameters[&parameter] - 59. / 120.).abs() < 1e-6);
     assert!(editor.present_animation(frame.identity, frame.snapshot));
     editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     assert_eq!(editor.document().unwrap().parameters()[0].value, 0.8);
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert_eq!(editor.document().unwrap().modified(), modified);
@@ -293,12 +302,14 @@ fn retained_animation_images_cannot_cross_document_workspace_or_model_changes() 
                 .selection
                 .clip_id
                 .clone();
+            editor.enter_setup(editor.active_id().unwrap())?;
             editor.execute(EditorCommand::SetObjectProperty {
                 object: ObjectRef::new(ObjectKind::Motion, motion),
                 field: "looping".into(),
                 value: serde_json::json!(false),
             })?;
             editor.set_workspace(WorkspaceKind::Animation)?;
+            editor.resume_function(editor.active_id().unwrap())?;
             editor.set_animation_preview_mode(
                 editor.active_id().unwrap(),
                 AnimationPreviewMode::Result,
@@ -316,6 +327,10 @@ fn retained_animation_images_cannot_cross_document_workspace_or_model_changes() 
                 editor.set_workspace(WorkspaceKind::Modeling)?;
             }
             _ => {
+                editor.set_animation_preview_mode(
+                    editor.active_id().unwrap(),
+                    AnimationPreviewMode::Editing,
+                )?;
                 editor.dispatch(editor.command(CommandId::Undo))?;
             }
         }
@@ -352,14 +367,17 @@ fn document_workspace_save_and_history_changes_pause_and_invalidate() -> anyhow:
     let mesh = editor.document().unwrap().part_tree()[0].children[0]
         .id
         .clone();
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute(EditorCommand::SetObjectVisible {
         object: ObjectRef::new(ObjectKind::Mesh, mesh),
         visible: false,
     })?;
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(editor.active_id().unwrap(), AnimationPreviewMode::Result)?;
     let before = editor.animation_request().unwrap();
     editor.toggle_animation()?;
+    editor.set_animation_preview_mode(first, AnimationPreviewMode::Editing)?;
     editor.dispatch(editor.command(CommandId::Undo))?;
     assert!(!editor.animation().unwrap().playing);
     let after = editor.animation_request().unwrap();

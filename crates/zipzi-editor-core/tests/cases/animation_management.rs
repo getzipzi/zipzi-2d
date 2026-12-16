@@ -340,7 +340,7 @@ fn frozen_copy_and_deletion_plans_reject_history_changes_without_consuming_redo(
 fn content_copy_keeps_current_playback_and_history_never_activates_the_copy() -> anyhow::Result<()>
 {
     let (d, _assets) = support::animation_document()?;
-    let mut editor = support::editor_from_document(d);
+    let mut editor = support::function_editor_from_document(d);
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     let selection = editor.document().unwrap().motion_resources()[0]
@@ -349,6 +349,14 @@ fn content_copy_keeps_current_playback_and_history_never_activates_the_copy() ->
     editor.select_motion(document, selection.clone())?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(0.4);
+    editor.set_canvas_metrics(zipzi_editor_core::ViewportMetrics {
+        width: 512.,
+        height: 512.,
+        scale_factor: 1.,
+    });
+    let shown = zipzi_editor_core::AnimationEvaluator::default()
+        .evaluate(&editor.animation_request().unwrap(), |_, _| true)?;
+    assert!(editor.present_animation(shown.identity, shown.snapshot));
     let generation = editor.animation().unwrap().preview_generation;
     let plan = editor.document().unwrap().plan_motion_copy(
         &R::new(K::MotionRegistration, selection.entry.as_ref().unwrap()),

@@ -64,10 +64,6 @@ impl Timeline {
             .and_then(|owner| owner.read(cx).editor.timeline_projection())
             .map_or(30., |projection| projection.fps);
         if !self.fields.contains_key(field) {
-            let precise = self
-                .owner
-                .upgrade()
-                .is_some_and(|h| h.read(cx).editor.function_editor_enabled());
             let input = cx.new(|cx| InputState::new(window, cx).default_value(value.clone()));
             let number = cx.new(|cx| {
                 let number = SlideNumberInput::new(
@@ -79,10 +75,8 @@ impl Timeline {
                 );
                 if matches!(field, Field::FrameStep) {
                     number.truncate_to_integer().snap_to_step()
-                } else if precise {
-                    number.readout_format(axis::number)
                 } else {
-                    number
+                    number.readout_format(axis::number)
                 }
             });
             let slide_field = field.clone();

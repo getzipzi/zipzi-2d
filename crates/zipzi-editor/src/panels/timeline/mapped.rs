@@ -1,7 +1,7 @@
 //! Motion outputs displayed against a character control. Double-click and
 //! source writes resolve the same instance path as the playhead.
 use super::{
-    calls::{Address, Field, confirm, confirm_batch, confirm_operation},
+    calls::{Address, Field, confirm, confirm_batch},
     control_functions::grid_row,
     *,
 };
@@ -9,7 +9,7 @@ use zipzi_core::{
     function::{CHARACTER_INSTANCE, Domain, FunctionEdit},
     state::DocumentState,
 };
-use zipzi_editor_core::{MappedMotion, PanelKind, ParameterTimeline, WorkspaceKind};
+use zipzi_editor_core::{MappedMotion, PanelKind, ParameterTimeline};
 
 impl Timeline {
     pub(super) fn mapping_menu(
@@ -91,15 +91,11 @@ impl Timeline {
 
     pub(super) fn mapping_rows(
         &self,
-        view: &ParameterTimeline,
+        model: &DocumentState,
         at: &Address,
         m: MappedMotion,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Domain::Control(d) = view.context.axis.domain else {
-            unreachable!()
-        };
-        let fraction = |v: f32| (v - d.minimum) / (d.maximum - d.minimum).max(f32::MIN_POSITIVE);
         let host = self.owner.clone();
         let id = m.call.clone();
         let document = at.document;
@@ -109,15 +105,10 @@ impl Timeline {
                 .label(t!("timeline.call_go"))
                 .on_click(move |_, w, cx| {
                     let _ = host.update(cx, |o, cx| {
-                        if !at_open.valid(o) {
+                        if !at_open.valid(o) || !o.prepare_property_inputs(document, w, cx) {
                             return;
                         }
-                        if !o.editor.function_editor_enabled() {
-                            o.switch_workspace(WorkspaceKind::Animation, w, cx);
-                            if o.editor.workspace() != WorkspaceKind::Animation {
-                                return;
-                            }
-                        }
+
                         let r = o.editor.enter_mapped_motion(document, &id);
                         if r.is_ok() {
                             o.show_panel(PanelKind::AnimationTimeline, w, cx);
@@ -184,191 +175,53 @@ impl Timeline {
                 cx,
             );
         });
-        if let Some(h) = self.owner.upgrade()
-            && h.read(cx).editor.function_editor_enabled()
-        {
-            let owner = self.owner.clone();
-            let address = at.clone();
-            let call = m.call.clone();
-            let label = div()
-                .id(SharedString::from(format!("map-name-{call}")))
-                .test_support()
-                .text_color(cx.theme().primary)
-                .child(format!(
-                    "ƒ {} · {}",
-                    m.source.name,
-                    t!("timeline.call_sample")
-                ))
-                .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
-                    if ev.click_count == 2 {
-                        let _ = owner.update(cx, |o, cx| {
-                            if !address.valid(o) || !o.prepare_property_inputs(document, w, cx) {
-                                return;
-                            }
-                            let result = o.editor.enter_mapped_motion(document, &call);
-                            o.complete_edit(result, cx);
-                        });
-                    }
-                });
-            let mut row = grid_row(34.).child(label).child(sample);
-            if let Some(doc) = h.read(cx).editor.document()
-                && let Some(program) = doc.skeletal_document().function_program()
-                && let Some(zipzi_core::function::FunctionDef::Curve(curve)) =
-                    program.definition(&m.driver)
-            {
-                row = row
-                    .children(function_curve::tools(
-                        self.owner.clone(),
-                        at,
-                        &m.driver,
-                        curve,
-                        1.,
-                        true,
-                    ))
-                    .h(compact::rem(64.))
-                    .child(self.scalar_plot(
-                        at,
-                        &m.driver,
-                        curve,
-                        (0., m.source.duration),
-                        program.caller_count(&m.driver) == 1,
-                        cx,
-                    ));
-            }
-            return row.child(enter).child(remove).into_any_element();
-        }
-        let mut list = div().flex().flex_col().flex_shrink_0().child(
-            grid_row(26.)
-                .child(
-                    div()
-                        .text_color(cx.theme().primary)
-                        .child(m.source.name.clone()),
-                )
-                .child(sample)
-                .child(enter)
-                .child(remove),
-        );
-        let uses = self
-            .owner
-            .upgrade()
-            .and_then(|o| {
-                let model = o.read(cx).editor.document()?.skeletal_document();
-                Some(
-                    model
-                        .function_program()?
-                        .locations(&m.source.function)
-                        .into_iter()
-                        .map(|l| {
-                            let name = model
-                                .motion_source(&l.instance)
-                                .map(|s| s.name.clone())
-                                .unwrap_or_else(|| t!("timeline.character").into_owned());
-                            if l.path.is_empty() {
-                                name
-                            } else {
-                                format!("{name} › {}", l.path.join(" › "))
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                )
-            })
-            .unwrap_or_default();
-        for track in m.tracks {
-            let (pos, host, id, call) =
-                (at.clone(), self.owner.clone(), track.track, m.call.clone());
-            let title = format!(
-                "{} · {}  ›  {}",
-                t!("timeline.call_source"),
+        let owner = self.owner.clone();
+        let address = at.clone();
+        let call = m.call.clone();
+        let label = div()
+            .id(SharedString::from(format!("map-name-{call}")))
+            .test_support()
+            .text_color(cx.theme().primary)
+            .child(format!(
+                "ƒ {} · {}",
                 m.source.name,
-                track.name
-            );
-            let desc = format!(
-                "{} s  ·  {}  {}",
-                axis::number(m.seconds.into()),
-                t!("timeline.call_uses"),
-                uses
-            );
-            let button = compact::header_button(Button::new(SharedString::from(format!(
-                "map-key-{call}-{id}"
-            ))))
-            .label(format!("{}  K", axis::number(track.value.into())))
-            .disabled(track.projection.is_none())
-            .on_click(move |_, w, cx| {
-                let (id, call) = (id.clone(), call.clone());
-                confirm_operation(
-                    host.clone(),
-                    pos.clone(),
-                    title.clone(),
-                    desc.clone(),
-                    Field::Number(track.value, -1e6, 1e6),
-                    move |doc, s| doc.plan_mapped_key(&call, &id, s.parse()?),
-                    w,
-                    cx,
-                );
+                t!("timeline.call_sample")
+            ))
+            .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                if ev.click_count == 2 {
+                    let _ = owner.update(cx, |o, cx| {
+                        if !address.valid(o) || !o.prepare_property_inputs(document, w, cx) {
+                            return;
+                        }
+                        let result = o.editor.enter_mapped_motion(document, &call);
+                        o.complete_edit(result, cx);
+                    });
+                }
             });
-            let label = div()
-                .w(self.item_column_width())
-                .flex()
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(format!("{} · {:?}", track.name, track.channel)),
-                )
-                .child(button);
-            let mut plot = div().flex_1().h_full().relative().overflow_hidden();
-            if let Some(projection) = track.projection {
-                for (i, k) in projection.keys.iter().enumerate() {
-                    let x = fraction(k.time);
-                    if !(0.0..=1.).contains(&x) {
-                        continue;
-                    }
-                    let mode = projection.segments.get(i).and_then(|s| s.hold);
-                    let marker = match mode {
-                        Some(zipzi_editor_core::Hold::Left) => "◆─",
-                        Some(zipzi_editor_core::Hold::Right) => "◆┐",
-                        None => "◆",
-                    };
-                    plot = plot.child(
-                        div()
-                            .absolute()
-                            .left(relative(x))
-                            .ml(compact::rem(-4.))
-                            .text_color(cx.theme().primary)
-                            .child(marker),
-                    );
-                }
-                for handles in projection.segments.iter().filter_map(|s| s.handles) {
-                    for p in handles {
-                        plot = plot.child(
-                            div()
-                                .absolute()
-                                .left(relative(fraction(p.time)))
-                                .ml(compact::rem(-2.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child("○"),
-                        );
-                    }
-                }
-            } else {
-                plot = plot.child(t!("timeline.call_readonly"));
-            }
-            list = list.child(
-                grid_row(ROW).child(label).child(
-                    plot.child(
-                        div()
-                            .absolute()
-                            .left(relative(fraction(view.cursor)))
-                            .w(px(1.))
-                            .h_full()
-                            .bg(cx.theme().primary),
-                    ),
-                ),
-            );
+        let mut row = grid_row(34.).child(label).child(sample);
+        if let Some(program) = model.function_program()
+            && let Some(zipzi_core::function::FunctionDef::Curve(curve)) =
+                program.definition(&m.driver)
+        {
+            row = row
+                .children(function_curve::tools(
+                    self.owner.clone(),
+                    at,
+                    &m.driver,
+                    curve,
+                    1.,
+                    true,
+                ))
+                .h(compact::rem(64.))
+                .child(self.scalar_plot(
+                    at,
+                    &m.driver,
+                    curve,
+                    (0., m.source.duration),
+                    program.caller_count(&m.driver) == 1,
+                    cx,
+                ));
         }
-        list.into_any_element()
+        row.child(enter).child(remove).into_any_element()
     }
 }

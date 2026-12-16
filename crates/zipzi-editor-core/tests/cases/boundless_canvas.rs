@@ -252,7 +252,7 @@ fn content_fit_preserves_other_viewports_and_pointer_zoom_anchor() -> anyhow::Re
     let first = editor.preview()?.canvas.unwrap();
     let first_view = editor.view();
     let second = ViewportId::new();
-    editor.register_viewport(second, ViewportKind::Modeling)?;
+    editor.register_viewport(second);
     editor.set_viewport_metrics(
         second,
         ViewportMetrics {
@@ -309,6 +309,7 @@ fn visibility_changes_preserve_navigation_until_explicit_fit() -> anyhow::Result
 fn animation_can_fit_without_a_modeling_preview() -> anyhow::Result<()> {
     let (mut editor, _dir) = fixture()?;
     editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     editor.set_canvas_metrics(metrics(2.));
     let request = editor.animation_request().unwrap();
     let evaluated = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;

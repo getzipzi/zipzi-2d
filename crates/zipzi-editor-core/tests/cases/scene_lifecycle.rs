@@ -209,6 +209,7 @@ fn glue_management_changes_keep_active_animation_and_preview_clock() -> anyhow::
     editor.select_motion(doc, motion.clone())?;
     editor.toggle_animation()?;
     editor.advance_animation_clock(0.4);
+    editor.enter_setup(doc)?;
     let generation = editor.animation().unwrap().preview_generation;
     let p = editor.plan_scene_authoring(
         doc,
@@ -221,7 +222,7 @@ fn glue_management_changes_keep_active_animation_and_preview_clock() -> anyhow::
     editor.execute_scene_authoring(doc, &p)?;
     assert_eq!(editor.animation().unwrap().motion.as_ref(), Some(&motion));
     assert_eq!(editor.animation().unwrap().time, 0.4);
-    assert!(editor.animation().unwrap().playing);
+    assert!(!editor.animation().unwrap().playing);
     assert_eq!(editor.animation().unwrap().preview_generation, generation);
     Ok(())
 }
@@ -653,11 +654,15 @@ fn tree_deletion_business_resource_can_execute_in_animation_workspace_without_sw
         zipzi_editor_core::PaletteProjection::Organization,
         &[target.clone()],
     )?;
+    editor.set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Result)?;
+    assert!(editor.execute_tree_deletion(doc, &plan).is_err());
+    editor.set_animation_preview_mode(doc, zipzi_editor_core::AnimationPreviewMode::Editing)?;
     editor.execute_tree_deletion(doc, &plan)?;
     assert_eq!(
-        editor.editing_context(),
-        Some(zipzi_editor_core::EditingContext::Animation)
+        editor.edit_target(),
+        zipzi_editor_core::EditTarget::Unavailable
     );
+    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
     assert!(
         editor
             .document()

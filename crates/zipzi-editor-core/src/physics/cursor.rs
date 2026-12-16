@@ -79,7 +79,7 @@ impl Editor {
     }
 
     pub fn set_physics_cursor(&mut self, document: DocumentId, enabled: bool) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_physics_preview_target(document)?;
         if enabled == self.cursor_physics_active() {
             return Ok(());
         }
@@ -128,7 +128,7 @@ impl Editor {
         expected_revision: u64,
         bindings: Option<CursorPreviewBindings>,
     ) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        self.ensure_setup_resource(document)?;
         let session = self.active_session_mut().unwrap();
         session
             .document
@@ -143,7 +143,7 @@ impl Editor {
         point: ViewportPoint,
         right_button: bool,
     ) -> Result<ViewportInteractionToken> {
-        self.ensure_animation_target(binding.document)?;
+        self.ensure_physics_preview_target(binding.document)?;
         ensure!(
             binding.kind == ViewportKind::Animation && self.cursor_physics_active(),
             "Cursor preview is inactive"

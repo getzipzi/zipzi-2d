@@ -399,6 +399,10 @@ fn inflation_only_authors_the_active_keyform_and_skips_non_editable_poses() -> a
     let (doc, _dir) = crate::support::sample_document_with_binding(true)?;
     let parameter = doc.parameters()[0].id.clone();
     let mut editor = crate::support::editor_from_document(doc);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

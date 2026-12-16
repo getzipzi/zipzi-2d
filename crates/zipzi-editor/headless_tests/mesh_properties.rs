@@ -581,7 +581,7 @@ fn mesh_properties_keyform_hex_percent_and_stale_drafts(cx: &mut TestAppContext)
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let parameter = doc.parameters()[0].id.clone();
     doc.navigate(object.clone()).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     fill(&h, "property-input-opacity", "35", cx);
     cx.update_window(h.window, |_, window, cx| {
         window.press("enter", cx);
@@ -683,7 +683,7 @@ fn mesh_properties_color_popup_previews_once_and_escape_cancels(cx: &mut TestApp
     let (mut doc, assets) = document_fixture::rectangle_document(true).unwrap();
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     doc.navigate(object.clone()).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     for cancel in [true, false] {
         show(&h, "property-color-multiply", cx);
         let (start, end) = cx
@@ -819,7 +819,7 @@ fn mesh_color_session_cancels_on_keyform_switch_and_save_settles_the_new_session
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let parameter = doc.parameters()[0].id.clone();
     doc.navigate(object.clone()).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     show(&h, "property-color-multiply", cx);
     cx.update_window(h.window, |_, window, cx| {
         window.click("property-color-multiply", cx);
@@ -902,7 +902,7 @@ fn mesh_color_suffix_resets_use_defaults_and_preserve_keyform_history(cx: &mut T
     let (mut doc, assets) = document_fixture::rectangle_document(true).unwrap();
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     doc.navigate(object.clone()).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     for (field, text) in [("multiply", "#804020"), ("screen", "#204080")] {
         fill(&h, &format!("property-input-{field}"), text, cx);
         cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
@@ -998,7 +998,7 @@ fn mesh_color_suffix_reset_replaces_a_popup_preview_without_committing_it_first(
     let (mut doc, assets) = document_fixture::rectangle_document(true).unwrap();
     let object = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     doc.navigate(object.clone()).unwrap();
-    let h = setup_with_document(cx, doc, assets);
+    let h = super::setup_character_document(cx, doc, assets);
     show(&h, "property-color-multiply", cx);
     cx.update_window(h.window, |_, window, cx| {
         window.click("property-color-multiply", cx);

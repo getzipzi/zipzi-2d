@@ -145,10 +145,6 @@ impl Timeline {
             return rows;
         };
         let axis = &at.view.axis.id;
-        let direct = self
-            .owner
-            .upgrade()
-            .is_some_and(|o| o.read(cx).editor.function_editor_enabled());
         let mut drawn = std::collections::HashSet::new();
         let mut previous = HashMap::new();
         for item in &frame.contributions {
@@ -194,8 +190,7 @@ impl Timeline {
                 .id(SharedString::from(format!("control-result-{}", app.id)))
                 .test_support()
                 .child(desc.clone());
-            if direct
-                && reads
+            if reads
                 && let Some(FunctionDef::Curve(curve)) = program.definition(&producer.function_id)
                 && curve.signature.is_some()
                 && program.caller_count(&producer.function_id) == 1

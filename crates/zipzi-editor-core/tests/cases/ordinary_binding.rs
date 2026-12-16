@@ -434,6 +434,7 @@ fn scene_targets_create_correct_tracks_and_part_edits_capture_stored_form() -> a
             let base = d.skeletal_document().part(&target.id).unwrap().draw_order;
             d.select_object(target.clone())?;
             let mut editor = support::editor_from_document(d);
+            editor.open_character_axis(editor.active_id().unwrap(), &parameter)?;
             let mut nudge = editor
                 .begin_draw_order_nudge(10)?
                 .expect("editable Part keyform");
@@ -473,8 +474,10 @@ fn editor_context_rechecks_and_offscreen_coupled_delete_is_rejected() -> anyhow:
     let mut editor = support::editor_from_document(d);
     let document = editor.active_id().unwrap();
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.execute_ordinary_binding(document, &p).is_err());
     editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute_ordinary_binding(document, &p)?;
     Ok(())
 }
@@ -509,6 +512,10 @@ fn three_axis_stored_form_remains_editable_in_the_canvas_and_capture_can_cancel(
     control.cancel();
     assert!(capture.plan(&control).is_err());
     let mut editor = support::editor_from_document(d);
+    editor.open_character_axis(
+        editor.active_id().unwrap(),
+        &editor.document().unwrap().parameters()[0].id,
+    )?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

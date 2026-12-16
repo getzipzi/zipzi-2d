@@ -150,13 +150,18 @@ pub(crate) fn canvas_dock_resize(
         ("animation_properties", WorkspaceKind::Animation, true),
     ] {
         update(h, |v, w, cx| {
+            let id = v.editor.active_id().unwrap();
+            let target = v.editor.edit_target();
             v.switch_workspace(workspace, w, cx);
+            assert_eq!(v.editor.edit_target(), target);
             if workspace == WorkspaceKind::Animation {
+                v.editor.resume_function(id).unwrap();
                 v.dock
                     .as_ref()
                     .unwrap()
                     .show(PanelKind::Properties, None, w, cx);
             } else {
+                v.editor.enter_setup(id).unwrap();
                 v.editor
                     .execute(zipzi_editor_core::EditorCommand::SelectObjects(Vec::new()))
                     .unwrap();

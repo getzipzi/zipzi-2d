@@ -388,7 +388,7 @@ fn brush_select_peer_viewport_cannot_finish_or_display_the_active_brush() -> any
     let first = editor.primary_viewport_binding().unwrap();
     let point = editor.overlay().vertices[0].position;
     let other = ViewportId::new();
-    editor.register_viewport(other, ViewportKind::Modeling)?;
+    editor.register_viewport(other);
     editor.set_viewport_metrics(other, editor.canvas_metrics());
     let other = editor.viewport_binding(other).unwrap();
     let frame = editor.preview_for(other)?.canvas.unwrap();

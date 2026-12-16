@@ -3,7 +3,7 @@
 use anyhow::{Result, bail, ensure};
 use serde_json::json;
 use std::{io::Write, path::Path, time::Instant};
-use zipzi_editor_core::{Editor, LoadRequest, ViewportId, ViewportKind, ViewportMetrics};
+use zipzi_editor_core::{Editor, LoadRequest, ViewportId, ViewportMetrics};
 use zipzi_project::{ProjectImporter, ProjectIo, ResourceStore};
 
 fn measure<T>(phase: &str, operation: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -91,7 +91,10 @@ fn project(mode: &str, input: &Path, output: Option<&Path>) -> Result<()> {
 
 fn editor(mode: &str, input: &Path, output: Option<&Path>) -> Result<()> {
     let mut editor = Editor::empty();
-    editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+    editor.register_primary_viewport(
+        ViewportId::new(),
+        zipzi_editor_core::WorkspaceKind::Modeling,
+    )?;
     let request = match mode {
         "editor-import" => LoadRequest::Model3(input.to_owned()),
         "editor-psd" => LoadRequest::Psd(input.to_owned()),
@@ -104,6 +107,7 @@ fn editor(mode: &str, input: &Path, output: Option<&Path>) -> Result<()> {
     })?;
     let completion = measure("editor-worker", || Ok(task.run()))?;
     let notices = measure("editor-publish", || editor.finish_load(completion))?;
+    editor.enter_setup(editor.active_id().unwrap())?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1280.,
         height: 720.,

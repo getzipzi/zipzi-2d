@@ -110,13 +110,7 @@ impl Editor {
         let view = self
             .timeline_view()
             .ok_or_else(|| anyhow!("Select a motion to pose"))?;
-        let (keys, time) = pose_write_time(
-            &projection,
-            view,
-            channels,
-            shown_time,
-            !self.function_editor_enabled(),
-        )?;
+        let (keys, time) = pose_write_time(&projection, view, channels, shown_time, false)?;
         ensure!(
             time == shown_time || f64::from(time) <= projection.duration,
             "Write frame is outside the motion"

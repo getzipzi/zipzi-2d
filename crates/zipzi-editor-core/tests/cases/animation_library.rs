@@ -131,11 +131,14 @@ fn resource_scoped_clip_and_expression_previews_commit_cancel_and_reject_stale_v
 -> anyhow::Result<()> {
     use zipzi_editor_core::{EditorCommand, PropertyScope, WorkspaceKind, property};
     let (doc, _assets) = crate::support::animation_document()?;
-    let mut editor = crate::support::editor_from_document(doc);
+    let mut editor = crate::support::function_editor_from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
     let doc = editor.document().unwrap();
     let motion = R::new(K::Motion, &doc.motion_resources()[0].selection.clip_id);
     let expression = R::new(K::Expression, &doc.expression_resources()[0].id);
+    let id = editor.active_id().unwrap();
+    editor.select_motion(id, doc.motion_resources()[0].selection.clone())?;
+    editor.select_expression(id, expression.id.clone())?;
     for (object, key, value) in [
         (&motion, property::motion::DURATION.key, V::Float(3.)),
         (&motion, property::motion::FPS.key, V::Float(45.)),
@@ -216,7 +219,7 @@ fn expression_library_order_preserves_playback_but_member_order_invalidates_it()
     let expression = R::new(K::Expression, &doc.expression_resources()[0].id);
     create(&mut doc, K::Expression, "Extra", None)?;
     let member = create(&mut doc, K::ExpressionEntry, "", Some(&expression))?;
-    let mut editor = crate::support::editor_from_document(doc);
+    let mut editor = crate::support::function_editor_from_document(doc);
     editor.set_workspace(WorkspaceKind::Animation)?;
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().motion_resources()[0]

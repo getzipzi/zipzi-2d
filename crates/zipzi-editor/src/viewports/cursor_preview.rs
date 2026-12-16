@@ -177,10 +177,12 @@ pub(super) fn controls(owner: WeakEntity<EditorView>, state: PreviewControls) ->
                         };
                         let result = view.show_object_properties(document, object, window, cx);
                         if result.is_ok()
+                            && let Some(context) = view.editor.inspection_context_token()
                             && let Some(dock) = &view.dock
                         {
-                            dock.properties
-                                .update(cx, |panel, cx| panel.reveal_parameter_mapping(cx));
+                            dock.properties.update(cx, |panel, cx| {
+                                panel.reveal_parameter_mapping(context, cx)
+                            });
                         }
                         view.complete_edit(result, cx);
                     });
@@ -207,6 +209,6 @@ fn preview_controls_available(
         && !window.has_active_dialog(cx)
         && !view.editor.is_busy()
         && view.editor.active_id() == Some(document)
-        && view.editor.editing_context() == Some(zipzi_editor_core::EditingContext::Animation)
+        && view.editor.supports_physics_preview()
         && view.prepare_property_inputs(document, window, cx)
 }

@@ -161,7 +161,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
 fn motions_can_be_dragged_to_root_without_a_virtual_group(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let moved = document.motion_resources()[0].selection.clone();
-    let harness = setup_with_document(cx, document, assets);
+    let harness = super::setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.click("workspace-animation", cx);
         window.render_frame(cx);

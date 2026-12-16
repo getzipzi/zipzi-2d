@@ -40,7 +40,7 @@ impl Editor {
         binding: crate::TimelineBinding,
         selection: Option<CallKeySelection>,
     ) {
-        if !self.timeline_binding_valid(binding) || !self.function_editor_enabled() {
+        if !self.timeline_binding_valid(binding) {
             return;
         }
         if selection
@@ -1312,22 +1312,17 @@ impl Editor {
         &mut self,
         document: DocumentId,
     ) -> Result<crate::OperationResult> {
-        if self.function_editor_enabled() {
-            ensure!(
-                self.active_id() == Some(document)
-                    && !self.is_busy()
-                    && !self.exiting()
-                    && !matches!(
-                        self.edit_target(),
-                        crate::EditTarget::Result | crate::EditTarget::SetupWeights
-                    ),
-                "Exit preview before creating a motion"
-            );
-            self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
-        } else {
-            self.ensure_animation_target(document)?;
-            self.cancel_timeline_edit();
-        }
+        ensure!(
+            self.active_id() == Some(document)
+                && !self.is_busy()
+                && !self.exiting()
+                && !matches!(
+                    self.edit_target(),
+                    crate::EditTarget::Result | crate::EditTarget::SetupWeights
+                ),
+            "Exit preview before creating a motion"
+        );
+        self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
         let result = self
             .active_session_mut()
             .unwrap()
@@ -1454,10 +1449,7 @@ impl Editor {
     ) -> Result<TimelineCandidateIdentity> {
         use zipzi_core::function::FunctionDef;
         self.ensure_animation_target(document)?;
-        ensure!(
-            self.function_editor_enabled() && self.motion_target_writable(),
-            "Function changed"
-        );
+        ensure!(self.motion_target_writable(), "Function changed");
         let session = self.active_session_mut().unwrap();
         let edit = session
             .animation
@@ -1527,8 +1519,7 @@ impl Editor {
         command: TimelineCommand,
     ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
-        let allow_snap =
-            !self.function_editor_enabled() || matches!(command, TimelineCommand::MoveKeys { .. });
+        let allow_snap = matches!(command, TimelineCommand::MoveKeys { .. });
         let session = self.active_session_mut().unwrap();
         let snap = allow_snap
             && session

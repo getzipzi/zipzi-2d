@@ -91,28 +91,12 @@ impl EditorView {
         std::time::Duration::from_secs(4);
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::new_with_function_editor(
-            window,
-            cx,
-            std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() != Ok("0"),
-        )
-    }
-
-    fn new_with_function_editor(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        unified: bool,
-    ) -> Self {
         let host = cx.try_global::<host::DesktopHost>().cloned();
         let (mut editor, runtime_notices) = host
             .as_ref()
             .map(|host| host.take_editor())
             .unwrap_or_else(|| (Editor::empty(), vec![]));
-        if unified {
-            editor
-                .enable_function_editor()
-                .expect("Initialize Function Editor");
-        }
+
         editor
             .set_workspace(cx.global::<settings::Settings>().workspace)
             .unwrap();
