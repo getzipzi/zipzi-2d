@@ -117,13 +117,21 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                     .position(|row| row.route.as_ref().is_some_and(|r| r.source.record == entry))
                     .unwrap();
                 assert_eq!(rows[index].before, Some(0.5));
+                w.click("trace-frame", cx);
+                w.render_frame(cx);
+                assert!(w.try_find("trace-stages").is_some());
                 w.click("inspector-function-sources", cx);
                 w.render_frame(cx);
                 (index, h.view.read(cx).editor.animation().unwrap().time)
             })?;
             save(&h.capture()?, directory, "hair-sources.png")?;
             h.cx.update_window(h.window, |_, w, cx| {
-                w.click(format!("function-source-{index}"), cx);
+                w.press("escape", cx);
+                w.render_frame(cx);
+            })?;
+            save(&h.capture()?, directory, "hair-stages.png")?;
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.click(format!("trace-stage-{index}"), cx);
                 w.render_frame(cx);
                 let e = &h.view.read(cx).editor;
                 assert_eq!(e.animation().unwrap().time, clock);
@@ -147,7 +155,9 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
                 assert_eq!(e.active_inspection().unwrap().object(), Some(mesh.clone()));
             })?;
             h.wait_for_frame()?;
-            h.cx.update_window(h.window, |_, _, cx| {
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.render_frame(cx);
+                assert!(w.try_find("trace-stale").is_some());
                 let actual = h.view.read(cx).displayed_animation().unwrap().parameters[&x];
                 assert!((actual - 0.9).abs() < 1e-6);
             })?;

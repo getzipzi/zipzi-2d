@@ -614,6 +614,13 @@ seek_cancelled = "上一次定位已取消。"
 evaluation_failed = "求值失败：%{detail}"
 
 [timeline]
+trace_end = "帧末"
+trace_frame = "追踪本帧"
+trace_refresh = "刷新追踪"
+trace_stale = "原帧 · 已过期"
+trace_position = "第 %{cycle} 轮 · %{time} 秒"
+trace_shape = "形态"
+trace_empty = "无贡献数据"
 apply_change = "应用"
 parameter_function = "参数函数"
 definition_empty = "这个函数还没有可编辑的通道"

@@ -107,6 +107,25 @@ fn label(model: &DocumentState, id: &str) -> String {
 }
 
 impl Editor {
+    /// Cheap frame identity for invalidating an explicitly requested trace.
+    /// Use the displayed recipe, even while the next seek is pending.
+    pub fn function_trace_position(&self) -> Option<(u64, u64, f32)> {
+        if self.edit_target() != EditTarget::Result {
+            return None;
+        }
+        let (request, recipe, frame) = self.presented_recipe()?;
+        let position = recipe.motion.as_ref().and_then(|m| {
+            frame
+                .motion_positions
+                .iter()
+                .find(|p| p.motion_id == m.clip_id)
+        });
+        Some((
+            request,
+            position.map_or(0, |p| p.loop_index),
+            position.map_or(frame.time, |p| p.local_time),
+        ))
+    }
     pub(crate) fn upstream_contributions(
         &self,
         object: &ObjectRef,

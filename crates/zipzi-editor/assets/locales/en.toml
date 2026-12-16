@@ -615,6 +615,13 @@ seek_cancelled = "The previous seek was cancelled."
 evaluation_failed = "Evaluation failed: %{detail}"
 
 [timeline]
+trace_end = "Frame end"
+trace_frame = "Trace frame"
+trace_refresh = "Refresh trace"
+trace_stale = "Earlier frame · stale"
+trace_position = "Cycle %{cycle} · %{time} s"
+trace_shape = "Shape"
+trace_empty = "No contribution data"
 apply_change = "Apply"
 parameter_function = "Parameter function"
 definition_empty = "This function has no editable channels yet."

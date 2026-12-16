@@ -6,7 +6,7 @@ mod controls;
 mod cursor_mapping;
 mod deformer;
 mod deformer_original;
-mod functions;
+pub(crate) mod functions;
 mod glue;
 mod observe;
 pub(crate) mod physics;

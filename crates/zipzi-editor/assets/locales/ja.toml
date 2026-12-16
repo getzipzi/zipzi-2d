@@ -609,6 +609,13 @@ seek_cancelled = "前のシークはキャンセルされました。"
 evaluation_failed = "評価に失敗しました: %{detail}"
 
 [timeline]
+trace_end = "フレーム末尾"
+trace_frame = "フレームを追跡"
+trace_refresh = "追跡を更新"
+trace_stale = "前のフレーム · 更新が必要"
+trace_position = "%{cycle} 周目 · %{time} 秒"
+trace_shape = "形状"
+trace_empty = "寄与データなし"
 apply_change = "適用"
 parameter_function = "パラメータ関数"
 definition_empty = "この関数にはまだ編集可能なチャンネルがありません。"
