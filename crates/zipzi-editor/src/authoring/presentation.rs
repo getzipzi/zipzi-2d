@@ -2,7 +2,7 @@
 //! rows. Explicit navigation and editing commands can also change the dock.
 use super::*;
 use crate::panels::RevealKind;
-use zipzi_editor_core::{PaletteProjection, PanelKind, WorkspaceKind};
+use zipzi_editor_core::{LayoutTemplate, PaletteProjection, PanelKind};
 
 #[derive(Clone)]
 pub(crate) enum AuthoringPresentation {
@@ -20,11 +20,11 @@ pub(crate) enum AuthoringPresentation {
 }
 fn primary_panel(
     object: &ObjectRef,
-    workspace: WorkspaceKind,
+    workspace: LayoutTemplate,
     projection: Option<PaletteProjection>,
 ) -> PanelKind {
     use ObjectKind as K;
-    let animation = workspace == WorkspaceKind::Animation;
+    let animation = workspace == LayoutTemplate::Animation;
     let kind = match object.kind {
         K::Skin => PanelKind::Skins,
         K::RigConstraint => PanelKind::Constraints,
@@ -203,10 +203,10 @@ impl EditorView {
         let mut workspace = self.editor.workspace();
         let mut kind = primary_panel(&object, workspace, projection);
         if kind == PanelKind::Properties {
-            workspace = if workspace == WorkspaceKind::Animation {
-                WorkspaceKind::Modeling
+            workspace = if workspace == LayoutTemplate::Animation {
+                LayoutTemplate::Modeling
             } else {
-                WorkspaceKind::Animation
+                LayoutTemplate::Animation
             };
             kind = primary_panel(&object, workspace, projection);
             if kind == PanelKind::Properties {

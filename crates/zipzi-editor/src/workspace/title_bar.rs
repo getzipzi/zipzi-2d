@@ -1,4 +1,4 @@
-use super::controls::{self, WORKSPACE_SWITCHER_HEIGHT, WORKSPACE_SWITCHER_WIDTH};
+use super::controls;
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::{
@@ -30,17 +30,12 @@ pub fn render_title_bar(
     let application_menu = view.application_menu.clone();
     let menu_expanded = !cfg!(target_os = "macos") && application_menu.read(cx).expanded();
     // Kit reserves 80px for macOS traffic lights, otherwise a 12px inset.
-    // Compensate for that inset so the segment stays at the window's center.
     let native_inset = px(if cfg!(target_os = "macos") && !window.is_fullscreen() {
         80.
     } else {
         12.
     });
-    let left_width = (window.viewport_size().width - compact::scaled(WORKSPACE_SWITCHER_WIDTH, cx))
-        / 2.
-        - native_inset;
-    let project_width =
-        (left_width - compact::scaled(compact::PADDING + 12., cx)).min(compact::scaled(160., cx));
+    let project_width = compact::scaled(160., cx);
     let chrome = div()
         .absolute()
         .size_full()
@@ -48,11 +43,10 @@ pub fn render_title_bar(
         .items_center()
         .child(
             div()
-                .w(left_width)
+                .flex_1()
                 .min_w_0()
                 .h_full()
                 .flex()
-                .flex_shrink_0()
                 .items_center()
                 .gap(compact::rem(compact::PADDING))
                 .when(!cfg!(target_os = "macos"), |left| {
@@ -80,10 +74,6 @@ pub fn render_title_bar(
                         .flex_1(),
                 ),
         )
-        .child(control_region("workspace-titlebar-switcher").child(
-            controls::render_workspace_switcher(view, &owner, modal, window, cx),
-        ))
-        .child(div().flex_1().h_full().min_w_0())
         .when(crate::updates::ready(cx), |bar| {
             bar.child(
                 control_region("workspace-update-control").child(
@@ -99,9 +89,16 @@ pub fn render_title_bar(
             )
         })
         .child(
-            control_region("workspace-titlebar-more")
-                .mr(compact::chrome_inset(cx))
-                .child(controls::render_more_menu(&owner, modal)),
+            // A layout switch invalidates the open menu and its captured dock targets.
+            control_region((
+                "workspace-titlebar-more",
+                view.editor.workspace_revision() as usize,
+            ))
+            .mr(compact::chrome_inset(cx))
+            .child(controls::render_more_menu(
+                &owner,
+                modal || view.editor.exiting(),
+            )),
         );
 
     div()
@@ -119,7 +116,7 @@ pub fn render_title_bar(
 }
 
 /// Controls must not arm native window dragging or double-click zooming.
-fn control_region(id: &'static str) -> Stateful<Div> {
+fn control_region(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -161,7 +158,7 @@ fn render_project_select(
     let owner = cx.weak_entity();
     compact::button(Button::new("project-select"))
         .ghost()
-        .h(compact::rem(WORKSPACE_SWITCHER_HEIGHT))
+        .h(compact::rem(24.))
         .w(width)
         .min_w_0()
         .icon(if empty {

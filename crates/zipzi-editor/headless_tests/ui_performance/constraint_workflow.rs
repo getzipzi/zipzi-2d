@@ -69,7 +69,7 @@ fn constraint_checkbox_keeps_its_position_when_the_motion_key_button_appears(
 
     let (h, _, _) = arm(cx, true);
     cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let channel = h.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             let model = view.editor.document().unwrap().skeletal_document();
@@ -1931,7 +1931,7 @@ fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
     let (h, _, _) = arm(cx, true);
     cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {
-            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, w, cx);
+            v.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, w, cx);
             let doc = v.editor.active_id().unwrap();
             v.editor.resume_function(doc).unwrap();
             v.editor
@@ -1988,7 +1988,7 @@ fn constraint_workflow_keys_mix_and_locates_constraint_without_changing_target(
         let v = h.view.read(cx);
         assert_eq!(
             v.editor.workspace(),
-            zipzi_editor_core::WorkspaceKind::Animation
+            zipzi_editor_core::LayoutTemplate::Animation
         );
         assert_eq!(
             v.editor.edit_target(),

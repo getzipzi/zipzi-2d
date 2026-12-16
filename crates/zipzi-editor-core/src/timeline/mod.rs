@@ -5,6 +5,8 @@ pub use tabs::{DefinitionView, EditTarget, FunctionTab};
 pub(crate) use tabs::{FunctionTabs, TargetMode};
 mod remap;
 pub use remap::*;
+mod editor;
+pub use editor::*;
 mod function_view;
 pub use function_view::*;
 mod projection;
@@ -15,6 +17,7 @@ mod curve_settings;
 mod mesh_deform;
 pub use curve_settings::*;
 mod curve_geometry;
+pub use curve_geometry::curve_path;
 mod identity;
 pub(crate) use identity::TimelinePanels;
 pub use identity::*;
@@ -202,6 +205,9 @@ pub struct TimelineViewState {
     pub curve_focus: Option<TimelineChannelId>,
     selection_revision: u64,
     pub keys: BTreeSet<TimelineKeyRef>,
+    /// Call argument selected by name, including an unkeyed argument.
+    pub focused_call: Option<String>,
+    function_keys: Option<CallKeySelection>,
     pub events: BTreeSet<String>,
     pub reveal_row: Option<TimelineRowId>,
     pub(crate) mesh_deform_vertices: HashMap<String, zipzi_core::VertexId>,
@@ -223,6 +229,8 @@ impl Default for TimelineViewState {
             curve_focus: None,
             selection_revision: 0,
             keys: BTreeSet::new(),
+            focused_call: None,
+            function_keys: None,
             events: BTreeSet::new(),
             reveal_row: None,
             mesh_deform_vertices: HashMap::default(),
@@ -357,6 +365,8 @@ impl TimelineClipState {
             ancestors.push(row);
         }
         self.view.selection_revision += 1;
+        self.view.focused_call = None;
+        self.view.function_keys = None;
         self.view.keys = keys.iter().cloned().collect();
         self.view.events.clear();
         self.view.channels = channels;
@@ -479,7 +489,7 @@ pub(crate) struct TimelineSession {
     pub active: Option<String>,
     pub edit: Option<TimelineEdit>,
     pub clipboard: Option<clipboard::TimelineClipboard>,
-    pub call_selection: Option<CallKeySelection>,
+    inputs: HashMap<(String, String), TimelineViewState>,
     pub next_edit: u64,
     pub binding_generation: u64,
 }
@@ -505,7 +515,7 @@ impl TimelineSession {
             if let Some(state) = self.current_mut() {
                 state.set_located_object(None, false);
             }
-            self.call_selection = None;
+
             self.binding_generation += 1;
         }
         self.active = active;

@@ -1,6 +1,5 @@
 use super::*;
 use zipzi_animation::CompiledSegment;
-use zipzi_animation::sample_motion_curve;
 use zipzi_contract::kernel_commands::MotionBezierHandle;
 use zipzi_editor_core::TimelineChannelId;
 
@@ -342,7 +341,7 @@ pub(super) fn channel_range(channel: &TimelineChannel) -> (f64, f64) {
         }
     })
 }
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn update_range(
         &mut self,
         projection: &TimelineProjection,
@@ -516,107 +515,15 @@ fn build_scene(
                     track: Some(track.id.clone()),
                 });
             } else if let Some(curve) = track.curve() {
-                // Read through the runtime sampler, including its non-monotonic branch.
-                // Step segments get explicit vertical edges rather than diagonal approximations.
-                let mut points = vec![];
-                points.push(position(
-                    start,
-                    sample_motion_curve(curve, start as f32, projection.restricted_beziers),
-                ));
-                let first = track
-                    .keys
-                    .partition_point(|key| key.time <= start)
-                    .saturating_sub(1);
-                let count = track
-                    .keys
-                    .partition_point(|key| key.time <= end)
-                    .saturating_sub(first)
-                    + 1;
-                for (segment_index, segment) in
-                    curve.segments.iter().enumerate().skip(first).take(count)
-                {
-                    let a = &track.keys[segment_index];
-                    let b = &track.keys[segment_index + 1];
-                    if b.time < start || a.time > end {
-                        continue;
-                    }
-                    let left = a.time.max(start);
-                    let right = b.time.min(end);
-                    let max_edges = ((time_x(right, state.time_range, width)
-                        - time_x(left, state.time_range, width))
-                    .ceil()
-                    .max(1.)) as usize;
-                    if let Some(steps) = projection.frame_step_points(
-                        track,
-                        segment_index,
-                        left as f32,
-                        right as f32,
-                        max_edges,
-                    ) {
-                        points.extend(
-                            steps
-                                .into_iter()
-                                .map(|p| position(f64::from(p.time), p.value)),
-                        );
-                        continue;
-                    }
-                    match segment {
-                        CompiledSegment::Stepped { .. } => {
-                            points.push(position(left, a.value));
-                            points.push(position(right, a.value));
-                            if b.time <= end {
-                                points.push(position(b.time, b.value));
-                            }
-                        }
-                        CompiledSegment::InverseStepped { .. } => {
-                            if a.time >= start {
-                                points.push(position(a.time, a.value));
-                            }
-                            points.push(position(left, b.value));
-                            points.push(position(right, b.value));
-                        }
-                        CompiledSegment::Linear { .. } => {
-                            points.push(position(
-                                left,
-                                sample_motion_curve(
-                                    curve,
-                                    left as f32,
-                                    projection.restricted_beziers,
-                                ),
-                            ));
-                            points.push(position(
-                                right,
-                                sample_motion_curve(
-                                    curve,
-                                    right as f32,
-                                    projection.restricted_beziers,
-                                ),
-                            ));
-                        }
-                        CompiledSegment::Bezier { .. } => {
-                            let samples = ((time_x(right, state.time_range, width)
-                                - time_x(left, state.time_range, width))
-                                / 2.)
-                                .ceil()
-                                .max(2.) as usize;
-                            for i in 0..=samples {
-                                let time = left + (right - left) * i as f64 / samples as f64;
-                                points.push(position(
-                                    time,
-                                    sample_motion_curve(
-                                        curve,
-                                        time as f32,
-                                        projection.restricted_beziers,
-                                    ),
-                                ));
-                            }
-                        }
-                    }
-                }
-                points.push(position(
-                    end,
-                    sample_motion_curve(curve, end as f32, projection.restricted_beziers),
-                ));
+                let points = zipzi_editor_core::curve_path(
+                    curve,
+                    projection.restricted_beziers,
+                    state.time_range,
+                    width,
+                )
+                .into_iter()
+                .map(|p| position(p.time.into(), p.value))
+                .collect();
                 scene.strokes.push(Stroke {
                     points,
                     color,
@@ -692,7 +599,7 @@ fn curve_default(channel: &TimelineChannel) -> f32 {
     }
 }
 
-fn bone_curve_points(
+pub(super) fn bone_curve_points(
     curve: &zipzi_core::skeleton::ScalarCurve,
     neutral: f32,
     start: f64,
@@ -851,9 +758,9 @@ fn label(window: &mut Window, cx: &mut App, origin: Point<Pixels>, text: String,
     );
 }
 
-fn ticks(range: (f64, f64), width: f32, fps: f32, seconds: bool) -> Vec<f64> {
+fn ticks(range: (f64, f64), width: f32, scale: f32, seconds: bool) -> Vec<f64> {
     let raw = (range.1 - range.0) / (width / 70.).max(1.) as f64;
-    let units = if seconds { 1. } else { fps as f64 };
+    let units = if seconds { 1. } else { scale as f64 };
     let power = 10f64.powf((raw * units).max(1e-9).log10().floor());
     let step = [1., 2., 5., 10.]
         .into_iter()
@@ -867,8 +774,8 @@ fn ticks(range: (f64, f64), width: f32, fps: f32, seconds: bool) -> Vec<f64> {
         .take_while(|time| *time <= range.1)
         .collect()
 }
-fn tick_label(time: f64, step: f64, fps: f32, seconds: bool) -> String {
-    let units = if seconds { 1. } else { fps as f64 };
+fn tick_label(time: f64, step: f64, scale: f32, seconds: bool) -> String {
+    let units = if seconds { 1. } else { scale as f64 };
     let precision = (-(step * units).max(1e-9).log10().floor()).clamp(0., 9.) as usize;
     if seconds {
         format!("{time:.precision$}s", precision = precision.max(2))
@@ -880,7 +787,7 @@ fn tick_label(time: f64, step: f64, fps: f32, seconds: bool) -> String {
 struct RulerKey {
     range: (f64, f64),
     width: Pixels,
-    fps: f32,
+    scale: f32,
     seconds: bool,
     color: Hsla,
     font: Font,
@@ -895,8 +802,8 @@ struct RulerScene {
 pub(super) fn paint_ruler(
     cache: &mut SceneCache,
     bounds: Bounds<Pixels>,
-    projection: &TimelineProjection,
-    state: &TimelineViewState,
+    scale: f32,
+    range: (f64, f64),
     head: f32,
     seconds: bool,
     window: &mut Window,
@@ -905,9 +812,9 @@ pub(super) fn paint_ruler(
     let foreground = cx.theme().muted_foreground;
     let primary = cx.theme().primary;
     let key = RulerKey {
-        range: state.time_range,
+        range,
         width: bounds.size.width,
-        fps: projection.fps,
+        scale,
         seconds,
         color: foreground,
         font: window.text_style().font(),
@@ -915,7 +822,7 @@ pub(super) fn paint_ruler(
     };
     if cache.ruler.as_ref().is_none_or(|ruler| ruler.key != key) {
         let width = key.width.as_f32();
-        let times = ticks(key.range, width, key.fps, key.seconds);
+        let times = ticks(key.range, width, key.scale, key.seconds);
         let step = times
             .get(1)
             .zip(times.first())
@@ -924,7 +831,7 @@ pub(super) fn paint_ruler(
             .into_iter()
             .map(|time| {
                 let x = time_x(time, key.range, width);
-                let text = tick_label(time, step, key.fps, key.seconds);
+                let text = tick_label(time, step, key.scale, key.seconds);
                 (
                     x,
                     shape_label(window, key.font.clone(), key.size, text, key.color),
@@ -937,8 +844,9 @@ pub(super) fn paint_ruler(
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         for (x, text) in &ruler.marks {
             let x = *x;
+            let label_x = (x + 3.).min((bounds.size.width - text.width - px(3.)).as_f32());
             let _ = text.paint(
-                bounds.origin + point(px(x + 3.), compact::scaled(9., cx)),
+                bounds.origin + point(px(label_x), compact::scaled(9., cx)),
                 compact::scaled(14., cx),
                 TextAlign::Left,
                 None,
@@ -953,7 +861,7 @@ pub(super) fn paint_ruler(
                 1.,
             );
         }
-        let x = time_x(head as f64, state.time_range, bounds.size.width.as_f32());
+        let x = time_x(head as f64, range, bounds.size.width.as_f32());
         diamond(
             window,
             bounds.origin + point(px(x), compact::scaled(RULER - 5., cx)),
@@ -1097,6 +1005,27 @@ impl Render for TracksLayer {
         .into_any_element()
     }
 }
+pub(super) fn paint_grid(
+    bounds: Bounds<Pixels>,
+    range: (f64, f64),
+    scale: f32,
+    seconds: bool,
+    window: &mut Window,
+    cx: &App,
+) {
+    let width = bounds.size.width.as_f32();
+    for tick in ticks(range, width, scale, seconds) {
+        let x = px(time_x(tick, range, width));
+        line(
+            window,
+            bounds.origin + point(x, px(0.)),
+            bounds.origin + point(x, bounds.size.height),
+            cx.theme().border.opacity(0.45),
+            1.,
+        );
+    }
+}
+
 pub(super) fn paint_head(
     bounds: Bounds<Pixels>,
     range: (f64, f64),
@@ -1170,16 +1099,14 @@ fn paint_scene(
         let height = bounds.size.height.as_f32();
         let end = time_x(duration, state.time_range, width);
         duration::paint_outside(bounds, end, window, cx);
-        for tick in ticks(state.time_range, width, projection.fps, seconds) {
-            let x = time_x(tick, state.time_range, width);
-            line(
-                window,
-                bounds.origin + point(px(x), px(0.)),
-                bounds.origin + point(px(x), px(height)),
-                theme.border.opacity(0.45),
-                1.,
-            );
-        }
+        paint_grid(
+            bounds,
+            state.time_range,
+            projection.fps,
+            seconds,
+            window,
+            cx,
+        );
         if state.mode == TimelineDisplayMode::Overview {
             let first = (state.scroll / row_height as f64).floor() as usize;
             for index in first
@@ -1236,7 +1163,7 @@ fn paint_scene(
                     );
                 }
             }
-            if scene.strokes.is_empty() {
+            if scene.strokes.is_empty() && rows.iter().any(|row| row.channel.is_some()) {
                 label(
                     window,
                     cx,

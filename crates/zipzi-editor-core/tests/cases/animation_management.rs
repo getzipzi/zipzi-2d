@@ -341,7 +341,7 @@ fn content_copy_keeps_current_playback_and_history_never_activates_the_copy() ->
 {
     let (d, _assets) = support::animation_document()?;
     let mut editor = support::function_editor_from_document(d);
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     let selection = editor.document().unwrap().motion_resources()[0]
         .selection

@@ -1,12 +1,12 @@
 //! Shared-form acceptance for transient animation selections.
 use super::*;
 use form::{PropertyForm, PropertyForms};
-use zipzi_editor_core::{EditorCommand, TimelineCommand, WorkspaceKind};
+use zipzi_editor_core::{EditorCommand, LayoutTemplate, TimelineCommand};
 
 fn fixture() -> (Editor, tempfile::TempDir) {
     let (document, assets) = crate::test_fixture::animation_document().unwrap();
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation).unwrap();
+    editor.set_workspace(LayoutTemplate::Animation).unwrap();
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().animation_catalog().motions[0]
         .selection

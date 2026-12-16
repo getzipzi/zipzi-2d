@@ -71,7 +71,7 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
     let (click, mesh_click, selected) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -155,12 +155,19 @@ fn canvas_object_selection_reveals_its_timeline_row_without_changing_the_timelin
             editor
                 .update_timeline_view(document, |state| {
                     state.search = "other bone".into();
+                })
+                .unwrap();
+            // Filtering can reset the list. Scroll after applying the search
+            // so the next assertion measures only the effect of the click.
+            editor
+                .update_timeline_view(document, |state| {
                     state.scroll = 30.;
                 })
                 .unwrap();
             view.redraw(cx);
         });
         window.render_frame(cx);
+        assert_eq!(h.view.read(cx).editor.timeline_view().unwrap().scroll, 30.);
         window.click_with_options(
             "canvas-body",
             ClickOptions::new()
@@ -301,7 +308,7 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -351,7 +358,7 @@ fn animation_mesh_click_survives_a_refresh_of_the_same_pose(cx: &mut TestAppCont
         assert_eq!(editor.workspace_selection(), std::slice::from_ref(&mesh));
         assert_eq!(crate::properties::target(editor).unwrap().object, mesh);
         assert!(editor.timeline_view().unwrap().keys.contains(&key));
-        window.hover("workspace-modeling", cx);
+        window.hover("window-titlebar-drag-region", cx);
         window.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         let selected = editor.animation_object_overlay(refreshed);

@@ -193,7 +193,7 @@ fn blink_editor(doc: Document) -> anyhow::Result<Editor> {
     let selection = doc.motion_resources()[0].selection.clone();
     let mut editor = support::editor_from_document(doc);
     let id = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
         height: 256.,

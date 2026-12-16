@@ -517,8 +517,9 @@ fn main() -> Result<()> {
     };
     let (document, diagnostics) = load.load()?;
     let mut editor = Editor::from_document(document);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(editor.active_id().unwrap())?;
-    for kind in zipzi_editor_core::WorkspaceKind::ALL {
+    for kind in zipzi_editor_core::LayoutTemplate::ALL {
         editor.register_primary_viewport(ViewportId::new(), kind)?;
     }
     editor.set_canvas_metrics(ViewportMetrics {
@@ -693,7 +694,7 @@ fn main() -> Result<()> {
             [PropertyValue::Float(a), PropertyValue::Float(b)]
         )
     );
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1100.,
         height: 740.,

@@ -434,8 +434,8 @@ fn model_adapter_hands_premultiplied_output_to_gpui_without_readback() -> Result
 #[test]
 fn spine_animation_moves_the_presented_attachment_and_restores_it_on_seek() -> Result<()> {
     use zipzi_editor_core::{
-        AnimationEvaluator, Document, Editor, ViewportId, ViewportKind, ViewportMetrics,
-        ViewportPoint, ViewportTransform, WorkspaceKind,
+        AnimationEvaluator, Document, Editor, ViewportId, ViewportMetrics, ViewportPoint,
+        ViewportTransform,
     };
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -443,8 +443,7 @@ fn spine_animation_moves_the_presented_attachment_and_restores_it_on_seek() -> R
     let (doc, _) = Document::import_spine(&path)?;
     let motion = doc.motion_resources()[0].selection.clone();
     let mut editor = Editor::from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
-    editor.register_primary_viewport(ViewportId::new(), ViewportKind::Animation)?;
+    editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
     let extent = [128, 64];
     let transform = ViewportTransform {
         scale: 8.,
@@ -519,8 +518,7 @@ fn spine_animation_moves_the_presented_attachment_and_restores_it_on_seek() -> R
 #[ignore = "requires a local model3 or project fixture"]
 fn d3d11_preview_matches_wgpu_on_local_model() -> Result<()> {
     use zipzi_editor_core::{
-        Editor, EditorCommand, LoadRequest, ViewportId, ViewportKind, ViewportMetrics,
-        ViewportTransform,
+        Editor, EditorCommand, LoadRequest, ViewportId, ViewportMetrics, ViewportTransform,
     };
     let model = std::env::var_os("ZIPZI_D3D11_PARITY_MODEL").context("ZIPZI_D3D11_PARITY_MODEL")?;
     let extent = [768, 768];
@@ -530,7 +528,7 @@ fn d3d11_preview_matches_wgpu_on_local_model() -> Result<()> {
         scale_factor: 1.,
     };
     let mut editor = Editor::empty();
-    editor.register_primary_viewport(ViewportId::new(), ViewportKind::Modeling)?;
+    editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
     editor.set_canvas_metrics(metrics);
     let model = std::path::PathBuf::from(model).canonicalize()?;
     let request = if model.extension().is_some_and(|ext| ext == "zipzi") {
@@ -541,6 +539,7 @@ fn d3d11_preview_matches_wgpu_on_local_model() -> Result<()> {
     let task = editor.prepare_load(request)?.context("model load task")?;
     editor.finish_load(task.run())?;
     let document = editor.active_id().context("model document")?;
+    editor.enter_setup(document)?;
     let parameters = editor.document().context("model document")?.parameters();
     let parameter = parameters
         .iter()

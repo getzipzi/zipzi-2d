@@ -473,10 +473,10 @@ fn editor_context_rechecks_and_offscreen_coupled_delete_is_rejected() -> anyhow:
     })?;
     let mut editor = support::editor_from_document(d);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.execute_ordinary_binding(document, &p).is_err());
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)?;
     editor.enter_setup(editor.active_id().unwrap())?;
     editor.execute_ordinary_binding(document, &p)?;
     Ok(())

@@ -245,7 +245,7 @@ fn expressions_keep_external_parameters_and_append_entries_without_activating_a_
 fn combined() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let (doc, assets) = crate::support::combined_animation_document()?;
     let mut e = crate::support::editor_from_document(doc);
-    e.set_workspace(WorkspaceKind::Animation)?;
+    e.set_workspace(LayoutTemplate::Animation)?;
     Ok((e, assets))
 }
 
@@ -503,7 +503,7 @@ fn skeletal_track_paste_retains_native_channels_and_refuses_duplicate_drivers() 
         Ok(())
     })?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.resume_function(editor.active_id().unwrap())?;
     let d = editor.active_id().unwrap();
     let dest = Target::MotionTracks(id(2));

@@ -54,7 +54,7 @@ impl AnimationFramePipeline {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationIdentity {
     pub document: DocumentId,
-    pub workspace: WorkspaceKind,
+    pub workspace: LayoutTemplate,
     pub workspace_revision: u64,
     pub model_generation: u64,
     pub preview_generation: u64,

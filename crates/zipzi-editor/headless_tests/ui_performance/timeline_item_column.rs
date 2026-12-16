@@ -1,7 +1,6 @@
 use super::super::{
     document_fixture, setup_with_document,
     slide_number_input::{press, release, slide},
-    workspaces::reset_from_window_menu,
 };
 use crate::{EditorView, docking::LayoutConfig, settings::Settings};
 use gpui_kit::{
@@ -9,7 +8,7 @@ use gpui_kit::{
     test::TestWindowExt,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc};
-use zipzi_editor_core::{CommandId, Editor, WorkspaceKind};
+use zipzi_editor_core::{CommandId, Editor, LayoutTemplate};
 
 fn item_width(window: &Window) -> gpui_kit::Pixels {
     window.find("timeline-rows").bounds().size.width
@@ -21,7 +20,7 @@ fn timeline_item_column_reflows_locally_and_cancels_without_editing(cx: &mut Tes
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -137,7 +136,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
     let (default, resized) = cx
         .update_window(harness.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -152,9 +151,9 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
             let resized = item_width(window);
             assert!(resized > default);
 
-            window.click("workspace-modeling", cx);
+            crate::workspace::choose_layout(window, "layout-modeling", cx);
             window.render_frame(cx);
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.simulate_next_frame(cx);
             assert_eq!(item_width(window), resized);
@@ -186,7 +185,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
     cx.update_window(window, |_, window, cx| {
         window.activate_window();
         let mut editor = Editor::from_document(document);
-        editor.set_workspace(WorkspaceKind::Animation).unwrap();
+        editor.set_workspace(LayoutTemplate::Animation).unwrap();
         view.update(cx, |view, cx| {
             view.replace_editor(editor, cx);
             view.dismiss_welcome(window, cx);
@@ -205,19 +204,19 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
     ] {
         if reset_from_modeling {
             cx.update_window(window, |_, window, cx| {
-                window.click("workspace-modeling", cx);
+                crate::workspace::choose_layout(window, "layout-modeling", cx);
                 window.render_frame(cx);
             })
             .unwrap();
         }
         cx.update_window(window, |_, window, cx| {
-            reset_from_window_menu(command, window, cx);
+            view.update(cx, |view, cx| view.run_command(command, window, cx));
         })
         .unwrap();
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             if reset_from_modeling {
-                window.click("workspace-animation", cx);
+                crate::workspace::choose_layout(window, "layout-default", cx);
                 window.render_frame(cx);
             }
             window.simulate_next_frame(cx);
@@ -227,7 +226,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
                 .unwrap()
                 .unwrap();
             assert_eq!(config.timeline_item_width, None);
-            crate::docking::validate_layout(&config.layout, WorkspaceKind::Animation).unwrap();
+            crate::docking::validate_layout(&config.layout, LayoutTemplate::Animation).unwrap();
 
             let origin = window.find("timeline-item-divider").bounds().center();
             press(window, origin, cx);

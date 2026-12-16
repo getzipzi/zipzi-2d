@@ -65,9 +65,77 @@ impl Editor {
         Ok(curve)
     }
 
+    /// Insert the sampled value of a local curve without changing its caller's
+    /// wiring. Shared or indirect inputs must be edited in the source tab.
+    pub(crate) fn key_local_curve(&mut self, document: DocumentId) -> Result<()> {
+        self.ensure_authoring_session(document, "Function")?;
+        let selected = self
+            .call_key_selection()
+            .ok_or_else(|| anyhow!("Select a curve"))?;
+        let source = &selected.source;
+        let projection = self
+            .function_projection()
+            .ok_or_else(|| anyhow!("Missing function"))?;
+        let view = projection.axis.ok_or_else(|| anyhow!("Missing input"))?;
+        let doc = self.document().unwrap();
+        let model = doc.skeletal_document();
+        let program = model
+            .function_program()
+            .ok_or_else(|| anyhow!("Missing program"))?;
+        let curve = self.owned_curve(program, source)?;
+        ensure!(program.caller_count(source) == 1, "Select a local curve");
+        let Some(FunctionDef::Composite(body)) = program.definition(&view.definition) else {
+            anyhow::bail!("Missing owner");
+        };
+        let edge = body
+            .calls
+            .iter()
+            .find(|edge| edge.function_id == *source)
+            .ok_or_else(|| anyhow!("Missing source"))?;
+        ensure!(
+            edge.arguments.get(&curve.input_id).and_then(|a| a.input())
+                == Some(view.axis.id.as_str()),
+            "Select the source input"
+        );
+        let coordinate = projection.cursor;
+        if std::iter::once(&curve.initial)
+            .chain(curve.segments.iter().map(|s| &s.end))
+            .any(|k| k.time == coordinate)
+        {
+            return Ok(());
+        }
+        let signature = curve
+            .signature
+            .ok_or_else(|| anyhow!("Choose a local curve"))?;
+        let (fps, restricted) = match signature.domain {
+            Domain::Seconds {
+                fps,
+                restricted_beziers,
+                ..
+            } => (fps, restricted_beziers),
+            _ => (1., false),
+        };
+        let compiled = CompiledCurve::compile(curve.initial.point(), &curve.segments, fps);
+        let value = zipzi_core::curve::sample_motion_curve(&compiled, coordinate, restricted);
+        let plan = doc.plan_function(zipzi_core::function::FunctionEdit::ScalarKey {
+            owner: view.definition,
+            call: edge.id.clone(),
+            axis: view.axis.id,
+            unit: signature.output,
+            coordinate,
+            value,
+        })?;
+        self.execute_function(document, &plan)?;
+        Ok(())
+    }
+
     /// Numeric axes have no clip or TimelineProjection. Use the same document
     /// draft and pose preview as inspector gestures, scoped to the source panel.
-    pub fn begin_scalar_curve(&mut self, binding: TimelineBinding, source: &str) -> Result<Uuid> {
+    pub(crate) fn begin_scalar_curve(
+        &mut self,
+        binding: TimelineBinding,
+        source: &str,
+    ) -> Result<Uuid> {
         self.ensure_authoring_session(binding.document, "Function")?;
         ensure!(
             self.timeline_binding_valid(binding)
@@ -103,15 +171,16 @@ impl Editor {
         Ok(serial)
     }
 
-    pub fn scalar_curve_owned(&self, binding: TimelineBinding, serial: Uuid) -> bool {
+    pub(crate) fn scalar_curve_owned(&self, binding: TimelineBinding, serial: Uuid) -> bool {
         self.timeline_binding_valid(binding)
             && self.document().and_then(Document::scalar_curve_owner) == Some((binding, serial))
     }
 
-    pub fn update_scalar_curve(
+    pub(crate) fn update_scalar_curve(
         &mut self,
         binding: TimelineBinding,
         serial: Uuid,
+        source: &str,
         keys: &[String],
         edit: FunctionCurveEdit,
     ) -> Result<()> {
@@ -124,9 +193,12 @@ impl Editor {
         let program = base
             .function_program()
             .ok_or_else(|| anyhow!("Missing program"))?;
-        let source = doc.gesture().unwrap().original.id().to_owned();
-        self.owned_curve(program, &source)?;
-        let (_, next) = changed_curve(program, &source, keys, edit)?;
+        ensure!(
+            doc.gesture().unwrap().original.id() == source,
+            "Source changed"
+        );
+        self.owned_curve(program, source)?;
+        let (_, next) = changed_curve(program, source, keys, edit)?;
         let session = self.active_session_mut().unwrap();
         let doc = &mut session.document;
         let pending = doc
@@ -135,15 +207,7 @@ impl Editor {
             .and_then(ActiveCandidate::gesture_mut)
             .unwrap();
         let before = pending.edit.read_snapshot()?.snapshot.content_id();
-        pending.edit.preview_from_baseline(|commands| {
-            commands.edit_functions(|graph, _| {
-                let Some(FunctionDef::Curve(stored)) = graph.functions.get_mut(&source) else {
-                    return Err(zipzi_sdk::Status::error("MISSING_FUNCTION", &source));
-                };
-                *stored = next;
-                Ok(())
-            })
-        })?;
+        crate::timeline::preview_curve(&mut pending.edit, source, next)?;
         pending.changed.take();
         // Scalar value and interval edits cannot change object metadata.
         let after = pending.edit.read_snapshot()?;
@@ -153,15 +217,7 @@ impl Editor {
         Ok(())
     }
 
-    pub fn finish_scalar_curve(&mut self, binding: TimelineBinding, serial: Uuid) -> Result<()> {
-        ensure!(
-            self.scalar_curve_owned(binding, serial),
-            "Curve gesture ended"
-        );
-        self.execute_for(binding.document, crate::EditorCommand::FinishEdit)
-    }
-
-    pub fn cancel_scalar_curve(&mut self, binding: TimelineBinding, serial: Uuid) {
+    pub(crate) fn cancel_scalar_curve(&mut self, binding: TimelineBinding, serial: Uuid) {
         if let Some(session) = self.active_session_mut()
             && session.document.scalar_curve_owner() == Some((binding, serial))
         {

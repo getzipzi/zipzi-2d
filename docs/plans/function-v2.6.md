@@ -12,6 +12,8 @@
 
 ## 启动和回退
 
+**阶段 5 后的布局调整**　标题栏改用一个布局菜单。“默认布局”沿用原 Animation 的排列和已保存的调整，“模型制作”沿用原 Modeling 的配置。首次启动使用默认布局，之后记住上次所选布局。切换文档保留当前窗口布局。通过“当前布局另存为…”可以保存独立副本，选中副本后可重命名或删除。下文的 Modeling 和 Animation 指对应的布局模板。
+
 在仓库根目录启动新的编辑器进程。新工程和重新打开的工程都从只读的“选择函数”开始。点击视口顶部的 Setup 可以编辑基础姿态。
 
 ```sh
@@ -39,7 +41,7 @@ uv run --locked python tools/dev.py editor run
 以下用一个已绑定 Smile 嘴型、Idle 有可写 Smile 通道的角色说明交互。仓库里可直接复现的数据见[工程验收](#工程验收)。
 
 ```text
-布局  [ Animation ▾ ]                                       [ 结果预览 ]
+布局  [ 默认布局 ▾ ]                                       [ 结果预览 ]
 ┌──────────────┬────────────────────────────────────┬───────────────────┐
 │ 场景树       │ [ Setup ][ ƒ Idle ▾ ]    第 30 帧  │ Inspector         │
 │              │                                    │ 嘴角 · 位置       │
@@ -215,7 +217,7 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 | 迁移前的耦合 | 迁移落点 |
 | --- | --- |
-| [WorkspaceKind](../../crates/zipzi-editor-core/src/workspace_kind.rs) 已表达布局，但 [set_workspace](../../crates/zipzi-editor-core/src/workspace.rs#L225) 仍同步修改 [EditingContext](../../crates/zipzi-editor-core/src/editing_context.rs) | 拆开设置布局与选择编辑目标。工具、属性、菜单、快捷键按目标和操作能力判断。替换旧枚举前，先让新旧入口调用同一个写入判断 |
+| [原工作区分类](../../crates/zipzi-editor-core/src/layout.rs) 已表达布局，但 [set_workspace](../../crates/zipzi-editor-core/src/workspace.rs#L225) 仍同步修改 [EditingContext](../../crates/zipzi-editor-core/src/editing_context.rs) | 拆开设置布局与选择编辑目标。工具、属性、菜单、快捷键按目标和操作能力判断。替换旧枚举前，先让新旧入口调用同一个写入判断 |
 | [面板目录](../../crates/zipzi-editor-core/src/panels.rs) 已允许 Parameters 和 AnimationTimeline 出现在两个布局。[打开参数轴](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs#L24)却会切到 Modeling，[进入映射动作](../../crates/zipzi-editor/src/panels/timeline/mapped.rs#L115)又切到 Animation | 由“打开函数”命令激活标签。移除进入、返回时的布局切换。[参数拖动](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L270)、数字框、二维 Pad 和 [Inspector](../../crates/zipzi-editor/src/properties.rs) 共用目标解析 |
 | [Timeline](../../crates/zipzi-editor/src/panels/timeline/view.rs#L177) 按工作区分支。[TimelineProjection](../../crates/zipzi-editor-core/src/timeline/projection.rs#L312) 仍要求动作信息，[进入子函数](../../crates/zipzi-editor-core/src/timeline/calls.rs#L122) 依赖注册动作 | 扩展 [FunctionView](../../crates/zipzi-editor-core/src/timeline/function_view.rs)，按定义、输入与可选调用路径生成通道。时间范围、FPS、循环和事件由支持它们的视图提供。按 Call ID 进入无注册子函数，保留无横轴视图 |
 | [时间读数](../../crates/zipzi-editor/src/panels/timeline/transport.rs#L19)取整，[动作字段](../../crates/zipzi-editor-core/src/animation/fields.rs#L409)会在写入时再次调用[时间吸附](../../crates/zipzi-editor-core/src/timeline/mod.rs#L556) | 统一标尺、数值框、命中、拖键与 K 的坐标换算。仅在需要吸附的手势入口执行一次。测试导入键、不同 FPS、负值和 Repeat 上端点 |

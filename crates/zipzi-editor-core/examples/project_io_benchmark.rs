@@ -91,10 +91,7 @@ fn project(mode: &str, input: &Path, output: Option<&Path>) -> Result<()> {
 
 fn editor(mode: &str, input: &Path, output: Option<&Path>) -> Result<()> {
     let mut editor = Editor::empty();
-    editor.register_primary_viewport(
-        ViewportId::new(),
-        zipzi_editor_core::WorkspaceKind::Modeling,
-    )?;
+    editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
     let request = match mode {
         "editor-import" => LoadRequest::Model3(input.to_owned()),
         "editor-psd" => LoadRequest::Psd(input.to_owned()),

@@ -389,7 +389,7 @@ impl EditorView {
 #[cfg(test)]
 mod tests {
     use super::{AnimationEvaluated, AnimationIdentity, AnimationWorker, Duration, Instant};
-    use zipzi_editor_core::WorkspaceKind;
+    use zipzi_editor_core::LayoutTemplate;
     #[test]
     fn worker_keeps_candidate_work_alive_until_the_edit_ends() -> anyhow::Result<()> {
         use std::sync::atomic::Ordering;
@@ -398,9 +398,9 @@ mod tests {
         let mut editor = Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::WorkspaceKind::Animation,
+            zipzi_editor_core::LayoutTemplate::Animation,
         )?;
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         let doc = editor.active_id().unwrap();
         editor.set_canvas_metrics(ViewportMetrics {
             width: 256.,
@@ -478,9 +478,9 @@ mod tests {
         let mut editor = zipzi_editor_core::Editor::from_document(document);
         editor.register_primary_viewport(
             zipzi_editor_core::ViewportId::new(),
-            zipzi_editor_core::WorkspaceKind::Animation,
+            zipzi_editor_core::LayoutTemplate::Animation,
         )?;
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         editor.set_animation_preview_mode(
             editor.active_id().unwrap(),
             zipzi_editor_core::AnimationPreviewMode::Result,

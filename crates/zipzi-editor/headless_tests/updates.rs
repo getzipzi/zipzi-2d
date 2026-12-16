@@ -26,12 +26,12 @@ fn updates_from_about_do_not_leave_a_dialog_blocking_restart(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn update_indicator_is_quiet_until_ready_and_keeps_workspace_centered(cx: &mut TestAppContext) {
+fn update_indicator_is_quiet_until_ready_and_keeps_more_menu_stationary(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let updater = cx.update(updates::init);
     let center = cx
         .update_window(harness.window, |_, window, _| {
-            window.find("workspace-switcher").bounds().center().x
+            window.find("workspace-layout-menu").bounds().center().x
         })
         .unwrap();
     for phase in [
@@ -52,7 +52,7 @@ fn update_indicator_is_quiet_until_ready_and_keeps_workspace_centered(cx: &mut T
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
             assert_eq!(window.try_find("workspace-update-ready").is_some(), visible);
-            let switcher = window.find("workspace-switcher").bounds();
+            let switcher = window.find("workspace-layout-menu").bounds();
             assert!((center - switcher.center().x).abs() <= px(0.5));
         })
         .unwrap();

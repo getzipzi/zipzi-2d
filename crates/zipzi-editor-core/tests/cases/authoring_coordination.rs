@@ -146,7 +146,7 @@ fn inspecting_animation_children_does_not_activate_resources_or_touch_modeling_s
     let mut editor = Editor::from_document(d);
     editor.enter_setup(editor.active_id().unwrap())?;
     let document = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let before = {
         let a = editor.animation().unwrap();
         (a.motion.clone(), a.expression.clone(), a.playing, a.time)

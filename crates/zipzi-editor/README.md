@@ -99,15 +99,43 @@ runs are more expensive than focused tests.
 ## Function Editor
 
 The [unified workspace](../../docs/plans/function-v2.6.md#启动和回退) opens each
-document in Choose Function. Select Setup or a function from the viewport
-toolbar. Modeling and Animation change the dock layout while preserving the
-document's target, cursor and history.
+document in Choose Function. The panel and viewport toolbar share the same
+Open menu for motions, parameters and definitions. Open Source follows an
+existing call and Back returns to the last tab. Call Motion and Call Function
+insert calls into the active function. Editing a sample in the caller changes
+that call, while edits to a shared source affect all of its callers.
 
-When a layout has no saved configuration, the editor imports the corresponding
-`layout-modeling.json` or `layout-animation.json` and keeps the original file.
-It saves subsequent changes in `layout-function-modeling.json` and
-`layout-function-animation.json`. An invalid layout falls back to the current
-preset independently. The previous editor switch has been removed.
+[FunctionEditor](src/panels/timeline/view.rs) renders the active
+[FunctionProjection](../zipzi-editor-core/src/timeline/editor.rs). Motion calls,
+character inputs and standalone definitions add rows to the same
+[channel list](src/panels/timeline/channels.rs). Each input keeps its own zoom,
+scroll position, search and key selection when switching tabs or axes.
+The dock still uses `AnimationTimeline` so saved layouts can reopen the panel.
+
+Use [curve_track](src/panels/timeline/function_curve.rs) for local scalar
+curves and call arguments. Motion playback supplies the cached track layer
+and transport controls. Mesh slices keep their coordinate and cell insertion
+rules. Only show a nested curve against the current ruler when each call
+forwards that input directly.
+
+Open **… → Layout** at the top right to see or change the active layout.
+**Default Layout** groups Bone Tree, Deformers, Parts Tree and Draw Order on
+the left. On the right, Properties and Relations share the upper group, with
+Parameters and Constraints below. The Function Editor stays at the bottom.
+**Modeling Layout** keeps the former Modeling arrangement. Switching documents
+keeps the window layout and restores each document’s editing target.
+
+Use **Save Layout As…** to make an independent copy of the current dock tree
+and timeline column width. Changes to the active layout are saved automatically.
+Select a named copy to rename or delete it. **Restore Default Layout…** resets
+only the default arrangement.
+
+The first launch uses the saved Animation layout regardless of the previous
+mode preference. Later launches restore the selection in `layouts.json`.
+The two built-ins retain `layout-function-animation.json` and
+`layout-function-modeling.json`. When either file is absent, the editor imports
+its corresponding `layout-animation.json` or `layout-modeling.json` without
+modifying the original. Named copies use `layout-<uuid>.json`.
 
 ```sh
 uv run --locked python tools/dev.py editor run
@@ -116,13 +144,6 @@ uv run --locked python tools/dev.py editor run
 ./tools/test-editor.sh ui function_editor
 env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2.6 ZIPZI_SCREENSHOT_DIR="$PWD/target/function-editor" cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 ```
-
-In the Blink sample, double-click the call name to edit the source at
-the mapped time. The context menu can pin the caller pose while the local
-playhead moves. In the caller, drag a diamond to move a mapping key. Shift-drag
-empty lane space to select several keys. The timeline copy, paste and delete
-commands operate on this selection. Choose Bézier for an interval to expose
-its two handles. Escape cancels a drag and release commits one undo step.
 
 The screenshot test needs macOS and Metal. Run
 `./tools/test-editor.sh ui workspaces::` to exercise layout migration, window restoration and both

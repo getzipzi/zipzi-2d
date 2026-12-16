@@ -156,7 +156,7 @@ impl EditorView {
                 self.editor.register_viewport(id);
             }
         }
-        for (layout, viewport) in zipzi_editor_core::WorkspaceKind::ALL
+        for (layout, viewport) in zipzi_editor_core::LayoutTemplate::ALL
             .into_iter()
             .zip(self.presentation.viewport_slots)
         {

@@ -2,7 +2,8 @@
 //! Only the horizontal domain and key writer differ from a motion timeline.
 use super::*;
 use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
-use zipzi_core::function::Domain;
+use gpui_kit::base::StyledExt as _;
+
 use zipzi_editor_core::{
     EditorCommand, GridCellEdit, PanelKind, ParameterPreviewInput, ParameterTimeline,
 };
@@ -33,30 +34,30 @@ impl EditorView {
 }
 
 pub(super) struct AxisDrag {
-    input: ParameterPreviewInput,
-    axis: String,
+    input: Option<ParameterPreviewInput>,
+    binding: zipzi_editor_core::TimelineBinding,
+    context: zipzi_editor_core::EditingContextToken,
+    axis: zipzi_editor_core::FunctionView,
+    range: (f64, f64),
+    last: f32,
     start: f32,
     bounds: Bounds<Pixels>,
 }
 
-impl Timeline {
+impl FunctionEditor {
     fn parameter_view(&self, cx: &App) -> Option<(DocumentId, ParameterTimeline)> {
         let owner = self.owner.upgrade()?;
         let e = &owner.read(cx).editor;
         Some((e.active_id()?, e.document()?.parameter_timeline()?))
     }
 
-    pub(super) fn axis_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let Some((document, view)) = self.parameter_view(cx) else {
-            return div()
-                .p_3()
-                .child(t!("timeline.open_axis"))
-                .into_any_element();
-        };
-        let Domain::Control(domain) = view.context.axis.domain else {
-            unreachable!()
-        };
-        let view = Arc::new(view);
+    pub(super) fn character_channels(
+        &self,
+        channels: &mut Channels,
+        document: DocumentId,
+        view: &Arc<ParameterTimeline>,
+        cx: &mut Context<Self>,
+    ) {
         let axis = &view.context.axis;
         let reading = if view.input_cursor != view.cursor {
             format!(
@@ -68,22 +69,21 @@ impl Timeline {
         } else {
             view.cursor.to_string()
         };
-        let label = format!("{} = {reading}", axis.name);
+        let label = format!(
+            "{}   {} = {reading}",
+            t!("timeline.axis_readout"),
+            axis.name
+        );
         let show_grid = !view.rows.is_empty();
         let show_bar = show_grid || !view.fixed_names.is_empty();
-        let ruler_label = if show_bar {
-            axis.name.clone()
-        } else {
-            label.clone()
-        };
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .h(compact::rem(30.))
-            .flex_shrink_0()
-            .child(div().text_color(cx.theme().primary).child(label));
+        let mut bar = super::control_functions::grid_row(30.).child(
+            div()
+                .id("function-input-readout")
+                .test_support()
+                .font_semibold()
+                .text_color(cx.theme().primary)
+                .child(label),
+        );
         for (id, name) in &view.fixed_names {
             let value = view.context.fixed[id];
             let owner = self.owner.clone();
@@ -107,326 +107,287 @@ impl Timeline {
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
         }
+        if show_bar {
+            channels.tool(bar);
+            bar = super::control_functions::grid_row(30.).gap_1();
+        }
         let width = self.item_column_width();
-        let fraction = move |v: f32| {
-            (v - domain.minimum) / (domain.maximum - domain.minimum).max(f32::MIN_POSITIVE)
-        };
-        let cursor = fraction(view.cursor);
-        let ruler = self.ruler.clone();
-        let weak = cx.weak_entity();
-        let start = cx.weak_entity();
-        let owner = self.owner.clone();
-        let plot = div()
-            .id("parameter-ruler")
-            .test_support()
-            .relative()
-            .flex_1()
-            .h_full()
-            .cursor_crosshair()
-            .on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, window, cx| {
-                    if window.has_active_dialog(cx) {
-                        return;
-                    }
-                    if let Ok(Some(input)) = owner.update(cx, |o, cx| {
-                        if o.editor.active_id() != Some(document)
-                            || !o.prepare_property_inputs(document, window, cx)
-                        {
-                            return None;
-                        }
-                        o.editor.parameter_preview_input()
-                    }) {
-                        let _ = start.update(cx, |this, cx| {
-                            this.begin_axis_drag(input, event.position, window, cx)
-                        });
-                    }
-                },
-            )
-            .child(
-                canvas(
-                    move |b, _, _| ruler.set(b),
-                    move |_, _, window, _| {
-                        let moving = weak.clone();
-                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
-                            if phase == DispatchPhase::Capture
-                                && let Some(panel) = moving.upgrade()
-                                && panel.read(cx).axis_drag.is_some()
-                            {
-                                panel.update(cx, |p, cx| {
-                                    if event.pressed_button == Some(MouseButton::Left) {
-                                        p.move_axis(event.position, w, cx);
-                                    } else {
-                                        p.cancel_axis_drag(w, cx);
-                                    }
-                                });
-                            }
-                        });
-                        let release = weak.clone();
-                        window.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
-                            if phase == DispatchPhase::Capture
-                                && event.button == MouseButton::Left
-                                && let Some(panel) = release.upgrade()
-                                && panel.read(cx).axis_drag.is_some()
-                            {
-                                panel.update(cx, |p, cx| {
-                                    p.move_axis(event.position, w, cx);
-                                    p.axis_drag = None;
-                                });
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .size_full()
-                    .children(
-                        (0..=4).map(|n| div().child(view.value_at(n as f32 / 4.).to_string())),
-                    ),
-            )
-            .child(cursor_line(cursor, cx));
-        let ruler_row = div()
-            .flex()
-            .items_center()
-            .w_full()
-            .h(compact::rem(RULER))
-            .flex_shrink_0()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .px_2()
-            .child(
-                div()
-                    .w(width)
-                    .flex_shrink_0()
-                    .text_ellipsis()
-                    .child(ruler_label),
-            )
-            .child(plot);
-        let mut body = div()
-            .id("parameter-timeline")
-            .test_support()
-            .track_focus(&self.focus)
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .size_full()
-            .overflow_hidden()
-            .text_sm()
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, w, cx| {
-                match event.keystroke.key.as_str() {
-                    "escape" if this.axis_drag.is_some() => this.cancel_axis_drag(w, cx),
-                    "k" if event.keystroke.modifiers == Modifiers::default()
-                        && this.axis_drag.is_none() =>
-                    {
-                        this.key_cell(w, cx)
-                    }
-                    _ => return,
-                }
-                cx.stop_propagation();
-            }))
-            .when(show_bar, |d| d.child(bar))
-            .child(ruler_row);
+        let range = self.view.time_range;
+        let fraction = move |v: f32| drawing::time_x(v.into(), range, 1.);
+        let cursor = view.cursor;
         let selection = self
             .owner
             .upgrade()
             .map(|o| o.read(cx).editor.workspace_selection().to_vec())
             .unwrap_or_default();
-        if let Some(rows) = self.control_rows(document, &view, &selection, cx) {
-            body = body.child(rows);
-        } else if view.rows.is_empty() {
-            body = body.child(div().p_2().child(t!("timeline.axis_empty")));
-        }
-        if !show_grid {
-            return body.into_any_element();
-        }
+        self.control_rows(channels, document, view, &selection, bar, cx);
         let panel = cx.weak_entity();
-        let list = uniform_list("axis-rows", view.rows.len(), move |range, _, cx| {
-            range
-                .map(|n| {
-                    let row = &view.rows[n];
-                    let selected = view.selected == Some(n) || selection.contains(&row.mesh);
-                    let bg = if selected {
-                        cx.theme().primary.opacity(0.16)
-                    } else {
-                        cx.theme().background
-                    };
-                    let ink = if selected {
-                        cx.theme().primary
-                    } else {
-                        cx.theme().foreground
-                    };
-                    let hollow = view.interpolated_slice(n);
-                    let points = view.clone();
-                    let click = panel.clone();
-                    let target = row.mesh.clone();
-                    let samples = view.clone();
-                    div()
-                        .id(SharedString::from(format!("axis-row-{}", row.binding)))
-                        .test_support()
-                        .aria_selected(selected)
-                        .flex()
-                        .items_center()
-                        .w_full()
-                        .h(compact::rem(ROW))
-                        .bg(bg)
-                        .border_b_1()
-                        .border_color(cx.theme().border)
-                        .px_2()
-                        .child(
-                            div()
-                                .w(width)
-                                .flex_shrink_0()
-                                .text_ellipsis()
-                                .child(row.label.clone()),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .flex_1()
-                                .h_full()
-                                .child(
-                                    canvas(
-                                        |_, _, _| (),
-                                        move |b, _, window, cx| {
-                                            let row = &points.rows[n];
-                                            let r = compact::scaled(5., cx).as_f32();
-                                            for s in &row.axes[row.horizontal].samples {
-                                                let x = b.left() + b.size.width * fraction(s.value);
-                                                let p = point(x, b.center().y);
-                                                drawing::diamond(window, p, r, ink);
-                                                if hollow {
-                                                    drawing::diamond(
-                                                        window,
-                                                        p,
-                                                        r * 0.7,
-                                                        cx.theme().background,
-                                                    );
-                                                }
-                                            }
-                                        },
-                                    )
-                                    .absolute()
-                                    .inset_0()
-                                    .size_full(),
-                                )
-                                .child(cursor_line(cursor, cx)),
-                        )
-                        .on_mouse_down(MouseButton::Left, move |event, w, cx| {
-                            let _ = click.update(cx, |this, cx| {
-                                w.focus(&this.focus, cx);
-                                let bounds = this.ruler.get();
-                                let row = &samples.rows[n];
-                                let value = row.axes[row.horizontal]
-                                    .samples
-                                    .iter()
-                                    .map(|s| {
-                                        let dist = (bounds.left()
-                                            + bounds.size.width * fraction(s.value)
-                                            - event.position.x)
-                                            .abs();
-                                        (dist, s.value)
-                                    })
-                                    .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
-                                    .min_by(|a, b| a.0.cmp(&b.0))
-                                    .map(|s| s.1);
-                                let _ = this.owner.update(cx, |owner, cx| {
-                                    let select = if event.modifiers.shift {
-                                        let mut list = owner.editor.workspace_selection().to_vec();
-                                        if let Some(i) =
-                                            list.iter().position(|item| item == &target)
-                                        {
-                                            list.remove(i);
-                                        } else {
-                                            list.push(target.clone());
+        for n in 0..view.rows.len() {
+            let row = &view.rows[n];
+            channels.row(&row.label, ROW, || {
+                let selected = view.selected == Some(n) || selection.contains(&row.mesh);
+                let bg = if selected {
+                    cx.theme().primary.opacity(0.16)
+                } else {
+                    cx.theme().background
+                };
+                let ink = if selected {
+                    cx.theme().primary
+                } else {
+                    cx.theme().foreground
+                };
+                let hollow = view.interpolated_slice(n);
+                let points = view.clone();
+                let click = panel.clone();
+                let target = row.mesh.clone();
+                let samples = view.clone();
+                let element = div()
+                    .id(SharedString::from(format!("axis-row-{}", row.binding)))
+                    .test_support()
+                    .aria_selected(selected)
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .h(compact::rem(ROW))
+                    .bg(bg)
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        div()
+                            .w(width)
+                            .max_w(relative(self.item_column_max_share()))
+                            .pl_2()
+                            .flex_shrink_0()
+                            .text_ellipsis()
+                            .child(row.label.clone()),
+                    )
+                    .child(
+                        div().relative().overflow_hidden().flex_1().h_full().child(
+                            canvas(
+                                |_, _, _| (),
+                                move |b, _, window, cx| {
+                                    drawing::paint_grid(b, range, 1., false, window, cx);
+                                    drawing::paint_head(
+                                        b,
+                                        range,
+                                        cursor,
+                                        None,
+                                        cx.theme().primary,
+                                        window,
+                                    );
+                                    let row = &points.rows[n];
+                                    let r = compact::scaled(5., cx).as_f32();
+                                    for s in &row.axes[row.horizontal].samples {
+                                        let x = b.left() + b.size.width * fraction(s.value);
+                                        let p = point(x, b.center().y);
+                                        drawing::diamond(window, p, r, ink);
+                                        if hollow {
+                                            drawing::diamond(
+                                                window,
+                                                p,
+                                                r * 0.7,
+                                                cx.theme().background,
+                                            );
                                         }
-                                        EditorCommand::SelectObjects(list)
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .inset_0()
+                            .size_full(),
+                        ),
+                    )
+                    .on_mouse_down(MouseButton::Left, move |event, w, cx| {
+                        let _ = click.update(cx, |this, cx| {
+                            w.focus(&this.focus, cx);
+                            let bounds = this.ruler.get();
+                            let row = &samples.rows[n];
+                            let value = row.axes[row.horizontal]
+                                .samples
+                                .iter()
+                                .map(|s| {
+                                    let dist = (bounds.left()
+                                        + bounds.size.width * fraction(s.value)
+                                        - event.position.x)
+                                        .abs();
+                                    (dist, s.value)
+                                })
+                                .filter(|(dx, _)| *dx <= compact::scaled(6., cx))
+                                .min_by(|a, b| a.0.cmp(&b.0))
+                                .map(|s| s.1);
+                            let _ = this.owner.update(cx, |owner, cx| {
+                                if let Some(b) = owner.editor.timeline_binding(this.id) {
+                                    owner.editor.set_call_key_selection(b, None);
+                                }
+                                let select = if event.modifiers.shift {
+                                    let mut list = owner.editor.workspace_selection().to_vec();
+                                    if let Some(i) = list.iter().position(|item| item == &target) {
+                                        list.remove(i);
                                     } else {
-                                        EditorCommand::SelectObject(target.clone())
-                                    };
-                                    let result =
-                                        owner.editor.execute_for(document, select).and_then(|()| {
-                                            if let Some(value) = value {
-                                                owner.editor.execute_for(
-                                                    document,
-                                                    EditorCommand::SetPreviewParameter {
-                                                        parameter_id: samples
-                                                            .context
-                                                            .axis
-                                                            .id
-                                                            .clone(),
-                                                        value,
-                                                    },
-                                                )?;
-                                            }
-                                            Ok(())
-                                        });
-                                    owner.complete_edit(result, cx);
-                                });
-                                cx.notify();
+                                        list.push(target.clone());
+                                    }
+                                    EditorCommand::SelectObjects(list)
+                                } else {
+                                    EditorCommand::SelectObject(target.clone())
+                                };
+                                let result =
+                                    owner.editor.execute_for(document, select).and_then(|()| {
+                                        if let Some(value) = value {
+                                            owner.editor.execute_for(
+                                                document,
+                                                EditorCommand::SetPreviewParameter {
+                                                    parameter_id: samples.context.axis.id.clone(),
+                                                    value,
+                                                },
+                                            )?;
+                                        }
+                                        Ok(())
+                                    });
+                                owner.complete_edit(result, cx);
                             });
-                        })
-                })
-                .collect()
-        })
-        .flex_1()
-        .min_h_0();
-        body.child(list)
-            .child(
+                            cx.notify();
+                        });
+                    });
+                element
+            });
+        }
+        if show_grid {
+            channels.push(
+                "",
+                ROW,
                 div()
                     .px_2()
-                    .py_1()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(t!("timeline.cell_legend")),
+            );
+        }
+    }
+
+    pub(super) fn input_ruler(
+        &self,
+        axis: &zipzi_editor_core::FunctionView,
+        at: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let range = self.view.time_range;
+        let scale = ports::scale(axis.axis.domain);
+        let cache = self.scene.clone();
+        let bounds = self.ruler.clone();
+        let panel = cx.weak_entity();
+        let owner = self.owner.clone();
+        div()
+            .id("parameter-ruler")
+            .test_support()
+            .relative()
+            .w_full()
+            .h(compact::rem(RULER))
+            .overflow_hidden()
+            .cursor_crosshair()
+            .on_scroll(cx.listener(Self::wheel))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
+            .on_prepaint(move |b, _, _| bounds.set(b))
+            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
+                if w.has_active_dialog(cx) {
+                    return;
+                }
+                // Preparing inputs may finish a capture on this very panel.
+                let ready = owner.update(cx, |o, cx| {
+                    o.editor
+                        .active_id()
+                        .is_some_and(|id| o.prepare_property_inputs(id, w, cx))
+                });
+                if matches!(ready, Ok(true)) {
+                    let _ = panel.update(cx, |this, cx| this.begin_input_at(event.position, w, cx));
+                }
+            })
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, w, cx| {
+                        drawing::paint_ruler(
+                            &mut cache.borrow_mut(),
+                            bounds,
+                            scale,
+                            range,
+                            at,
+                            false,
+                            w,
+                            cx,
+                        );
+                    },
+                )
+                .size_full(),
             )
             .into_any_element()
     }
 
-    fn begin_axis_drag(
+    pub(super) fn begin_input_at(
         &mut self,
-        input: ParameterPreviewInput,
         pos: Point<Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, view)) = self.parameter_view(cx) else {
-            return;
-        };
-        let bounds = self.ruler.get();
-        if bounds.size.width <= px(0.) || w.has_active_dialog(cx) {
+        if !self.numeric(cx) {
+            self.begin_seek_at(pos, w, cx);
             return;
         }
+        let bounds = self.ruler.get();
+        if bounds.size.width <= px(0.) || !self.allowed(w, cx) || self.interaction.is_some() {
+            return;
+        }
+        let Some(axis) = self.axis.clone() else {
+            return;
+        };
+        let id = self.id;
+        let Ok(Some((binding, context, input, start))) = self.owner.update(cx, |o, _| {
+            let binding = o.editor.timeline_binding(id)?;
+            let context = o.editor.editing_context_token()?;
+            let p = o.editor.function_projection()?;
+            if p.axis.as_ref() != Some(&axis) {
+                return None;
+            }
+            let (input, start) = match p.channels {
+                zipzi_editor_core::FunctionChannels::Character(view) => {
+                    (Some(o.editor.parameter_preview_input()?), view.input_cursor)
+                }
+                zipzi_editor_core::FunctionChannels::Definition(_) => (None, p.cursor),
+                _ => return None,
+            };
+            Some((binding, context, input, start))
+        }) else {
+            return;
+        };
         w.focus(&self.focus, cx);
         self.axis_drag = Some(AxisDrag {
+            binding,
+            context,
             input,
-            axis: view.context.axis.id,
-            start: view.input_cursor,
+            axis,
+            start,
+            last: start,
+            range: self.view.time_range,
             bounds,
         });
         self.move_axis(pos, w, cx);
+        cx.stop_propagation();
     }
-    fn move_axis(&mut self, pos: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, view)) = self.parameter_view(cx) else {
-            self.axis_drag = None;
-            return;
-        };
-        let Some(drag) = self.axis_drag.as_ref() else {
-            return;
-        };
-        let value = view.value_at((pos.x - drag.bounds.left()) / drag.bounds.size.width);
-        if value != view.input_cursor {
+    pub(super) fn move_axis(&mut self, pos: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = &self.axis_drag else { return };
+        let x = drawing::x_time(
+            (pos.x - drag.bounds.left()).as_f32(),
+            drag.range,
+            drag.bounds.size.width.as_f32(),
+        );
+        let value = drag.axis.drag_coordinate(x, false);
+        if drag.last != value {
             self.apply_axis(value, w, cx);
         }
     }
     pub(super) fn cancel_axis_drag(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(drag) = &self.axis_drag {
+        if let Some(drag) = &self.axis_drag
+            && drag.last != drag.start
+        {
             self.apply_axis(drag.start, w, cx);
         }
         self.axis_drag = None;
@@ -435,10 +396,39 @@ impl Timeline {
         let Some(drag) = self.axis_drag.as_mut() else {
             return;
         };
+        drag.last = value;
+        if drag.input.is_none() {
+            let valid = self.owner.update(cx, |o, cx| {
+                if !o.editor.timeline_binding_valid(drag.binding)
+                    || !o.editor.editing_context_token_valid(drag.context)
+                    || !o
+                        .editor
+                        .definition_view()
+                        .and_then(|v| v.axis_view())
+                        .is_some_and(|(v, _)| v == drag.axis)
+                {
+                    return false;
+                }
+                let r = o.editor.locate_function_input(drag.binding.document, value);
+                if let Err(e) = r {
+                    o.complete_edit(Err(e), cx);
+                    return false;
+                }
+                o.refresh_motion_candidate(crate::frame_trace::current_input(), cx);
+                o.sync_animation_clock(cx);
+                true
+            });
+            if !matches!(valid, Ok(true)) {
+                self.axis_drag = None;
+            }
+            cx.notify();
+            return;
+        }
         let result = self.owner.update(cx, |o, cx| {
-            let applied = o
-                .editor
-                .apply_parameter_preview_input(&mut drag.input, vec![(drag.axis.clone(), value)]);
+            let applied = o.editor.apply_parameter_preview_input(
+                drag.input.as_mut().unwrap(),
+                vec![(drag.axis.axis.id.clone(), value)],
+            );
             let current = matches!(applied, Ok(true));
             if current || applied.is_err() {
                 o.complete_preview_edit(applied.map(|_| ()), cx);
@@ -454,7 +444,7 @@ impl Timeline {
         }
     }
 
-    fn key_cell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn key_cell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((document, view)) = self.parameter_view(cx) else {
             return;
         };
@@ -510,7 +500,7 @@ impl Timeline {
             dialog,
             FormDialogOptions {
                 title,
-                submit_label: t!("binding.apply").into(),
+                submit_label: t!("timeline.apply_change").into(),
                 initial_focus,
                 footer_id: "grid-cell-footer",
                 cancel_id: "grid-cell-cancel",
@@ -520,15 +510,6 @@ impl Timeline {
             cx,
         );
     }
-}
-
-fn cursor_line(fraction: f32, cx: &App) -> Div {
-    div()
-        .absolute()
-        .left(relative(fraction))
-        .h_full()
-        .w(px(1.))
-        .bg(cx.theme().primary)
 }
 
 struct CellDialog {

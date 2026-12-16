@@ -8,10 +8,7 @@ fn main() -> anyhow::Result<()> {
         let document = Document::open(&Path::new(&path).canonicalize()?)?;
         let mut editor = Editor::from_document(document);
         editor.enter_setup(editor.active_id().unwrap())?;
-        editor.register_primary_viewport(
-            ViewportId::new(),
-            zipzi_editor_core::WorkspaceKind::Modeling,
-        )?;
+        editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
         let binding = editor.primary_viewport_binding().unwrap();
         editor.set_canvas_metrics(ViewportMetrics {
             width: 1200.,

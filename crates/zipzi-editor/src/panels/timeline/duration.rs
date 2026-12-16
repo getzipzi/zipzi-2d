@@ -12,7 +12,7 @@ pub(super) struct Drag {
     candidate: f32,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn duration_handle(
         &self,
         duration: f64,

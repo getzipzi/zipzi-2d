@@ -149,10 +149,10 @@ impl EditorView {
             })
     }
     pub(crate) fn modeling_frame(&self) -> Option<&preview::Presented> {
-        self.modeling_frame_for(self.presentation.viewport_slots[0])
+        self.modeling_frame_for(self.editor.primary_viewport_id()?)
     }
     pub(crate) fn animation_frame(&self) -> Option<&animation::Presented> {
-        self.animation_frame_for(self.presentation.viewport_slots[1])
+        self.animation_frame_for(self.editor.primary_viewport_id()?)
     }
     pub(crate) fn viewport_error(&self, viewport: ViewportId) -> Option<&String> {
         self.presentation

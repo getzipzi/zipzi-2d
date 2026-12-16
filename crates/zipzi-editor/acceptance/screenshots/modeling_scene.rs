@@ -36,7 +36,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
     let baseline_canvas = harness.canvas_image(&baseline)?;
 
     harness.cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         anyhow::ensure!(
             window.try_find("animation-timeline").is_some(),
@@ -65,7 +65,7 @@ pub(crate) fn modeling_and_parameters_screenshots(
         "Workspace switch must change the visible layout"
     );
     harness.cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
     })?;
     let restored = harness.capture()?;
     anyhow::ensure!(

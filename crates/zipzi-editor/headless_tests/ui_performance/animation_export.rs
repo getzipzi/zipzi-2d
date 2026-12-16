@@ -113,7 +113,7 @@ fn assert_position(actual: Point<Pixels>, expected: Point<Pixels>) {
 #[gpui_kit::test]
 #[ignore = "requires a usable native GPU"]
 fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
-    use zipzi_editor_core::WorkspaceKind;
+    use zipzi_editor_core::LayoutTemplate;
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -134,7 +134,9 @@ fn animation_export_can_cancel_and_retry_from_editor(cx: &mut TestAppContext) {
                 .unwrap();
             window.activate_window();
             harness.view.update(cx, |view, _| {
-                view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
+                view.editor
+                    .set_workspace(LayoutTemplate::Animation)
+                    .unwrap();
                 let motion = view.editor.document().unwrap().motion_resources()[0]
                     .selection
                     .clone();

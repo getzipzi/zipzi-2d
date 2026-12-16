@@ -54,7 +54,7 @@ pub(crate) fn timeline_screenshots(directory: &std::path::Path) -> anyhow::Resul
             view.replace_editor(Editor::from_document(document), cx);
             view.redraw(cx);
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -260,7 +260,7 @@ fn curve_axis_screenshots(directory: &std::path::Path) -> anyhow::Result<()> {
             view.replace_editor(Editor::from_document(document), cx);
             view.redraw(cx);
         });
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         harness.view.update(cx, |view, cx| {

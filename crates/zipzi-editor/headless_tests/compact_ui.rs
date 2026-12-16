@@ -96,7 +96,6 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
             window.render_frame(cx);
             let factor = scale.factor();
             for (id, expected) in [
-                ("workspace-switcher", 24. * factor),
                 ("app-status-bar", 19.25 * factor),
                 ("object-property-name", 22. * factor),
             ] {
@@ -163,8 +162,6 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
             // Only the panel frame supplies spacing below the title bar.
             let expected_gap = crate::ui::compact::scaled(crate::ui::compact::PANEL_GAP, cx);
             let titlebar = window.find("workspace-titlebar").bounds();
-            let switcher = window.find("workspace-switcher").bounds();
-            assert!((switcher.center().x - titlebar.center().x).abs() <= gpui_kit::px(0.5));
             let top_gap = canvas_header.top() - titlebar.bottom();
             assert!(
                 (top_gap - expected_gap / 2.).abs() <= gpui_kit::px(0.5),
@@ -265,7 +262,7 @@ fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestA
     use zipzi_editor_core::CommandId;
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         // Leave the timeline as the bottom dock's last panel.
         harness.view.update(cx, |view, cx| {

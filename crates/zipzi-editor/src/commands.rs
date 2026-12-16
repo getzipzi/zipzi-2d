@@ -228,10 +228,10 @@ impl EditorView {
             }
             Ok(CommandEffect::Host(command)) => match command.id {
                 CommandId::ModelingWorkspace => {
-                    self.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, window, cx)
+                    self.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, window, cx)
                 }
                 CommandId::AnimationWorkspace => {
-                    self.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, window, cx)
+                    self.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, window, cx)
                 }
                 CommandId::Settings => self.open_settings(window, cx),
                 CommandId::Open => self.open(window, cx),
@@ -372,7 +372,14 @@ impl EditorView {
                     }
                     cx.notify();
                 }
-                CommandId::ResetLayout => self.reset_layout(window, cx),
+                CommandId::ResetLayout => {
+                    use crate::docking::library::{LayoutAction, show_layout_dialog};
+                    let owner = cx.entity().downgrade();
+                    let source = self.editor.layout_id();
+                    window.defer(cx, move |window, cx| {
+                        show_layout_dialog(owner, source, LayoutAction::Restore, window, cx)
+                    });
+                }
                 CommandId::ApplyLive2dLayout => {
                     self.apply_layout_preset(crate::docking::LayoutPreset::Live2d, window, cx)
                 }

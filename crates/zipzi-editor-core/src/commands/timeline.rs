@@ -117,35 +117,8 @@ impl Editor {
                 let Some(key) = key else { return Ok(()) };
                 let next = key.time;
                 selection.keys = vec![key.id.clone()];
-                match self.edit_target() {
-                    crate::EditTarget::Definition => {
-                        let axis = self.definition_view().unwrap().axis.clone().unwrap();
-                        self.set_function_input(document, &axis, next, false)?;
-                    }
-                    crate::EditTarget::Character => {
-                        let parameter_id = self
-                            .document()
-                            .unwrap()
-                            .parameter_timeline()
-                            .unwrap()
-                            .context
-                            .axis
-                            .id;
-                        self.execute_for(
-                            document,
-                            crate::EditorCommand::SetPreviewParameter {
-                                parameter_id,
-                                value: next,
-                            },
-                        )?;
-                    }
-                    _ => {
-                        self.seek_timeline(document, next)?;
-                        self.update_timeline_view(document, |view| {
-                            view.reveal_time(f64::from(next))
-                        })?;
-                    }
-                }
+                self.locate_function_input(document, next)?;
+                self.reveal_function_key(document, next.into())?;
             }
             self.set_call_key_selection(selection.binding, Some(selection));
             return Ok(());

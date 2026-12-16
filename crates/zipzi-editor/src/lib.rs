@@ -98,7 +98,7 @@ impl EditorView {
             .unwrap_or_else(|| (Editor::empty(), vec![]));
 
         editor
-            .set_workspace(cx.global::<settings::Settings>().workspace)
+            .set_layout(cx.global::<settings::Settings>().layouts.active)
             .unwrap();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

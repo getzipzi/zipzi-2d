@@ -29,7 +29,7 @@ fn isolate_shortcut_toggles_hovered_viewport_and_protects_text_and_repeat(cx: &m
         assert!(h.view.read(cx).editor.viewport_isolated(binding));
         window.press("/", cx);
         assert!(!h.view.read(cx).editor.viewport_isolated(binding));
-        window.hover("workspace-animation", cx);
+        window.hover("window-titlebar-drag-region", cx);
         window.press("/", cx);
         assert!(!h.view.read(cx).editor.viewport_isolated(binding));
         window.click("parts-tree-search", cx);
@@ -84,7 +84,7 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
             h.view.read(cx).hovered_target(window, cx),
             Some(LocalTarget::Panel(PanelKind::Properties))
         );
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -121,7 +121,7 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
         assert!(
             (h.view.read(cx).editor.animation().unwrap().edit_time - time - 1. / 60.).abs() < 1e-6
         );
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         window.hover("properties-panel", cx);
         let Some(LocalTarget::Timeline(current)) = h.view.read(cx).hovered_target(window, cx)
@@ -144,7 +144,7 @@ fn timeline_scrub_stays_local_and_deactivation_invalidates_its_capture(cx: &mut 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let second = setup_with_document(cx, document, assets);
     cx.update_window(first.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -324,7 +324,7 @@ fn timeline_hover_uses_its_binding_and_text_focus_keeps_its_keys(cx: &mut TestAp
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -366,7 +366,7 @@ fn chrome_and_popups_do_not_reuse_the_previous_viewport(cx: &mut TestAppContext)
         window.hover("canvas-body", cx);
         let before = h.view.read(cx).editor.view();
         let tool = h.view.read(cx).editor.active_tool();
-        window.hover("workspace-animation", cx);
+        window.hover("window-titlebar-drag-region", cx);
         window.press("secondary-=", cx);
         window.press("l", cx);
         assert_eq!(h.view.read(cx).editor.view(), before);
@@ -497,7 +497,7 @@ fn destroying_a_timeline_unregisters_its_binding(cx: &mut TestAppContext) {
     let h = setup(cx);
     let id = cx
         .update_window(h.window, |_, window, cx| {
-            let timeline = crate::panels::timeline::Timeline::new(h.view.downgrade(), window, cx);
+            let timeline = crate::panels::timeline::FunctionEditor::new(h.view.downgrade(), window, cx);
             let id = timeline.read(cx).id;
             h.view
                 .update(cx, |view, _| view.editor.set_timeline_visible(id, true));

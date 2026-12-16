@@ -20,7 +20,7 @@ fn bone_interval_choices_respect_coincident_and_close_key_times() -> anyhow::Res
     let (document, _) = Document::import_spine(&path)?;
     let motion = document.motion_resources()[0].selection.clone();
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, motion)?;
     let projection = editor.timeline_projection().unwrap();
@@ -103,7 +103,7 @@ fn writes_local_bone_keys_from_an_empty_timeline_and_matches_sdk() -> anyhow::Re
     let path = temp.path().join("bone.zipzi");
     crate::support::save_fixture(&mut sdk, &path)?;
     let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
         height: 256.,
@@ -649,7 +649,7 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
     let path = temp.path().join("parameter-bone.zipzi");
     modeling.save(&path)?;
     let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(
         document,
@@ -865,7 +865,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
         },
     )?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {
@@ -954,7 +954,7 @@ fn imported_cubism_mesh_uses_the_same_bone_pose_and_motion_authoring() -> anyhow
     let original_key = track(reopened.motion(&copied).unwrap());
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {
@@ -1150,7 +1150,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
     editor.execute(EditorCommand::Undo)?;
     near(angle(&editor), 30.);
 
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 600.,
         height: 350.,
@@ -1264,7 +1264,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
             left_down: true,
         },
     )?;
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     release(&mut editor, token, ring(origin, 80.))?;
     let modeling = editor.primary_viewport_binding().unwrap();
     near(
@@ -1277,7 +1277,7 @@ fn canvas_rotation_uses_presented_setup_keyform_and_motion_poses() -> anyhow::Re
         ),
         2.5,
     );
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let animation = editor.primary_viewport_binding().unwrap();
     near(
         f64::from(
@@ -1360,7 +1360,7 @@ fn canvas_joint_translation_writes_changed_axes_atomically() -> anyhow::Result<(
     })?;
     crate::support::save_fixture(&mut sdk, &path)?;
     let mut editor = crate::support::function_editor_from_document(Document::open(&path)?);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 420.,
         height: 360.,
@@ -1469,7 +1469,7 @@ fn constraint_workflow_authors_scalar_and_physics_reset_keys() -> anyhow::Result
     let imported = model.motion_order()[0].clone();
     let mut editor = crate::support::editor_from_document(doc);
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let clip = editor.create_timeline_motion(document)?;

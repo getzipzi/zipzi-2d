@@ -14,7 +14,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view.update(cx, |v, _| {
@@ -78,7 +78,7 @@ fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion-group-name", 0usize), cx);
         window.click(("animation-motion-group", 0usize), cx);
@@ -114,7 +114,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         super::animation::show_resource_panel(
             &h,
             zipzi_editor_core::PanelKind::AnimationExpressions,
@@ -174,7 +174,7 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -226,7 +226,7 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -282,7 +282,7 @@ fn resource_moves_do_not_activate_and_deferred_actions_reject_changed_context(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view.update(cx, |v, cx| {
@@ -332,7 +332,7 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
     });
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         super::animation::click_expression(&h, window, 0, cx);
         window.render_frame(cx);
@@ -402,7 +402,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
     })
     .unwrap();
@@ -513,7 +513,7 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view.update(cx, |v, _| {
@@ -579,7 +579,7 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view.update(cx, |v, _| {
@@ -682,7 +682,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
     })
     .unwrap();
     for (panel, row, expected) in [

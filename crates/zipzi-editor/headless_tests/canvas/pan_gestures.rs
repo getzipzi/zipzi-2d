@@ -125,7 +125,7 @@ fn space_never_enters_temporary_hand_and_repeats_are_suppressed(cx: &mut TestApp
             assert_eq!(view.editor.view().pan, initial_pan);
             assert_eq!(
                 view.editor.workspace(),
-                zipzi_editor_core::WorkspaceKind::Modeling
+                zipzi_editor_core::LayoutTemplate::Modeling
             );
             assert_eq!(view.editor.active_tool(), zipzi_editor_core::ToolId::Select);
             assert!(
@@ -158,7 +158,7 @@ fn space_after_document_switch_does_not_pan(cx: &mut TestAppContext) {
             assert_eq!(view.editor.view().pan, initial_pan);
             assert_eq!(
                 view.editor.workspace(),
-                zipzi_editor_core::WorkspaceKind::Modeling
+                zipzi_editor_core::LayoutTemplate::Modeling
             );
         });
     })
@@ -362,7 +362,7 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
         window.render_frame(cx);
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(false));
 
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let toolbar = window.within("canvas-zoom-toolbar");
         assert!(toolbar.find("btn_transparency_grid").visible());
@@ -373,7 +373,7 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
         ] {
             assert!(window.find(button).visible());
         }
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
     })
     .unwrap();
     super::common::present_canvas(&harness, cx);
@@ -905,7 +905,7 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
         // No selection means the inactive tool cannot be activated.
         window.click("btn_isolate_selection", cx);
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(false));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         assert!(window.try_find("btn_isolate_selection").is_none());
     })
     .unwrap();

@@ -452,8 +452,7 @@ impl Editor {
             for viewport in self.viewport_ids() {
                 session.views.entry(viewport).or_default();
             }
-            let workspace = self.entry(id)?.workspace;
-            *self.entry_mut(id)? = Entry::new(id, workspace, session);
+            *self.entry_mut(id)? = Entry::new(id, session);
             self.advance_editing_context();
             self.inspection_generation += 1;
             self.refresh_viewport_bindings();
@@ -749,7 +748,6 @@ impl Editor {
                 .map(|e| e.id);
             self.inspection_generation += 1;
             self.advance_editing_context();
-            self.restore_active_workspace();
             self.refresh_viewport_bindings();
             self.invalidate_animation();
         }
@@ -910,7 +908,6 @@ impl Editor {
                 .documents
                 .get(index.min(self.documents.len().saturating_sub(1)))
                 .map(|e| e.id);
-            self.restore_active_workspace();
             self.refresh_viewport_bindings();
             self.invalidate_animation();
         }

@@ -86,9 +86,9 @@ macro_rules! specs {
 
 specs![
     #[serde(rename = "workspace.modeling")]
-    (ModelingWorkspace, "workspace.modeling", Window, false, []),
+    (ModelingWorkspace, "dock.model_layout", Window, false, []),
     #[serde(rename = "workspace.animation")]
-    (AnimationWorkspace, "workspace.animation", Window, false, []),
+    (AnimationWorkspace, "dock.default_layout", Window, false, []),
     #[serde(rename = "animation.play-pause")]
     (
         PlayPause,

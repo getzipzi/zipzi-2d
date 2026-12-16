@@ -1,14 +1,11 @@
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::component::{
-    ActiveTheme, Disableable, IconName,
+    Disableable, IconName,
     button::{Button, ButtonVariants},
-    menu::DropdownMenu,
+    menu::{DropdownMenu, PopupMenu},
 };
 use gpui_kit::{prelude::*, *};
-use zipzi_editor_core::{CommandId, WorkspaceKind};
-
-pub(super) const WORKSPACE_SWITCHER_HEIGHT: f32 = 24.;
-pub(super) const WORKSPACE_SWITCHER_WIDTH: f32 = 160.;
+use zipzi_editor_core::{LayoutId, LayoutTemplate};
 
 pub(super) fn render_more_menu(owner: &Entity<EditorView>, modal: bool) -> impl IntoElement {
     compact::button(Button::new("workspace-layout-menu"))
@@ -20,7 +17,12 @@ pub(super) fn render_more_menu(owner: &Entity<EditorView>, modal: bool) -> impl 
         .dropdown_menu({
             let owner = owner.downgrade();
             move |mut menu, window, cx| {
-                menu = compact::menu(menu);
+                let layout_owner = owner.clone();
+                menu = compact::menu(menu)
+                    .submenu(t!("dock.layouts"), window, cx, move |menu, _, cx| {
+                        layout_menu(menu, layout_owner.clone(), cx)
+                    })
+                    .separator();
                 let node = owner.upgrade().and_then(|view| {
                     let dock = view.read(cx).dock.as_ref()?;
                     dock.canvas_node(cx)
@@ -92,103 +94,81 @@ pub(super) fn render_more_menu(owner: &Entity<EditorView>, modal: bool) -> impl 
         .anchor(Anchor::TopRight)
 }
 
-pub(super) fn render_workspace_switcher(
-    view: &EditorView,
-    owner: &Entity<EditorView>,
-    modal: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    use gpui_kit::base::{Tab, Tabs, spring};
-
-    // Two segments with a 2px outer inset and a 2px gap.
-    const SEGMENT_WIDTH: f32 = (WORKSPACE_SWITCHER_WIDTH - 6.) / 2.;
-    const SEGMENT_STEP: f32 = SEGMENT_WIDTH + 2.;
-    let workspace = view.editor.workspace();
-    let modes = [
-        (
-            WorkspaceKind::Modeling,
-            CommandId::ModelingWorkspace,
-            "workspace-modeling",
-        ),
-        (
-            WorkspaceKind::Animation,
-            CommandId::AnimationWorkspace,
-            "workspace-animation",
-        ),
+fn layout_menu(menu: PopupMenu, owner: WeakEntity<EditorView>, cx: &App) -> PopupMenu {
+    use crate::docking::library::{LayoutAction, layout_name, show_layout_dialog};
+    use gpui_kit::component::menu::PopupMenuItem;
+    let Some(view) = owner.upgrade() else {
+        return menu;
+    };
+    let active = view.read(cx).editor.layout_id();
+    let mut menu = compact::menu(menu)
+        .min_w(compact::scaled(210., cx))
+        .max_w(compact::scaled(320., cx))
+        .scrollable(true);
+    let layouts = &cx.global::<crate::settings::Settings>().layouts;
+    for id in [
+        LayoutId::default(),
+        LayoutId::BuiltIn(LayoutTemplate::Modeling),
     ]
-    .map(|(kind, command, id)| {
-        let enabled = !modal && view.editor.command_available(view.editor.command(command));
-        (kind, command, id, enabled)
-    });
-    let disabled = modes.iter().all(|(_, _, _, enabled)| !enabled);
-    let foreground = cx.theme().foreground;
-    let muted = cx.theme().muted_foreground;
-    let dark = cx.theme().is_dark();
-    let indicator_left = spring(
-        "workspace-mode-indicator",
-        compact::scaled(2. + workspace.index() as f32 * SEGMENT_STEP, cx),
-        cx.theme().motion_tokens().spring_move,
-        window,
-        cx,
-    );
-
-    div()
-        .id("workspace-switcher")
-        .test_support()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .child(
-            Tabs::new("workspace-mode-tabs")
-                .relative()
-                .flex()
-                .items_center()
-                .w(crate::ui::compact::rem(WORKSPACE_SWITCHER_WIDTH))
-                .h(crate::ui::compact::rem(WORKSPACE_SWITCHER_HEIGHT))
-                .p(crate::ui::compact::rem(2.))
-                .gap(crate::ui::compact::rem(2.))
-                .rounded(crate::ui::compact::rem(compact::RADIUS))
-                .border_0()
-                .when(disabled, |tabs| tabs.opacity(0.5))
-                .child(
-                    div()
-                        .absolute()
-                        .left(indicator_left)
-                        .top(crate::ui::compact::rem(2.))
-                        .w(crate::ui::compact::rem(SEGMENT_WIDTH))
-                        .h(crate::ui::compact::rem(20.))
-                        .rounded(crate::ui::compact::rem(2.))
-                        .bg(foreground.opacity(if dark { 0.08 } else { 0.07 })),
-                )
-                .children(modes.into_iter().map(|(kind, command, id, enabled)| {
-                    let selected = workspace == kind;
+    .into_iter()
+    .chain(layouts.named.iter().map(|(id, _)| *id))
+    {
+        let key = SharedString::from(match id {
+            LayoutId::BuiltIn(LayoutTemplate::Animation) => "layout-default".to_owned(),
+            LayoutId::BuiltIn(LayoutTemplate::Modeling) => "layout-modeling".to_owned(),
+            LayoutId::Named { id, .. } => format!("layout-{id}"),
+        });
+        let name = layout_name(id, cx);
+        let owner = owner.clone();
+        menu = menu.item(
+            PopupMenuItem::element(move |_, _| {
+                div()
+                    .id(key.clone())
+                    .test_support()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(name.clone())
+            })
+            .checked(active == id)
+            .on_click(move |_, window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    if cx
+                        .global::<crate::settings::Settings>()
+                        .layouts
+                        .contains(id)
+                    {
+                        view.switch_layout(id, window, cx);
+                    }
+                });
+            }),
+        );
+    }
+    menu = menu.separator();
+    for (key, action) in [
+        ("layout-save", LayoutAction::Save),
+        ("layout-rename", LayoutAction::Rename),
+        ("layout-delete", LayoutAction::Delete),
+        ("layout-restore", LayoutAction::Restore),
+    ] {
+        if matches!(action, LayoutAction::Rename | LayoutAction::Delete)
+            && matches!(active, LayoutId::BuiltIn(_))
+        {
+            continue;
+        }
+        if action == LayoutAction::Restore {
+            menu = menu.separator();
+        }
+        let owner = owner.clone();
+        menu = menu.item(
+            PopupMenuItem::element(move |_, _| div().id(key).test_support().child(action.label()))
+                .on_click(move |_, w, cx| {
                     let owner = owner.clone();
-                    Tab::new(id)
-                        .relative()
-                        .flex_1()
-                        .h_full()
-                        .rounded(crate::ui::compact::rem(2.))
-                        .text_xs()
-                        .text_color(if selected { foreground } else { muted })
-                        .font_weight(if selected {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .selected(selected)
-                        .disabled(!enabled)
-                        .accessibility_label(t!(command.spec().label))
-                        .set_position(kind.index() + 1, WorkspaceKind::ALL.len())
-                        .when(!selected && enabled, |tab| {
-                            tab.cursor_pointer().hover(|style| {
-                                style.bg(foreground.opacity(0.06)).text_color(foreground)
-                            })
-                        })
-                        .child(t!(command.spec().label))
-                        .on_click(move |_, window, cx| {
-                            owner.update(cx, |view, cx| view.run_command(command, window, cx));
-                        })
-                })),
-        )
+                    w.defer(cx, move |w, cx| {
+                        show_layout_dialog(owner, active, action, w, cx)
+                    });
+                }),
+        );
+    }
+    menu
 }

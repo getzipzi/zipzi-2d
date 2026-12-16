@@ -161,7 +161,7 @@ fn context_changes_and_play_cancel_candidate_and_save_command_commits() -> anyho
         let stale = e.animation_request().unwrap();
         match context {
             0 => {
-                e.set_workspace(WorkspaceKind::Modeling)?;
+                e.set_workspace(LayoutTemplate::Modeling)?;
             }
             1 => {
                 e.new_document()?;

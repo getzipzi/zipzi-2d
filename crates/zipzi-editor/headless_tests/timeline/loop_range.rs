@@ -27,7 +27,7 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
     let h = super::super::setup_function_document(cx, document, assets);
     let range = |c: &App| h.view.read(c).editor.timeline_view().unwrap().loop_range();
     cx.update_window(h.window, |_, w, c| {
-        w.click("workspace-animation", c);
+        crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
         h.view.update(c, |v, c| {
@@ -163,7 +163,7 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
         assert!(w.try_find("timeline-loop-clear").is_none());
         hover(w, at(0.43), c);
         assert!(w.find("timeline-loop-clear").visible());
-        w.hover("workspace-modeling", c);
+        w.hover("window-titlebar-drag-region", c);
         w.render_frame(c);
         assert!(w.try_find("timeline-loop-clear").is_none());
         let view = h.view.read(c);
@@ -173,7 +173,7 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
         let status_updates = Rc::new(Cell::new(0));
         let updates = status_updates.clone();
         let _observe_status = c.observe(&status, move |_, _| updates.set(updates.get() + 1));
-        w.hover("workspace-animation", c);
+        w.hover("window-titlebar-drag-region", c);
         w.render_frame(c);
         assert_eq!(timeline.read(c).pointer_move_updates(), move_updates);
         assert_eq!(status_updates.get(), 0);
@@ -256,7 +256,7 @@ fn timeline_ruler_menu_creates_loop_from_playhead_and_clicked_frame(cx: &mut Tes
         );
     };
     cx.update_window(h.window, |_, w, c| {
-        w.click("workspace-animation", c);
+        crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
         w.render_frame(c);
@@ -295,7 +295,7 @@ fn timeline_range_clock_scales_wall_time_and_settles_before_a_speed_change(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, w, c| {
-        w.click("workspace-animation", c);
+        crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
         w.render_frame(c);

@@ -346,7 +346,7 @@ mod tests {
         document.select(&id(3))?;
         let mut editor = Editor::from_document(document);
         editor.open_character_axis(editor.active_id().unwrap(), &id(4))?;
-        editor.register_primary_viewport(ViewportId::new(), crate::WorkspaceKind::Modeling)?;
+        editor.register_primary_viewport(ViewportId::new(), editor.workspace())?;
         editor.set_canvas_metrics(ViewportMetrics {
             width: 512.,
             height: 512.,

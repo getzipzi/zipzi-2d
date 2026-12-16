@@ -2073,7 +2073,7 @@ fn check_influence_reselection(timeline: bool, cx: &mut TestAppContext) {
                     .unwrap();
                 v.run_command(CommandId::ApplySpineLayout, w, cx)
             });
-            w.click("workspace-animation", cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
         }
         h.view.update(cx, |v, cx| {
             if timeline {
@@ -2213,7 +2213,7 @@ fn animation_weight_binding_and_vertex_selection_use_the_animation_mesh(cx: &mut
                 .execute(EditorCommand::SelectObjects(Vec::new()))
                 .unwrap()
         });
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let doc = h.view.read(cx).editor.active_id().unwrap();
         h.view.update(cx, |v, cx| {
             v.editor.create_timeline_motion(doc).unwrap();
@@ -2278,7 +2278,7 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
     let (h, mesh, _, bones) = enter_with_mesh(false, cx);
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let doc = h.view.read(cx).editor.active_id().unwrap();
         h.view.update(cx, |v, cx| {
             v.editor.create_timeline_motion(doc).unwrap();
@@ -2394,7 +2394,7 @@ fn animation_weight_brush_can_pick_before_painting_and_cancel_on_workspace_chang
                 .has_pending_edit()
         );
         h.view.update(cx, |v, cx| {
-            v.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, w, cx)
+            v.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, w, cx)
         });
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.active_tool(), ToolId::BoneWeights);
@@ -2439,7 +2439,7 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
                 )
                 .unwrap()
         });
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let inspect = |v: &mut crate::EditorView,
                        cx: &mut gpui_kit::Context<_>,
                        eval: &mut AnimationEvaluator| {
@@ -2541,7 +2541,7 @@ fn function_editor_requires_setup_before_weight_strokes(cx: &mut TestAppContext)
         w.click("dock-toggle-Bottom", cx);
         w.render_frame(cx);
         assert!(w.try_find("animation-timeline").is_none());
-        w.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(w, "layout-modeling", cx);
         w.render_frame(cx);
         assert!(w.try_find("animation-timeline").is_none());
         assert_eq!(w.find("edit-function").label(), Some(label.as_str()));

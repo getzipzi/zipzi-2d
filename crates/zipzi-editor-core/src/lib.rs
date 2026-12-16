@@ -41,9 +41,9 @@ mod thumbnail;
 mod tree;
 pub use objects::*;
 pub use thumbnail::{MESH_THUMBNAIL_SIZE, MeshTextureRegion};
+mod layout;
 mod workspace;
-mod workspace_kind;
-pub use workspace_kind::WorkspaceKind;
+pub use layout::{LayoutId, LayoutTemplate};
 
 pub use document::{
     AnimationDeletionPlan, AnimationLibraryPlan, AnimationRemoval, AuthoringAction,

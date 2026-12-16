@@ -105,7 +105,7 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
     });
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let (frame, transform, _) = h.view.update(cx, |view, cx| {
             let b = view.editor.primary_viewport_binding().unwrap();
@@ -229,7 +229,7 @@ fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext
     });
     let transform = cx
         .update_window(h.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             let (frame, transform, _) = h.view.update(cx, |view, cx| {
                 let binding = view.editor.primary_viewport_binding().unwrap();
@@ -254,7 +254,7 @@ fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext
                 Some("Mesh 1")
             );
             assert_eq!(overlay.hover_lines.len(), 4);
-            window.hover("workspace-modeling", cx);
+            window.hover("window-titlebar-drag-region", cx);
             window.render_frame(cx);
             let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
             assert!(

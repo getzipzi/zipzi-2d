@@ -10,7 +10,7 @@ fn bone(n: u32) -> ObjectRef {
 fn animation_select_all_box_and_lasso_use_displayed_bones_without_posing() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
-    let b = setup(&mut editor, WorkspaceKind::Animation, &mut eval)?;
+    let b = setup(&mut editor, LayoutTemplate::Animation, &mut eval)?;
     let origin = present(&mut editor, b, &mut eval)?
         .bone_ring
         .unwrap()
@@ -98,7 +98,7 @@ fn animation_select_all_box_and_lasso_use_displayed_bones_without_posing() -> an
 fn animation_selection_drops_stale_release_and_lost_capture() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
-    let b = setup(&mut editor, WorkspaceKind::Animation, &mut eval)?;
+    let b = setup(&mut editor, LayoutTemplate::Animation, &mut eval)?;
     let point = ViewportPoint { x: 5., y: 5. };
     let begin = |e: &mut Editor| -> anyhow::Result<_> {
         Ok(e.begin_canvas_gesture(b, point, false, false, false)?
@@ -132,7 +132,7 @@ fn animation_selection_drops_stale_release_and_lost_capture() -> anyhow::Result<
 fn animation_pose_preserves_peers_and_writes_only_the_pressed_bone() -> anyhow::Result<()> {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
-    let b = setup(&mut editor, WorkspaceKind::Animation, &mut eval)?;
+    let b = setup(&mut editor, LayoutTemplate::Animation, &mut eval)?;
     let root = present(&mut editor, b, &mut eval)?
         .bone_ring
         .unwrap()
@@ -186,7 +186,7 @@ fn animation_playback_and_scrubbing_select_on_press_without_starting_a_drag() ->
 {
     let (mut editor, _assets) = rig()?;
     let mut eval = AnimationEvaluator::default();
-    let b = setup(&mut editor, WorkspaceKind::Animation, &mut eval)?;
+    let b = setup(&mut editor, LayoutTemplate::Animation, &mut eval)?;
     let panel = TimelineId::new();
     editor.set_timeline_visible(panel, true);
     let timeline = editor.timeline_binding(panel).unwrap();
@@ -225,7 +225,7 @@ fn two_mesh_motion() -> anyhow::Result<(
 )> {
     let (doc, assets) = crate::support::sample_document_with_two_layers()?;
     let mut editor = crate::support::function_editor_from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 800.,
         height: 640.,
@@ -498,7 +498,7 @@ fn dense_multi_mesh_drag_reuses_the_preview_and_preserves_all_offsets() -> anyho
     let d = editor.active_id().unwrap();
     let plan = editor.plan_object_duplicate(d, std::slice::from_ref(&first), "Copy")?;
     let second = editor.execute_object_paste(d, &plan)?.suggested_selection[0].clone();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 720.,
         height: 650.,
@@ -565,7 +565,7 @@ fn dense_multi_mesh_drag_reuses_the_preview_and_preserves_all_offsets() -> anyho
 
 #[test]
 fn both_canvases_pick_another_object_even_with_vertices_selected() -> anyhow::Result<()> {
-    for workspace in [WorkspaceKind::Modeling, WorkspaceKind::Animation] {
+    for workspace in [LayoutTemplate::Modeling, LayoutTemplate::Animation] {
         let (mut doc, _assets) = crate::support::sample_document()?;
         let mesh = doc.context().selection.clone().unwrap();
         let plan = doc.plan_scene_object_creation(SceneObjectType::Bone, "Arm".into(), &[])?;

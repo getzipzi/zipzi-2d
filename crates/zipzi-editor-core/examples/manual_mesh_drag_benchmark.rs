@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     let mut editor = Editor::from_document(document);
     editor.enter_setup(editor.active_id().unwrap())?;
     let viewport = ViewportId::new();
-    editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.register_primary_viewport(viewport, editor.workspace())?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 1100.,
         height: 740.,

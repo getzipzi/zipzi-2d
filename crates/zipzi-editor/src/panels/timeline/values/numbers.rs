@@ -1,7 +1,7 @@
 //! Numeric controls and candidate-edit lifecycle.
 use super::*;
 
-impl Timeline {
+impl FunctionEditor {
     pub(crate) fn benchmark_number(
         &self,
         projection: &TimelineProjection,

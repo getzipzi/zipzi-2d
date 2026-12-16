@@ -1,7 +1,7 @@
 //! Window workspace. Documents, tasks and previews are addressed by runtime identity.
 use crate::{
-    CloseDisposition, Document, DocumentSession, EditorCommand, EditorPreview, Layer, LoadRequest,
-    TreeNode, ViewState, WorkspaceKind,
+    CloseDisposition, Document, DocumentSession, EditorCommand, EditorPreview, Layer,
+    LayoutTemplate, LoadRequest, TreeNode, ViewState,
 };
 use anyhow::{Result, anyhow, ensure};
 use std::{
@@ -52,7 +52,7 @@ impl DocumentSummary {
 }
 pub struct Editor {
     runtime: crate::RuntimeHost,
-    workspace: WorkspaceKind,
+    layout: crate::LayoutId,
     pub(crate) viewports: crate::ViewportRegistry,
     pub(crate) timeline_panels: crate::TimelinePanels,
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
@@ -134,7 +134,7 @@ impl Editor {
     pub fn with_runtime(runtime: crate::RuntimeHost) -> Self {
         Self {
             runtime,
-            workspace: WorkspaceKind::default(),
+            layout: crate::LayoutId::default(),
             viewports: Default::default(),
             timeline_panels: Default::default(),
             timeline_scrub_owner: None,
@@ -177,7 +177,7 @@ impl Editor {
         for viewport in self.viewport_ids() {
             session.views.entry(viewport).or_default();
         }
-        self.documents.push(Entry::new(id, self.workspace, session));
+        self.documents.push(Entry::new(id, session));
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
@@ -199,8 +199,11 @@ impl Editor {
     pub fn active_id(&self) -> Option<DocumentId> {
         self.active
     }
-    pub fn workspace(&self) -> WorkspaceKind {
-        self.workspace
+    pub fn workspace(&self) -> LayoutTemplate {
+        self.layout.template()
+    }
+    pub fn layout_id(&self) -> crate::LayoutId {
+        self.layout
     }
     /// Manual physics can be auditioned while Setup owns all writes.
     pub(crate) fn viewport_context(&self) -> Option<crate::EditingContext> {
@@ -244,34 +247,24 @@ impl Editor {
     }
     /// Finish property edits and roll back unfinished canvas gestures before
     /// changing layouts. The active edit target belongs to the document.
-    pub fn set_workspace(&mut self, workspace: WorkspaceKind) -> Result<()> {
-        if self.workspace == workspace {
+    pub fn set_workspace(&mut self, workspace: LayoutTemplate) -> Result<()> {
+        self.set_layout(crate::LayoutId::BuiltIn(workspace))
+    }
+    pub fn set_layout(&mut self, layout: crate::LayoutId) -> Result<()> {
+        if self.layout == layout {
             return Ok(());
         }
         ensure!(!self.exiting(), "Workspace is closing");
         if let Some(id) = self.active.filter(|_| !self.is_busy()) {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
-        if let Some(id) = self.active {
-            self.entry_mut(id)?.workspace = workspace;
-        }
-        self.update_workspace(workspace);
-        Ok(())
-    }
-    fn update_workspace(&mut self, workspace: WorkspaceKind) {
-        if self.workspace == workspace {
-            return;
-        }
-        self.workspace = workspace;
+        self.layout = layout;
         self.advance_editing_context();
         self.workspace_revision += 1;
-        self.refresh_viewport_bindings();
+        // Even two copies of the same template must reject late callbacks.
+        self.invalidate_viewport_bindings();
         self.invalidate_primary_presentation();
-    }
-    fn restore_active_workspace(&mut self) {
-        if let Some(entry) = self.active.and_then(|id| self.entry(id).ok()) {
-            self.update_workspace(entry.workspace);
-        }
+        Ok(())
     }
     pub fn documents(&self) -> Vec<DocumentSummary> {
         self.documents.iter().map(Entry::summary).collect()
@@ -499,7 +492,6 @@ impl Editor {
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
-        self.restore_active_workspace();
         self.refresh_viewport_bindings();
         // The UI releases the inactive document's GPU image. Reissue a paused
         // target on return and reject results from its previous activation.

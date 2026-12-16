@@ -206,7 +206,7 @@ fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppCont
     runtime.write().attach(client, session).unwrap();
     let row = format!("parts-item-Mesh:{mesh}");
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             v.editor
                 .select_motion(v.editor.active_id().unwrap(), motion.clone())

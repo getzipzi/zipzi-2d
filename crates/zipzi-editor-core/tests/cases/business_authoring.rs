@@ -274,7 +274,7 @@ fn physics_execution_order_rebuilds_manual_trial_without_changing_selection() ->
 {
     let (d, _assets) = support::combined_animation_document()?;
     let mut editor = support::function_editor_from_document(d);
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     let plan = editor
         .document()
@@ -318,7 +318,7 @@ fn removing_physics_singleton_retires_manual_trial_and_undo_does_not_restart_it(
 -> anyhow::Result<()> {
     let (d, _assets) = support::combined_animation_document()?;
     let mut editor = support::function_editor_from_document(d);
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection

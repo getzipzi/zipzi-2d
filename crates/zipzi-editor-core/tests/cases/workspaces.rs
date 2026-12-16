@@ -8,7 +8,8 @@ fn assert_view(actual: ViewState, expected: ViewState) {
 }
 
 #[test]
-fn project_modes_survive_background_save_and_closing_the_active_tab() -> anyhow::Result<()> {
+fn window_layout_and_document_targets_survive_background_save_and_closing_the_active_tab()
+-> anyhow::Result<()> {
     let mut editor = crate::support::new_editor()?;
     support::attach_viewports(&mut editor);
     let first = editor.active_id().unwrap();
@@ -18,33 +19,33 @@ fn project_modes_survive_background_save_and_closing_the_active_tab() -> anyhow:
     let clip = editor.create_timeline_motion(second)?;
     editor.seek_timeline(second, 0.75)?;
     let cursor = editor.animation().unwrap().edit_time;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let output = tempfile::tempdir()?;
     let save = editor.prepare_save(second, &output.path().join("second"), false)?;
     editor.activate(first)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     editor.finish_save(&mut save.run())?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     editor.activate(second)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert_eq!(editor.edit_target(), EditTarget::Motion);
     let playback = editor.animation().unwrap();
     assert_eq!(playback.motion.as_ref().unwrap().clip_id, clip);
     assert_eq!(playback.edit_time, cursor);
     assert_eq!(editor.active_tool(), ToolId::Select);
-    // Closing after an asynchronous save must restore the surviving tab's mode.
+    // Closing after an asynchronous save must keep the window layout.
     let save = editor.prepare_save(second, &output.path().join("second"), true)?;
     editor.finish_save(&mut save.run())?;
     assert_eq!(editor.active_id(), Some(first));
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     let third = editor.new_document()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.close_document(third, true)?;
     assert_eq!(editor.active_id(), Some(first));
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     Ok(())
 }
 
@@ -78,9 +79,9 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
             },
         }
     };
-    for workspace in WorkspaceKind::ALL {
+    for workspace in LayoutTemplate::ALL {
         editor.set_workspace(workspace)?;
-        if workspace == WorkspaceKind::Animation {
+        if workspace == LayoutTemplate::Animation {
             editor.resume_function(editor.active_id().unwrap())?;
         }
         let mut initial = None;
@@ -91,10 +92,10 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
                 scale_factor,
             });
             match workspace {
-                WorkspaceKind::Modeling => {
+                LayoutTemplate::Modeling => {
                     editor.preview_if_needed()?.unwrap();
                 }
-                WorkspaceKind::Animation => {
+                LayoutTemplate::Animation => {
                     let _ = editor.animation_request();
                 }
             }
@@ -103,8 +104,8 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
             assert_view(editor.view(), expected);
         }
         match workspace {
-            WorkspaceKind::Modeling => assert!(editor.preview_if_needed()?.is_none()),
-            WorkspaceKind::Animation => assert!(editor.animation_request().is_none()),
+            LayoutTemplate::Modeling => assert!(editor.preview_if_needed()?.is_none()),
+            LayoutTemplate::Animation => assert!(editor.animation_request().is_none()),
         }
         // Explicit 100%, including a centered view, must survive later layouts.
         editor.reset_view();
@@ -114,16 +115,16 @@ fn default_views_fit_once_per_workspace_and_preserve_navigation() -> anyhow::Res
             scale_factor: 2.,
         });
         match workspace {
-            WorkspaceKind::Modeling => {
+            LayoutTemplate::Modeling => {
                 editor.preview_if_needed()?.unwrap();
             }
-            WorkspaceKind::Animation => {
+            LayoutTemplate::Animation => {
                 let _ = editor.animation_request();
             }
         }
         assert_view(editor.view(), ViewState::default());
     }
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(editor.active_id().unwrap())?;
     let second = editor.new_document()?;
     editor.enter_setup(second)?;
@@ -157,7 +158,7 @@ fn fit_view_uses_content_and_display_scale_without_changing_other_views() -> any
     let first = editor.active_id().unwrap();
     editor.pan_by(ViewportPoint { x: 30., y: 40. });
     let modeling = editor.view();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 420.,
         height: 280.,
@@ -177,12 +178,12 @@ fn fit_view_uses_content_and_display_scale_without_changing_other_views() -> any
         },
     );
     let fitted = editor.view();
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert_view(editor.view(), modeling);
     let second = editor.new_document()?;
     assert_view(editor.view(), ViewState::default());
     editor.activate(first)?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_view(editor.view(), fitted);
     assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     editor.activate(second)?;
@@ -208,9 +209,9 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     let modeling = editor.view();
     let history = editor.document().unwrap().history_lengths();
     let selection = editor.document().unwrap().context().selections.clone();
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
 
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_eq!(editor.active_tool(), ToolId::Glue);
     editor.resume_function(editor.active_id().unwrap())?;
     assert_view(editor.view(), ViewState::default());
@@ -248,12 +249,12 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert!(editor.command_available(editor.command(CommandId::SaveAs)));
 
     let second = editor.new_document()?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert_eq!(editor.active_tool(), ToolId::Select);
     assert_view(editor.view(), ViewState::default());
     editor.pan_by(ViewportPoint { x: 101., y: 9. });
     let second_animation = editor.view();
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     // Modeling uses the same Timeline panel for parameter axes.
     assert!(editor.command_available(editor.command(CommandId::AnimationTimeline)));
     assert_eq!(
@@ -275,9 +276,8 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     );
     assert_view(editor.view(), ViewState::default());
     editor.activate(first)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
-    assert_view(editor.view(), animation);
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
+    assert_view(editor.view(), modeling);
     editor.enter_setup(editor.active_id().unwrap())?;
     assert_view(editor.view(), modeling);
     assert_eq!(editor.active_tool(), ToolId::Glue);
@@ -285,13 +285,13 @@ fn workspaces_preserve_modeling_pose_selection_tools_history_and_separate_views(
     assert_eq!(editor.document().unwrap().context().selections, selection);
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     assert!(!editor.document().unwrap().modified());
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.resume_function(editor.active_id().unwrap())?;
     assert_view(editor.view(), animation);
     assert_eq!(editor.active_tool(), ToolId::Lasso);
     editor.activate(second)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_view(editor.view(), second_animation);
     editor.reset_view();
     assert_view(editor.view(), ViewState::default());
@@ -334,7 +334,7 @@ fn switching_rolls_back_a_live_gesture_and_rejects_old_frames_and_input() -> any
     assert!(editor.gesture_active());
     assert!(editor.document().unwrap().has_pending_edit());
     let pending = editor.preview()?.canvas.unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert!(!editor.gesture_active());
     assert!(!editor.document().unwrap().has_pending_edit());
     assert_eq!(
@@ -349,7 +349,7 @@ fn switching_rolls_back_a_live_gesture_and_rejects_old_frames_and_input() -> any
         &mut editor,
         CanvasInput::Up { point: start }
     )?);
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(!editor.present_frame(pending));
     assert!(!editor.present_frame(frame));
     let fresh = editor.preview()?.canvas.unwrap();
@@ -366,7 +366,7 @@ fn switching_commits_properties_and_shared_undo_remains_available() -> anyhow::R
     support::attach_viewports(&mut editor);
     let original = editor.document().unwrap().selected_layer().unwrap().name;
     editor.execute(EditorCommand::PreviewName("Changed".into()))?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
     assert!(!editor.document().unwrap().has_pending_edit());
     assert!(editor.command_available(editor.command(CommandId::Undo)));
@@ -391,7 +391,7 @@ fn save_completion_keeps_both_views_and_uses_the_current_workspace() -> anyhow::
     support::attach_viewports(&mut editor);
     editor.zoom_by(1.);
     let modeling = editor.view();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.pan_by(ViewportPoint { x: 14., y: 30. });
     let animation = editor.view();
     let save = editor.prepare_save(
@@ -399,12 +399,12 @@ fn save_completion_keeps_both_views_and_uses_the_current_workspace() -> anyhow::
         &output.path().join("model"),
         false,
     )?;
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert_view(editor.view(), modeling);
     let mut completion = save.run();
     editor.finish_save(&mut completion)?;
     assert_view(editor.view(), modeling);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_view(editor.view(), animation);
     assert!(!editor.document().unwrap().modified());
     Ok(())
@@ -418,7 +418,7 @@ fn play_pause_has_one_non_repeating_space_binding_in_both_modes() -> anyhow::Res
     assert_eq!(play.keys, &["space"]);
     assert_eq!(play.scope, CommandScope::Document);
     assert!(!play.repeat);
-    for workspace in WorkspaceKind::ALL {
+    for workspace in LayoutTemplate::ALL {
         editor.set_workspace(workspace)?;
         // A blank document has no playable motion in either workspace.
         assert!(!editor.command_available(editor.command(CommandId::PlayPause)));

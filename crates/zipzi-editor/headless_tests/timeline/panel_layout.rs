@@ -12,7 +12,7 @@ fn timeline_panel_close_reopen_and_collapse_cancel_live_edits(cx: &mut TestAppCo
     let harness = setup_function_document(cx, document, assets);
     let (area, panel) = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -107,12 +107,12 @@ fn timeline_panel_close_reopen_and_collapse_cancel_live_edits(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
-    use zipzi_editor_core::WorkspaceKind;
+    use zipzi_editor_core::LayoutTemplate;
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     let (area, panel, info) = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.simulate_next_frame(cx);
             let dock = harness.view.read(cx).dock.as_ref().unwrap();
@@ -139,7 +139,7 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
             });
             window.render_frame(cx);
             assert!(window.find("animation-timeline").visible());
-            crate::docking::validate_layout(&area.read(cx).dump(cx), WorkspaceKind::Animation)
+            crate::docking::validate_layout(&area.read(cx).dump(cx), LayoutTemplate::Animation)
                 .unwrap();
             (area, panel, info)
         })
@@ -151,10 +151,10 @@ fn timeline_panel_can_move_share_tabs_and_restore_its_workspace_layout(cx: &mut 
         assert!(window.try_find("animation-timeline").is_none());
         area.update(cx, |area, cx| area.select_panel(panel, window, cx));
         window.render_frame(cx);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         assert!(window.try_find("animation-timeline").is_none());
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let tree = area.read(cx).layout(DockPlacement::Center).unwrap();
         assert_eq!(tree.find_panel_node(panel), tree.find_panel_node(info));
@@ -169,7 +169,7 @@ fn cached_tracks_are_not_repainted_for_clock_only_updates(cx: &mut TestAppContex
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);

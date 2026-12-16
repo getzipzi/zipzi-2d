@@ -102,7 +102,7 @@ pub(super) fn scale(domain: Domain) -> f32 {
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn template_menu(
         &self,
         model: &DocumentState,
@@ -146,8 +146,8 @@ impl Timeline {
         let address = address.clone();
         let owner = self.owner.clone();
         Some(
-            compact::header_button(Button::new("function-add-definition"))
-                .label("ƒ  +")
+            action_button(Button::new("function-add-definition"), IconName::GitBranch)
+                .label(t!("timeline.insert_function"))
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled)
                 .dropdown_menu(move |menu, _, _| {
@@ -227,7 +227,16 @@ impl Timeline {
             let scale = scale(port.domain);
             let (lo, hi) = super::definition::bounds(port.domain);
             let numeric = Field::Number(value * scale, lo * scale, hi * scale);
-            let label = format!("{} = {}", port.name, axis::number((value * scale).into()));
+            let reading = axis::number((value * scale).into());
+            let label = match edge.arguments[&port.id]
+                .input()
+                .and_then(|id| body.inputs.iter().find(|input| input.id == id))
+            {
+                Some(input) if input.name != port.name => {
+                    format!("{} → {}  {reading}", input.name, port.name)
+                }
+                _ => format!("{} = {reading}", port.name),
+            };
             let producer = mapping_curve(
                 program,
                 body,
@@ -240,7 +249,8 @@ impl Timeline {
             let keyable = !connected || producer.is_some();
             let id = SharedString::from(format!("function-port-{call}-{port_id}"));
             row = row.child(
-                compact::header_button(Button::new(id))
+                compact::button(Button::new(id))
+                    .icon(IconName::SlidersHorizontal)
                     .label(label)
                     .disabled(!enabled)
                     .dropdown_menu(move |menu, _, _| {

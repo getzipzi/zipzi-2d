@@ -716,7 +716,7 @@ fn check_animation_opacity(
     actual_model: bool,
 ) -> anyhow::Result<()> {
     objc2::rc::autoreleasepool(|_| -> anyhow::Result<()> {
-        use zipzi_editor_core::{AnimationEvaluator, Editor, ViewportMetrics, WorkspaceKind};
+        use zipzi_editor_core::{AnimationEvaluator, Editor, LayoutTemplate, ViewportMetrics};
         use zipzi_observe::{ModelRoi, ObservationInput, Observer, ObserverConfig, RenderRequest};
         let canvas = document
             .source_canvas()
@@ -820,9 +820,9 @@ fn check_animation_opacity(
             let mut editor = Editor::from_document(Document::open(&manifest)?);
             editor.register_primary_viewport(
                 zipzi_editor_core::ViewportId::new(),
-                zipzi_editor_core::WorkspaceKind::Animation,
+                zipzi_editor_core::LayoutTemplate::Animation,
             )?;
-            editor.set_workspace(WorkspaceKind::Animation)?;
+            editor.set_workspace(LayoutTemplate::Animation)?;
             editor.set_canvas_metrics(ViewportMetrics {
                 width: 256.,
                 height: 256.,
@@ -1057,7 +1057,7 @@ fn check_modeling_isolation_composite(nested: bool, overlap_opacity: f32) -> any
         let mut editor = Editor::from_document(Document::open(&saved.path)?);
         editor.enter_setup(editor.active_id().unwrap())?;
         let viewport = ViewportId::new();
-        editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Modeling)?;
+        editor.register_primary_viewport(viewport, editor.workspace())?;
         let binding = editor.viewport_binding(viewport).unwrap();
         editor.set_viewport_metrics(
             viewport,

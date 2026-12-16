@@ -3,7 +3,8 @@ use super::*;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LayoutConfig {
-    pub workspace: WorkspaceKind,
+    #[serde(rename = "workspace")]
+    pub id: LayoutId,
     pub layout: DockAreaState,
     /// User-adjusted Timeline item width in unscaled logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11,26 +12,27 @@ pub struct LayoutConfig {
 }
 
 impl LayoutConfig {
-    fn from_preset(preset: LayoutPreset, workspace: WorkspaceKind, viewport: Size<Pixels>) -> Self {
+    fn from_preset(preset: LayoutPreset, id: LayoutId, viewport: Size<Pixels>) -> Self {
         Self {
-            workspace,
-            layout: default_layout(preset, workspace, viewport),
+            id,
+            layout: default_layout(preset, id.template(), viewport),
             timeline_item_width: None,
         }
     }
 }
 
-pub(super) fn legacy_file(workspace: WorkspaceKind) -> &'static str {
+pub(super) fn legacy_file(workspace: LayoutTemplate) -> &'static str {
     match workspace {
-        WorkspaceKind::Modeling => "layout-modeling.json",
-        WorkspaceKind::Animation => "layout-animation.json",
+        LayoutTemplate::Modeling => "layout-modeling.json",
+        LayoutTemplate::Animation => "layout-animation.json",
     }
 }
 
-pub(super) fn config_file(workspace: WorkspaceKind) -> &'static str {
-    match workspace {
-        WorkspaceKind::Modeling => "layout-function-modeling.json",
-        WorkspaceKind::Animation => "layout-function-animation.json",
+pub(super) fn config_file(id: LayoutId) -> String {
+    match id {
+        LayoutId::BuiltIn(LayoutTemplate::Modeling) => "layout-function-modeling.json".into(),
+        LayoutId::BuiltIn(LayoutTemplate::Animation) => "layout-function-animation.json".into(),
+        LayoutId::Named { id, .. } => format!("layout-{id}.json"),
     }
 }
 
@@ -38,42 +40,37 @@ pub(super) fn config_file(workspace: WorkspaceKind) -> &'static str {
 // indices survive migration. The legacy files are never opened for writing.
 fn read_config(
     store: &zipzi_editor_core::ConfigStore,
-    workspace: WorkspaceKind,
+    id: LayoutId,
 ) -> anyhow::Result<Option<LayoutConfig>> {
-    let file = config_file(workspace);
-    let saved = store.read::<LayoutConfig>(file)?;
-    let migrate = saved.is_none();
-    let saved = if migrate {
-        store.read::<LayoutConfig>(legacy_file(workspace))?
-    } else {
-        saved
+    let file = config_file(id);
+    let validate = |config: &LayoutConfig| {
+        anyhow::ensure!(config.id == id, "Layout identity does not match");
+        validate_config(&config.layout, id.template())
     };
-    if let Some(config) = &saved {
-        anyhow::ensure!(
-            config.workspace == workspace,
-            "Layout workspace does not match"
-        );
-        validate_config(&config.layout, workspace)?;
-        if migrate {
-            store.write(file, config)?;
-            let copy = store
-                .read::<LayoutConfig>(file)?
-                .ok_or_else(|| anyhow::anyhow!("Missing migrated layout"))?;
-            anyhow::ensure!(
-                copy.workspace == workspace,
-                "Layout workspace does not match"
-            );
-            validate_config(&copy.layout, workspace)?;
-        }
+    if let Some(saved) = store.read::<LayoutConfig>(&file)? {
+        validate(&saved)?;
+        return Ok(Some(saved));
     }
-    Ok(saved)
+    let LayoutId::BuiltIn(template) = id else {
+        anyhow::bail!("Missing saved layout");
+    };
+    let Some(original) = store.read::<LayoutConfig>(legacy_file(template))? else {
+        return Ok(None);
+    };
+    validate(&original)?;
+    store.write(&file, &original)?;
+    let copy = store
+        .read::<LayoutConfig>(&file)?
+        .ok_or_else(|| anyhow::anyhow!("Missing migrated layout"))?;
+    validate(&copy)?;
+    Ok(Some(copy))
 }
 
-pub(super) fn layout_version(workspace: WorkspaceKind) -> usize {
+pub(super) fn layout_version(workspace: LayoutTemplate) -> usize {
     match workspace {
-        WorkspaceKind::Modeling => 5,
+        LayoutTemplate::Modeling => 5,
         // Compatible with previously saved Animation dock trees.
-        WorkspaceKind::Animation => 11,
+        LayoutTemplate::Animation => 11,
     }
 }
 
@@ -105,13 +102,12 @@ impl LayoutPreset {
         }
     }
 
-    pub(super) fn animation_hierarchy(self) -> [PanelKind; 3] {
-        [
-            self.hierarchy_panel(),
-            PanelKind::PartsTree,
-            PanelKind::DrawOrder,
-        ]
-    }
+    pub(super) const ANIMATION_HIERARCHY: [PanelKind; 4] = [
+        PanelKind::BoneTree,
+        PanelKind::Deformers,
+        PanelKind::PartsTree,
+        PanelKind::DrawOrder,
+    ];
 }
 
 pub(super) fn timeline_height(viewport_height: Pixels) -> Pixels {
@@ -125,24 +121,19 @@ fn content_height(height: Pixels) -> Pixels {
 
 fn default_layout(
     preset: LayoutPreset,
-    workspace: WorkspaceKind,
+    workspace: LayoutTemplate,
     viewport: Size<Pixels>,
 ) -> DockAreaState {
+    use LayoutTemplate::*;
     use PanelKind::*;
-    use WorkspaceKind::*;
 
     // The first tab in each group is active.
     let animation = workspace == Animation;
     let spine = preset == LayoutPreset::Spine;
     let live2d_animation = animation && !spine;
-    let properties: &[_] = if animation {
-        &[Properties]
-    } else {
-        &[Properties, Relations]
-    };
     let controls: &[_] = match (preset, workspace) {
         (LayoutPreset::Live2d, Modeling) => &[Parameters],
-        (_, Animation) => &[],
+        (_, Animation) => &[Parameters, Constraints],
         (LayoutPreset::Spine, Modeling) => &[Constraints],
     };
     let resources: &[_] = if spine {
@@ -198,10 +189,9 @@ fn default_layout(
         }
     };
 
-    let hierarchy = match (preset, workspace) {
-        (LayoutPreset::Live2d, Animation) => column(&preset.animation_hierarchy(), &[Parameters]),
-        (LayoutPreset::Spine, Animation) => tabs(&preset.animation_hierarchy()),
-        (_, Modeling) => column(&[preset.hierarchy_panel()], &[PartsTree, DrawOrder]),
+    let hierarchy = match workspace {
+        Animation => tabs(&LayoutPreset::ANIMATION_HIERARCHY),
+        Modeling => column(&[preset.hierarchy_panel()], &[PartsTree, DrawOrder]),
     };
 
     DockAreaState {
@@ -212,7 +202,7 @@ fn default_layout(
             vec![
                 hierarchy,
                 tabs(&[PanelKind::primary_viewport(workspace)]),
-                column(properties, controls),
+                column(&[Properties, Relations], controls),
             ],
         ),
         bottom_dock: animation.then(|| {
@@ -234,14 +224,14 @@ fn default_layout(
 impl DockWorkspace {
     pub(super) fn layout_config(&self, layout: DockAreaState, cx: &App) -> LayoutConfig {
         LayoutConfig {
-            workspace: self.workspace,
+            id: self.layout_id,
             layout,
             timeline_item_width: self.timeline.read(cx).saved_item_column_width(),
         }
     }
 
     pub(super) fn reset(&mut self, preset: LayoutPreset, window: &mut Window, cx: &mut App) {
-        let layout = LayoutConfig::from_preset(preset, self.workspace, window.viewport_size());
+        let layout = LayoutConfig::from_preset(preset, self.layout_id, window.viewport_size());
         self.load(layout, window, cx).expect("valid preset layout");
     }
 
@@ -251,17 +241,22 @@ impl DockWorkspace {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            matches!(self.layout_id, LayoutId::BuiltIn(_)),
+            "Cannot replace a saved layout"
+        );
         self.preset = preset;
         self.pending_layout_measurement = true;
         self.layout_epoch += 1;
         self.reset(preset, window, cx);
-        for workspace in WorkspaceKind::ALL {
-            let layout = if workspace == self.workspace {
+        for template in LayoutTemplate::ALL {
+            let id = LayoutId::BuiltIn(template);
+            let layout = if id == self.layout_id {
                 self.layout_config(self.last_valid.clone(), cx)
             } else {
-                LayoutConfig::from_preset(preset, workspace, window.viewport_size())
+                LayoutConfig::from_preset(preset, id, window.viewport_size())
             };
-            self.layouts.insert(workspace, layout.clone());
+            self.layouts.insert(id, layout.clone());
             self.writer.save(layout)?;
         }
         Ok(())
@@ -283,47 +278,47 @@ impl DockWorkspace {
     }
 
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
-        let saved = if let Some(layout) = self.layouts.get(&self.workspace) {
+        let saved = if let Some(layout) = self.layouts.get(&self.layout_id) {
             Some(layout.clone())
         } else {
-            read_config(&cx.global::<settings::Settings>().store, self.workspace)?
+            read_config(&cx.global::<settings::Settings>().store, self.layout_id)?
         };
         let Some(saved) = saved else {
             self.reset(self.preset, window, cx);
             return Ok(());
         };
         anyhow::ensure!(
-            saved.workspace == self.workspace,
+            saved.id == self.layout_id,
             "Layout workspace does not match"
         );
-        validate_config(&saved.layout, self.workspace)?;
+        validate_config(&saved.layout, self.layout_id.template())?;
         self.load(saved, window, cx)
     }
 
     pub(super) fn switch(
         &mut self,
-        workspace: WorkspaceKind,
+        id: LayoutId,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<()> {
-        if self.workspace == workspace {
+        if self.layout_id == id {
             return Ok(());
         }
         let previous = self.area.update(cx, |area, cx| {
             prune_empty_docks(area, window, cx);
             area.dump(cx)
         });
-        let previous = if validate_config(&previous, self.workspace).is_ok() {
+        let previous = if validate_config(&previous, self.layout_id.template()).is_ok() {
             previous
         } else {
             self.last_valid.clone()
         };
         let previous = self.layout_config(previous, cx);
-        self.layouts.insert(self.workspace, previous.clone());
+        self.layouts.insert(self.layout_id, previous.clone());
         // Preserve accepted structure even if switching again before the
         // measurement callback. DockArea::dump supplies valid fallback sizes.
         let saved = self.writer.save(previous);
-        self.workspace = workspace;
+        self.layout_id = id;
         self.layout_epoch += 1;
         self.pending_layout_measurement = true;
         let result = self.restore(window, cx);
@@ -335,20 +330,20 @@ impl DockWorkspace {
 }
 
 #[cfg(test)]
-pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyhow::Result<()> {
+pub fn validate_layout(state: &DockAreaState, workspace: LayoutTemplate) -> anyhow::Result<()> {
     validate_config(state, workspace)
 }
 
 pub(super) fn validate_config(
     state: &DockAreaState,
-    workspace: WorkspaceKind,
+    workspace: LayoutTemplate,
 ) -> anyhow::Result<()> {
     use anyhow::ensure;
     fn walk(
         node: &PanelState,
         seen: &mut std::collections::HashSet<String>,
         depth: usize,
-        workspace: WorkspaceKind,
+        workspace: LayoutTemplate,
     ) -> anyhow::Result<usize> {
         ensure!(
             depth < 16 && node.children.len() < 32,
@@ -433,7 +428,9 @@ pub(super) fn validate_config(
 
 #[cfg(test)]
 mod function_editor_tests {
-    use super::{LayoutConfig, LayoutPreset, WorkspaceKind, config_file, legacy_file, read_config};
+    use super::{
+        LayoutConfig, LayoutId, LayoutPreset, LayoutTemplate, config_file, legacy_file, read_config,
+    };
     use gpui_kit::px;
 
     #[test]
@@ -442,15 +439,16 @@ mod function_editor_tests {
         let store = zipzi_editor_core::ConfigStore::new(dir.path());
         let size = gpui_kit::size(px(1440.), px(900.));
         for (workspace, preset) in [
-            (WorkspaceKind::Animation, LayoutPreset::Spine),
-            (WorkspaceKind::Modeling, LayoutPreset::Live2d),
+            (LayoutTemplate::Animation, LayoutPreset::Spine),
+            (LayoutTemplate::Modeling, LayoutPreset::Live2d),
         ] {
-            let mut old = LayoutConfig::from_preset(preset, workspace, size);
+            let id = LayoutId::BuiltIn(workspace);
+            let mut old = LayoutConfig::from_preset(preset, id, size);
             old.timeline_item_width = Some(217.);
             old.layout.center.children.swap(0, 1);
             store.write(legacy_file(workspace), &old)?;
             let before = std::fs::read(dir.path().join(legacy_file(workspace)))?;
-            let mut migrated = read_config(&store, workspace)?.unwrap();
+            let mut migrated = read_config(&store, id)?.unwrap();
             assert_eq!(
                 serde_json::to_value(&old)?,
                 serde_json::to_value(&migrated)?
@@ -464,7 +462,7 @@ mod function_editor_tests {
                 before
             );
             assert_eq!(
-                read_config(&store, workspace)?.unwrap().timeline_item_width,
+                read_config(&store, id)?.unwrap().timeline_item_width,
                 Some(191.)
             );
             assert_eq!(
@@ -475,10 +473,14 @@ mod function_editor_tests {
                 Some(217.)
             );
         }
-        std::fs::write(dir.path().join(config_file(WorkspaceKind::Modeling)), "{")?;
-        assert!(read_config(&store, WorkspaceKind::Modeling).is_err());
+        std::fs::write(
+            dir.path()
+                .join(config_file(LayoutId::BuiltIn(LayoutTemplate::Modeling))),
+            "{",
+        )?;
+        assert!(read_config(&store, LayoutId::BuiltIn(LayoutTemplate::Modeling)).is_err());
         assert_eq!(
-            read_config(&store, WorkspaceKind::Animation)?
+            read_config(&store, LayoutId::BuiltIn(LayoutTemplate::Animation))?
                 .unwrap()
                 .timeline_item_width,
             Some(191.)

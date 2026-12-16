@@ -4,7 +4,7 @@ use zipzi_editor_core::*;
 fn setup() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let (document, assets) = support::combined_animation_document()?;
     let mut editor = crate::support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let id = editor.active_id().unwrap();
     editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
     editor.set_canvas_metrics(ViewportMetrics {
@@ -197,7 +197,7 @@ fn rejected_physics_write_preserves_candidate_and_context_switch_cancels_it() ->
             .fps,
         Some(60.)
     );
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(!editor.property_edit_owned(&token));
     assert_eq!(
         editor.document().unwrap().physics_definition().as_deref(),
@@ -267,9 +267,9 @@ fn cursor_preview_drives_physics_returns_to_default_and_restores_timeline() -> a
         sample(&mut editor, &mut evaluator)?.snapshot.parameters[input],
         parameter.default_value
     );
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(editor.cursor_physics_active());
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert!(editor.cursor_physics_active());
     assert!(editor.animation().unwrap().playing);
     let binding = editor.primary_viewport_binding().unwrap();
@@ -404,7 +404,7 @@ fn cursor_preview_blinks_and_breathes_without_mouse_mapping_or_physics() -> anyh
     document.set_object_property(&object, "eye_blink_parameters", serde_json::json!([eye]))?;
     let history = document.history_lengths();
     let mut editor = support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -487,7 +487,7 @@ fn cursor_preview_drag_overrides_blink_until_release_and_replays() -> anyhow::Re
     let object = document.object_index().objects[0].reference.clone();
     document.set_object_property(&object, "eye_blink_parameters", serde_json::json!([eye]))?;
     let mut editor = support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,
@@ -563,7 +563,7 @@ fn cursor_preview_breath_mapping_updates_live_and_empty_disables() -> anyhow::Re
         PropertyValue::References(vec![standard.clone()])
     );
     let mut editor = support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

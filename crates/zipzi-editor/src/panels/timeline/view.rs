@@ -1,7 +1,7 @@
 //! Timeline layout, header and shared input attachment.
 use super::*;
 
-impl Timeline {
+impl FunctionEditor {
     // Header controls are siblings of the content now. Both regions must use
     // the same edit guards, commit-on-click behavior and keyboard actions.
     fn interactive_frame<E: StatefulInteractiveElement>(
@@ -16,13 +16,6 @@ impl Timeline {
                 if this.target(cx) != pointer_target {
                     cx.stop_propagation();
                     return;
-                }
-                if this.selected_call.take().is_some()
-                    && let Some(target) = this.target(cx)
-                {
-                    let _ = this.owner.update(cx, |o, _| {
-                        o.editor.set_call_key_selection(target.binding, None)
-                    });
                 }
                 this.finish_number_outside(event.position, cx);
             }))
@@ -47,9 +40,28 @@ impl Timeline {
                     && event.keystroke.modifiers == Modifiers::default()
                     && this.focus.is_focused(window)
                 {
-                    if this.key_selected_call(window, cx) {
+                    if this.axis_drag.is_some()
+                        || this.interaction.is_some()
+                        || !this.allowed(window, cx)
+                    {
+                        return;
+                    }
+                    let local = this.numeric(cx);
+                    let curve = this
+                        .owner
+                        .upgrade()
+                        .is_some_and(|o| o.read(cx).editor.call_key_selection().is_some());
+                    if local && !curve {
+                        if this.owner.upgrade().is_some_and(|o| {
+                            o.read(cx).editor.edit_target()
+                                == zipzi_editor_core::EditTarget::Character
+                        }) {
+                            this.key_cell(window, cx);
+                            cx.stop_propagation();
+                        }
+                    } else if this.key_selected_call(window, cx) {
                         cx.stop_propagation();
-                    } else if this.editable(window, cx) {
+                    } else if local || this.editable(window, cx) {
                         let _ = this.owner.update(cx, |o, cx| {
                             let Some(doc) = o.editor.active_id() else {
                                 return;
@@ -59,6 +71,9 @@ impl Timeline {
                         });
                         cx.stop_propagation();
                     }
+                } else if event.keystroke.key == "escape" && this.axis_drag.is_some() {
+                    this.cancel_axis_drag(window, cx);
+                    cx.stop_propagation();
                 } else if event.keystroke.key == "escape" && this.cancel_item_divider(cx) {
                     cx.stop_propagation();
                 } else {
@@ -147,7 +162,7 @@ impl Timeline {
     }
 }
 
-impl crate::docking::header::PanelHeader for Timeline {
+impl crate::docking::header::PanelHeader for FunctionEditor {
     fn header_filtered(&self, cx: &App) -> bool {
         !self.search.read(cx).value().is_empty()
     }
@@ -168,6 +183,24 @@ impl crate::docking::header::PanelHeader for Timeline {
 
     fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(host) = self.owner.upgrade() {
+            if self.numeric(cx) {
+                self.sync(window, cx);
+                let (modes, tools) = self.header_tools(window, cx);
+                return self
+                    .interactive_frame(
+                        div()
+                            .id("timeline-header")
+                            .test_support()
+                            .flex()
+                            .items_center()
+                            .track_focus(&self.focus)
+                            .key_context("ZipziTimeline")
+                            .child(modes)
+                            .children(tools),
+                        cx,
+                    )
+                    .into_any_element();
+            }
             let editor = &host.read(cx).editor;
             if !matches!(
                 editor.edit_target(),
@@ -202,101 +235,19 @@ impl crate::docking::header::PanelHeader for Timeline {
     }
 }
 
-impl Render for Timeline {
+impl Render for FunctionEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(any(test, feature = "test-support"))]
         {
             self.renders += 1;
         }
-        if self.graph.get().size.height > px(0.) {
-            self.body_height = self.graph.get().size.height.as_f32();
+        if self.viewport.get().size.height > px(0.) {
+            self.body_height = self.viewport.get().size.height.as_f32();
         }
         let Some(owner) = self.owner.upgrade() else {
             return div().into_any_element();
         };
-        let editor = &owner.read(cx).editor;
         use zipzi_editor_core::EditTarget;
-        let body = match editor.edit_target() {
-            EditTarget::Character => Some(self.axis_body(cx)),
-            EditTarget::Definition => Some(self.definition_body(cx)),
-            EditTarget::ChooseFunction => Some(
-                div()
-                    .p_3()
-                    .child(t!("timeline.choose_function"))
-                    .into_any_element(),
-            ),
-            EditTarget::Setup => Some(div().p_3().child(t!("timeline.setup")).into_any_element()),
-            EditTarget::SetupWeights => Some(
-                div()
-                    .p_3()
-                    .child(t!("timeline.setup_weights"))
-                    .into_any_element(),
-            ),
-            EditTarget::Unavailable => Some(
-                div()
-                    .p_3()
-                    .child(t!("timeline.call_stale"))
-                    .into_any_element(),
-            ),
-            _ => None,
-        };
-        if let Some(body) = body {
-            return div()
-                .id("animation-timeline")
-                .test_support()
-                .relative()
-                .flex()
-                .flex_col()
-                .size_full()
-                .overflow_hidden()
-                .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                    if this.scalar_active() && event.keystroke.key == "escape" {
-                        this.cancel_scalar(cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(self.scalar_capture(cx))
-                .children(
-                    self.error
-                        .as_ref()
-                        .map(|s| div().text_xs().child(s.clone())),
-                )
-                .child(self.function_tabs(cx))
-                .child(div().flex_1().min_h_0().child(body))
-                .into_any_element();
-        }
-        let projection = owner.read(cx).editor.timeline_projection();
-        let mut state = owner
-            .read(cx)
-            .editor
-            .timeline_view()
-            .cloned()
-            .unwrap_or_default();
-        let rows = owner
-            .read(cx)
-            .editor
-            .timeline_visible_rows()
-            .unwrap_or_else(|| Arc::from([]));
-        let rows = self.rows_with_expression(rows, &state, &owner.read(cx).editor);
-        self.visible_rows = rows.clone();
-        state.scroll = state
-            .scroll
-            .min((rows.len() as f64 * self.row_height() as f64 - self.body_height as f64).max(0.));
-        let time = owner.read(cx).editor.animation().map_or(0., |a| {
-            if a.playing && !state.loop_range().is_some_and(|range| range.enabled) {
-                a.presented
-                    .as_ref()
-                    .and_then(|frame| {
-                        frame
-                            .motion_positions
-                            .iter()
-                            .find(|p| a.motion.as_ref().is_some_and(|m| m.clip_id == p.motion_id))
-                    })
-                    .map_or(a.edit_time, |p| p.local_time)
-            } else {
-                a.edit_time
-            }
-        });
         let panel_entity = cx.weak_entity();
         let left_width = self.item_column_width();
         let panel = div()
@@ -331,14 +282,6 @@ impl Render for Timeline {
                 }
             });
         let mut panel = self.interactive_frame(panel, cx);
-        if !owner
-            .read(cx)
-            .editor
-            .document()
-            .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
-        {
-            panel = panel.child(self.function_tabs(cx));
-        }
         panel = panel.child(self.input_region.marker());
         let weak = cx.weak_entity();
         let resizing_items = self.item_column_resizing();
@@ -366,14 +309,21 @@ impl Render for Timeline {
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture
                             && let Some(timeline) = moving.upgrade()
-                            && timeline.read(cx).has_pointer_capture()
+                            && (timeline.read(cx).has_pointer_capture()
+                                || timeline.read(cx).axis_drag.is_some())
                         {
                             timeline.update(cx, |this, cx| {
                                 #[cfg(test)]
                                 {
                                     this.pointer_move_updates += 1;
                                 }
-                                if !this.move_item_divider(event, window, cx) {
+                                if this.axis_drag.is_some() {
+                                    if event.pressed_button == Some(MouseButton::Left) {
+                                        this.move_axis(event.position, window, cx);
+                                    } else {
+                                        this.cancel_axis_drag(window, cx);
+                                    }
+                                } else if !this.move_item_divider(event, window, cx) {
                                     this.move_pointer(event, window, cx);
                                 }
                             });
@@ -386,11 +336,16 @@ impl Render for Timeline {
                             && let Some(timeline) = releasing.upgrade()
                             && {
                                 let timeline = timeline.read(cx);
-                                timeline.has_pointer_capture() || timeline.interaction.is_some()
+                                timeline.has_pointer_capture()
+                                    || timeline.interaction.is_some()
+                                    || timeline.axis_drag.is_some()
                             }
                         {
                             timeline.update(cx, |this, cx| {
-                                if !this.release_item_divider(event, window, cx) {
+                                if this.axis_drag.is_some() && event.button == MouseButton::Left {
+                                    this.move_axis(event.position, window, cx);
+                                    this.axis_drag = None;
+                                } else if !this.release_item_divider(event, window, cx) {
                                     this.release_pointer(event, window, cx);
                                 }
                             });
@@ -402,28 +357,223 @@ impl Render for Timeline {
             .inset_0()
             .size_full(),
         );
-        let Some(projection) = projection else {
+        use zipzi_editor_core::FunctionChannels;
+        let editor = &owner.read(cx).editor;
+        let Some(active) = editor.function_projection() else {
+            self.axis = None;
+            self.visible_rows = Arc::from([]);
             self.effects = effects::Plot::default();
+            let hint = match editor.edit_target() {
+                EditTarget::Setup => t!("timeline.setup"),
+                EditTarget::SetupWeights => t!("timeline.setup_weights"),
+                EditTarget::Unavailable => t!("timeline.call_stale"),
+                EditTarget::ChooseFunction => t!("timeline.choose_function"),
+                _ => t!("timeline.empty"),
+            };
             return panel
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(t!("timeline.empty")),
-                )
+                .child(self.function_tabs(cx))
+                .child(self.start_view(editor.edit_target(), hint.into_owned(), cx))
                 .into_any_element();
         };
-        let duration = owner
-            .read(cx)
-            .editor
-            .document()
-            .and_then(|document| document.motion_duration(&projection.clip_id))
-            .map_or(projection.duration, f64::from);
-        if let Some(rows) = self.call_rows(&projection, &state, time, cx) {
-            panel = panel.child(rows);
+        self.view = active.view;
+        self.axis = active.axis;
+        let time = active.cursor;
+        let mut channels = Channels::new(self, cx);
+        let mut rows = Arc::from([]);
+        let mut motion = None;
+        let id = match active.channels {
+            FunctionChannels::Motion(p) => {
+                let base = editor
+                    .timeline_visible_rows()
+                    .unwrap_or_else(|| Arc::from([]));
+                let state = self.view.clone();
+                rows = self.rows_with_expression(base, &state, editor);
+                let duration = editor
+                    .document()
+                    .and_then(|d| d.motion_duration(&p.clip_id))
+                    .map_or(p.duration, f64::from);
+                self.motion_channels(&mut channels, &p, &state, time, cx);
+                motion = Some((p, duration));
+                "motion-channels"
+            }
+            FunctionChannels::Character(view) => {
+                self.character_channels(&mut channels, editor.active_id().unwrap(), &view, cx);
+                "parameter-timeline"
+            }
+            FunctionChannels::Definition(view) => {
+                self.definition_channels(&mut channels, &view, cx);
+                "definition-editor"
+            }
+        };
+        if motion.is_none() {
+            self.effects = effects::Plot::default();
         }
+        self.visible_rows = rows.clone();
+        self.channel_height = channels.height;
+        let height = channels.height + rows.len() as f32 * self.row_height();
+        let scroll = (self.view.scroll as f32).min((height - self.body_height).max(0.));
+        let mut state = self.view.clone();
+        state.scroll = (scroll - channels.height).max(0.) as f64;
+        let visible = (channels.height - scroll).max(0.);
+        let mut tools = channels.tools.into_iter();
+        let mut tab_bar = div()
+            .bg(compact::workspace(cx))
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .w_full()
+            .child(div().min_w_0().flex_1().child(self.function_tabs(cx)));
+        if !self.header_compact
+            && let Some(tool) = tools.next()
+        {
+            tab_bar = tab_bar.child(
+                div()
+                    .id("function-primary-actions")
+                    .flex()
+                    .max_w(relative(0.6))
+                    .overflow_x_scroll()
+                    .child(tool),
+            );
+        }
+        panel = panel.child(tab_bar);
+        if tools.len() > 0 {
+            panel = panel.child(
+                div()
+                    .id("function-actions")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .overflow_x_scroll()
+                    .flex_shrink_0()
+                    .w_full()
+                    .children(tools),
+            );
+        }
+        if let Some(error) = &self.error
+            && motion.is_none()
+        {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().danger)
+                    .child(error.clone()),
+            );
+        }
+        let ruler = match &motion {
+            Some((p, duration)) => div()
+                .id("animation-seek")
+                .test_support()
+                .w_full()
+                .child(self.time_ruler(p.clone(), &state, *duration, time, window, cx))
+                .into_any_element(),
+            None => self
+                .axis
+                .as_ref()
+                .map(|axis| self.input_ruler(axis, time, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+        };
+        let column = self.item_column.bounds.clone();
+        let header = div()
+            .flex()
+            .bg(cx.theme().foreground.opacity(0.025))
+            .h(compact::scaled(RULER, cx) + px(1.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .px_1()
+                    .w(left_width)
+                    .max_w(relative(self.item_column_max_share()))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .on_prepaint(move |bounds, _, _| column.set(bounds))
+                    .child(
+                        crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
+                            .id("timeline-search")
+                            .label(t!("timeline.search").into_owned()),
+                    )
+                    .child(self.item_column_divider(cx)),
+            )
+            .child(div().min_w_0().flex_1().child(ruler));
+        let viewport = self.viewport.clone();
+        let mut body = div()
+            .id(id)
+            .test_support()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_prepaint(move |bounds, _, _| viewport.set(bounds))
+            .overflow_hidden();
+        if visible > 0. {
+            body = body.child(
+                div()
+                    .flex_shrink_0()
+                    .relative()
+                    .h(px(visible))
+                    .w_full()
+                    .overflow_hidden()
+                    .on_scroll(cx.listener(Self::wheel))
+                    .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(-scroll))
+                            .w_full()
+                            .h(px(channels.height))
+                            .children(channels.rows),
+                    ),
+            );
+        }
+        if let Some((projection, duration)) = motion {
+            body = body.child(
+                self.motion_tracks(owner, projection, state, rows, time, duration, window, cx),
+            );
+        } else if height == 0. {
+            let editor = &owner.read(cx).editor;
+            let hint = if !self.view.search.trim().is_empty() {
+                t!("timeline.channel_none")
+            } else if editor.edit_target() == EditTarget::Definition {
+                t!("timeline.definition_empty")
+            } else if editor
+                .document()
+                .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
+            {
+                t!("timeline.axis_start")
+            } else {
+                t!("timeline.axis_empty")
+            };
+            body = body.child(
+                div()
+                    .p_2()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(hint),
+            );
+        }
+        panel.child(header).child(body).into_any_element()
+    }
+}
+
+impl FunctionEditor {
+    fn motion_tracks(
+        &mut self,
+        owner: Entity<EditorView>,
+        projection: Arc<TimelineProjection>,
+        state: TimelineViewState,
+        rows: Arc<[TimelineRow]>,
+        time: f32,
+        duration: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let left_width = self.item_column_width();
         self.update_range(&projection, &state);
         if let Some(reveal) = &state.reveal_row
             && let Some(target) = &self.context
@@ -437,23 +587,25 @@ impl Render for Timeline {
                         _ => true,
                     }
             });
-            let scroll = index.map_or(state.scroll, |index| {
+            let current = self.view.scroll;
+            let scroll = index.map_or(current, |index| {
                 let row_height = f64::from(self.row_height());
-                let bottom = (index + 1) as f64 * row_height;
-                let mut top = index as f64 * row_height;
+                let offset = f64::from(self.channel_height);
+                let bottom = offset + (index + 1) as f64 * row_height;
+                let mut top = offset + index as f64 * row_height;
                 if rows[index].keys.iter().any(|key| state.keys.contains(key))
                     && let Some(parent) = rows[..index].iter().rposition(|row| row.depth == 0)
                     && matches!(rows[parent].id, TimelineRowId::Object(_))
-                    && bottom - parent as f64 * row_height <= f64::from(self.body_height)
+                    && bottom - offset - parent as f64 * row_height <= f64::from(self.body_height)
                 {
-                    top = parent as f64 * row_height;
+                    top = offset + parent as f64 * row_height;
                 }
-                if top < state.scroll {
+                if top < current {
                     top
-                } else if bottom > state.scroll + f64::from(self.body_height) {
+                } else if bottom > current + f64::from(self.body_height) {
                     (bottom - f64::from(self.body_height)).max(0.)
                 } else {
-                    state.scroll
+                    current
                 }
             });
             if index.is_some()
@@ -463,7 +615,7 @@ impl Render for Timeline {
                         | TimelineRowId::Channel(TimelineChannelId::Parameter(_))
                 )
             {
-                let scrolled = scroll != state.scroll;
+                let scrolled = scroll != current;
                 let binding = target.binding;
                 let clip = projection.clip_id.clone();
                 let timeline = cx.entity_id();
@@ -575,84 +727,67 @@ impl Render for Timeline {
         });
         let context_panel = cx.weak_entity();
         let curve_popup = self.graph_curve_popup(window, cx);
-        let graph = div()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id("animation-seek")
-                    .test_support()
-                    .w_full()
-                    .flex_shrink_0()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
-                    .child(self.time_ruler(projection.clone(), &state, duration, head, window, cx)),
-            )
-            .child(
-                div()
-                    .id("timeline-graph")
-                    .test_support()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .overflow_hidden()
-                    .on_mouse_down(MouseButton::Left, cx.listener(Self::start_graph))
-                    .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
-                    .when(self.pan_tool, |graph| graph.cursor(CursorStyle::ClosedHand))
-                    .on_scroll(cx.listener(Self::wheel))
-                    .context_menu(move |menu, window, cx| {
-                        Self::curve_context_menu(menu, window, cx, context_panel.clone())
-                    })
-                    .child(
-                        self.tracks
-                            .clone()
-                            .cached(StyleRefinement::default().size_full()),
-                    )
-                    .when(
-                        state.mode == TimelineDisplayMode::Curves && !axis_channels.is_empty(),
-                        |graph| {
-                            graph.child(
-                                div()
-                                    .id("timeline-axis-units")
-                                    .test_support()
-                                    .absolute()
-                                    .top(compact::rem(4.))
-                                    .right(compact::rem(8.))
-                                    .max_w(compact::rem(180.))
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .text_size(compact::rem(10.))
-                                    .text_color(axis_color)
-                                    .bg(cx.theme().background)
-                                    .child(axis_caption),
+        let graph = div().flex_1().min_w_0().h_full().flex().flex_col().child(
+            div()
+                .id("timeline-graph")
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .overflow_hidden()
+                .on_mouse_down(MouseButton::Left, cx.listener(Self::start_graph))
+                .on_mouse_down(MouseButton::Middle, cx.listener(Self::start_pan))
+                .when(self.pan_tool, |graph| graph.cursor(CursorStyle::ClosedHand))
+                .on_scroll(cx.listener(Self::wheel))
+                .context_menu(move |menu, window, cx| {
+                    Self::curve_context_menu(menu, window, cx, context_panel.clone())
+                })
+                .child(
+                    self.tracks
+                        .clone()
+                        .cached(StyleRefinement::default().size_full()),
+                )
+                .when(
+                    state.mode == TimelineDisplayMode::Curves && !axis_channels.is_empty(),
+                    |graph| {
+                        graph.child(
+                            div()
+                                .id("timeline-axis-units")
+                                .test_support()
+                                .absolute()
+                                .top(compact::rem(4.))
+                                .right(compact::rem(8.))
+                                .max_w(compact::rem(180.))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_size(compact::rem(10.))
+                                .text_color(axis_color)
+                                .bg(cx.theme().background)
+                                .child(axis_caption),
+                        )
+                    },
+                )
+                .child(
+                    div()
+                        .id("timeline-overlay")
+                        .test_support()
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    drawing::paint_head(
+                                        bounds, head_range, head, marquee, primary, window,
+                                    )
+                                },
                             )
-                        },
-                    )
-                    .child(
-                        div()
-                            .id("timeline-overlay")
-                            .test_support()
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .child(
-                                canvas(
-                                    |_, _, _| (),
-                                    move |bounds, _, window, _| {
-                                        drawing::paint_head(
-                                            bounds, head_range, head, marquee, primary, window,
-                                        )
-                                    },
-                                )
-                                .size_full(),
-                            ),
-                    )
-                    .children(curve_popup),
-            );
-        let item_column_bounds = self.item_column.bounds.clone();
+                            .size_full(),
+                        ),
+                )
+                .children(curve_popup),
+        );
         let body = div()
             .relative()
             .flex_1()
@@ -664,37 +799,29 @@ impl Render for Timeline {
                     .relative()
                     .w(left_width)
                     .max_w(relative(self.item_column_max_share()))
-                    .on_prepaint(move |bounds, _, _| item_column_bounds.set(bounds))
                     .min_w_0()
                     .flex_shrink_0()
                     .flex()
                     .flex_col()
                     .child(
                         div()
-                            .h(compact::scaled(RULER, cx) + px(1.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .px_1()
-                            .border_b_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
-                                    .id("timeline-search")
-                                    .label(t!("timeline.search").into_owned()),
-                            ),
-                    )
-                    .child(
-                        div()
                             .flex_1()
                             .min_h_0()
                             .on_scroll(cx.listener(Self::wheel))
                             .child(left),
-                    )
-                    .child(self.item_column_divider(cx)),
+                    ),
             )
-            .child(graph);
-        panel = panel.child(body);
-        panel.into_any_element()
+            .child(graph)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if let Some(target) = this.target(cx) {
+                        let _ = this
+                            .owner
+                            .update(cx, |o, _| o.editor.focus_motion_call(target.binding, None));
+                    }
+                }),
+            );
+        body.into_any_element()
     }
 }

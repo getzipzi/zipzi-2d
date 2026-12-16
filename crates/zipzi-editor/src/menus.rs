@@ -91,7 +91,7 @@ pub struct MenuState {
     pub recent_files: Vec<PathBuf>,
     pub language: Option<String>,
     pub deformer_visibility: zipzi_editor_core::DeformerVisibility,
-    pub workspace: zipzi_editor_core::WorkspaceKind,
+    pub layout: zipzi_editor_core::LayoutId,
     pub color_theme: theme::ColorTheme,
 }
 
@@ -130,7 +130,7 @@ pub fn recent_file_label(path: &Path, all_paths: &[PathBuf]) -> String {
         title
     }
 }
-/// View controls the canvas and presentation; Window owns navigation and layout recovery.
+/// View controls the canvas and presentation; Window owns navigation.
 fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorTheme) -> Menu {
     Menu::new(t!("menu.view")).items([
         MenuItem::submenu(
@@ -147,8 +147,6 @@ fn view_menu(item: impl Fn(CommandId) -> MenuItem, selected_theme: theme::ColorT
         item(CommandId::ZoomOut),
         item(CommandId::ToggleViewportIsolation),
         MenuItem::separator(),
-        item(CommandId::ModelingWorkspace),
-        item(CommandId::AnimationWorkspace),
         MenuItem::submenu(Menu::new(t!("menu.playback")).items([
             item(CommandId::PlayPause),
             item(CommandId::RewindAnimation),
@@ -291,7 +289,7 @@ impl EditorView {
             clipboard_kinds,
             timeline_clipboard,
             color_theme: theme::current(cx),
-            workspace: self.editor.workspace(),
+            layout: self.editor.layout_id(),
             deformer_visibility: self.editor.deformer_visibility(),
             commands: COMMANDS
                 .iter()
@@ -569,9 +567,6 @@ impl EditorView {
             ),
             view_menu(item, theme::current(cx)),
             Menu::new(t!("menu.window")).items([
-                item(CommandId::ApplySpineLayout),
-                item(CommandId::ApplyLive2dLayout),
-                MenuItem::separator(),
                 item(CommandId::AnimationTimeline),
                 MenuItem::separator(),
                 item(CommandId::Previous),

@@ -1207,7 +1207,7 @@ fn timeline_channel_scrubs_reuse_overview_and_do_not_notify_the_editor_owner(
     let (timeline, origin, key) = cx
         .update_window(harness.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -1991,7 +1991,7 @@ fn motion_select_keeps_static_properties_retained_during_canvas_frames(cx: &mut 
             window.activate_window();
             window.resize(size(px(1440.), px(1200.)));
             window.render_frame(cx);
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -2503,7 +2503,7 @@ fn animation_parameter_slider_presents_each_candidate_and_commits_one_edit(
                 .show(zipzi_editor_core::PanelKind::Parameters, None, w, cx);
         });
         w.click("parameters-filter-related", cx);
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         let (document, history) = h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.create_timeline_motion(doc).unwrap();

@@ -129,10 +129,10 @@ fn expression_members_use_stable_identity_and_noop_preserves_redo() -> anyhow::R
 #[test]
 fn resource_scoped_clip_and_expression_previews_commit_cancel_and_reject_stale_versions()
 -> anyhow::Result<()> {
-    use zipzi_editor_core::{EditorCommand, PropertyScope, WorkspaceKind, property};
+    use zipzi_editor_core::{EditorCommand, LayoutTemplate, PropertyScope, property};
     let (doc, _assets) = crate::support::animation_document()?;
     let mut editor = crate::support::function_editor_from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let doc = editor.document().unwrap();
     let motion = R::new(K::Motion, &doc.motion_resources()[0].selection.clip_id);
     let expression = R::new(K::Expression, &doc.expression_resources()[0].id);
@@ -214,13 +214,13 @@ fn resource_scoped_clip_and_expression_previews_commit_cancel_and_reject_stale_v
 #[test]
 fn expression_library_order_preserves_playback_but_member_order_invalidates_it()
 -> anyhow::Result<()> {
-    use zipzi_editor_core::{EditorCommand, WorkspaceKind};
+    use zipzi_editor_core::{EditorCommand, LayoutTemplate};
     let (mut doc, _assets) = crate::support::animation_document()?;
     let expression = R::new(K::Expression, &doc.expression_resources()[0].id);
     create(&mut doc, K::Expression, "Extra", None)?;
     let member = create(&mut doc, K::ExpressionEntry, "", Some(&expression))?;
     let mut editor = crate::support::function_editor_from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection

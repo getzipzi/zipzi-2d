@@ -4,7 +4,7 @@ use zipzi_editor_core::*;
 pub(super) fn setup() -> anyhow::Result<(Editor, tempfile::TempDir)> {
     let (document, assets) = support::animation_document()?;
     let mut editor = crate::support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

@@ -24,7 +24,7 @@ pub(crate) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
                     view.replace_editor(Editor::from_document(document), cx);
                     view.refresh_document(window, cx);
                     view.run_command(CommandId::AnimationWorkspace, window, cx);
-                    view.run_command(CommandId::ResetLayout, window, cx);
+                    view.reset_layout(window, cx);
                     let id = view.editor.active_id().unwrap();
                     view.editor.set_physics_manual(id, true).unwrap();
                     let asset = view

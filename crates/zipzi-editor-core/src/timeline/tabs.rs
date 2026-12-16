@@ -23,6 +23,8 @@ pub enum EditTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FunctionTab {
+    pub target: EditTarget,
+    pub previous: bool,
     pub definition: String,
     pub name: String,
     pub active: bool,
@@ -304,7 +306,20 @@ impl Editor {
             .iter()
             .map(|t| FunctionTab {
                 definition: t.definition.clone(),
-                name: t.label(s.document()),
+                name: match &t.source {
+                    Source::Character(axis) => s
+                        .document
+                        .model()
+                        .parameter(axis)
+                        .map_or_else(|| t.name.clone(), |p| p.name.clone()),
+                    _ => t.label(s.document()),
+                },
+                target: match &t.source {
+                    Source::Motion { .. } => EditTarget::Motion,
+                    Source::Character(_) => EditTarget::Character,
+                    Source::Definition(_) => EditTarget::Definition,
+                },
+                previous: tabs.recent.iter().rev().nth(1) == Some(&t.definition),
                 active: tabs.mode == TargetMode::Function
                     && tabs.recent.last() == Some(&t.definition),
                 valid: t.valid(s.document()),
@@ -551,6 +566,12 @@ impl Editor {
     /// K fills the selected visible channels in one draft. The diamond button
     /// remains a separate toggle. Resolve the full selection before writing.
     pub fn key_function_selection(&mut self, doc: DocumentId) -> Result<()> {
+        if matches!(
+            self.edit_target(),
+            EditTarget::Character | EditTarget::Definition
+        ) {
+            return self.key_local_curve(doc);
+        }
         ensure!(
             self.active_id() == Some(doc) && self.edit_target() == EditTarget::Motion,
             "Choose an editable motion"

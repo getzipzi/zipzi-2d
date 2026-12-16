@@ -329,12 +329,13 @@ fn collapsed_bottom_selector_reopens_the_selected_panel(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{CommandId, WorkspaceKind};
+    use zipzi_editor_core::{CommandId, LayoutTemplate};
     let harness = setup(cx);
     let (area, motions, bone_tree, group) = cx
         .update_window(harness.window, |_, window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
+                view.run_command(CommandId::BoneTree, window, cx);
             });
             window.render_frame(cx);
             window.simulate_next_frame(cx);
@@ -391,7 +392,8 @@ fn animation_add_menu_places_panel_in_the_clicked_group_and_restores_it(cx: &mut
             tree.find_panel_node(bone_tree),
             tree.find_panel_node(motions)
         );
-        crate::docking::validate_layout(&area.read(cx).dump(cx), WorkspaceKind::Animation).unwrap();
+        crate::docking::validate_layout(&area.read(cx).dump(cx), LayoutTemplate::Animation)
+            .unwrap();
         assert!(harness.view.read(cx).feedback.error.is_none());
     })
     .unwrap();
@@ -408,7 +410,7 @@ fn targeted_panel_splits_preserve_direction_and_reject_stale_or_foreign_targets(
         cx.update_window(harness.window, |_, window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
             });
             window.render_frame(cx);
             window.simulate_next_frame(cx);
@@ -450,7 +452,7 @@ fn targeted_panel_splits_preserve_direction_and_reject_stale_or_foreign_targets(
                 _ => unreachable!(),
             }
             harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
                 let dock = view.dock.as_ref().unwrap();
                 dock.show(
                     PanelKind::AnimationPose,
@@ -589,13 +591,14 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
     cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.run_command(CommandId::BoneTree, window, cx);
         });
         window.render_frame(cx);
         window.simulate_next_frame(cx);
         assert!(window.try_find("workspace-add-panel").is_none());
         window.click("workspace-layout-menu", cx);
         window.render_frame(cx);
-        window.within("popup-menu").hover(0usize, cx);
+        window.within("popup-menu").hover(2usize, cx);
         window.render_frame(cx);
         window.within("submenu").click(0usize, cx);
         window.render_frame(cx);
@@ -608,12 +611,14 @@ fn global_add_menu_splits_beside_canvas_in_animation(cx: &mut TestAppContext) {
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::ApplyLive2dLayout, window, cx)
+        });
     })
     .unwrap();
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("bone-tree-panel").is_none());
+        assert!(window.find("bone-tree-panel").visible());
         assert!(window.find("properties-panel").visible());
         assert!(window.find("AnimationMotions").visible());
     })
@@ -648,7 +653,7 @@ fn adding_before_next_frame_is_saved_when_leaving_workspace(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
+fn preset_command_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
     use zipzi_editor_core::{CommandId, PanelKind};
     let harness = setup(cx);
     for workspace in [CommandId::ModelingWorkspace, CommandId::AnimationWorkspace] {
@@ -664,7 +669,9 @@ fn window_menu_recovers_a_layout_without_any_panels(cx: &mut TestAppContext) {
                 PanelKind::primary_viewport(harness.view.read(cx).editor.workspace()),
                 cx
             ));
-            super::workspaces::reset_from_window_menu(CommandId::ApplyLive2dLayout, window, cx);
+            harness.view.update(cx, |view, cx| {
+                view.run_command(CommandId::ApplyLive2dLayout, window, cx)
+            });
         })
         .unwrap();
         cx.update_window(harness.window, |_, window, cx| {
@@ -813,7 +820,7 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
         assert!(window.try_find("parts-tree-search").is_none());
         crate::docking::validate_layout(
             &area.read(cx).dump(cx),
-            zipzi_editor_core::WorkspaceKind::Modeling,
+            zipzi_editor_core::LayoutTemplate::Modeling,
         )
         .unwrap();
         window.click(selector(&area, canvas, cx), cx);
@@ -850,7 +857,7 @@ fn canvas_uses_the_same_selector_and_can_share_and_restore_a_panel_group(cx: &mu
 
 #[gpui_kit::test]
 fn canvas_in_a_side_dock_remains_a_valid_target_for_new_panels(cx: &mut TestAppContext) {
-    use zipzi_editor_core::{PanelKind, WorkspaceKind};
+    use zipzi_editor_core::{LayoutTemplate, PanelKind};
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {
         harness.view.update(cx, |view, cx| {
@@ -875,7 +882,7 @@ fn canvas_in_a_side_dock_remains_a_valid_target_for_new_panels(cx: &mut TestAppC
             assert!(right.find_panel_node(dock.viewport_panel_id()).is_some());
             let keyforms = PanelId::from(dock.document_panels[&PanelKind::Keyforms].entity_id());
             assert!(right.find_panel_node(keyforms).is_some());
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Modeling).unwrap();
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Modeling).unwrap();
         });
         window.render_frame(cx);
         assert!(harness.view.read(cx).feedback.error.is_none());

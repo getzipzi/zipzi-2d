@@ -14,7 +14,7 @@ fn setup(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, w, c| {
-        w.click("workspace-animation", c);
+        crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
         w.render_frame(c);

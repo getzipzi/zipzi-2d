@@ -18,7 +18,7 @@ fn setup(cx: &mut TestAppContext, combined: bool) -> Harness {
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         window.resize(size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         h.view.update(cx, |v, cx| {
             v.dock

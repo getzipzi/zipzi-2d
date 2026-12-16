@@ -113,9 +113,13 @@ pub(crate) fn setup_function_document(
 
 fn setup_with_editor(
     cx: &mut TestAppContext,
-    editor: Editor,
+    mut editor: Editor,
     assets: tempfile::TempDir,
 ) -> Harness {
+    // Model-authoring fixtures exercise the saved modeling arrangement.
+    editor
+        .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+        .unwrap();
     i18n::activate(Some("en"));
     let config_dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
@@ -124,6 +128,7 @@ fn setup_with_editor(
             ConfigStore::new(config_dir.path()),
             cx.keyboard_mapper().as_ref(),
         ));
+        cx.global_mut::<settings::Settings>().layouts.active = editor.layout_id();
         actions::init(cx);
         crate::theme::init(cx);
     });

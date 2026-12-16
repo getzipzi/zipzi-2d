@@ -27,14 +27,16 @@ pub(super) fn grid_row(height: f32) -> Div {
         .px_2()
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn control_rows(
         &self,
+        channels: &mut Channels,
         document: DocumentId,
         view: &ParameterTimeline,
         selection: &[ObjectRef],
+        mut bar: Div,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<()> {
         let h = self.owner.upgrade()?;
         let model = h.read(cx).editor.document()?.skeletal_document();
         if !model.callable_functions_enabled() {
@@ -52,19 +54,15 @@ impl Timeline {
             revision: model.content_id(),
         };
         let axis_id = axis.id.clone();
-        let full_height = view.rows.is_empty();
-        let mut rows = div()
-            .flex()
-            .flex_col()
-            .when(full_height, |r| r.flex_1().min_h_0())
-            .when(!full_height, |r| r.flex_shrink_0());
-        let mut bar = grid_row(28.);
         let create = self.owner.clone();
         let create_address = address.clone();
         let desc = format!("{}   {} … {}", axis.name, domain.minimum, domain.maximum);
         let create_input = axis.id.clone();
+        let default_name = format!("{} · {}", axis.name, t!("timeline.parameter_function"));
         bar = bar.child(
-            compact::header_button(Button::new("function-control-create"))
+            compact::button(Button::new("function-control-create"))
+                .primary()
+                .icon(IconName::Plus)
                 .label(t!("timeline.call_control"))
                 .on_click(move |_, w, cx| {
                     let port = create_input.clone();
@@ -73,7 +71,7 @@ impl Timeline {
                         create_address.clone(),
                         t!("timeline.call_control").into_owned(),
                         desc.clone(),
-                        Field::Name("Turn".into()),
+                        Field::Name(default_name.clone()),
                         move |name| {
                             let id = new_id();
                             Ok(vec![
@@ -129,61 +127,54 @@ impl Timeline {
         );
         let host = self.owner.clone();
         let extract = address.clone();
-        bar = bar.child(
-            compact::header_button(Button::new("function-extract"))
-                .label(format!(
-                    "{} ({})",
-                    t!("timeline.call_extract"),
-                    bindings.len()
-                ))
-                .disabled(bindings.is_empty())
-                .tooltip(t!("timeline.call_multiple"))
-                .on_click(move |_, w, cx| {
-                    let selected = bindings.clone();
-                    confirm(
-                        host.clone(),
-                        extract.clone(),
-                        t!("timeline.call_extract").into_owned(),
-                        description.clone(),
-                        Field::Name("Eyes".into()),
-                        move |name| {
-                            Ok(FunctionEdit::ExtractMeshes {
-                                definition: new_id(),
-                                name: name.into(),
-                                call: new_id(),
-                                bindings: selected.clone(),
-                            })
-                        },
-                        w,
-                        cx,
-                    )
-                }),
-        );
+        if !bindings.is_empty() {
+            let default_name = targets[0].label.clone();
+            bar = bar.child(
+                action_button(Button::new("function-extract"), IconName::Layers)
+                    .label(format!(
+                        "{} ({})",
+                        t!("timeline.call_extract"),
+                        bindings.len()
+                    ))
+                    .tooltip(t!("timeline.call_multiple"))
+                    .on_click(move |_, w, cx| {
+                        let selected = bindings.clone();
+                        confirm(
+                            host.clone(),
+                            extract.clone(),
+                            t!("timeline.call_extract").into_owned(),
+                            description.clone(),
+                            Field::Name(default_name.clone()),
+                            move |name| {
+                                Ok(FunctionEdit::ExtractMeshes {
+                                    definition: new_id(),
+                                    name: name.into(),
+                                    call: new_id(),
+                                    bindings: selected.clone(),
+                                })
+                            },
+                            w,
+                            cx,
+                        )
+                    }),
+            );
+        }
         if let Some(add) = self.mapping_menu(&model, view, &address) {
             bar = bar.child(add);
         }
         bar = bar.children(self.template_menu(&model, &address, true));
-        rows = rows.child(bar);
+        channels.tool(bar);
         let Some(program) = model.function_program() else {
-            return Some(rows.into_any_element());
+            return Some(());
         };
         let graph = program.graph();
         let mut values = view.context.fixed.clone();
         values.insert(axis_id.clone(), view.cursor);
-        let mut list = div()
-            .id("control-functions")
-            .flex()
-            .flex_col()
-            .when(full_height, |r| r.flex_1().min_h_0())
-            .when(!full_height, |r| r.max_h(compact::rem(136.)))
-            .overflow_y_scroll();
         if let Some(frame) = &view.controls {
-            for row in self.control_link_rows(&model, &address, frame, cx) {
-                list = list.child(row);
-            }
+            self.control_link_rows(channels, &model, &address, frame, cx);
         }
         for mapped in view.mapped_motions(&model) {
-            list = list.child(self.mapping_rows(&model, &address, mapped, cx));
+            self.mapping_rows(channels, &model, &address, mapped, cx);
         }
         for call in model.function_calls(CHARACTER_INSTANCE) {
             let Some(template) = model.function_catalog().get(&call.function_id) else {
@@ -205,80 +196,64 @@ impl Timeline {
                 .and_then(|p| args.get(&p.id))
                 .copied()
                 .unwrap_or_default();
-            let target = address.clone();
-            let owner = self.owner.clone();
-            let edge = call.id.clone();
-            let title = format!("ƒ {}", template.name);
-            let label = div()
-                .id(SharedString::from(format!("control-name-{edge}")))
-                .test_support()
-                .text_color(cx.theme().primary)
-                .child(title)
-                .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
-                    if ev.click_count == 2 {
-                        let _ = owner.update(cx, |o, cx| {
-                            if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
-                                return;
-                            }
-                            let r = o.editor.open_definition_call(document, &edge);
-                            o.complete_edit(r, cx);
-                        });
-                    }
-                });
-            let mut header = grid_row(26.).child(label);
-            header = header.children(self.port_controls(&model, &address, call, true));
-            let id = call.id.clone();
-            let target = address.clone();
-            let owner = self.owner.clone();
-            header = header.child(
-                compact::header_button(Button::new(SharedString::from(format!("open-call-{id}"))))
-                    .label(t!("timeline.call_go"))
-                    .on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |o, cx| {
-                            if !target.valid(o) || !o.prepare_property_inputs(document, w, cx) {
-                                return;
-                            }
-                            let result = o.editor.open_definition_call(document, &id);
-                            o.complete_edit(result, cx);
-                        });
-                    }),
+            let (label, mut header) = channels::source_controls(
+                &template.name,
+                format!("control-name-{}", call.id),
+                format!("open-call-{}", call.id),
+                self.port_controls(&model, &address, call, true),
+                address.open_definition(self.owner.clone(), call.id.clone()),
+                cx,
             );
-            if let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) {
-                for input in &body.inputs {
-                    let Some((producer, false)) =
-                        ports::mapping_curve(program, root, &call.arguments[&input.id], &axis_id)
-                    else {
-                        continue;
-                    };
-                    let Some(FunctionDef::Curve(curve)) = program.definition(&producer.function_id)
-                    else {
-                        continue;
-                    };
-                    let limits = definition::bounds(input.domain);
-                    list = list.child(
-                        grid_row(64.)
-                            .child(format!("{} · {}", template.name, input.name))
-                            .children(function_curve::tools(
-                                self.owner.clone(),
-                                &address,
-                                &producer.function_id,
-                                curve,
-                                ports::scale(input.domain),
-                                true,
-                            ))
-                            .child(self.scalar_plot(
-                                &address,
-                                &producer.function_id,
-                                curve,
-                                limits,
-                                true,
-                                cx,
-                            )),
-                    );
+            let add_mapping_rows = |channels: &mut Channels, cx: &mut Context<Self>| {
+                if let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) {
+                    for input in &body.inputs {
+                        let Some((producer, false)) = ports::mapping_curve(
+                            program,
+                            root,
+                            &call.arguments[&input.id],
+                            &axis_id,
+                        ) else {
+                            continue;
+                        };
+                        let Some(FunctionDef::Curve(curve)) =
+                            program.definition(&producer.function_id)
+                        else {
+                            continue;
+                        };
+                        let limits = definition::bounds(input.domain);
+                        let title = format!("{} · {}", template.name, input.name);
+                        channels.track(
+                            &title,
+                            grid_row(ROW)
+                                .child(div().truncate().child(title.clone()))
+                                .children(function_curve::tools(
+                                    self.owner.clone(),
+                                    &address,
+                                    &producer.function_id,
+                                    curve,
+                                    ports::scale(input.domain),
+                                    true,
+                                    cx,
+                                )),
+                            || {
+                                self.curve_track(
+                                    &address,
+                                    &producer.function_id,
+                                    curve,
+                                    limits,
+                                    true,
+                                    None,
+                                    &self.view,
+                                    cx,
+                                )
+                            },
+                        );
+                    }
                 }
-            }
+            };
             let Some(_) = port else {
-                list = list.child(header);
+                channels.properties(&call.id, &template.name, label, header);
+                add_mapping_rows(channels, cx);
                 continue;
             };
             let source = call.function_id.clone();
@@ -288,7 +263,8 @@ impl Timeline {
                 .iter()
                 .any(|a| matches!(a.target, Target::Mesh { .. }))
             {
-                list = list.child(header);
+                channels.properties(&call.id, &template.name, label, header);
+                add_mapping_rows(channels, cx);
                 continue;
             }
             let bones = model
@@ -305,6 +281,8 @@ impl Timeline {
                 compact::header_button(Button::new(SharedString::from(format!(
                     "control-add-{source}"
                 ))))
+                .ghost()
+                .icon(IconName::Plus)
                 .label(t!("timeline.call_rotation"))
                 .disabled(bones.is_empty())
                 .dropdown_menu(move |m, _, _| {
@@ -339,9 +317,10 @@ impl Timeline {
                     m
                 }),
             );
-            list = list.child(header);
+            channels.properties(&call.id, &template.name, label, header);
+            add_mapping_rows(channels, cx);
         }
-        Some(rows.child(list).into_any_element())
+        Some(())
     }
 }
 

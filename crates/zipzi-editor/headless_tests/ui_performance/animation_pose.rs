@@ -49,7 +49,7 @@ fn object_properties_drag_writes_raw_motion_keys_in_editing_mode(cx: &mut TestAp
     let (origin, baseline, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.click(("animation-motion", 0usize), cx);
             let document = h.view.update(cx, |view, cx| {
                 view.dock
@@ -221,7 +221,7 @@ fn timeline_edits_raw_values_without_baking_expression_and_undo(cx: &mut TestApp
     let (baseline, origin, timeline, number, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.click(("animation-motion", 0usize), cx);
             let baseline = h.view.update(cx, |view, cx| {
                 let document = view.editor.active_id().unwrap();
@@ -418,7 +418,7 @@ fn function_editor_expression_drag(cx: &mut TestAppContext) {
     let (origin, control) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.click(("animation-motion", 0usize), cx);
             h.view.update(cx, |view, cx| {
                 let document = view.editor.active_id().unwrap();
@@ -552,7 +552,7 @@ fn timeline_composed_curve_uses_viewport_values(cx: &mut TestAppContext) {
         .clone();
     let h = setup_function_document(cx, doc, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.click(("animation-motion", 0usize), cx);
         h.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
@@ -612,7 +612,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
     let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(window.try_find("canvas-toolbar").is_some());
         assert!(window.try_find("animation-tool-options").is_none());
@@ -747,7 +747,7 @@ fn animation_select_deformer_displays_its_readonly_properties(cx: &mut TestAppCo
         assert_eq!(editor.workspace_selection(), &[rotation]);
         assert!(editor.canvas_components().is_empty());
         assert_eq!(editor.document().unwrap().history_lengths(), history);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         assert_eq!(window.find("btn_warp_deformers").checked(), Some(true));
     })
@@ -811,7 +811,7 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
             h.view.update(cx, |view, cx| {
                 view.run_command(CommandId::ApplySpineLayout, window, cx)
             });
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             let mode =
@@ -852,6 +852,8 @@ fn function_editor_bone_handles(cx: &mut TestAppContext) {
                 h.view.read(cx).editor.document().unwrap().history_lengths(),
                 before
             );
+            window.render_frame(cx);
+            super::super::properties::reveal(window, "property-input-rotation", cx);
             let from = origin + point(px(24.), px(0.));
             window.dispatch_event(press(from), cx);
             assert_eq!(
@@ -1057,7 +1059,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             h.view.update(cx, |view, cx| {
                 view.run_command(CommandId::ApplySpineLayout, w, cx)
             });
-            w.click("workspace-animation", cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
             let doc = h.view.update(cx, |v, cx| {
                 let doc = v.editor.active_id().unwrap();
                 v.editor.create_timeline_motion(doc).unwrap();
@@ -1084,6 +1086,7 @@ fn animation_tree_diamonds_timeline_keys_and_summary_share_stable_targets(cx: &m
             });
             w.render_frame(cx);
             let length = w.find("property-input-length").bounds();
+            super::super::properties::reveal(w, "motion-key-rotation", cx);
             let rotation = w.find("property-input-rotation").bounds();
             assert_eq!(rotation.left(), length.left());
             assert_eq!(rotation.right(), length.right());
@@ -1309,7 +1312,7 @@ fn animation_effects_preview_is_read_only_and_exiting_restores_raw_field_edits(
     let h = setup_function_document(cx, doc, assets);
     let mut evaluator = AnimationEvaluator::default();
     cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.click(("animation-motion", 0usize), cx);
         let document = h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
@@ -1485,7 +1488,7 @@ fn function_editor_vertex_drag(cx: &mut TestAppContext) {
     let (origin, start, vertex, scale, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -1687,7 +1690,7 @@ fn function_editor_independent_curve(cx: &mut TestAppContext) {
     let (key, history) = cx
         .update_window(h.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.click(("animation-motion", 0usize), cx);
             h.view.update(cx, |view, cx| {
                 let editor = &mut view.editor;

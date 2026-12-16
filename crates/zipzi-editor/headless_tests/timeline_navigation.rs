@@ -12,7 +12,7 @@ fn animation(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -687,7 +687,7 @@ fn marquee_edge_pan_keeps_offscreen_keys_and_scrolls_rows(cx: &mut TestAppContex
     let harness = setup_function_document(cx, document, assets);
     let pointer = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             harness.view.update(cx, |view, cx| {
                 let d = view.editor.active_id().unwrap();
                 view.editor.create_timeline_motion(d).unwrap();

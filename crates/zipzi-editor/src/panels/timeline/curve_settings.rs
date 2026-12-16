@@ -62,7 +62,7 @@ fn radio(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool
 fn apply_choice(
     selection: &Selection,
     choice: Choice,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> impl Fn(&mut Window, &mut App) + use<> {
     let panel = cx.weak_entity();
     let selection = selection.clone();
@@ -77,7 +77,7 @@ fn radio_choice(
     radio: Radio,
     selection: &Selection,
     choice: Choice,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> Radio {
     let apply = apply_choice(selection, choice, cx);
     radio.on_change(move |_, window, cx| apply(window, cx))
@@ -156,7 +156,7 @@ fn easing_presets(
     settings: &TimelineCurveSettings,
     selection: &Selection,
     width: Pixels,
-    cx: &Context<Timeline>,
+    cx: &Context<FunctionEditor>,
 ) -> impl IntoElement {
     let families = MotionEasingFamily::ALL
         .into_iter()
@@ -276,7 +276,7 @@ fn easing_presets(
         )
 }
 
-fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElement {
+pub(super) fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -312,7 +312,7 @@ fn interpolation_icon(kind: MotionInterpolation, color: Hsla) -> impl IntoElemen
     .size(compact::rem(13.))
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn current_curve_settings(&self, cx: &App) -> Option<TimelineCurveSettings> {
         let owner = self.owner.upgrade()?;
         let editor = &owner.read(cx).editor;

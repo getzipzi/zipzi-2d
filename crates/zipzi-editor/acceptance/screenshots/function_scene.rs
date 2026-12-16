@@ -21,8 +21,11 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             v.redraw(cx);
         });
         w.render_frame(cx);
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
+    })?;
+    save(&h.capture()?, directory, "Function-start.png")?;
+    h.cx.update_window(h.window, |_, w, cx| {
         w.click(("animation-motion", 1usize), cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
@@ -80,6 +83,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
     })?;
     h.cx.run_until_parked();
+    save(&h.capture()?, directory, "Happy-keyboard.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
@@ -137,13 +141,14 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
     })?;
     h.cx.run_until_parked();
+    save(&h.capture()?, directory, "Happy-sample.png")?;
     h.cx.update_window(h.window, |_, w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("3.25", cx);
         w.click("function-submit", cx);
         w.render_frame(cx);
-        w.double_click("function-label-blink", cx);
+        w.click("function-open-blink", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.animation().unwrap().edit_time, 3.25 / 30.);

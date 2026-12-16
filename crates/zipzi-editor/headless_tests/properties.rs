@@ -1476,10 +1476,10 @@ fn inspection_lock_keeps_editing_the_pinned_object_and_unlock_follows_selection(
         window.click("property-inspection-lock", cx);
         harness.view.update(cx, |view, cx| {
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             view.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
                 .unwrap();
             view.editor
                 .execute(EditorCommand::Navigate(first.clone()))

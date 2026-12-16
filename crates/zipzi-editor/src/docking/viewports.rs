@@ -3,12 +3,12 @@ use crate::viewports::{ViewportPanel, ViewportSurface};
 use gpui_kit::component::dock::{BasePanelView, PanelId, panel_handle};
 use gpui_kit::{App, Entity, EntityId};
 use std::{collections::HashMap, sync::Arc};
-use zipzi_editor_core::{ViewportId, WorkspaceKind};
+use zipzi_editor_core::{LayoutTemplate, ViewportId};
 
 pub(super) struct ViewportEntry {
     pub id: ViewportId,
     pub panel_id: PanelId,
-    pub workspace: WorkspaceKind,
+    pub workspace: LayoutTemplate,
     pub surface: Entity<ViewportSurface>,
     pub panel: Arc<dyn BasePanelView>,
 }
@@ -24,8 +24,8 @@ impl ViewportPanels {
     ) -> Self {
         let active = modeling.read(cx).surface.entity_id();
         let views = [
-            (WorkspaceKind::Modeling, modeling),
-            (WorkspaceKind::Animation, animation),
+            (LayoutTemplate::Modeling, modeling),
+            (LayoutTemplate::Animation, animation),
         ]
         .into_iter()
         .map(|(workspace, panel)| {
@@ -45,7 +45,7 @@ impl ViewportPanels {
         .collect();
         Self { active, views }
     }
-    pub fn active(&self, workspace: WorkspaceKind) -> &ViewportEntry {
+    pub fn active(&self, workspace: LayoutTemplate) -> &ViewportEntry {
         self.views
             .get(&self.active)
             .filter(|view| view.workspace == workspace)
@@ -64,7 +64,7 @@ impl ViewportPanels {
     pub fn iter(&self) -> impl Iterator<Item = &ViewportEntry> {
         self.views.values()
     }
-    pub fn panel_id(&self, workspace: WorkspaceKind) -> PanelId {
+    pub fn panel_id(&self, workspace: LayoutTemplate) -> PanelId {
         self.active(workspace).panel_id
     }
 }

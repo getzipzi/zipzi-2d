@@ -107,10 +107,11 @@ fn same_kind_instances_keep_navigation_metrics_limits_and_revisions_independent(
 -> anyhow::Result<()> {
     let (document, _assets) = support::sample_document()?;
     let mut editor = Editor::from_document(document);
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(editor.active_id().unwrap())?;
     let first = ViewportId::new();
     let second = ViewportId::new();
-    editor.register_primary_viewport(first, zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.register_primary_viewport(first, zipzi_editor_core::LayoutTemplate::Modeling)?;
     editor.register_viewport(second);
     let document = editor.active_id().unwrap();
     editor.set_viewport_metrics(first, metrics(800., 600., 1.));
@@ -153,13 +154,14 @@ fn same_kind_instances_keep_navigation_metrics_limits_and_revisions_independent(
 fn document_switches_restore_each_instance_and_freeze_the_whole_map_during_save()
 -> anyhow::Result<()> {
     let mut editor = Editor::new()?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(editor.active_id().unwrap())?;
     let a = ViewportId::new();
     let b = ViewportId::new();
     let animation = ViewportId::new();
-    editor.register_primary_viewport(a, zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.register_primary_viewport(a, zipzi_editor_core::LayoutTemplate::Modeling)?;
     editor.register_viewport(b);
-    editor.register_primary_viewport(animation, zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.register_primary_viewport(animation, zipzi_editor_core::LayoutTemplate::Animation)?;
     let original = editor.active_id().unwrap();
     editor.set_viewport_metrics(a, metrics(640., 480., 1.));
     editor.set_viewport_metrics(b, metrics(300., 200., 2.));
@@ -168,10 +170,10 @@ fn document_switches_restore_each_instance_and_freeze_the_whole_map_during_save(
         editor.viewport_binding(b).unwrap(),
         ViewportPoint { x: 7., y: 12. },
     )?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(metrics(512., 384., 1.));
     editor.zoom_by(-0.5);
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     let frozen = [a, b, animation].map(|id| editor.viewport_state(original, id).unwrap());
     let output = tempfile::tempdir()?;
     let save = editor.prepare_save(original, &output.path().join("saved"), false)?;
@@ -227,8 +229,10 @@ fn failed_save_and_instance_recreation_preserve_navigation_but_reject_old_target
     assert_eq!(restored.view, before.view);
     assert_eq!(restored.default_fit, before.default_fit);
     editor.unregister_viewport(binding.viewport);
-    editor
-        .register_primary_viewport(binding.viewport, zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.register_primary_viewport(
+        binding.viewport,
+        zipzi_editor_core::LayoutTemplate::Modeling,
+    )?;
     assert_eq!(
         editor.viewport_state(document, binding.viewport),
         Some(restored)
@@ -244,7 +248,7 @@ fn contexts_can_change_without_changing_layout_or_overwriting_modeling_tools() -
     editor.execute(EditorCommand::SetTool(ToolId::Glue))?;
     let binding = editor.primary_viewport_binding().unwrap();
     editor.set_editing_context(EditingContext::Animation)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
     assert_eq!(editor.editing_context(), Some(EditingContext::Animation));
     assert_eq!(editor.active_tool(), ToolId::Select);
     assert!(!editor.viewport_binding_valid(binding));
@@ -315,7 +319,7 @@ fn replacing_the_primary_instance_rejects_old_frames_with_matching_metrics_and_r
     let previous = editor.primary_viewport_binding().unwrap();
     let pending = editor.preview()?.canvas.unwrap();
     let replacement = ViewportId::new();
-    editor.register_primary_viewport(replacement, zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.register_primary_viewport(replacement, zipzi_editor_core::LayoutTemplate::Modeling)?;
     editor.set_viewport_metrics(replacement, measured);
     let next = editor.preview()?.canvas.unwrap();
     assert_eq!(next.version.viewport, pending.version.viewport);

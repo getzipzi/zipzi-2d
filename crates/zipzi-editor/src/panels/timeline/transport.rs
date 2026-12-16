@@ -32,7 +32,7 @@ fn time_readouts(
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let allowed = self.allowed(window, cx);
         let owner = self.owner.upgrade().unwrap();

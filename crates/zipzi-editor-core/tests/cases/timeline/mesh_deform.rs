@@ -51,7 +51,7 @@ fn mesh_vertex_write_uses_the_exact_pose_and_preserves_the_selected_key() -> any
         })
     })?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(document)?;
     let channel = TimelineChannelId::MeshDeform(mesh_id.clone());
     let row = TimelineRowId::Channel(channel.clone());
@@ -252,7 +252,7 @@ fn weighted_vertex_drag_preserves_subframes_and_only_updates_the_active_influenc
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
     let vertex = mesh.vertex_ids[1];
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 720.,
         height: 650.,
@@ -333,7 +333,7 @@ fn weighted_drag_uses_the_selected_keys_influence_until_explicitly_overridden() 
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
     let vertex = mesh.vertex_ids[1];
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 720.,
         height: 650.,
@@ -412,7 +412,7 @@ fn weighted_mesh_timeline_edits_the_selected_bind_point() -> anyhow::Result<()> 
     let mesh = model.mesh(&model.mesh_order()[0]).unwrap();
     let vertex = mesh.vertex_ids[0];
     let document = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let clip = editor.create_timeline_motion(document)?;
     editor.seek_timeline(document, 0.51)?;
     let channel = TimelineChannelId::MeshDeform(mesh.id.clone());
@@ -529,7 +529,7 @@ fn imported_geometry_uses_the_same_local_vertex_target_in_timeline_and_sdk() -> 
         let host = editor.runtime_host();
         let client = host.write().register_client()?;
         let session = editor.document().unwrap().runtime_session_id();
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         let clip = if spine {
             let selection = editor.document().unwrap().motion_resources()[0]
                 .selection

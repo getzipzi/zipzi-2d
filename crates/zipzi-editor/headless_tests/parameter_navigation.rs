@@ -1,6 +1,6 @@
 use super::{Harness, document_fixture, properties::fill, setup_with_document};
 use gpui_kit::{AppContext as _, TestAppContext, px, size, test::TestWindowExt};
-use zipzi_editor_core::{EditorCommand, ObjectKind as K, ObjectRef, WorkspaceKind};
+use zipzi_editor_core::{EditorCommand, LayoutTemplate, ObjectKind as K, ObjectRef};
 
 fn id(n: u128) -> String {
     uuid::Uuid::from_u128(n).to_string()
@@ -210,8 +210,10 @@ fn empty_folder_and_context_switch_reset_cursor_without_dropping_scene_selection
     cx.update_window(h.window, |_, window, cx| {
         window.press("home", cx); // browse Face without selecting
         h.view.update(cx, |view, cx| {
-            view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
-            view.editor.set_workspace(WorkspaceKind::Modeling).unwrap();
+            view.editor
+                .set_workspace(LayoutTemplate::Animation)
+                .unwrap();
+            view.editor.set_workspace(LayoutTemplate::Modeling).unwrap();
             view.refresh_document(window, cx);
         });
     })

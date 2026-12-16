@@ -7,8 +7,8 @@ mod range;
 mod resources;
 mod session;
 use crate::{
-    AnimationFailure, AnimationPreviewMode, Document, DocumentId, Editor, SceneSnapshot,
-    SceneTexture, TimelineCandidateIdentity, WorkspaceKind,
+    AnimationFailure, AnimationPreviewMode, Document, DocumentId, Editor, LayoutTemplate,
+    SceneSnapshot, SceneTexture, TimelineCandidateIdentity,
 };
 use anyhow::{Result, ensure};
 pub use evaluation::{

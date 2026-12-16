@@ -10,7 +10,7 @@ fn first_parameter_key_enables_inline_timeline_editing(cx: &mut TestAppContext) 
     let harness = setup_function_document(cx, document, assets);
     let (before, origin, dest) = cx
         .update_window(harness.window, |_, w, cx| {
-            w.click("workspace-animation", cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
             w.render_frame(cx);
             super::super::create_panel_object(w, "animation-motion-create", 0, cx);
             let (channel, id) = harness.view.update(cx, |v, cx| {
@@ -120,7 +120,7 @@ fn select_all_stays_on_the_focused_timeline_when_the_pointer_moves_to_the_canvas
     let h = setup_function_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -162,7 +162,7 @@ fn keyboard_copy_paste_delete_is_scoped_and_number_text_has_priority(cx: &mut Te
     let harness = setup_function_document(cx, document, assets);
     let (key, _pasted) = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -258,7 +258,7 @@ fn marquee_batch_drag_preserves_spacing_and_has_one_undo_entry(cx: &mut TestAppC
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -370,7 +370,7 @@ fn modal_cancels_a_candidate_and_late_pointer_events_do_not_restart_it(cx: &mut 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -444,7 +444,7 @@ fn rebound_timeline_commands_replace_defaults_and_ignore_repeated_writes(cx: &mu
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);

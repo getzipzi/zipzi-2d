@@ -9,7 +9,7 @@ fn function_editor_overlapping_events(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = super::super::setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -86,7 +86,7 @@ fn event_editing_resize_and_view_controls_preserve_history_boundaries(cx: &mut T
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -177,7 +177,7 @@ fn event_text_enter_commits_once_and_same_time_events_remain_distinct(cx: &mut T
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -239,7 +239,7 @@ fn motion_fade_toggles_use_shared_properties(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -311,7 +311,7 @@ fn committing_on_blur_keeps_the_next_field_focused_and_uses_the_new_asset(cx: &m
     let key = cx
         .update_window(harness.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -430,7 +430,7 @@ fn invalid_inspector_text_does_not_commit_the_last_valid_intermediate_value(
     let (key, original) = cx
         .update_window(harness.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -500,7 +500,7 @@ fn selected_key_fixture(
     let result = cx
         .update_window(harness.window, |_, window, cx| {
             window.activate_window();
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);

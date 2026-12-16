@@ -439,7 +439,7 @@ fn editing_a_spine_clip_keeps_the_raw_playhead_at_an_imported_tail_key() -> anyh
     assert!(clip.tracks.is_empty());
     let track = &clip.skeletal.as_ref().unwrap().channels.scalars[0].id;
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;
@@ -522,7 +522,7 @@ fn timed_skeletal_tracks_keep_payloads_and_playback_through_selection_retime() -
     let reset = recorded.physics_resets.values().next().unwrap();
 
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.select_motion(document, selection)?;
     let projection = editor.timeline_projection().unwrap();
@@ -714,7 +714,7 @@ fn ordinary_mesh_deform_keys_are_visible_and_retime_without_a_rig() -> anyhow::R
         },
     )?;
     editor.sync_runtime()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.select_motion(
         document,
         MotionSelection {

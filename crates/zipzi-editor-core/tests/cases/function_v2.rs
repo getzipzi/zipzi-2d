@@ -187,7 +187,7 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
     use zipzi_core::skeleton::BoneChannel;
     let (doc, _dir) = open_fixture("blink-v54")?;
     let mut e = Editor::from_document(doc);
-    e.set_workspace(WorkspaceKind::Animation)?;
+    e.set_workspace(LayoutTemplate::Animation)?;
     let doc = e.active_id().unwrap();
     e.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
     e.select_motion(
@@ -284,7 +284,7 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
         .remove(0)
         .call;
     let mut editor = Editor::from_document(doc);
-    for kind in zipzi_editor_core::WorkspaceKind::ALL {
+    for kind in zipzi_editor_core::LayoutTemplate::ALL {
         editor.register_primary_viewport(ViewportId::new(), kind)?;
     }
     let id = editor.active_id().unwrap();
@@ -293,13 +293,13 @@ fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Resu
         editor.preview()?.scene.runtime_frame.parameters[0].value,
         1.
     );
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.enter_mapped_motion(id, &call)?;
     let cmd =
         editor.motion_field_command(&TimelineChannelId::Parameter(eye.clone()), Some(0.375))?;
     editor.execute_timeline(id, cmd)?;
     editor.activate_function_tab(id, zipzi_core::function::CHARACTER_INSTANCE)?;
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     let axis = editor.document().unwrap().parameter_timeline().unwrap();
     assert_eq!(axis.context.fixed[eye], 0.375);
     assert_eq!(
@@ -431,7 +431,7 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
         assert_eq!(doc.history_lengths(), (3, 0));
         let mut e = Editor::from_document(doc);
         let id = e.active_id().unwrap();
-        e.set_workspace(WorkspaceKind::Animation)?;
+        e.set_workspace(LayoutTemplate::Animation)?;
         e.set_timeline_visible(TimelineId::new(), true);
         e.open_character_axis(id, &eye)?;
         e.enter_mapped_motion(id, &mapping.call)?;
@@ -450,7 +450,7 @@ fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
                 .any(|(_, s)| s.scalar() == Some(14.))
         );
         e.activate_function_tab(id, CHARACTER_INSTANCE)?;
-        assert_eq!(e.workspace(), WorkspaceKind::Animation);
+        assert_eq!(e.workspace(), LayoutTemplate::Animation);
         assert_eq!(
             e.document().unwrap().parameter_timeline().unwrap().cursor,
             0.25
@@ -500,7 +500,7 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
     ])?;
     doc.execute_function(&plan)?;
     let mut editor = Editor::from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let id = editor.active_id().unwrap();
     editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
     editor.select_motion(
@@ -543,6 +543,7 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
     use zipzi_core::{function::FunctionEdit, skeleton::BoneChannel};
     let (doc, dir) = open_fixture("blink-v54")?;
     let mut e = Editor::from_document(doc);
+    e.set_workspace(LayoutTemplate::Modeling)?;
     let id = e.active_id().unwrap();
     let panel = TimelineId::new();
     e.set_timeline_visible(panel, true);
@@ -554,7 +555,7 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
             entry: None,
         },
     )?;
-    assert_eq!(e.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(e.workspace(), LayoutTemplate::Modeling);
     assert_eq!(e.edit_target(), EditTarget::Motion);
     e.seek_timeline(id, 48. / 30.)?;
     e.update_timeline_view(id, |v| v.time_range = (0.2, 1.9))?;
@@ -624,8 +625,8 @@ fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyh
     assert_eq!(e.animation().unwrap().edit_time, 10. / 30.);
     assert_eq!(e.function_tabs().len(), 2);
     let rotation = e.motion_field_command(&lid, Some(24.))?;
-    e.set_workspace(WorkspaceKind::Animation)?;
-    e.set_workspace(WorkspaceKind::Modeling)?;
+    e.set_workspace(LayoutTemplate::Animation)?;
+    e.set_workspace(LayoutTemplate::Modeling)?;
     assert_eq!(e.edit_target(), EditTarget::Motion);
     e.execute_timeline(id, rotation.clone())?;
     assert_eq!(e.motion_field_value(&lid), Some(24.));
@@ -662,10 +663,10 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
     let (doc, _dir) = open("face")?;
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.open_character_axis(id, X)?;
     assert_eq!(editor.edit_target(), EditTarget::Character);
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     let mut capture = editor.parameter_preview_input().unwrap();
     assert!(
         editor
@@ -674,7 +675,7 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
     editor.open_character_axis(id, Y)?;
     assert!(!editor.apply_parameter_preview_input(&mut capture, vec![(X.into(), 0.)])?);
     assert_eq!(editor.function_tabs().len(), 1);
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.enter_setup(id)?;
     assert!(!editor.function_tabs()[0].active);
     let mut setup = editor.parameter_preview_input().unwrap();
@@ -801,10 +802,11 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
     e.set_timeline_visible(panel, true);
     let binding = e.timeline_binding(panel).unwrap();
     {
-        let token = e.begin_scalar_curve(binding, source)?;
-        e.update_scalar_curve(
+        let token = e.begin_function_curve(binding, source)?;
+        e.update_function_curve(
             binding,
             token,
+            source,
             &[curve.segments[0].end.id.clone()],
             FunctionCurveEdit::Move {
                 coordinate: 0.25,
@@ -814,14 +816,15 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
         assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(21.));
         e.set_timeline_visible(panel, false);
         e.set_timeline_visible(panel, true);
-        assert!(e.finish_scalar_curve(binding, token).is_err());
+        assert!(e.finish_function_curve(binding, token).is_err());
         assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(15.));
     }
     let binding = e.timeline_binding(panel).unwrap();
-    let token = e.begin_scalar_curve(binding, source)?;
-    e.update_scalar_curve(
+    let token = e.begin_function_curve(binding, source)?;
+    e.update_function_curve(
         binding,
         token,
+        source,
         &[curve.segments[0].end.id.clone()],
         FunctionCurveEdit::Move {
             coordinate: 0.25,
@@ -832,14 +835,14 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
     let second = e.new_document()?;
     assert_eq!(e.edit_target(), EditTarget::ChooseFunction);
     e.enter_setup(second)?;
-    e.set_workspace(WorkspaceKind::Animation)?;
+    e.set_workspace(LayoutTemplate::Animation)?;
     let saved = e.finish_save(&mut save.run())?;
     assert_eq!(e.edit_target(), EditTarget::Setup);
-    assert_eq!(e.workspace(), WorkspaceKind::Animation);
+    assert_eq!(e.workspace(), LayoutTemplate::Animation);
     e.activate(id)?;
     assert_eq!(e.edit_target(), EditTarget::Definition);
     assert_eq!(e.definition_view().unwrap().values["x"], 0.25);
-    assert!(e.finish_scalar_curve(binding, token).is_err());
+    assert!(e.finish_function_curve(binding, token).is_err());
     assert_eq!(e.definition_samples(false)?[0].1.scalar(), Some(15.));
     let mut reopened = Editor::from_document(Document::open(&saved.path)?);
     assert_eq!(reopened.edit_target(), EditTarget::ChooseFunction);
@@ -882,7 +885,7 @@ fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -
     assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
     assert!(editor.function_tabs().is_empty());
     editor.enter_setup(second)?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     assert_eq!(editor.edit_target(), EditTarget::Setup);
     let save = editor.prepare_save(second, &dir.path().join("second.zipzi"), false)?;
     editor.activate(first)?;
@@ -1064,5 +1067,52 @@ fn function_editor_parent_pose_overrides_only_one_call() -> anyhow::Result<()> {
     let (_, pose) = preview.evaluate_drawables_with_pose()?;
     assert!((pose.locals[0].rotation - 18.).abs() < 0.00001);
     assert_eq!(doc.history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn function_editor_remembers_camera_and_search_per_input_without_changing_samples()
+-> anyhow::Result<()> {
+    let (doc, _dir) = open("face")?;
+    let mut editor = support::editor_from_document(doc);
+    let id = editor.active_id().unwrap();
+    editor.open_character_axis(id, X)?;
+    let first = editor.function_projection().unwrap();
+    assert_eq!(first.view.time_range, (-30., 30.));
+    let axis = first.axis.as_ref().unwrap();
+    assert_eq!(axis.visible_range(-45., 12.), (-30., -18.));
+    assert_eq!(axis.visible_range(24., 12.), (18., 30.));
+    assert_eq!(axis.visible_range(4., 65.), (-30., 30.));
+    assert!(!first.view.snap);
+    let FunctionChannels::Character(grid) = first.channels else {
+        panic!()
+    };
+    editor.update_function_view(id, |view| {
+        view.time_range = (-23., -5.);
+        view.search = "nose".into();
+        view.mode = TimelineDisplayMode::Overview;
+    })?;
+    editor.locate_function_input(id, -12.5)?;
+    let moved = editor.function_projection().unwrap();
+    let FunctionChannels::Character(next) = moved.channels else {
+        panic!()
+    };
+    assert!(Arc::ptr_eq(&next.rows, &grid.rows));
+    editor.open_character_axis(id, Y)?;
+    let y = editor.function_projection().unwrap();
+    assert_eq!(y.view.time_range, first.view.time_range);
+    assert!(y.view.search.is_empty());
+    assert_eq!(y.axis.unwrap().fixed[X], -12.5);
+    editor.open_character_axis(id, X)?;
+    let restored = editor.function_projection().unwrap();
+    assert_eq!(restored.view, moved.view);
+    assert_eq!(restored.cursor, -12.5);
+    assert!(
+        editor
+            .update_function_view(id, |v| v.time_range = (1., 1.))
+            .is_err()
+    );
+    assert_eq!(editor.function_projection().unwrap().view, restored.view);
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
     Ok(())
 }

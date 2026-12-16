@@ -71,6 +71,9 @@ pub(super) fn run() -> anyhow::Result<()> {
     let mut h = Harness::new()?;
     update(&mut h, |view, window, cx| {
         let mut editor = Editor::from_document(document);
+        editor
+            .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+            .unwrap();
         editor.enter_setup(editor.active_id().unwrap()).unwrap();
         view.replace_editor(editor, cx);
         view.refresh_document(window, cx);

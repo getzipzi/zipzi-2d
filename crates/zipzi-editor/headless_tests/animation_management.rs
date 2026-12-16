@@ -13,7 +13,7 @@ fn setup(cx: &mut TestAppContext) -> Harness {
     cx.update(|cx| cx.set_reduce_motion(true));
     cx.update_window(h.window, |_, window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
         h.view
@@ -442,10 +442,10 @@ fn reference_cancel_and_workspace_roundtrip_reject_frozen_choice(cx: &mut TestAp
     cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |v, cx| {
             v.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
                 .unwrap();
             v.editor
-                .set_workspace(zipzi_editor_core::WorkspaceKind::Animation)
+                .set_workspace(zipzi_editor_core::LayoutTemplate::Animation)
                 .unwrap();
             cx.notify();
         });

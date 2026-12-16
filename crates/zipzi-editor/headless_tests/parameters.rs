@@ -113,7 +113,7 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
     let harness = setup_with_document(cx, document, assets);
 
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         let history = harness.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             view.editor.create_timeline_motion(document).unwrap();
@@ -172,7 +172,7 @@ fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestApp
     let unkeyed = TimelineChannelId::Parameter(parameters[1].id.clone());
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         let history = harness.view.update(cx, |view, cx| {
             let editor = &mut view.editor;
             let document = editor.active_id().unwrap();
@@ -1848,7 +1848,7 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
             [&PanelKind::Keyforms]
             .clone();
         let moves = panel.read(cx).pointer_move_updates();
-        window.hover("workspace-modeling", cx);
+        window.hover("window-titlebar-drag-region", cx);
         window.render_frame(cx);
         assert_eq!(panel.read(cx).pointer_move_updates(), moves);
         let pad = window.find("binding-keyform-pad").bounds();
@@ -1857,7 +1857,7 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
         slide(window, outside, false, cx);
         assert_eq!(panel.read(cx).pointer_move_updates(), moves + 1);
         release(window, outside, cx);
-        window.hover("workspace-modeling", cx);
+        window.hover("window-titlebar-drag-region", cx);
         assert_eq!(panel.read(cx).pointer_move_updates(), moves + 1);
     })
     .unwrap();

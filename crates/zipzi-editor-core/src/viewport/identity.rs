@@ -1,5 +1,5 @@
 //! Runtime viewport registration and binding identity, independent of GPUI.
-use crate::{DocumentId, Editor, ViewportInteractionKind, WorkspaceKind};
+use crate::{DocumentId, Editor, LayoutTemplate, ViewportInteractionKind};
 use anyhow::{Result, ensure};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -42,7 +42,7 @@ struct Registration {
 #[derive(Default)]
 pub(crate) struct ViewportRegistry {
     registrations: HashMap<ViewportId, Registration>,
-    primary: HashMap<WorkspaceKind, ViewportId>,
+    primary: HashMap<LayoutTemplate, ViewportId>,
     generation: u64,
 }
 impl ViewportRegistry {
@@ -50,7 +50,7 @@ impl ViewportRegistry {
         &mut self,
         document: Option<DocumentId>,
         presentation: Option<ViewportKind>,
-        workspace: WorkspaceKind,
+        workspace: LayoutTemplate,
     ) {
         for (&viewport, entry) in &mut self.registrations {
             let target = document.zip(presentation).filter(|_| {
@@ -99,7 +99,7 @@ impl Editor {
     pub fn register_primary_viewport(
         &mut self,
         viewport: ViewportId,
-        layout: WorkspaceKind,
+        layout: LayoutTemplate,
     ) -> Result<()> {
         ensure!(
             !self

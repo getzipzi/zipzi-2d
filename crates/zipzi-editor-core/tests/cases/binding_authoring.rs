@@ -153,13 +153,13 @@ fn editor_binding_authoring_uses_modeling_context_and_rechecks_execution() -> an
     });
     let plan = editor.plan_binding_authoring(document, intent.clone())?;
     let history = editor.document().unwrap().history_lengths();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     editor.resume_function(editor.active_id().unwrap())?;
     assert!(editor.plan_binding_authoring(document, intent).is_err());
     assert!(editor.execute_binding_authoring(document, &plan).is_err());
     assert_eq!(editor.document().unwrap().history_lengths(), history);
     editor.enter_setup(editor.active_id().unwrap())?;
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Modeling)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)?;
     assert!(
         editor
             .execute_binding_authoring(document, &plan)?

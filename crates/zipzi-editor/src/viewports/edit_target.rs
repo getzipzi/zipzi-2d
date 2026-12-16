@@ -1,21 +1,16 @@
 //! Always visible, independently of the docked Function Editor.
 use crate::{EditorView, panels::timeline::frame_label, t, ui::compact};
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Selectable,
-    button::Button,
-    menu::{DropdownMenu, PopupMenuItem},
+    ActiveTheme, Disableable, Selectable, button::Button, menu::DropdownMenu,
 };
 use gpui_kit::{prelude::*, *};
-use zipzi_editor_core::{AnimationPreviewMode, EditTarget, MotionSelection, PanelKind, ToolId};
+use zipzi_editor_core::{AnimationPreviewMode, EditTarget, PanelKind, ToolId};
 
 #[derive(Clone)]
 enum Action {
     Setup,
     Weights,
     Resume,
-    Create,
-    Open(MotionSelection),
-    Definition(String),
     Preview(bool),
 }
 
@@ -101,17 +96,11 @@ pub(super) fn controls(owner: &Entity<EditorView>, modal: bool, cx: &App) -> Any
             {
                 return;
             }
-            let open = matches!(
-                action,
-                Action::Resume | Action::Create | Action::Open(_) | Action::Definition(_)
-            );
+            let open = matches!(action, Action::Resume);
             let result = match action {
                 Action::Setup => o.editor.enter_setup(doc),
-                Action::Create => o.editor.create_timeline_motion(doc).map(|_| ()),
                 Action::Weights => o.editor.enter_setup_weights(doc),
                 Action::Resume => o.editor.resume_function(doc),
-                Action::Definition(id) => o.editor.open_function_definition(doc, &id),
-                Action::Open(motion) => o.editor.select_motion(doc, motion),
                 Action::Preview(on) => o.editor.set_animation_preview_mode(
                     doc,
                     if on {
@@ -129,7 +118,6 @@ pub(super) fn controls(owner: &Entity<EditorView>, modal: bool, cx: &App) -> Any
     };
     let base = invoke.clone();
     let resume = invoke.clone();
-    let open = invoke.clone();
     let menu_owner = owner.downgrade();
     let weights = invoke.clone();
     let amber = rgb(0xc78320);
@@ -171,47 +159,12 @@ pub(super) fn controls(owner: &Entity<EditorView>, modal: bool, cx: &App) -> Any
         )
         .child(
             compact::header_button(Button::new("edit-choose-function"))
-                .label("▾")
+                .icon(gpui_kit::assets::IconName::ChevronDown)
+                .accessibility_label(t!("timeline.open_existing").into_owned())
+                .tooltip(t!("timeline.open_existing"))
                 .disabled(modal)
                 .dropdown_menu(move |m, _, cx| {
-                    let mut m = compact::menu(m);
-                    let Some(host) = menu_owner.upgrade() else {
-                        return m;
-                    };
-                    let editor = &host.read(cx).editor;
-                    let Some(doc) = editor.document() else {
-                        return m;
-                    };
-                    if !matches!(target, EditTarget::Result | EditTarget::SetupWeights) {
-                        let create = open.clone();
-                        m = m.item(
-                            PopupMenuItem::new(t!("timeline.new_motion").into_owned())
-                                .on_click(move |_, w, cx| create(Action::Create, w, cx)),
-                        );
-                    }
-                    for resource in doc.motion_resources().into_iter().filter(|r| r.playable()) {
-                        let open = open.clone();
-                        let selection = resource.selection;
-                        m = m.item(
-                            PopupMenuItem::new(SharedString::from(resource.name)).on_click(
-                                move |_, w, cx| open(Action::Open(selection.clone()), w, cx),
-                            ),
-                        );
-                    }
-                    let model = doc.skeletal_document();
-                    for (id, template) in model.function_catalog() {
-                        let open = open.clone();
-                        let id = id.clone();
-                        let label = SharedString::from(format!("ƒ  {}", template.name));
-                        let item = SharedString::from(format!("open-definition-{id}"));
-                        m = m.item(
-                            PopupMenuItem::element(move |_, _| {
-                                div().id(item.clone()).test_support().child(label.clone())
-                            })
-                            .on_click(move |_, w, cx| open(Action::Definition(id.clone()), w, cx)),
-                        );
-                    }
-                    m
+                    crate::panels::timeline::function_menu(m, &menu_owner, token, None, cx)
                 }),
         )
         .when(

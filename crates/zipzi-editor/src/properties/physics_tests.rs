@@ -1,11 +1,11 @@
 use super::*;
 use form::{PropertyForm, PropertyForms};
-use zipzi_editor_core::{EditorCommand, WorkspaceKind};
+use zipzi_editor_core::{EditorCommand, LayoutTemplate};
 
 fn fixture() -> (Editor, tempfile::TempDir) {
     let (document, assets) = crate::test_fixture::combined_animation_document().unwrap();
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation).unwrap();
+    editor.set_workspace(LayoutTemplate::Animation).unwrap();
     let asset = editor.document().unwrap().physics_definition().unwrap();
     let object = ObjectRef::new(ObjectKind::PhysicsGroup, asset.data.settings[0].id.clone());
     editor.enter_setup(editor.active_id().unwrap()).unwrap();

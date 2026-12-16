@@ -5,7 +5,7 @@ use super::{
 use crate::ui::{keyframe_mark::KeyframeMark, object_reference};
 use gpui_kit::base::StyledExt as _;
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn header_tools(
         &mut self,
         window: &mut Window,
@@ -15,9 +15,13 @@ impl Timeline {
         let state = owner
             .read(cx)
             .editor
-            .timeline_view()
+            .function_view_state()
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                let mut state = TimelineViewState::default();
+                state.mode = TimelineDisplayMode::Curves;
+                state
+            });
         let looping = owner
             .read(cx)
             .editor
@@ -83,9 +87,12 @@ impl Timeline {
                         .enabled;
             }
         }
+        let numeric = self.numeric(cx);
+        let compact_header = self.header_compact && !numeric;
         let mut view_buttons = Vec::new();
         for (id, icon, label, selected, enabled) in &actions {
-            if self.header_compact
+            if (numeric && *id != "timeline-fit")
+                || compact_header
                 || matches!(*id, "timeline-previous-frame" | "timeline-next-frame")
             {
                 continue;
@@ -127,7 +134,7 @@ impl Timeline {
                 )
                 .accessibility_label(curves_label)
                 .disabled(!allowed);
-        if !self.header_compact {
+        if !compact_header {
             let overview_label = t!("timeline.overview");
             let overview_button = compact::header_button(compact::toggle(
                 Button::new("timeline-view-overview"),
@@ -156,13 +163,25 @@ impl Timeline {
                     Axis::Horizontal,
                     vec![overview_button, curves_button],
                 ))
-                .child(self.curve_options(
-                    CurveOptionGroup::Interpolation,
-                    settings.as_ref(),
-                    editable,
-                    cx,
-                ))
-                .child(self.header_frame_step_popup(settings, editable, window, cx));
+                .when(
+                    !numeric
+                        && (settings.is_some()
+                            || owner
+                                .read(cx)
+                                .editor
+                                .timeline_projection()
+                                .is_some_and(|p| !p.tracks.is_empty())),
+                    |group| {
+                        group
+                            .child(self.curve_options(
+                                CurveOptionGroup::Interpolation,
+                                settings.as_ref(),
+                                editable,
+                                cx,
+                            ))
+                            .child(self.header_frame_step_popup(settings, editable, window, cx))
+                    },
+                );
             let view_tools = div()
                 .flex_shrink_0()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -296,8 +315,10 @@ impl Timeline {
         if owner
             .read(cx)
             .editor
-            .timeline_view()
-            .is_none_or(|view| view.mode == mode)
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .mode
+            == mode
         {
             return;
         }

@@ -163,7 +163,7 @@ fn motions_can_be_dragged_to_root_without_a_virtual_group(cx: &mut TestAppContex
     let moved = document.motion_resources()[0].selection.clone();
     let harness = super::setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let from = window.find(("animation-motion", 0usize)).bounds().center();
         let to = window.find("animation-motion-root-drop").bounds().center();

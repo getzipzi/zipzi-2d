@@ -26,7 +26,7 @@ pub struct FunctionView {
 /// and X is opened again without any model or pose changes.
 pub(crate) struct ParameterAxis {
     id: Uuid,
-    parameter: String,
+    pub(super) parameter: String,
     rows: Mutex<Option<(u64, Arc<[GridRow]>)>>,
 }
 

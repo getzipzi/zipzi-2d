@@ -12,7 +12,7 @@ fn run(editor: &mut Editor, id: CommandId) -> anyhow::Result<()> {
 #[test]
 fn timeline_commands_follow_editing_context_independently_of_layout() -> anyhow::Result<()> {
     let (mut editor, _temp) = fixture(false, false)?;
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     editor.set_editing_context(EditingContext::Animation)?;
     let document = editor.active_id().unwrap();
     editor.update_timeline_view(document, |view| {
@@ -28,7 +28,7 @@ fn timeline_commands_follow_editing_context_independently_of_layout() -> anyhow:
             .key(&key(11))
             .is_none()
     );
-    assert_eq!(editor.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
     let saved = editor.command(CommandId::TimelineNextFrame);
     editor.set_editing_context(EditingContext::Modeling)?;
     assert!(!editor.command_available(saved));
@@ -134,10 +134,10 @@ fn timeline_dispatch_revalidates_playback_readonly_workspace_and_document() -> a
     assert!(editor.dispatch(delete).is_err());
     editor.pause_animation();
     assert!(editor.command_available(delete));
-    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.set_workspace(LayoutTemplate::Modeling)?;
     assert!(!editor.command_available(delete));
     assert!(editor.dispatch(delete).is_err());
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.new_document()?;
     let state = editor.command_state(delete);
     assert_eq!(
@@ -165,7 +165,7 @@ fn navigation_capture_and_stale_panel_callbacks_preserve_the_new_timeline_candid
     let (mut editor, _temp) = fixture(false, false)?;
     let document = editor.active_id().unwrap();
     let viewport = ViewportId::new();
-    editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.register_primary_viewport(viewport, zipzi_editor_core::LayoutTemplate::Animation)?;
     let old = editor.begin_timeline_edit(document, "Old edit")?;
     editor.cancel_timeline_edit_for(document, old);
     let current = editor.begin_timeline_edit(document, "Current edit")?;
@@ -210,7 +210,7 @@ fn a_background_save_completion_keeps_the_active_timeline_context_and_candidate(
     let save = editor.prepare_save(saving, &temp.path().join("background"), false)?;
     editor.activate(original)?;
     let viewport = ViewportId::new();
-    editor.register_primary_viewport(viewport, zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.register_primary_viewport(viewport, zipzi_editor_core::LayoutTemplate::Animation)?;
     let invocation = editor.command(CommandId::TimelineNextFrame);
     let token = editor.begin_timeline_edit(original, "Keep candidate")?;
     let token = editor.update_timeline_edit(original, token, write(2, Some(id(8)), 0.4))?;

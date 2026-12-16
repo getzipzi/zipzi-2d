@@ -3,17 +3,40 @@ use gpui_kit::{App, Global, KeybindingKeystroke, Keystroke, PlatformKeyboardMapp
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
-use zipzi_editor_core::{
-    ConfigStore, EffectiveBinding, RecentFiles, ShortcutOverrides, WorkspaceKind,
-};
+use zipzi_editor_core::{ConfigStore, EffectiveBinding, LayoutId, RecentFiles, ShortcutOverrides};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct LanguagePreference {
     language: Option<String>,
 }
-#[derive(Default, Deserialize, Serialize)]
-struct WorkspacePreference {
-    workspace: WorkspaceKind,
+const LAYOUT_LIBRARY: &str = "layouts.json";
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub(crate) struct LayoutLibrary {
+    pub active: LayoutId,
+    pub named: Vec<(LayoutId, String)>,
+}
+
+impl LayoutLibrary {
+    pub fn contains(&self, id: LayoutId) -> bool {
+        matches!(id, LayoutId::BuiltIn(_)) || self.named.iter().any(|(key, _)| *key == id)
+    }
+
+    fn validate(&self) -> anyhow::Result<()> {
+        let mut ids = std::collections::HashSet::new();
+        let mut names = std::collections::HashSet::new();
+        for (layout, name) in &self.named {
+            let LayoutId::Named { id, .. } = layout else {
+                anyhow::bail!("Invalid layout ID")
+            };
+            anyhow::ensure!(
+                ids.insert(id) && !name.trim().is_empty() && names.insert(name.to_lowercase()),
+                "Invalid or duplicate saved layout"
+            );
+        }
+        anyhow::ensure!(self.contains(self.active), "Unknown active layout");
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -64,7 +87,7 @@ pub struct Settings {
     pub bindings: Vec<EffectiveBinding>,
     pub recent_files: RecentFiles,
     pub language: Option<String>,
-    pub workspace: WorkspaceKind,
+    pub(crate) layouts: LayoutLibrary,
     pub(crate) layout_preset: Option<LayoutPreset>,
     pub ui_scale: UiScale,
     pub color_theme: crate::theme::ColorTheme,
@@ -133,13 +156,19 @@ impl Settings {
                 None
             }
         };
-        let workspace = match store.read::<WorkspacePreference>("workspace.json") {
-            Ok(preference) => preference.unwrap_or_default().workspace,
-            Err(error) => {
+        // The retired workspace preference selected a mode. A new library
+        // starts on the former Animation dock, including its saved edits.
+        let layouts = store
+            .read::<LayoutLibrary>(LAYOUT_LIBRARY)
+            .and_then(|saved| {
+                let layouts = saved.unwrap_or_default();
+                layouts.validate()?;
+                Ok(layouts)
+            })
+            .unwrap_or_else(|error| {
                 notices.push(error.to_string());
-                WorkspaceKind::default()
-            }
-        };
+                LayoutLibrary::default()
+            });
         let layout_preset = match store.read::<LayoutPreset>("layout-preset.json") {
             Ok(preset) => preset,
             Err(error) => {
@@ -175,7 +204,7 @@ impl Settings {
             bindings,
             recent_files,
             language,
-            workspace,
+            layouts,
             layout_preset,
             ui_scale: appearance.ui_scale,
             color_theme: appearance.color_theme,
@@ -247,11 +276,21 @@ impl Settings {
         Ok(())
     }
 
-    pub fn set_workspace(&mut self, workspace: WorkspaceKind) -> anyhow::Result<()> {
-        self.store
-            .write("workspace.json", &WorkspacePreference { workspace })?;
-        self.workspace = workspace;
+    pub(crate) fn save_layouts(&mut self, layouts: LayoutLibrary) -> anyhow::Result<()> {
+        layouts.validate()?;
+        self.store.write(LAYOUT_LIBRARY, &layouts)?;
+        self.layouts = layouts;
         Ok(())
+    }
+
+    pub(crate) fn select_layout(&mut self, id: LayoutId) -> anyhow::Result<()> {
+        if self.layouts.active == id {
+            return Ok(());
+        }
+        self.save_layouts(LayoutLibrary {
+            active: id,
+            ..self.layouts.clone()
+        })
     }
 
     pub(crate) fn set_layout_preset(&mut self, preset: LayoutPreset) -> anyhow::Result<()> {
@@ -469,26 +508,30 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn workspace_preference_survives_reload_and_invalid_config_defaults_to_modeling()
-    -> anyhow::Result<()> {
+    fn layouts_start_on_animation_and_restore_the_last_selection() -> anyhow::Result<()> {
+        use zipzi_editor_core::{LayoutId, LayoutTemplate};
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
+        store.write(
+            "workspace.json",
+            &serde_json::json!({"workspace":"modeling"}),
+        )?;
         let mut settings = Settings::from_store(store.clone(), &DummyKeyboardMapper);
         assert_eq!(
-            settings.workspace,
-            zipzi_editor_core::WorkspaceKind::Modeling
+            settings.layouts.active,
+            LayoutId::BuiltIn(LayoutTemplate::Animation)
         );
-        settings.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+        let other = LayoutId::BuiltIn(LayoutTemplate::Modeling);
+        settings.select_layout(other)?;
         assert_eq!(
-            Settings::from_store(store.clone(), &DummyKeyboardMapper).workspace,
-            zipzi_editor_core::WorkspaceKind::Animation
+            Settings::from_store(store.clone(), &DummyKeyboardMapper)
+                .layouts
+                .active,
+            other
         );
-        std::fs::write(dir.path().join("workspace.json"), "{")?;
+        std::fs::write(dir.path().join("layouts.json"), "{")?;
         let settings = Settings::from_store(store, &DummyKeyboardMapper);
-        assert_eq!(
-            settings.workspace,
-            zipzi_editor_core::WorkspaceKind::Modeling
-        );
+        assert_eq!(settings.layouts.active, LayoutId::default());
         assert!(!settings.notices.is_empty());
         Ok(())
     }

@@ -58,7 +58,7 @@ fn animation_motion_effect_properties_publish_groups_and_support_undo() -> anyho
     export_update.expected.extend(update.expected.clone());
     export_update.changes.extend(update.changes.clone());
     let mut editor = support::function_editor_from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let context = editor.editing_context_token().unwrap();
     assert!(
         editor
@@ -769,7 +769,7 @@ fn rejected_range_drag_keeps_the_last_valid_candidate_until_release() -> anyhow:
 fn animation_property_candidates_are_detached_and_disappear_on_cancel() -> anyhow::Result<()> {
     let (doc, _assets) = support::animation_document()?;
     let mut editor = support::function_editor_from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 512.,
         height: 512.,

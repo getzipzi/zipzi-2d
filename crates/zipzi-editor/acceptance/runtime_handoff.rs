@@ -154,7 +154,7 @@ with zipzi.connect() as runtime:
 
     // Edit an existing key through the actual Timeline number drag.
     h.cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);

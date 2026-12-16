@@ -1,8 +1,244 @@
+//! Tab navigation opens existing targets. Only the commands in the channel
+//! toolbar create a call in the current function.
 use super::*;
-use zipzi_editor_core::EditTarget;
+use gpui_kit::base::StyledExt as _;
+use gpui_kit::component::{Icon, tooltip::Tooltip};
+use zipzi_editor_core::{EditTarget, EditingContextToken, MotionSelection, PanelKind};
 
-impl Timeline {
-    pub(super) fn function_tabs(&self, cx: &App) -> AnyElement {
+#[derive(Clone)]
+enum Destination {
+    CreateMotion,
+    Motion(MotionSelection),
+    Axis(String),
+    Definition(String),
+    Tab(String),
+    Close(String),
+    Sample(f32),
+}
+
+impl Destination {
+    fn open(
+        &self,
+        owner: &WeakEntity<EditorView>,
+        token: EditingContextToken,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let _ = owner.update(cx, |o, cx| {
+            let doc = token.document;
+            if o.modal
+                || !o.editor.editing_context_token_valid(token)
+                || !o.prepare_property_inputs(doc, w, cx)
+            {
+                return;
+            }
+            let result = match self {
+                Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
+                Self::Motion(motion) => o.editor.select_motion(doc, motion.clone()),
+                Self::Axis(id) => o.editor.open_character_axis(doc, id),
+                Self::Definition(id) => o.editor.open_function_definition(doc, id),
+                Self::Tab(id) => o.editor.activate_function_tab(doc, id),
+                Self::Close(id) => o.editor.close_function_tab(doc, id),
+                Self::Sample(value) => o.editor.seek_timeline(doc, *value),
+            };
+            if result.is_ok()
+                && matches!(
+                    self,
+                    Self::Motion(_) | Self::CreateMotion | Self::Axis(_) | Self::Definition(_)
+                )
+            {
+                o.show_panel(PanelKind::AnimationTimeline, w, cx);
+            }
+            o.complete_edit(result, cx);
+        });
+    }
+}
+
+fn kind(target: EditTarget) -> (IconName, String) {
+    match target {
+        EditTarget::Motion => (IconName::Film, t!("timeline.motions").into_owned()),
+        EditTarget::Character => (
+            IconName::SlidersHorizontal,
+            t!("timeline.axes").into_owned(),
+        ),
+        _ => (IconName::GitBranch, t!("timeline.definitions").into_owned()),
+    }
+}
+
+/// Shared with the canvas selector. Construct the catalog only when the menu opens.
+pub(crate) fn function_menu(
+    menu: PopupMenu,
+    owner: &WeakEntity<EditorView>,
+    token: EditingContextToken,
+    filter: Option<EditTarget>,
+    cx: &App,
+) -> PopupMenu {
+    let mut menu = compact::menu(menu).scrollable(true);
+    let Some(host) = owner.upgrade() else {
+        return menu;
+    };
+    let editor = &host.read(cx).editor;
+    let Some(doc) = editor.document() else {
+        return menu;
+    };
+    let model = doc.skeletal_document();
+    let item = |id: String, label: String, icon: IconName, to: Destination| {
+        let owner = owner.clone();
+        PopupMenuItem::element(move |_, _| {
+            div()
+                .id(SharedString::from(id.clone()))
+                .test_support()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(Icon::new(icon.clone()).small())
+                .child(label.clone())
+        })
+        .on_click(move |_, w, cx| to.open(&owner, token, w, cx))
+    };
+    if filter.is_none_or(|f| f == EditTarget::Motion) {
+        menu = menu.label(t!("timeline.motions").into_owned());
+        if !matches!(
+            editor.edit_target(),
+            EditTarget::Result | EditTarget::SetupWeights
+        ) {
+            menu = menu.item(item(
+                "open-new-motion".into(),
+                t!("timeline.new_motion").into_owned(),
+                IconName::Plus,
+                Destination::CreateMotion,
+            ));
+        }
+        for resource in doc.motion_resources().into_iter().filter(|r| r.playable()) {
+            menu = menu.item(item(
+                format!("open-motion-{}", resource.selection.clip_id),
+                resource.name,
+                IconName::Film,
+                Destination::Motion(resource.selection),
+            ));
+        }
+    }
+    if filter.is_none_or(|f| f == EditTarget::Definition) && !model.function_catalog().is_empty() {
+        menu = menu.label(t!("timeline.definitions").into_owned());
+        for (id, template) in model.function_catalog() {
+            menu = menu.item(item(
+                format!("open-definition-{id}"),
+                template.name.clone(),
+                IconName::GitBranch,
+                Destination::Definition(id.clone()),
+            ));
+        }
+    }
+    if filter.is_none_or(|f| f == EditTarget::Character) && !model.parameter_order().is_empty() {
+        menu = menu.label(t!("timeline.axes").into_owned());
+        for id in model.parameter_order() {
+            if let Some(p) = model.parameter(id) {
+                menu = menu.item(item(
+                    format!("open-axis-{id}"),
+                    p.name.clone(),
+                    IconName::SlidersHorizontal,
+                    Destination::Axis(id.clone()),
+                ));
+            }
+        }
+    }
+    menu
+}
+
+impl FunctionEditor {
+    pub(super) fn start_view(&self, target: EditTarget, hint: String, cx: &App) -> AnyElement {
+        let Some(host) = self.owner.upgrade() else {
+            return div().into_any_element();
+        };
+        let editor = &host.read(cx).editor;
+        let Some((token, doc)) = editor.editing_context_token().zip(editor.document()) else {
+            return div().p_3().child(hint).into_any_element();
+        };
+        let mut options = div()
+            .id("function-start")
+            .test_support()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2();
+        let model = doc.skeletal_document();
+        for (mode, id, description, show) in [
+            (
+                EditTarget::Motion,
+                "start-motion",
+                t!("timeline.edit_motion"),
+                true,
+            ),
+            (
+                EditTarget::Character,
+                "start-axis",
+                t!("timeline.edit_axis"),
+                !model.parameter_order().is_empty(),
+            ),
+            (
+                EditTarget::Definition,
+                "start-definition",
+                t!("timeline.edit_definition"),
+                !model.function_catalog().is_empty(),
+            ),
+        ] {
+            if !show {
+                continue;
+            }
+            let owner = self.owner.clone();
+            let (icon, label) = kind(mode);
+            options = options.child(
+                compact::button(Button::new(id))
+                    .h(compact::rem(42.))
+                    .px_3()
+                    .icon(icon)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .gap_0()
+                            .child(div().font_semibold().child(label))
+                            .child(
+                                div()
+                                    .text_size(compact::rem(11.))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(description),
+                            ),
+                    )
+                    .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, Some(mode), cx)),
+            );
+        }
+        let owner = self.owner.clone();
+        div()
+            .id("function-start-body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_3()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .child(div().font_semibold().child(hint))
+            .when(!matches!(target, EditTarget::SetupWeights), |d| {
+                d.child(options)
+            })
+            .when(target == EditTarget::ChooseFunction, |d| {
+                d.child(
+                    compact::button(Button::new("start-new-motion"))
+                        .ghost()
+                        .icon(IconName::Plus)
+                        .label(t!("timeline.new_motion"))
+                        .on_click(move |_, w, cx| {
+                            Destination::CreateMotion.open(&owner, token, w, cx)
+                        }),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn function_tabs(&mut self, cx: &App) -> AnyElement {
         let Some(host) = self.owner.upgrade() else {
             return div().into_any_element();
         };
@@ -10,98 +246,158 @@ impl Timeline {
         let Some(token) = editor.editing_context_token() else {
             return div().into_any_element();
         };
-        let mut strip = div()
-            .id("function-tabs")
-            .test_support()
+        let tabs = editor.function_tabs();
+        let owner = self.owner.clone();
+        let mut nav = div()
             .flex()
             .items_center()
             .w_full()
-            .h(compact::rem(26.))
+            .h(compact::rem(34.))
             .flex_shrink_0()
-            .overflow_x_scroll()
+            .min_w_0()
+            .pl_1()
             .gap_1()
-            .px_1()
-            .bg(cx.theme().background)
-            .border_b_1()
-            .border_color(cx.theme().border);
-        for tab in editor.function_tabs() {
+            .child(
+                compact::button(Button::new("function-open"))
+                    .ghost()
+                    .icon(IconName::FolderOpen)
+                    .when(!self.header_compact, |b| {
+                        b.label(t!("timeline.open_function"))
+                    })
+                    .accessibility_label(t!("timeline.open_existing").into_owned())
+                    .tooltip(t!("timeline.open_existing"))
+                    .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, None, cx)),
+            );
+        if let Some(last) = tabs.iter().find(|t| t.previous && t.valid) {
+            let owner = self.owner.clone();
+            let to = Destination::Tab(last.definition.clone());
+            let tip = format!("{}  {}", t!("timeline.call_back"), last.name);
+            nav = nav.child(
+                compact::button(Button::new("function-back"))
+                    .ghost()
+                    .icon(IconName::ChevronLeft)
+                    .tooltip(tip.clone())
+                    .accessibility_label(tip)
+                    .on_click(move |_, w, cx| to.open(&owner, token, w, cx)),
+            );
+        }
+        let active = tabs.iter().position(|tab| tab.active);
+        let selected = active.map(|i| tabs[i].definition.clone());
+        if self.revealed_tab != selected {
+            self.revealed_tab = selected;
+            if let Some(i) = active {
+                self.tab_scroll.scroll_to_item(i);
+            }
+        }
+        let mut strip = div()
+            .id("function-tabs")
+            .test_support()
+            .role(Role::TabList)
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .items_center()
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll);
+        for tab in tabs {
             let key = tab.definition;
             let owner = self.owner.clone();
-            let activate = key.clone();
             let close = self.owner.clone();
-            let label = if tab.valid {
-                format!("ƒ  {}", tab.name)
+            let to = Destination::Tab(key.clone());
+            let dismiss = Destination::Close(key.clone());
+            let (icon, section) = kind(tab.target);
+            let tip = format!("{section} · {}", tab.name);
+            let active = tab.active;
+            let ink = if !tab.valid {
+                cx.theme().danger
+            } else if active {
+                cx.theme().primary
             } else {
-                format!("⚠  {}", tab.name)
+                cx.theme().muted_foreground
             };
+            let hover = cx.theme().foreground.opacity(0.06);
             strip = strip.child(
                 div()
                     .flex()
-                    .flex_shrink_0()
                     .items_center()
-                    .when(tab.active, |d| {
-                        d.border_b_2().border_color(cx.theme().primary)
+                    .h_full()
+                    .flex_shrink_0()
+                    .pr_1()
+                    .when(!active, |d| d.border_r_1().border_color(cx.theme().border))
+                    .when(active, |d| {
+                        d.bg(ink.opacity(0.11)).border_b_2().border_color(ink)
                     })
+                    .when(!active, |d| d.hover(move |s| s.bg(hover)))
                     .child(
-                        compact::header_button(Button::new(SharedString::from(format!(
-                            "function-tab-{key}"
-                        ))))
-                        .label(label)
-                        .selected(tab.active)
-                        .disabled(!tab.valid)
-                        .on_click(move |_, w, cx| {
-                            let _ = owner.update(cx, |o, cx| {
-                                if !o.editor.editing_context_token_valid(token)
-                                    || !o.prepare_property_inputs(token.document, w, cx)
-                                {
-                                    return;
-                                }
-                                let result =
-                                    o.editor.activate_function_tab(token.document, &activate);
-                                o.complete_edit(result, cx);
-                            });
-                        }),
+                        div()
+                            .id(SharedString::from(format!("function-tab-{key}")))
+                            .test_support()
+                            .role(Role::Tab)
+                            .aria_label(tab.name.clone())
+                            .aria_selected(active)
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .h_full()
+                            .pl_3()
+                            .pr_2()
+                            .text_color(ink)
+                            .child(
+                                Icon::new(if tab.valid {
+                                    icon
+                                } else {
+                                    IconName::TriangleAlert
+                                })
+                                .small(),
+                            )
+                            .child(
+                                div()
+                                    .max_w(compact::rem(148.))
+                                    .truncate()
+                                    .when(active, |d| {
+                                        d.font_semibold().text_color(cx.theme().foreground)
+                                    })
+                                    .child(tab.name),
+                            )
+                            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                            .when(tab.valid, |d| {
+                                d.cursor_pointer()
+                                    .on_click(move |_, w, cx| to.open(&owner, token, w, cx))
+                            }),
                     )
                     .child(
                         compact::header_button(Button::new(SharedString::from(format!(
                             "function-close-{key}"
                         ))))
-                        .label("×")
-                        .on_click(move |_, w, cx| {
-                            let _ = close.update(cx, |o, cx| {
-                                if !o.editor.editing_context_token_valid(token)
-                                    || !o.prepare_property_inputs(token.document, w, cx)
-                                {
-                                    return;
-                                }
-                                let result = o.editor.close_function_tab(token.document, &key);
-                                o.complete_edit(result, cx);
-                            });
-                        }),
+                        .ghost()
+                        .icon(Icon::new(IconName::X).xsmall())
+                        .accessibility_label(t!("timeline.close_function").into_owned())
+                        .tooltip(t!("timeline.close_function"))
+                        .on_click(move |_, w, cx| dismiss.open(&close, token, w, cx)),
                     ),
             );
         }
+        nav = nav.child(strip);
         if editor.edit_target() == EditTarget::Motion
             && let Some(sample) = editor.function_sample_time()
             && editor.animation().is_some_and(|a| a.edit_time != sample)
         {
             let owner = self.owner.clone();
-            strip = strip.child(
-                compact::header_button(Button::new("function-return-sample"))
-                    .label(t!("timeline.return_sample"))
+            nav = nav.child(
+                compact::button(Button::new("function-return-sample"))
+                    .ghost()
+                    .icon(IconName::RotateCcw)
+                    .tooltip(t!("timeline.return_sample"))
+                    .accessibility_label(t!("timeline.return_sample").into_owned())
+                    .when(!self.header_compact, |b| {
+                        b.label(t!("timeline.return_sample"))
+                    })
                     .on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |o, cx| {
-                            if !o.editor.editing_context_token_valid(token)
-                                || !o.prepare_property_inputs(token.document, w, cx)
-                            {
-                                return;
-                            }
-                            let r = o.editor.seek_timeline(token.document, sample);
-                            o.complete_edit(r, cx);
-                        });
+                        Destination::Sample(sample).open(&owner, token, w, cx)
                     }),
             );
         }
-        strip.into_any_element()
+        nav.into_any_element()
     }
 }

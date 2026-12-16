@@ -8,8 +8,8 @@ pub(super) enum Gesture {
         button: MouseButton,
     },
     Seek(super::seek::SeekDrag),
-    CallCurve(super::function_curve::Drag),
-    CallRange(super::function_curve::RangeDrag),
+    Curve(super::function_curve::Drag),
+    Range(super::function_curve::RangeDrag),
     LoopRange(super::loop_range::Drag),
     Duration(super::duration::Drag),
     Marquee {
@@ -51,7 +51,7 @@ pub(super) enum Gesture {
 impl Gesture {
     pub(super) fn edge_scroll(&self) -> Option<bool> {
         match self {
-            Self::Pan { .. } | Self::CallCurve(_) | Self::CallRange(_) => None,
+            Self::Pan { .. } | Self::Curve(_) | Self::Range(_) => None,
             Self::Seek(_) | Self::Duration(_) | Self::Event { .. } => Some(false),
             Self::LoopRange(_) | Self::Marquee { .. } | Self::Keys { .. } | Self::Handle { .. } => {
                 Some(true)
@@ -67,14 +67,13 @@ impl Gesture {
     }
     pub fn token(&self) -> Option<TimelineCandidateIdentity> {
         match self {
-            Self::CallCurve(drag) => drag.token,
             Self::Keys { token, .. } => *token,
             Self::Handle { token, .. } | Self::Event { token, .. } => Some(*token),
             _ => None,
         }
     }
 }
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn local(&self, position: Point<Pixels>) -> Point<f32> {
         let local = position - self.graph.get().origin;
         point(local.x.as_f32(), local.y.as_f32())
@@ -392,16 +391,15 @@ impl Timeline {
             cx.stop_propagation();
             return;
         }
-        if let Some(Gesture::CallRange(range)) =
-            TimelineInteraction::pointer_mut(&mut self.interaction)
+        if let Some(Gesture::Range(range)) = TimelineInteraction::pointer_mut(&mut self.interaction)
         {
             range.current = event.position.x;
             cx.notify();
             cx.stop_propagation();
             return;
         }
-        if matches!(self.gesture(), Some(Gesture::CallCurve(_))) {
-            self.move_call_curve(event.position, cx);
+        if matches!(self.gesture(), Some(Gesture::Curve(_))) {
+            self.move_curve(event.position, cx);
             cx.stop_propagation();
             return;
         }
@@ -409,23 +407,23 @@ impl Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let state = owner
+        let mut state = owner
             .read(cx)
             .editor
-            .timeline_view()
-            .cloned()
-            .unwrap_or_default();
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .clone();
+        // Markers in the cached motion scene use the graph's local origin.
+        state.scroll = (state.scroll - f64::from(self.channel_height)).max(0.);
+        let curve_pan = state.mode == TimelineDisplayMode::Curves
+            && !self.numeric(cx)
+            && self.graph.get().contains(&event.position);
         if let Some(Gesture::Pan { last, .. }) =
             TimelineInteraction::pointer_mut(&mut self.interaction)
         {
             let delta = local - *last;
             *last = local;
-            self.pan_by(
-                -delta.x,
-                -delta.y,
-                state.mode == TimelineDisplayMode::Curves,
-                cx,
-            );
+            self.pan_by(-delta.x, -delta.y, curve_pan, cx);
             cx.stop_propagation();
             return;
         }
@@ -448,8 +446,8 @@ impl Timeline {
         };
         let command = match TimelineInteraction::pointer_mut(&mut self.interaction).unwrap() {
             Gesture::Pan { .. }
-            | Gesture::CallRange(_)
-            | Gesture::CallCurve(_)
+            | Gesture::Range(_)
+            | Gesture::Curve(_)
             | Gesture::Seek(_)
             | Gesture::LoopRange(_)
             | Gesture::Duration(_) => {
@@ -619,14 +617,20 @@ impl Timeline {
             self.update_duration_drag(event.position, window, cx);
             self.edge_scroll = None;
         }
-        if matches!(self.gesture(), Some(Gesture::CallCurve(_))) {
-            if !self.move_call_curve(event.position, cx) {
+        if matches!(self.gesture(), Some(Gesture::Curve(_))) {
+            if !self.move_curve(event.position, cx) {
                 self.cancel(window, cx);
                 return;
             }
         }
         if let Some(gesture) = self.take_gesture() {
-            if let Gesture::CallRange(range) = gesture {
+            if let Gesture::Curve(drag) = gesture {
+                self.finish_curve(drag, cx);
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if let Gesture::Range(range) = gesture {
                 let binding = range.binding;
                 let _ = self.owner.update(cx, |o, _| {
                     o.editor
@@ -712,6 +716,11 @@ impl Timeline {
         {
             return;
         }
+        if matches!(self.gesture(), Some(Gesture::Curve(_) | Gesture::Range(_)))
+            || self.axis_drag.is_some()
+        {
+            return;
+        }
         if self.seek_token().is_some() && self.validate_seek(window, cx).is_none() {
             return;
         }
@@ -725,10 +734,13 @@ impl Timeline {
         let Some(owner) = self.owner.upgrade() else {
             return;
         };
-        let Some(state) = owner.read(cx).editor.timeline_view().cloned() else {
-            return;
-        };
-        let bounds = self.graph.get();
+        let state = owner
+            .read(cx)
+            .editor
+            .function_view_state()
+            .unwrap_or(&self.view)
+            .clone();
+        let bounds = self.ruler.get();
         let zoom_factor = || (-f64::from(delta.y) * 0.01).exp().clamp(0.5, 2.);
         let mut moved = false;
         if crate::settings::primary_modifier(event.modifiers) {
@@ -743,8 +755,8 @@ impl Timeline {
             let span = ((state.time_range.1 - state.time_range.0) * zoom_factor()).clamp(1e-4, 1e6);
             let fraction =
                 (anchor - state.time_range.0) / (state.time_range.1 - state.time_range.0);
-            let left = (anchor - fraction * span).max(0.);
-            self.change_view(move |view| view.time_range = (left, left + span), cx);
+            let range = self.input_range(anchor - fraction * span, span, cx);
+            self.change_view(move |view| view.time_range = range, cx);
         } else if event.modifiers.shift || delta.x.abs() > delta.y.abs() {
             let horizontal = if event.modifiers.shift && delta.x.abs() <= delta.y.abs() {
                 delta.y
@@ -752,10 +764,14 @@ impl Timeline {
                 delta.x
             };
             moved = self.pan_by(-horizontal, 0., false, cx);
-        } else if state.mode == TimelineDisplayMode::Curves && bounds.contains(&event.position) {
+        } else if state.mode == TimelineDisplayMode::Curves
+            && !self.numeric(cx)
+            && self.graph.get().contains(&event.position)
+        {
             if self.gesture().is_some() {
                 return;
             }
+            let bounds = self.graph.get();
             let (min, max) = self.value_range;
             let anchor = y_value(
                 (event.position.y - bounds.top()).as_f32(),

@@ -80,7 +80,7 @@ pub fn attach_viewports(editor: &mut Editor) {
     if editor.primary_viewport_binding().is_some() {
         return;
     }
-    for kind in zipzi_editor_core::WorkspaceKind::ALL {
+    for kind in zipzi_editor_core::LayoutTemplate::ALL {
         editor
             .register_primary_viewport(zipzi_editor_core::ViewportId::new(), kind)
             .unwrap();
@@ -743,6 +743,9 @@ pub fn editor_from_document(document: Document) -> Editor {
 #[allow(dead_code)]
 pub fn function_editor_from_document(document: Document) -> Editor {
     let mut editor = Editor::from_document(document);
+    editor
+        .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+        .unwrap();
     attach_viewports(&mut editor);
     editor
 }

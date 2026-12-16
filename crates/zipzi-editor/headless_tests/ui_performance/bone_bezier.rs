@@ -71,7 +71,7 @@ fn bone_bezier_moves_refresh_the_candidate_curve_properties_and_canvas(cx: &mut 
     let h = setup_with_document(cx, document, assets);
     let (start, end, peer) = cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);

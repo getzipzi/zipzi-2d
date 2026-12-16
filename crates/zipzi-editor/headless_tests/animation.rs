@@ -4,14 +4,16 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     AppContext as _, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext,
 };
-use zipzi_editor_core::{CommandId, WorkspaceKind};
+use zipzi_editor_core::{CommandId, LayoutTemplate};
 
 #[gpui_kit::test]
 fn hiding_animation_during_evaluation_reissues_content_when_shown(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     harness.view.update(cx, |view, _| {
-        view.editor.set_workspace(WorkspaceKind::Animation).unwrap();
+        view.editor
+            .set_workspace(LayoutTemplate::Animation)
+            .unwrap();
         let viewport = view.presentation.viewport_slots[1];
         view.editor.set_viewport_visible(viewport, true);
         view.editor.set_viewport_metrics(
@@ -75,7 +77,7 @@ fn viewport_preview_effects_are_independent_session_controls(cx: &mut TestAppCon
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert_eq!(
             harness
@@ -174,7 +176,7 @@ fn immediate_replay_after_natural_end_starts_with_a_fresh_clock(cx: &mut TestApp
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -205,7 +207,7 @@ fn motion_selection_space_button_and_menu_share_transport_and_repeat_guard(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -299,7 +301,7 @@ fn navigation_keeps_playing_modal_and_workspace_switch_pause_and_panels_reopen(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 2usize), cx);
         window.render_frame(cx);
@@ -318,14 +320,14 @@ fn navigation_keeps_playing_modal_and_workspace_switch_pause_and_panels_reopen(
         window.close_dialog(cx);
         window.render_frame(cx);
         window.click("animation-play-pause", cx);
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
         assert_eq!(
             harness.view.read(cx).editor.workspace(),
-            WorkspaceKind::Modeling
+            LayoutTemplate::Modeling
         );
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let info = PanelId::from(
             harness
@@ -344,7 +346,7 @@ fn navigation_keeps_playing_modal_and_workspace_switch_pause_and_panels_reopen(
             window.render_frame(cx);
             let area = harness.view.read(cx).dock.as_ref().unwrap().area.read(cx);
             assert_eq!(area.panel(info).is_some(), visible);
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Animation).unwrap();
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Animation).unwrap();
         }
         assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
     })
@@ -356,7 +358,7 @@ fn expression_controls_preserve_pause_clear_at_current_time_and_reset(cx: &mut T
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         click_expression(&harness, window, 0, cx);
         assert!(!harness.view.read(cx).editor.animation().unwrap().playing);
@@ -428,7 +430,7 @@ fn expression_row_keeps_interactive_preview_running(cx: &mut TestAppContext) {
     let expression = document.expression_resources()[0].id.clone();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window
             .within("canvas-zoom-toolbar")
@@ -456,7 +458,7 @@ fn ruler_press_pauses_immediately_and_scrubbing_preserves_nonloop_triggers(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         click_expression(&harness, window, 0, cx);
@@ -575,7 +577,7 @@ fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut Te
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 2usize), cx);
         click_expression(&harness, window, 0, cx);
@@ -629,7 +631,7 @@ fn ruler_loop_keeps_expression_schedule_and_expression_panel_reopens(cx: &mut Te
             window.render_frame(cx);
             let area = harness.view.read(cx).dock.as_ref().unwrap().area.read(cx);
             assert_eq!(area.panel(panel).is_some(), visible);
-            crate::docking::validate_layout(&area.dump(cx), WorkspaceKind::Animation).unwrap();
+            crate::docking::validate_layout(&area.dump(cx), LayoutTemplate::Animation).unwrap();
         }
     })
     .unwrap();
@@ -642,7 +644,7 @@ fn leaving_animation_cancels_ruler_drag_and_old_pointer_events(cx: &mut TestAppC
     let harness = setup_function_document(cx, document, assets);
     let end = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -757,7 +759,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
         .view
         .read_with(cx, |view, _| view.editor.document().unwrap().parameters());
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert!(
             window
@@ -849,7 +851,7 @@ fn diagnostics_precede_playback_incomplete_expressions_are_playable_without_auth
             assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
             assert!(!view.editor.document().unwrap().modified());
         });
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         assert!(window.try_find("animation-timeline").is_none());
     })
@@ -861,7 +863,7 @@ fn display_callbacks_sample_fractional_time_and_stop_after_pause(cx: &mut TestAp
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 2usize), cx);
         harness.view.update(cx, |view, cx| {
@@ -902,7 +904,7 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_function_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -990,9 +992,9 @@ fn playback_speed_select_changes_clock_without_retiming_motion(cx: &mut TestAppC
         assert!(!document.modified());
     });
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-modeling", cx);
+        crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert_eq!(
             harness

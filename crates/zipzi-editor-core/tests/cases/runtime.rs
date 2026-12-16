@@ -986,8 +986,8 @@ fn r2_quit_waits_for_foreign_provisional_loads() -> anyhow::Result<()> {
 fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() -> anyhow::Result<()>
 {
     use zipzi_editor_core::{
-        AnimationPreviewMode, DocumentChange, MotionSelection, TimelineChannelId, TimelineCommand,
-        TimelineKeyRef, WorkspaceKind,
+        AnimationPreviewMode, DocumentChange, LayoutTemplate, MotionSelection, TimelineChannelId,
+        TimelineCommand, TimelineKeyRef,
     };
     let (document, _assets) = crate::support::animation_document()?;
     let mut editor = crate::support::editor_from_document(document);
@@ -1088,7 +1088,7 @@ fn r6_direct_batches_share_human_refinement_history_and_reject_old_candidates() 
     editor.execute(EditorCommand::Select(mesh.clone()))?;
     editor.execute(EditorCommand::PreviewName("Human polish".into()))?;
     editor.execute(EditorCommand::FinishEdit)?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let document = editor.active_id().unwrap();
     editor.resume_function(editor.active_id().unwrap())?;
     editor.set_animation_preview_mode(document, AnimationPreviewMode::Editing)?;

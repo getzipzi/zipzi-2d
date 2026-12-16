@@ -4,6 +4,7 @@ use super::{
     control_functions::grid_row,
     *,
 };
+use gpui_kit::{base::StyledExt as _, component::Icon};
 use uuid::Uuid;
 use zipzi_core::{
     document::ExpressionBlend as Blend,
@@ -38,11 +39,11 @@ fn point(call: &str, axis: &str, unit: Unit, coordinate: f32, value: f32) -> Fun
     }
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn link_controls(&self, model: &DocumentState, address: &Address) -> AnyElement {
         let host = self.owner.clone();
         let at = address.clone();
-        compact::header_button(Button::new("control-link"))
+        action_button(Button::new("control-link"), IconName::Link)
             .label(t!("timeline.control_link"))
             .disabled(model.parameter_order().len() < 2)
             .dropdown_menu(move |menu, _, cx| {
@@ -132,17 +133,17 @@ impl Timeline {
 
     pub(super) fn control_link_rows(
         &self,
+        channels: &mut Channels,
         model: &DocumentState,
         at: &Address,
         frame: &ControlFrame,
         cx: &Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
+    ) {
         let Some(program) = model.function_program() else {
-            return rows;
+            return;
         };
         let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE) else {
-            return rows;
+            return;
         };
         let axis = &at.view.axis.id;
         let mut drawn = std::collections::HashSet::new();
@@ -186,40 +187,50 @@ impl Timeline {
                 axis::number(item.before.into()),
                 axis::number(item.after.into())
             );
-            let mut row = grid_row(26.)
+            let result = div()
                 .id(SharedString::from(format!("control-result-{}", app.id)))
                 .test_support()
-                .child(desc.clone());
-            if reads
-                && let Some(FunctionDef::Curve(curve)) = program.definition(&producer.function_id)
-                && curve.signature.is_some()
-                && program.caller_count(&producer.function_id) == 1
-                && drawn.insert(&producer.function_id)
-            {
-                let limits = match item.blend {
-                    Blend::Overwrite => (p.minimum, p.maximum),
-                    Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
-                    Blend::Multiply => (-f32::MAX, f32::MAX),
-                };
-                rows.push(
-                    grid_row(64.)
-                        .child(title.clone())
-                        .children(function_curve::tools(
-                            self.owner.clone(),
-                            at,
-                            &producer.function_id,
-                            curve,
-                            1.,
-                            true,
-                        ))
-                        .child(self.scalar_plot(at, &producer.function_id, curve, limits, true, cx))
-                        .into_any_element(),
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .w_full()
+                .child(
+                    Icon::new(IconName::Link)
+                        .small()
+                        .text_color(cx.theme().primary),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_semibold()
+                        .child(p.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .text_size(compact::rem(11.))
+                        .child(mode(item.blend)),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{} →", axis::number(item.before.into()))),
+                )
+                .child(
+                    div()
+                        .text_color(cx.theme().primary)
+                        .font_semibold()
+                        .child(axis::number(item.after.into())),
                 );
-            }
+            let mut row = grid_row(30.).gap_1();
             let id = &app.id;
             // A shared source edits the definition named by the sampled path.
             // Keep the local weight curve in the caller.
             let mut owner = CHARACTER_INSTANCE;
+            let mut path = vec![producer];
             let mut leaf = producer;
             let mut valid = true;
             for step in item.source.path.iter().skip(1) {
@@ -234,6 +245,7 @@ impl Timeline {
                 };
                 owner = &leaf.function_id;
                 leaf = child;
+                path.push(child);
             }
             if reads
                 && valid
@@ -248,7 +260,7 @@ impl Timeline {
             {
                 let value = item.source.scalar().unwrap_or(curve.initial.value);
                 let caption = match model.function_catalog().get(owner) {
-                    Some(template) => format!("{} › {}", template.name, leaf.id),
+                    Some(template) => format!("{} → {}", template.name, p.name),
                     None => title.clone(),
                 };
                 let (host, at, call, axis, owner) = (
@@ -264,14 +276,15 @@ impl Timeline {
                     Blend::Multiply => (-f32::MAX, f32::MAX),
                 };
                 row = row.child(
-                    compact::header_button(Button::new(SharedString::from(format!(
-                        "control-key-{id}"
-                    ))))
-                    .label(format!(
-                        "{}  {}",
-                        t!("timeline.keyform"),
-                        axis::number(value.into())
-                    ))
+                    value_button(
+                        Button::new(SharedString::from(format!("control-key-{id}"))),
+                        format!("{}  {}", t!("timeline.keyform"), axis::number(value.into())),
+                        std::iter::once(&curve.initial)
+                            .chain(curve.segments.iter().map(|s| &s.end))
+                            .any(|k| k.time == x),
+                        cx,
+                    )
+                    .tooltip(caption.clone())
                     .on_click(move |_, w, cx| {
                         let (call, axis, owner) = (call.clone(), axis.clone(), owner.clone());
                         confirm(
@@ -357,6 +370,7 @@ impl Timeline {
                     compact::header_button(Button::new(SharedString::from(format!(
                         "control-weight-{id}-{keyed}"
                     ))))
+                    .ghost()
                     .label(if keyed && weight.is_none() {
                         label.into_owned()
                     } else {
@@ -411,7 +425,8 @@ impl Timeline {
                     compact::header_button(Button::new(SharedString::from(format!(
                         "control-up-{id}"
                     ))))
-                    .label("↑")
+                    .ghost()
+                    .icon(IconName::ArrowUp)
                     .tooltip(t!("authoring.move_up"))
                     .on_click(move |_, w, cx| {
                         let (id, before) = (id.clone(), before.clone());
@@ -433,17 +448,21 @@ impl Timeline {
                     }),
                 );
             }
-            let (id, at) = (id.clone(), at.clone());
+            let (id, remove_at) = (id.clone(), at.clone());
+            let label = desc.clone();
             row = row.child(
                 compact::header_button(Button::new(SharedString::from(format!(
                     "control-remove-{id}"
                 ))))
-                .label(t!("timeline.control_disconnect"))
+                .ghost()
+                .icon(IconName::Trash)
+                .accessibility_label(t!("timeline.control_disconnect").into_owned())
+                .tooltip(t!("timeline.control_disconnect"))
                 .on_click(move |_, w, cx| {
                     let id = id.clone();
                     confirm(
                         owner.clone(),
-                        at.clone(),
+                        remove_at.clone(),
                         t!("timeline.control_disconnect").into_owned(),
                         desc.clone(),
                         Field::Confirm,
@@ -453,8 +472,82 @@ impl Timeline {
                     );
                 }),
             );
-            rows.push(row.into_any_element());
+            channels.properties(&app.id, &label, result, row);
+            // A child's keys have the caller's coordinates only when every
+            // argument on the path forwards the very same input. Never draw
+            // a remapped source against the caller's ruler.
+            if valid
+                && reads
+                && let Some(FunctionDef::Curve(curve)) = program.definition(&leaf.function_id)
+                && curve.signature.is_some()
+                && path
+                    .iter()
+                    .rev()
+                    .try_fold(curve.input_id.as_str(), |input, edge| {
+                        edge.arguments.get(input)?.input()
+                    })
+                    == Some(axis.as_str())
+                && drawn.insert(&leaf.function_id)
+            {
+                let local = path.len() == 1 && program.caller_count(&leaf.function_id) == 1;
+                let limits = match item.blend {
+                    Blend::Overwrite => (p.minimum, p.maximum),
+                    Blend::Add => (p.minimum - p.maximum, p.maximum - p.minimum),
+                    Blend::Multiply => (-f32::MAX, f32::MAX),
+                };
+                let caption = model
+                    .function_catalog()
+                    .get(&producer.function_id)
+                    .map(|source| format!("{} → {}", source.name, p.name))
+                    .unwrap_or(title);
+                channels.track(
+                    &caption,
+                    grid_row(ROW)
+                        .w_full()
+                        .gap_1()
+                        .child(
+                            Icon::default()
+                                .data(include_bytes!("../../../assets/icons/bezier-curve.svg"))
+                                .small()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(div().min_w_0().flex_1().truncate().child(caption.clone()))
+                        .when(!local, |line| {
+                            line.child(
+                                Icon::new(IconName::Lock)
+                                    .xsmall()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                        })
+                        .children(
+                            local
+                                .then(|| {
+                                    function_curve::tools(
+                                        self.owner.clone(),
+                                        at,
+                                        &leaf.function_id,
+                                        curve,
+                                        1.,
+                                        true,
+                                        cx,
+                                    )
+                                })
+                                .flatten(),
+                        ),
+                    || {
+                        self.curve_track(
+                            at,
+                            &leaf.function_id,
+                            curve,
+                            limits,
+                            local,
+                            None,
+                            &self.view,
+                            cx,
+                        )
+                    },
+                );
+            }
         }
-        rows
     }
 }

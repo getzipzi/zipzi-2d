@@ -1,5 +1,5 @@
 use zipzi_core::document::CdiParameterGroup;
-use zipzi_editor_core::{Document, ObjectKind, ObjectRef, WorkspaceKind};
+use zipzi_editor_core::{Document, LayoutTemplate, ObjectKind, ObjectRef};
 use zipzi_sdk::{
     OrganizationCollection as C, OrganizationDeletePolicy as D, OrganizationEdit as E,
 };
@@ -189,7 +189,7 @@ fn collection_edits_keep_active_animation_selection_and_clock() -> anyhow::Resul
     let (d, _assets) = super::support::combined_animation_document()?;
     let mut editor = super::support::editor_from_document(d);
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();

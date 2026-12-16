@@ -31,7 +31,7 @@ fn timeline_with_document(
     cx.update_window(h.window, |_, window, cx| {
         window.activate_window();
         window.resize(size(px(1440.), px(900.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         h.view.update(cx, |view, cx| {

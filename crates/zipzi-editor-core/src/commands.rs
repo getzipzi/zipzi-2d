@@ -228,8 +228,12 @@ impl Editor {
         let drawing_bones = matches!(command.target,
             CommandTarget::Viewport(binding) if self.bone_chain_active_for(binding));
         let checked = match command.id {
-            ModelingWorkspace => self.workspace() == crate::WorkspaceKind::Modeling,
-            AnimationWorkspace => self.workspace() == crate::WorkspaceKind::Animation,
+            ModelingWorkspace => {
+                self.layout_id() == crate::LayoutId::BuiltIn(crate::LayoutTemplate::Modeling)
+            }
+            AnimationWorkspace => {
+                self.layout_id() == crate::LayoutId::BuiltIn(crate::LayoutTemplate::Animation)
+            }
             PlayPause => self
                 .animation()
                 .is_some_and(|animation| animation.playing && !animation.physics_preview.manual),

@@ -19,7 +19,7 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
     for manual_physics in [false, true] {
         let (document, _assets) = crate::support::combined_animation_document()?;
         let mut editor = crate::support::function_editor_from_document(document);
-        editor.set_workspace(WorkspaceKind::Animation)?;
+        editor.set_workspace(LayoutTemplate::Animation)?;
         let document = editor.active_id().unwrap();
         editor.set_animation_preview_mode(document, AnimationPreviewMode::Result)?;
         let motion = editor.document().unwrap().motion_resources()[0]

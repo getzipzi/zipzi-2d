@@ -8,7 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 use zipzi_editor_core::{
-    AnimationEvaluator, CommandId, EditorCommand, LoadRequest, ObjectKind, ObjectRef, WorkspaceKind,
+    AnimationEvaluator, CommandId, EditorCommand, LayoutTemplate, LoadRequest, ObjectKind,
+    ObjectRef,
 };
 
 fn clock(h: &mut Harness, time: f32) -> anyhow::Result<()> {
@@ -127,7 +128,7 @@ fn model(
     update(&mut h, |view, window, cx| -> anyhow::Result<()> {
         view.editor.finish_load(loaded)?;
         ensure!(
-            view.editor.workspace() == WorkspaceKind::Modeling,
+            view.editor.workspace() == LayoutTemplate::Modeling,
             "import changed workspace"
         );
         ensure!(

@@ -20,12 +20,7 @@ pub struct CallKeySelection {
 
 impl Editor {
     pub fn call_key_selection(&self) -> Option<&CallKeySelection> {
-        let selection = self
-            .active_session()?
-            .animation
-            .timeline
-            .call_selection
-            .as_ref()?;
+        let selection = self.function_view_state()?.function_keys.as_ref()?;
         (self.timeline_binding_valid(selection.binding)
             && matches!(
                 self.edit_target(),
@@ -35,6 +30,26 @@ impl Editor {
             ))
         .then_some(selection)
     }
+    pub fn focus_motion_call(&mut self, binding: TimelineBinding, call: Option<String>) {
+        if !self.timeline_binding_valid(binding) || self.edit_target() != crate::EditTarget::Motion
+        {
+            return;
+        }
+        let Some(view) = self.function_view_mut() else {
+            return;
+        };
+        if view.focused_call == call && view.function_keys.is_none() {
+            return;
+        }
+        if call.is_some() {
+            view.keys.clear();
+            view.events.clear();
+        }
+        view.focused_call = call;
+        view.function_keys = None;
+        view.selection_revision += 1;
+    }
+
     pub fn set_call_key_selection(
         &mut self,
         binding: crate::TimelineBinding,
@@ -49,18 +64,18 @@ impl Editor {
         {
             return;
         }
-        let timeline = &mut self.active_session_mut().unwrap().animation.timeline;
-        if timeline.call_selection == selection {
+        let Some(view) = self.function_view_mut() else {
+            return;
+        };
+        if view.function_keys == selection {
             return;
         }
-        if selection.is_some()
-            && let Some(state) = timeline.current_mut()
-        {
-            state.view.selection_revision += 1;
-            state.view.keys.clear();
-            state.view.events.clear();
+        view.selection_revision += 1;
+        if selection.is_some() {
+            view.keys.clear();
+            view.events.clear();
         }
-        timeline.call_selection = selection;
+        view.function_keys = selection;
     }
 }
 
@@ -1226,13 +1241,15 @@ impl Editor {
                 && view.scroll >= 0.,
             "Invalid timeline view"
         );
+        if state.view.search != view.search {
+            view.scroll = 0.;
+        }
+        if selection_changed || state.view.search != view.search {
+            view.focused_call = None;
+            view.function_keys = None;
+        }
         self.cancel_timeline_edit();
         if selection_changed {
-            self.active_session_mut()
-                .unwrap()
-                .animation
-                .timeline
-                .call_selection = None;
             self.active_session_mut()
                 .unwrap()
                 .animation
@@ -1439,7 +1456,7 @@ impl Editor {
     }
     /// Call mappings have no MotionTrack. They still use the owning panel's
     /// Timeline draft, cancellation barriers and single publication on release.
-    pub fn update_call_curve(
+    pub(super) fn update_call_curve(
         &mut self,
         document: DocumentId,
         gesture: TimelineCandidateIdentity,
@@ -1482,15 +1499,7 @@ impl Editor {
             "Select a local mapping"
         );
         let (_, next) = crate::document::changed_curve(program, source, keys, change)?;
-        edit.draft.preview_from_baseline(|commands| {
-            commands.edit_functions(|graph, _| {
-                let Some(FunctionDef::Curve(stored)) = graph.functions.get_mut(source) else {
-                    return Err(zipzi_sdk::Status::error("MISSING_FUNCTION", source));
-                };
-                *stored = next;
-                Ok(())
-            })
-        })?;
+        preview_curve(&mut edit.draft, source, next)?;
         let candidate = Arc::new(edit.draft.read_snapshot()?);
         edit.function_key
             .get_or_insert_with(|| (source.into(), keys.to_vec()));

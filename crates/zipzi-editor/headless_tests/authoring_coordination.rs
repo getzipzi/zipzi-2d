@@ -19,7 +19,7 @@ fn locating_a_later_registration_expands_the_whole_group_before_rendering(cx: &m
     );
     let h = setup_with_document(cx, d, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.click(("animation-motion-group", 0usize), cx);
         assert!(window.try_find(("animation-motion", 0usize)).is_none());
         let panel = h
@@ -265,7 +265,7 @@ fn timeline_follows_visible_deformer_tree_without_switching_hierarchy_tabs(
     let label = format!("timeline-label-{:?}", TimelineRowId::Object(mesh.clone()));
     let h = setup_with_document(cx, d, assets);
     cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.create_timeline_motion(doc).unwrap();
@@ -323,7 +323,7 @@ fn only_an_explicit_reference_reopens_parameters_after_a_timeline_click(cx: &mut
     let parameter = channel.object().unwrap();
     let h = setup_with_document(cx, d, assets);
     cx.update_window(h.window, |_, w, cx| {
-        w.click("workspace-animation", cx);
+        crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.create_timeline_motion(doc).unwrap();
@@ -520,7 +520,7 @@ fn new_motion_opens_its_function_tab(cx: &mut TestAppContext) {
     let (d, assets) = document_fixture::animation_document().unwrap();
     let h = super::setup_function_document(cx, d, assets);
     cx.update_window(h.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         super::create_panel_object(window, "animation-motion-create", 0, cx);
     })

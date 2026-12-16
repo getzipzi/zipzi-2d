@@ -32,7 +32,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.run_command(CommandId::ResetLayout, window, cx);
+            view.reset_layout(window, cx);
             view.dock
                 .as_ref()
                 .unwrap()
@@ -407,7 +407,7 @@ fn physics_list_and_properties_are_visible_together_and_numbers_commit_once_or_c
             window.activate_window();
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
                 let dock = view.dock.as_ref().unwrap();
                 let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
                 assert_ne!(
@@ -488,7 +488,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         window.resize(size(px(1000.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
-            view.run_command(CommandId::ResetLayout, window, cx);
+            view.reset_layout(window, cx);
             view.editor
                 .set_physics_bypass(view.editor.active_id().unwrap(), true)
                 .unwrap();
@@ -685,11 +685,25 @@ fn physics_table_cells_keep_their_mapping_and_paired_fields_stay_inline(cx: &mut
                 .bounds();
             assert!(label.right() <= number.left() + px(1.));
             assert!((label.center().y - number.center().y).abs() <= px(1.));
-            let origin = window
-                .within("physics-number-InputWeight(1)")
-                .find("slide-number-input")
-                .bounds()
-                .center();
+            let input_center = |window: &mut gpui_kit::Window| {
+                window
+                    .within("physics-number-InputWeight(1)")
+                    .find("slide-number-input")
+                    .bounds()
+                    .center()
+            };
+            let viewport = window.find("physics-properties").bounds();
+            if !viewport.contains(&input_center(window)) {
+                let delta = viewport.center().y - input_center(window).y;
+                window.scroll(
+                    "physics-properties",
+                    gpui_kit::ScrollDelta::Pixels(point(px(0.), delta)),
+                    cx,
+                );
+                window.render_frame(cx);
+            }
+            let origin = input_center(window);
+            assert!(viewport.contains(&origin));
             press(window, origin, cx);
             origin
         })
@@ -726,7 +740,7 @@ fn manual_input_drag_updates_before_release_and_uses_one_decimal_display(cx: &mu
             window.activate_window();
             harness.view.update(cx, |view, cx| {
                 view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.run_command(CommandId::ResetLayout, window, cx);
+                view.reset_layout(window, cx);
                 let id = view.editor.active_id().unwrap();
                 let motion = view.editor.document().unwrap().animation_catalog().motions[0]
                     .selection
@@ -962,7 +976,7 @@ fn physics_list_toggle_is_undoable_without_selecting_the_group(cx: &mut TestAppC
     cx.update_window(h.window, |_, window, cx| {
         window.resize(size(px(1200.), px(1200.)));
         window.activate_window();
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -1028,7 +1042,7 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
     let h = setup_with_document(cx, document, assets);
     cx.update_window(h.window, |_, window, cx| {
         window.resize(size(px(1200.), px(1200.)));
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()

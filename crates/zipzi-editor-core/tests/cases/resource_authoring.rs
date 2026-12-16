@@ -411,7 +411,7 @@ fn resource_execution_rejects_timeline_gesture_without_consuming_plan() -> anyho
     let (document, _assets) = super::support::combined_animation_document()?;
     let mut editor = super::support::editor_from_document(document);
     let document_id = editor.active_id().unwrap();
-    editor.set_workspace(zipzi_editor_core::WorkspaceKind::Animation)?;
+    editor.set_workspace(zipzi_editor_core::LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();

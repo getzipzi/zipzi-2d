@@ -1,11 +1,11 @@
 //! Workspace panel catalog shared by commands, menus and layout validation.
-use crate::{CommandId, WorkspaceKind};
+use crate::{CommandId, LayoutTemplate};
 
 pub struct PanelSpec {
     pub kind: PanelKind,
     pub name: &'static str,
     pub command: Option<CommandId>,
-    pub workspace: Option<WorkspaceKind>,
+    pub workspace: Option<LayoutTemplate>,
 }
 
 macro_rules! panels {
@@ -19,7 +19,7 @@ macro_rules! panels {
     };
 }
 use CommandId as C;
-use WorkspaceKind::{Animation, Modeling};
+use LayoutTemplate::{Animation, Modeling};
 panels! {
     (ModelingViewport, None, Some(Modeling)),
     (AnimationViewport, None, Some(Animation)),
@@ -44,21 +44,21 @@ panels! {
     (AnimationPose, Some(C::Pose), Some(Animation)),
 }
 impl PanelSpec {
-    pub fn available_in_layout(&self, workspace: WorkspaceKind) -> bool {
+    pub fn available_in_layout(&self, workspace: LayoutTemplate) -> bool {
         // The dock factory retains two compatibility slot names. Both mount
         // the same surface, which is bound to the document's editing target.
         self.available(workspace) || !self.kind.is_viewport()
     }
 
-    pub fn available(&self, workspace: WorkspaceKind) -> bool {
+    pub fn available(&self, workspace: LayoutTemplate) -> bool {
         self.workspace.is_none_or(|kind| kind == workspace)
     }
 }
 impl PanelKind {
-    pub fn primary_viewport(workspace: WorkspaceKind) -> Self {
+    pub fn primary_viewport(workspace: LayoutTemplate) -> Self {
         match workspace {
-            WorkspaceKind::Modeling => Self::ModelingViewport,
-            WorkspaceKind::Animation => Self::AnimationViewport,
+            LayoutTemplate::Modeling => Self::ModelingViewport,
+            LayoutTemplate::Animation => Self::AnimationViewport,
         }
     }
     pub fn is_viewport(self) -> bool {
@@ -101,7 +101,7 @@ impl PanelKind {
             .find(|spec| spec.name == name)
             .map(|spec| spec.kind)
     }
-    pub fn for_command(command: CommandId, workspace: WorkspaceKind) -> Option<Self> {
+    pub fn for_command(command: CommandId, workspace: LayoutTemplate) -> Option<Self> {
         PANELS
             .iter()
             .find(|spec| spec.command == Some(command) && spec.available(workspace))

@@ -10,7 +10,7 @@ impl Global for WorkspacePanels {}
 
 impl DockWorkspace {
     pub fn new(
-        workspace: WorkspaceKind,
+        layout_id: LayoutId,
         owner: WeakEntity<EditorView>,
         viewport_slots: [zipzi_editor_core::ViewportId; 2],
         thumbnails: Entity<crate::mesh_thumbnails::MeshThumbnails>,
@@ -31,7 +31,7 @@ impl DockWorkspace {
             window,
             cx,
         );
-        let timeline = crate::panels::timeline::Timeline::new(owner.clone(), window, cx);
+        let timeline = crate::panels::timeline::FunctionEditor::new(owner.clone(), window, cx);
         let properties = crate::panels::PropertiesPanel::new(owner.clone(), window, cx);
         use zipzi_editor_core::HierarchyKind;
         let mut tree = |kind| {
@@ -183,7 +183,7 @@ impl DockWorkspace {
             let skin = DockSkin::new(cx).with_resize_handle_line(false);
             DockArea::new(
                 "zipzi-workspace",
-                Some(layout_version(workspace)),
+                Some(layout_version(layout_id.template())),
                 window,
                 cx,
             )
@@ -242,7 +242,7 @@ impl DockWorkspace {
                 .layout_preset
                 .unwrap_or_default(),
             pending_layout_measurement: false,
-            workspace,
+            layout_id,
             layouts: HashMap::new(),
             layout_epoch: 0,
             writer,

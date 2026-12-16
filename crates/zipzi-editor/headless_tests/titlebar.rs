@@ -5,12 +5,11 @@ use gpui_kit::{
 use zipzi_editor_core::CommandId;
 
 #[gpui_kit::test]
-fn titlebar_combines_projects_centered_workspace_and_more(cx: &mut TestAppContext) {
+fn titlebar_combines_projects_and_more(cx: &mut TestAppContext) {
     let harness = setup(cx);
     cx.update_window(harness.window, |_, window, cx| {
         let title = window.find("workspace-titlebar").bounds();
         let project = window.find("project-select").bounds();
-        let switcher = window.find("workspace-switcher").bounds();
         let more = window.find("workspace-layout-menu").bounds();
         let drag = window.find("window-titlebar-drag-region").bounds();
         assert_eq!(title.top(), px(0.));
@@ -25,10 +24,8 @@ fn titlebar_combines_projects_centered_workspace_and_more(cx: &mut TestAppContex
         assert!(title.contains(&project.origin));
         assert!(project.right() <= drag.left());
         assert!(drag.size.width >= px(12.));
-        assert!(drag.right() <= switcher.left());
-        assert!((switcher.center().x - title.center().x).abs() <= px(0.5));
-        assert!((switcher.center().y - project.center().y).abs() <= px(0.5));
-        assert!(more.left() >= switcher.right());
+        assert!(window.try_find("workspace-switcher").is_none());
+        assert!(drag.right() <= more.left() + px(0.5));
         assert!(more.right() <= title.right());
         assert!(title.bottom() <= window.find("dock-area").bounds().top());
         assert!(window.try_find("workspace-top-bar").is_none());
@@ -39,10 +36,6 @@ fn titlebar_combines_projects_centered_workspace_and_more(cx: &mut TestAppContex
         if cfg!(target_os = "macos") {
             assert!(window.find("project-select").bounds().left() < project.left());
         }
-        assert!(
-            (window.find("workspace-switcher").bounds().center().x - title.center().x).abs()
-                <= px(0.5)
-        );
         window.toggle_fullscreen();
         window.render_frame(cx);
         assert_eq!(
@@ -72,17 +65,14 @@ fn inline_application_menu_replaces_project_bar_until_dismissed(cx: &mut TestApp
                     window.refresh();
                     window.render_frame(cx);
                     let project = window.find("project-select").bounds();
-                    let switcher = window.find("workspace-switcher").bounds();
+                    let more = window.find("workspace-layout-menu").bounds();
                     window.click("application-menu", cx);
                     assert!(window.try_find("application-menu").is_none());
                     assert!(window.try_find("project-select").is_none());
                     assert!(window.try_find("popup-menu").is_none());
                     let bar = window.find("application-menu-bar").bounds();
-                    assert!(
-                        bar.right() <= switcher.left(),
-                        "scale={scale:?}, width={width}"
-                    );
-                    assert_eq!(window.find("workspace-switcher").bounds(), switcher);
+                    assert!(bar.right() <= more.left(), "scale={scale:?}, width={width}");
+                    assert_eq!(window.find("workspace-layout-menu").bounds(), more);
                     let count = cx.get_menus().unwrap().len();
                     let mut previous_right = bar.left();
                     for index in 0..count {
@@ -96,7 +86,7 @@ fn inline_application_menu_replaces_project_bar_until_dismissed(cx: &mut TestApp
                     assert_eq!(window.find("project-select").bounds(), project);
 
                     window.click("application-menu", cx);
-                    window.click("workspace-modeling", cx);
+                    crate::workspace::choose_layout(window, "layout-modeling", cx);
                     assert!(window.try_find("application-menu-items").is_none());
                     assert!(window.find("project-select").visible());
 
@@ -126,7 +116,7 @@ fn inline_application_menu_replaces_project_bar_until_dismissed(cx: &mut TestApp
 
                 window.click("application-menu", cx);
                 window.hover(("application-menu-entry", 1usize), cx);
-                window.click("workspace-modeling", cx);
+                crate::workspace::choose_layout(window, "layout-modeling", cx);
             })
             .unwrap();
             cx.run_until_parked();
@@ -256,11 +246,7 @@ fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAp
         assert!(!harness.view.read(cx).editor.exiting());
     })
     .unwrap();
-    for id in [
-        "project-select",
-        "workspace-modeling",
-        "workspace-layout-menu",
-    ] {
+    for id in ["project-select", "workspace-layout-menu"] {
         cx.update_window(harness.window, |_, window, cx| {
             // TestWindow panics if a control arms TitleBar's window drag handler.
             let from = window.find(id).bounds().center();
@@ -299,7 +285,6 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
                 let title = window.find("workspace-titlebar").bounds();
                 let drag = window.find("window-titlebar-drag-region").bounds();
                 let project = window.find("project-select").bounds();
-                let switcher = window.find("workspace-switcher").bounds();
                 let more = window.find("workspace-layout-menu").bounds();
                 assert!(window.find("project-select").visible());
                 assert!(project.size.width >= px(100.));
@@ -308,12 +293,9 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
                     "project={project:?}, drag={drag:?}, scale={scale:?}, width={width}"
                 );
                 assert!(drag.size.width + px(0.5) >= px(12. * scale.factor()));
-                assert!(drag.right() <= switcher.left());
-                assert!((switcher.center().x - title.center().x).abs() <= px(0.5));
-                assert!(more.left() >= switcher.right());
+                assert!(window.try_find("workspace-switcher").is_none());
+                assert!(drag.right() <= more.left() + px(0.5));
                 assert!(more.right() <= title.right());
-                assert!(switcher.top() >= title.top());
-                assert!(switcher.bottom() <= title.bottom());
                 assert_eq!(title.size.width, px(width));
             })
             .unwrap();

@@ -25,7 +25,7 @@ pub(super) struct Control {
     _change: Subscription,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn sync_playback_speed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(owner) = self.owner.upgrade() else {
             return;

@@ -308,7 +308,7 @@ fn visibility_changes_preserve_navigation_until_explicit_fit() -> anyhow::Result
 #[test]
 fn animation_can_fit_without_a_modeling_preview() -> anyhow::Result<()> {
     let (mut editor, _dir) = fixture()?;
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.resume_function(editor.active_id().unwrap())?;
     editor.set_canvas_metrics(metrics(2.));
     let request = editor.animation_request().unwrap();

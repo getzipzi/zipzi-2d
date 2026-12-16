@@ -157,7 +157,7 @@ fn animation_instances_reuse_one_content_evaluation_and_accept_independent_inter
 -> anyhow::Result<()> {
     let (document, _assets) = support::animation_document()?;
     let mut editor = Editor::from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let [a, b] = pair(&mut editor);
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
@@ -363,7 +363,7 @@ fn skeletal_motion_import_edit_skin_and_undo_in_animation_workspace() -> anyhow:
     )?;
     let (doc, _) = Document::import_spine(&json)?;
     let mut editor = Editor::from_document(doc);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let [viewport, _] = pair(&mut editor);
     let id = viewport.document;
     let motion = editor.document().unwrap().motion_resources()[0]

@@ -36,7 +36,7 @@ pub(super) struct SeekDrag {
     pub(super) pointer_trace: u64,
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn seek_token(&self) -> Option<TimelineScrubToken> {
         match self.gesture() {
             Some(Gesture::Seek(drag)) => Some(drag.token),

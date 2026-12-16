@@ -331,8 +331,8 @@ fn delayed_authoring_context_cannot_write_after_a_workspace_round_trip(cx: &mut 
     cx.update_window(h.window, |_, window, cx| {
         h.view.update(cx, |view, cx| {
             let context = crate::authoring::AuthoringContext::capture(&view.editor).unwrap();
-            view.switch_workspace(zipzi_editor_core::WorkspaceKind::Animation, window, cx);
-            view.switch_workspace(zipzi_editor_core::WorkspaceKind::Modeling, window, cx);
+            view.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, window, cx);
+            view.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, window, cx);
             let history = view.editor.document().unwrap().history_lengths();
             let result =
                 view.execute_authoring(context, window, cx, |_, _| panic!("stale operation ran"));

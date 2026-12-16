@@ -7,11 +7,11 @@ use super::{
 use crate::curve_authoring;
 use zipzi_contract::motion_curve::MotionFrameStep;
 use zipzi_core::{
-    curve::{CompiledCurve, sample_motion_curve},
+    curve::CompiledCurve,
     document::{MotionCurve, MotionPoint},
     function::{Curve, Domain},
 };
-use zipzi_editor_core::FunctionCurveEdit as Edit;
+use zipzi_editor_core::{EditTarget, FunctionCurveEdit as Edit};
 
 #[derive(Clone)]
 struct Selection {
@@ -64,6 +64,7 @@ pub(super) fn tools(
     curve: &Curve,
     y_scale: f32,
     enabled: bool,
+    cx: &App,
 ) -> Option<AnyElement> {
     let domain = curve.signature?.domain;
     let x_scale = match domain {
@@ -87,18 +88,24 @@ pub(super) fn tools(
     let has_keys = !curve.segments.is_empty();
     let time = key.time;
     let value = key.value;
-    let label = match next.as_ref().map(|s| &s.curve) {
-        Some(MotionCurve::Linear {}) => "╱",
-        Some(MotionCurve::Stepped {}) => "┐",
-        Some(MotionCurve::InverseStepped {}) => "┘",
-        Some(MotionCurve::Bezier { .. }) => "∿",
-        Some(MotionCurve::AutoSmooth {}) => "∽",
-        None => "◆",
+    use zipzi_contract::kernel_commands::MotionInterpolation as Kind;
+    let icon = match next.as_ref().map(|s| &s.curve) {
+        Some(MotionCurve::Linear {}) => Kind::Linear,
+        Some(MotionCurve::Stepped {}) => Kind::Stepped,
+        Some(MotionCurve::InverseStepped {}) => Kind::InverseStepped,
+        Some(MotionCurve::Bezier { .. }) => Kind::Bezier,
+        Some(MotionCurve::AutoSmooth {}) => Kind::AutoSmooth,
+        None => Kind::Linear,
     };
     let key = SharedString::from(format!("function-curve-{source}"));
     Some(
         compact::header_button(Button::new(key))
-            .label(label)
+            .ghost()
+            .child(curve_settings::interpolation_icon(
+                icon,
+                cx.theme().foreground,
+            ))
+            .accessibility_label(t!("timeline.curve_settings").into_owned())
             .tooltip(t!("timeline.curve_settings"))
             .disabled(!enabled || address.at < time)
             .dropdown_menu(move |m, _, _| {
@@ -192,38 +199,71 @@ pub(super) fn tools(
     )
 }
 
+/// A detached skeletal channel keeps its sampled interpolation and original
+/// key identities. Both sources use the same plot, ruler and pointer targets.
+#[derive(Clone, Copy)]
+pub(super) enum CurveSource<'a> {
+    Local(&'a Curve),
+    Skeletal(&'a str, &'a zipzi_core::skeleton::ScalarCurve),
+}
+
+impl<'a> From<&'a Curve> for CurveSource<'a> {
+    fn from(curve: &'a Curve) -> Self {
+        Self::Local(curve)
+    }
+}
+
+impl CurveSource<'_> {
+    pub(super) fn has_key(self, at: f32) -> bool {
+        match self {
+            Self::Local(c) => c.initial.time == at || c.segments.iter().any(|s| s.end.time == at),
+            Self::Skeletal(_, c) => {
+                c.initial.time == at || c.segments.iter().any(|s| s.end.time == at)
+            }
+        }
+    }
+    fn targets(self) -> Vec<PointTarget> {
+        let target = |id: &str, point| PointTarget {
+            key: id.into(),
+            point,
+            handle: None,
+        };
+        match self {
+            Self::Local(c) => std::iter::once(&c.initial)
+                .chain(c.segments.iter().map(|s| &s.end))
+                .map(|k| target(&k.id, k.point()))
+                .collect(),
+            Self::Skeletal(first, c) => std::iter::once(target(first, c.initial))
+                .chain(c.segments.iter().map(|s| target(&s.key_id, s.end)))
+                .collect(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Plot {
-    pub range: (f64, f64),
     pub values: (f32, f32),
     pub height: f32,
     pub seconds_per_pixel: f32,
 }
 
 impl Plot {
-    pub fn new(curve: &Curve, range: (f64, f64), height: f32, width: f32, fallback: f32) -> Self {
-        let mut lo = curve.initial.value;
+    fn new(targets: &[PointTarget], path: &[MotionPoint]) -> Self {
+        let mut lo = targets[0].point.value;
         let mut hi = lo;
-        for s in curve.segments.iter() {
-            lo = lo.min(s.end.value);
-            hi = hi.max(s.end.value);
-            if let MotionCurve::Bezier {
-                control1, control2, ..
-            } = &s.curve
-            {
-                lo = lo.min(control1.value).min(control2.value);
-                hi = hi.max(control1.value).max(control2.value);
-            }
+        for p in targets.iter().map(|t| &t.point).chain(path) {
+            lo = lo.min(p.value);
+            hi = hi.max(p.value);
         }
         if lo == hi {
-            lo -= fallback.max(0.001) * 0.5;
-            hi += fallback.max(0.001) * 0.5;
+            lo -= 0.5;
+            hi += 0.5;
         }
         Self {
-            range,
             values: (lo, hi),
-            height: (height - 10.).max(1.),
-            seconds_per_pixel: (range.1 - range.0) as f32 / width.max(1.),
+            // Filled with the measured row size when a gesture starts.
+            height: 1.,
+            seconds_per_pixel: 1.,
         }
     }
 
@@ -258,43 +298,42 @@ pub(super) struct Handles {
     pub(super) pairs: [(MotionPoint, MotionPoint); 2],
 }
 
-pub(super) fn graph(
-    curve: &Curve,
+fn graph(
+    curve: CurveSource<'_>,
+    targets: &[PointTarget],
+    sampled: Vec<MotionPoint>,
     range: (f64, f64),
     color: Hsla,
-    plot: Option<Plot>,
+    plot: Plot,
     handles: Option<&Handles>,
 ) -> AnyElement {
     let pairs = handles.map(|h| h.pairs);
-    let (fps, restricted) = match curve.signature.map(|s| s.domain) {
-        Some(Domain::Seconds {
-            fps,
-            restricted_beziers,
-            ..
-        }) => (fps, restricted_beziers),
-        _ => (1., false),
+    let compiled = match curve {
+        CurveSource::Local(curve) => {
+            let (fps, restricted) = match curve.signature.map(|s| s.domain) {
+                Some(Domain::Seconds {
+                    fps,
+                    restricted_beziers,
+                    ..
+                }) => (fps, restricted_beziers),
+                _ => (1., false),
+            };
+            Some((
+                CompiledCurve::compile(curve.initial.point(), &curve.segments, fps),
+                restricted,
+            ))
+        }
+        CurveSource::Skeletal(..) => None,
     };
-    let compiled = CompiledCurve::compile(curve.initial.point(), &curve.segments, fps);
-    let markers: Vec<_> = std::iter::once(curve.initial.point())
-        .chain(curve.segments.iter().map(|s| s.end.point()))
-        .filter(|p| (range.0..=range.1).contains(&f64::from(p.time)))
+    let markers: Vec<_> = targets
+        .iter()
+        .filter(|t| t.handle.is_none() && (range.0..=range.1).contains(&f64::from(t.point.time)))
+        .map(|t| t.point)
         .collect();
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            let n = bounds.size.width.as_f32().ceil().clamp(2., 2048.) as usize;
-            let at = |i: usize| (range.0 + (range.1 - range.0) * i as f64 / n as f64) as f32;
-            let samples: Vec<_> = (0..=n)
-                .map(|i| sample_motion_curve(&compiled, at(i), restricted))
-                .collect();
-            let (min, max) = plot.map(|p| p.values).unwrap_or_else(|| {
-                samples
-                    .iter()
-                    .chain(markers.iter().map(|p| &p.value))
-                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
-                        (lo.min(v), hi.max(v))
-                    })
-            });
+            let (min, max) = plot.values;
             let coordinate = |x: f32, v: f32| {
                 let f = if min == max {
                     0.5
@@ -308,8 +347,20 @@ pub(super) fn graph(
                     )
             };
             let mut path = PathBuilder::stroke(px(1.5));
-            for (i, v) in samples.into_iter().enumerate() {
-                let point = coordinate(i as f32 / n as f32, v);
+            let points = match compiled {
+                Some((compiled, restricted)) => zipzi_editor_core::curve_path(
+                    &compiled,
+                    restricted,
+                    range,
+                    bounds.size.width.as_f32(),
+                ),
+                None => sampled,
+            };
+            for (i, p) in points.into_iter().enumerate() {
+                let point = coordinate(
+                    ((p.time as f64 - range.0) / (range.1 - range.0)) as f32,
+                    p.value,
+                );
                 if i == 0 {
                     path.move_to(point);
                 } else {
@@ -342,47 +393,369 @@ pub(super) fn graph(
 }
 
 #[derive(Clone)]
-pub(super) struct Drag {
-    pub token: Option<TimelineCandidateIdentity>,
-    pub origin: Point<Pixels>,
-    pub source: String,
-    pub keys: Vec<String>,
-    pub point: zipzi_core::document::MotionPoint,
-    pub fps: Option<f32>,
-    pub plot: Plot,
-    pub handle: Option<(bool, f32, f32)>,
-    pub vertical: bool,
-    pub limit: f32,
-    pub last: Option<Edit>,
+struct PointTarget {
+    key: String,
+    point: MotionPoint,
+    handle: Option<(bool, f32, f32)>,
 }
 
-impl Timeline {
-    pub(super) fn move_call_curve(
-        &mut self,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(input::Gesture::CallCurve(drag)) = self.gesture() else {
+pub(super) struct Drag {
+    address: Address,
+    source: String,
+    pub token: Option<zipzi_editor_core::CurveCandidate>,
+    pub binding: zipzi_editor_core::TimelineBinding,
+    vertical: bool,
+    snap: bool,
+    keys: Vec<String>,
+    start: Point<Pixels>,
+    plot: Plot,
+    target: PointTarget,
+    limits: (f32, f32),
+    last: Option<Edit>,
+}
+
+impl FunctionEditor {
+    pub(super) fn curve_track<'a>(
+        &self,
+        address: &Address,
+        source: &str,
+        curve: impl Into<CurveSource<'a>>,
+        limits: (f32, f32),
+        enabled: bool,
+        call: Option<&str>,
+        view: &TimelineViewState,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let range = view.time_range;
+        let (min, max) = (range.0 as f32, range.1 as f32);
+        let expanded = view.mode == TimelineDisplayMode::Curves;
+        let snap = view.snap;
+        let curve = curve.into();
+        let mut targets = curve.targets();
+        let mut sampled = Vec::new();
+        let mut handles = None;
+        let enabled = enabled && matches!(curve, CurveSource::Local(c) if c.signature.is_some());
+        if expanded {
+            match curve {
+                CurveSource::Local(c) => {
+                    for s in c.segments.iter() {
+                        if let MotionCurve::Bezier {
+                            control1, control2, ..
+                        } = s.curve
+                        {
+                            sampled.extend([control1, control2]);
+                        }
+                    }
+                }
+                CurveSource::Skeletal(_, c) if f64::from(c.initial.time) <= range.1 => {
+                    sampled = drawing::bone_curve_points(
+                        c,
+                        c.initial.value,
+                        range.0.max(c.initial.time.into()),
+                        range.1,
+                    );
+                }
+                CurveSource::Skeletal(..) => {}
+            }
+        }
+        let plot = match self.gesture() {
+            Some(input::Gesture::Curve(d)) if d.source == source => d.plot,
+            _ => Plot::new(&targets, &sampled),
+        };
+        if expanded
+            && enabled
+            && let CurveSource::Local(c) = curve
+        {
+            handles = plot.handles(c, address.at);
+        }
+        if let Some(h) = &handles {
+            for (i, (_, point)) in h.pairs.iter().enumerate() {
+                targets.push(PointTarget {
+                    key: h.key.clone(),
+                    point: *point,
+                    handle: Some((i == 1, h.pairs[0].0.time, h.pairs[1].0.time)),
+                });
+            }
+        }
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let b = bounds.clone();
+        let scale = super::ports::scale(address.view.axis.domain);
+        let seconds = call.is_some() && self.seconds;
+        let cursor = address.at;
+        let mut row = div()
+            .flex_1()
+            .min_w_0()
+            .relative()
+            .h_full()
+            .overflow_hidden()
+            .child(
+                canvas(
+                    move |rect, _, _| b.set(rect),
+                    move |bounds, _, w, cx| {
+                        drawing::paint_grid(bounds, range, scale, seconds, w, cx);
+                        drawing::paint_head(bounds, range, cursor, None, cx.theme().primary, w);
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .when(expanded, |r| {
+                r.child(graph(
+                    curve,
+                    &targets,
+                    sampled,
+                    range,
+                    if enabled {
+                        cx.theme().primary
+                    } else {
+                        cx.theme().muted_foreground
+                    },
+                    plot,
+                    handles.as_ref(),
+                ))
+            });
+
+        if let Some(input::Gesture::Range(drag)) = self.gesture()
+            && drag.source == source
+        {
+            row = row.child(
+                div()
+                    .absolute()
+                    .left(drag.start.min(drag.current) - drag.offset)
+                    .w((drag.start - drag.current).abs())
+                    .h_full()
+                    .border_1()
+                    .border_color(cx.theme().primary)
+                    .bg(cx.theme().primary.opacity(0.14)),
+            );
+        }
+        let owner = self.owner.clone();
+        let panel = cx.weak_entity();
+        let panel_id = self.id;
+        let selection = owner
+            .upgrade()
+            .and_then(|o| o.read(cx).editor.call_key_selection().cloned())
+            .filter(|s| s.source == source && s.binding.panel == panel_id);
+        let positions = targets
+            .iter()
+            .filter(|t| t.handle.is_none())
+            .map(|t| ((t.point.time - min) / (max - min), t.key.clone()))
+            .collect::<Vec<_>>();
+        let b = bounds.clone();
+        let at = address.clone();
+        let lane = call.map(str::to_string);
+        let name = source.to_owned();
+        let mut row = row
+            .id(SharedString::from(call.map_or_else(
+                || format!("scalar-plot-{source}"),
+                |id| format!("function-plot-{id}"),
+            )))
+            .test_support()
+            .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
+                let Ok(Some(binding)) = owner.update(cx, |o, cx| {
+                    if !at.valid(o)
+                        || !o.prepare_property_inputs(at.document, w, cx)
+                        || !at.valid(o)
+                    {
+                        return None;
+                    }
+                    let binding = o.editor.timeline_binding(panel_id)?;
+                    if lane.is_some() {
+                        o.editor.focus_motion_call(binding, lane.clone());
+                    } else {
+                        o.editor.set_call_key_selection(binding, None);
+                    }
+                    Some(binding)
+                }) else {
+                    return;
+                };
+                let _ = panel.update(cx, |this, cx| {
+                    if this.interaction.is_some() || this.axis_drag.is_some() {
+                        return;
+                    }
+                    if enabled && ev.modifiers.shift {
+                        w.focus(&this.focus, cx);
+                        let rect = b.get();
+                        this.set_gesture(input::Gesture::Range(RangeDrag {
+                            offset: rect.left(),
+                            start: ev.position.x,
+                            current: ev.position.x,
+                            source: name.clone(),
+                            binding,
+                            positions: positions
+                                .iter()
+                                .map(|(f, id)| (rect.left() + rect.size.width * *f, id.clone()))
+                                .collect(),
+                        }));
+                    } else if ev.click_count == 1 {
+                        this.begin_input_at(ev.position, w, cx);
+                    }
+                    cx.notify();
+                });
+            });
+        for target in targets {
+            let point = target.point;
+            if !(min..=max).contains(&point.time) {
+                continue;
+            }
+            let x = (point.time - min) / (max - min);
+            let y = if expanded {
+                1. - (point.value - plot.values.0) / (plot.values.1 - plot.values.0)
+            } else {
+                0.5
+            };
+            let id = match (target.handle, call) {
+                (Some((second, ..)), Some(_)) => {
+                    format!("function-handle-{source}-{}", usize::from(second))
+                }
+                (None, Some(id)) => format!("function-marker-{id}-{}", point.time.to_bits()),
+                (Some((second, ..)), None) => {
+                    format!("scalar-handle-{source}-{}", usize::from(second))
+                }
+                (None, None) => format!("scalar-key-{source}-{}", target.key),
+            };
+            let selected = target.handle.is_none()
+                && selection
+                    .as_ref()
+                    .is_some_and(|s| s.keys.contains(&target.key));
+            let mut keys = vec![target.key.clone()];
+            if selected {
+                keys.extend(
+                    selection
+                        .as_ref()
+                        .unwrap()
+                        .keys
+                        .iter()
+                        .filter(|k| **k != target.key)
+                        .cloned(),
+                );
+            }
+            let panel = cx.weak_entity();
+            let owner = self.owner.clone();
+            let panel_id = self.id;
+            let b = bounds.clone();
+            let address = address.clone();
+            let source = source.to_string();
+            let lane = call.map(str::to_string);
+            let column = lane.is_some() && target.handle.is_none();
+            row = row.child(
+                div()
+                    .id(SharedString::from(id))
+                    .test_support()
+                    .absolute()
+                    .left(relative(x))
+                    .top(relative(y))
+                    .mt(px(-10. * y))
+                    .ml(px(-5.))
+                    .size(px(10.))
+                    .when(column, |d| d.top_0().mt_0().h_full())
+                    .when(!expanded, |d| {
+                        d.flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(cx.theme().primary)
+                            .child("◆")
+                    })
+                    .when(enabled, |d| d.cursor_pointer())
+                    .when(selected, |d| d.border_1().border_color(cx.theme().primary))
+                    .when(target.handle.is_some(), |d| {
+                        d.rounded(px(5.))
+                            .border_1()
+                            .border_color(cx.theme().primary)
+                            .bg(cx.theme().background)
+                    })
+                    .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        if w.has_active_dialog(cx) {
+                            return;
+                        }
+                        let Ok(Some(binding)) = owner.update(cx, |o, cx| {
+                            if !address.valid(o)
+                                || !o.prepare_property_inputs(address.document, w, cx)
+                                || !address.valid(o)
+                            {
+                                return None;
+                            }
+                            let binding = o.editor.timeline_binding(panel_id)?;
+                            if (lane.is_some() || !enabled) && target.handle.is_none() {
+                                let result =
+                                    o.editor.locate_function_input(address.document, point.time);
+                                let ok = result.is_ok();
+                                o.complete_edit(result, cx);
+                                if !ok || !enabled {
+                                    return None;
+                                }
+                            }
+                            if lane.is_some() {
+                                o.editor.focus_motion_call(binding, lane.clone());
+                            }
+                            o.editor.set_call_key_selection(
+                                binding,
+                                Some(zipzi_editor_core::CallKeySelection {
+                                    binding,
+                                    source: source.clone(),
+                                    keys: keys.clone(),
+                                }),
+                            );
+                            Some(binding)
+                        }) else {
+                            return;
+                        };
+                        let _ = panel.update(cx, |this, cx| {
+                            if this.interaction.is_some() || this.axis_drag.is_some() {
+                                return;
+                            }
+                            let size = b.get().size;
+                            let mut plot = plot;
+                            plot.seconds_per_pixel = (max - min) / size.width.as_f32().max(1.);
+                            plot.height = (size.height.as_f32() - 10.).max(1.);
+                            w.focus(&this.focus, cx);
+                            let mut address = address.clone();
+                            if lane.is_some() && target.handle.is_none() {
+                                address.at = point.time;
+                            }
+                            this.set_gesture(input::Gesture::Curve(Drag {
+                                vertical: expanded,
+                                snap,
+                                binding,
+                                address: address.clone(),
+                                source: source.clone(),
+                                token: None,
+                                start: ev.position,
+                                plot,
+                                keys: keys.clone(),
+                                target: target.clone(),
+                                limits,
+                                last: None,
+                            }));
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+        row.into_any_element()
+    }
+}
+impl FunctionEditor {
+    pub(super) fn move_curve(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(input::Gesture::Curve(d)) =
+            TimelineInteraction::pointer_mut(&mut self.interaction)
+        else {
             return false;
         };
-        let delta = position - drag.origin;
+        let delta = pos - d.start;
         let (x, y) = (delta.x.as_f32(), delta.y.as_f32());
-        if drag.token.is_none() && x.abs().max(y.abs()) < 3. {
+        if d.token.is_none() && x.abs().max(y.abs()) < 3. {
             return true;
         }
-        let Some(target) = self.target(cx) else {
-            return false;
-        };
-        let mut coordinate = drag.point.time + x * drag.plot.seconds_per_pixel;
-        if let Some(fps) = drag.fps.filter(|_| x.abs() >= 1.) {
-            coordinate = (coordinate * fps).round() / fps;
-        }
-        let value = if drag.vertical {
-            drag.point.value - y * drag.plot.slope()
+        let point = d.target.point;
+        let mut coordinate = point.time + x * d.plot.seconds_per_pixel;
+        let value = if d.vertical {
+            point.value - y * d.plot.slope()
         } else {
-            drag.point.value
+            point.value
         };
-        let change = match drag.handle {
+        let edit = match d.target.handle {
             Some((second, lo, hi)) => Edit::Handle {
                 second,
                 point: MotionPoint {
@@ -390,126 +763,76 @@ impl Timeline {
                     value,
                 },
             },
-            None => Edit::Move {
-                coordinate,
-                value: value.clamp(0., drag.limit),
-            },
+            None => {
+                if x.abs() >= 1.
+                    && d.snap
+                    && let Domain::Seconds { fps, .. } = d.address.view.axis.domain
+                {
+                    coordinate = (coordinate * fps).round() / fps;
+                }
+                let (lo, hi) = d.address.view.bounds();
+                Edit::Move {
+                    coordinate: coordinate.clamp(lo as f32, hi as f32),
+                    value: value.clamp(d.limits.0, d.limits.1),
+                }
+            }
         };
-        if drag.last == Some(change) && self.error.is_none() {
+        if d.last == Some(edit) && self.error.is_none() {
             return true;
         }
-        let (source, keys) = (drag.source.clone(), drag.keys.clone());
-        let token = match drag.token {
-            Some(token) => token,
-            None => match self.owner.update(cx, |o, _| {
+        let result = self
+            .owner
+            .update(cx, |o, cx| -> anyhow::Result<()> {
+                let token = match d.token {
+                    Some(t) => t,
+                    None => {
+                        anyhow::ensure!(d.address.valid(o), "Curve changed");
+                        let token = o.editor.begin_function_curve(d.binding, &d.source)?;
+                        d.token = Some(token);
+                        token
+                    }
+                };
                 o.editor
-                    .begin_timeline_edit_for(target.binding, "Edit call mapping")
-            }) {
-                Ok(Ok(token)) => token,
-                _ => return false,
-            },
-        };
-        let result = self.owner.update(cx, |o, cx| {
-            anyhow::ensure!(
-                o.editor.timeline_edit_owned(target.binding, token),
-                "Timeline gesture changed"
-            );
-            o.editor
-                .update_call_curve(target.document, token, &source, &keys, change)?;
-            o.refresh_motion_candidate(crate::frame_trace::current_input(), cx);
-            o.sync_animation_clock(cx);
-            Ok::<_, anyhow::Error>(())
-        });
-        let Some(input::Gesture::CallCurve(drag)) =
-            TimelineInteraction::pointer_mut(&mut self.interaction)
-        else {
-            return false;
-        };
-        drag.token = Some(token);
-        drag.last = Some(change);
-        self.error = result.and_then(|r| r).err().map(|e| e.to_string());
+                    .update_function_curve(d.binding, token, &d.source, &d.keys, edit)?;
+                d.last = Some(edit);
+                if o.editor.edit_target() == EditTarget::Character {
+                    o.complete_preview_edit(Ok(()), cx);
+                } else {
+                    o.refresh_motion_candidate(crate::frame_trace::current_input(), cx);
+                    o.sync_animation_clock(cx);
+                }
+                Ok(())
+            })
+            .and_then(|r| r);
+        self.error = result.err().map(|e| e.to_string());
         cx.notify();
         self.error.is_none()
     }
-}
 
-impl Handles {
-    pub fn controls(
-        &self,
-        source: &str,
-        plot: Plot,
-        address: &Address,
-        owner: &WeakEntity<EditorView>,
-        cx: &mut Context<Timeline>,
-    ) -> Vec<AnyElement> {
-        let mut controls = Vec::new();
-        let (lo, hi) = (self.pairs[0].0.time, self.pairs[1].0.time);
-        for (index, (_, position)) in self.pairs.iter().enumerate() {
-            let x = ((position.time as f64 - plot.range.0) / (plot.range.1 - plot.range.0)) as f32;
-            if !(0.0..=1.0).contains(&x) {
-                continue;
+    pub(super) fn finish_curve(&mut self, drag: Drag, cx: &mut Context<Self>) {
+        let _ = self.owner.update(cx, |o, cx| {
+            if let Some(t) = drag.token {
+                let result = o.editor.finish_function_curve(drag.binding, t);
+                o.complete_edit(result, cx);
+            } else if drag.target.handle.is_none()
+                && drag.address.valid(o)
+                && o.editor.edit_target() != EditTarget::Motion
+            {
+                let result = o
+                    .editor
+                    .locate_function_input(drag.binding.document, drag.target.point.time);
+                if o.editor.edit_target() == EditTarget::Character {
+                    o.complete_preview_edit(result, cx);
+                } else {
+                    o.complete_edit(result, cx);
+                }
             }
-            let y = 5. + (plot.values.1 - position.value) / plot.slope();
-            let drag = Drag {
-                origin: Point::default(),
-                token: None,
-                source: source.into(),
-                keys: vec![self.key.clone()],
-                point: *position,
-                fps: None,
-                plot,
-                handle: Some((index == 1, lo, hi)),
-                vertical: true,
-                limit: 0.,
-                last: None,
-            };
-            let address = address.clone();
-            let owner = owner.clone();
-            let timeline = cx.weak_entity();
-            controls.push(
-                div()
-                    .id(SharedString::from(format!(
-                        "function-handle-{source}-{index}"
-                    )))
-                    .test_support()
-                    .absolute()
-                    .left(relative(x))
-                    .top(px(y - 5.))
-                    .ml(px(-5.))
-                    .size(px(10.))
-                    .border_1()
-                    .border_color(cx.theme().primary)
-                    .rounded(px(5.))
-                    .bg(cx.theme().background)
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
-                        cx.stop_propagation();
-                        let valid = owner.update(cx, |o, cx| {
-                            address.valid(o) && o.prepare_property_inputs(address.document, w, cx)
-                        });
-                        if !matches!(valid, Ok(true)) {
-                            return;
-                        }
-                        let _ = timeline.update(cx, |this, cx| {
-                            if this.gesture().is_some() || !this.editable(w, cx) {
-                                return;
-                            }
-                            w.focus(&this.focus, cx);
-                            let mut drag = drag.clone();
-                            drag.origin = event.position;
-                            this.set_gesture(input::Gesture::CallCurve(drag));
-                            cx.notify();
-                        });
-                    })
-                    .into_any_element(),
-            );
-        }
-        controls
+        });
     }
 }
-
 use zipzi_editor_core::CallKeySelection;
 pub(super) struct RangeDrag {
+    pub offset: Pixels,
     pub start: Pixels,
     pub current: Pixels,
     pub source: String,

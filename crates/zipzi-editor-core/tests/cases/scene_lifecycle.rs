@@ -1,4 +1,4 @@
-use zipzi_editor_core::{Document, ObjectKind, ObjectRef, WorkspaceKind};
+use zipzi_editor_core::{Document, LayoutTemplate, ObjectKind, ObjectRef};
 use zipzi_sdk::{
     SceneCollection as C, SceneCopyScope as Scope, SceneCreate as New, SceneEdit as E,
     SceneField as F, SceneFieldValue as V,
@@ -202,7 +202,7 @@ fn glue_management_changes_keep_active_animation_and_preview_clock() -> anyhow::
     )?;
     let mut editor = super::support::editor_from_document(d);
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
@@ -644,7 +644,7 @@ fn tree_deletion_business_resource_can_execute_in_animation_workspace_without_sw
     let (d, _assets) = super::support::combined_animation_document()?;
     let mut editor = super::support::editor_from_document(d);
     let doc = editor.active_id().unwrap();
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     let motion = editor.document().unwrap().motion_resources()[0]
         .selection
         .clone();
@@ -662,7 +662,7 @@ fn tree_deletion_business_resource_can_execute_in_animation_workspace_without_sw
         editor.edit_target(),
         zipzi_editor_core::EditTarget::Unavailable
     );
-    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    assert_eq!(editor.workspace(), LayoutTemplate::Animation);
     assert!(
         editor
             .document()

@@ -17,7 +17,7 @@ fn theme_menu_selects_original_and_modern_palettes_without_leaking_colors(cx: &m
         cx.update_window(harness.window, |_, window, cx| {
             window.render_frame(cx);
             window.click("workspace-layout-menu", cx);
-            window.within("popup-menu").hover(3usize, cx);
+            window.within("popup-menu").hover(5usize, cx);
             window
                 .within("submenu")
                 .within("popup-menu")
@@ -68,7 +68,7 @@ fn scaling_and_native_toggle_preserve_theme_family_and_saved_appearance(cx: &mut
     cx.update_window(harness.window, |_, window, cx| {
         window.render_frame(cx);
         window.click("workspace-layout-menu", cx);
-        window.within("popup-menu").hover(4usize, cx);
+        window.within("popup-menu").hover(6usize, cx);
         window
             .within("submenu")
             .within("popup-menu")

@@ -2,6 +2,10 @@
 //! Source values are displayed in the child's units and saved in native units.
 use super::*;
 use crate::ui::form_dialog::{self, FormDialogOptions, FormDialogState, FormDialogView};
+use gpui_kit::{
+    base::StyledExt as _,
+    component::{Icon, tooltip::Tooltip},
+};
 use uuid::Uuid;
 use zipzi_core::{
     function::{
@@ -22,6 +26,23 @@ pub(super) struct Address {
 }
 
 impl Address {
+    pub(super) fn open_definition(
+        &self,
+        owner: WeakEntity<EditorView>,
+        call: String,
+    ) -> impl Fn(&mut Window, &mut App) + Clone + use<> {
+        let at = self.clone();
+        move |w, cx| {
+            let _ = owner.update(cx, |o, cx| {
+                if !at.valid(o) || !o.prepare_property_inputs(at.document, w, cx) {
+                    return;
+                }
+                let result = o.editor.open_definition_call(at.document, &call);
+                o.complete_edit(result, cx);
+            });
+        }
+    }
+
     pub(super) fn valid(&self, owner: &EditorView) -> bool {
         let editor = &owner.editor;
         if editor.inspection_context_token() != Some(self.target)
@@ -155,6 +176,9 @@ pub(super) fn confirm_action(
         Field::Confirm => String::new(),
     };
     let input = cx.new(|cx| InputState::new(w, cx).default_value(text));
+    if !matches!(field, Field::Confirm) {
+        input.update(cx, |input, cx| input.select_all(w, cx));
+    }
     let dialog = cx.new(|cx: &mut Context<CallDialog>| {
         let mut state = FormDialogState::new(cx);
         state.set_validation(true, true);
@@ -186,7 +210,7 @@ pub(super) fn confirm_action(
         FormDialogOptions {
             title,
             initial_focus,
-            submit_label: t!("binding.apply").into(),
+            submit_label: t!("timeline.apply_change").into(),
             footer_id: "function-footer",
             cancel_id: "function-cancel",
             submit_id: "function-submit",
@@ -274,6 +298,7 @@ impl Render for CallDialog {
 
 #[derive(Clone)]
 struct Lane {
+    caller: String,
     address: Address,
     call: String,
     name: String,
@@ -283,7 +308,7 @@ struct Lane {
     value: f32,
     curve: Option<String>,
     external: bool,
-    keys: Vec<f32>,
+    follows_input: bool,
 }
 impl Lane {
     fn key(&self, owner: WeakEntity<EditorView>, constant: bool, w: &mut Window, cx: &mut App) {
@@ -295,20 +320,27 @@ impl Lane {
             .curve
             .clone()
             .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let input = match self.address.view.axis.domain {
+            Domain::Seconds { fps, .. } => axis::frame_label(self.address.at, fps),
+            _ => axis::number(self.address.at.into()),
+        };
+        let mode = if constant {
+            t!("timeline.call_fixed")
+        } else if create {
+            t!("timeline.call_create_curve")
+        } else {
+            t!("timeline.change_sample")
+        };
         let description = format!(
-            "{}   ·   {}   →   {}   ·   {} FPS",
-            self.address.view.axis.name,
-            if constant {
-                t!("timeline.call_fixed")
-            } else if create {
-                t!("timeline.call_create_curve")
-            } else {
-                t!("timeline.call_local")
-            },
+            "{mode}\n{}   {} {}    →    {}   0 … {} {}",
+            self.caller,
+            input,
+            t!("timeline.frames_label"),
             self.name,
-            self.fps
+            axis::frame_label(self.limit, self.fps),
+            t!("timeline.frames_label")
         );
-        let title = format!("{}  /  {}", self.name, t!("timeline.call_sample"));
+        let title = format!("{}  ·  {}", self.name, t!("timeline.call_sample"));
         let lane = self.clone();
         confirm(
             owner,
@@ -379,7 +411,9 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                 .arguments_at(root, &inputs, std::slice::from_ref(&edge.id))
                 .ok()?;
             let name = motion_name(model, &edge.function_id);
+            let argument = &edge.arguments[&port.id];
             let mut lane = Lane {
+                caller: motion_name(model, root),
                 address: address.clone(),
                 call: edge.id.clone(),
                 name,
@@ -388,20 +422,15 @@ fn lanes(model: &DocumentState, address: &Address) -> Vec<Lane> {
                 limit: duration,
                 value: args[&port.id],
                 curve: None,
-                external: false,
-                keys: vec![],
+                external: matches!(argument, Argument::Output { .. }),
+                follows_input: matches!(argument, Argument::Input(_)),
             };
-            let argument = &edge.arguments[&port.id];
-            lane.external = matches!(argument, Argument::Output { .. });
             if let Some((source, shared)) =
                 ports::mapping_curve(program, c, argument, &address.view.axis.id)
-                && let FunctionDef::Curve(body) = program.definition(&source.function_id)?
+                && let FunctionDef::Curve(_) = program.definition(&source.function_id)?
             {
                 lane.external = shared;
                 lane.curve = Some(source.function_id.clone());
-                lane.keys = std::iter::once(body.initial.time)
-                    .chain(body.segments.iter().map(|s| s.end.time))
-                    .collect();
             }
             Some(lane)
         })
@@ -448,11 +477,8 @@ fn motion_outputs(model: &DocumentState, id: &str) -> String {
         .join("   ·   ")
 }
 
-impl Timeline {
+impl FunctionEditor {
     pub(super) fn key_selected_call(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((document, view, id)) = &self.selected_call else {
-            return false;
-        };
         if !self.editable(w, cx) {
             return false;
         }
@@ -460,10 +486,13 @@ impl Timeline {
             return false;
         };
         let e = &h.read(cx).editor;
-        let Some(p) = e
-            .timeline_projection()
-            .filter(|p| e.active_id() == Some(*document) && &p.context == view)
+        let Some(id) = e
+            .function_view_state()
+            .and_then(|v| v.focused_call.as_ref())
         else {
+            return false;
+        };
+        let Some(p) = e.timeline_projection() else {
             return false;
         };
         let model = e.document().unwrap().skeletal_document();
@@ -481,13 +510,14 @@ impl Timeline {
         true
     }
 
-    pub(super) fn call_rows(
+    pub(super) fn motion_channels(
         &self,
+        channels: &mut Channels,
         projection: &TimelineProjection,
         state: &TimelineViewState,
         time: f32,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<()> {
         let h = self.owner.upgrade()?;
         let e = &h.read(cx).editor;
         let model = e.call_curve_model()?;
@@ -521,14 +551,41 @@ impl Timeline {
             .flex()
             .items_center()
             .px_2()
-            .gap_2()
-            .h(compact::rem(26.))
+            .gap_1()
+            .h(compact::rem(30.))
             .flex_shrink_0();
-        bar = bar.child(div().flex_1().min_w_0().child(self.function_tabs(cx)));
+
+        let rows = lanes(&model, &address);
+        let current = match rows.as_slice() {
+            [only] => Some(only),
+            _ => rows
+                .iter()
+                .find(|lane| state.focused_call.as_ref() == Some(&lane.call)),
+        };
+        if let Some(lane) = current
+            && !self.header_compact
+        {
+            let unit = t!("timeline.frames_label");
+            bar = bar.child(
+                div()
+                    .id("function-sample-readout")
+                    .test_support()
+                    .max_w(compact::rem(255.))
+                    .mr_2()
+                    .truncate()
+                    .child(format!(
+                        "{}  {} {unit}   →   {}  {} {unit}",
+                        lane.caller,
+                        axis::frame_label(address.at, projection.fps),
+                        lane.name,
+                        axis::frame_label(lane.value, lane.fps)
+                    )),
+            );
+        }
         if !projection.context.path.is_empty() {
             let host = self.owner.clone();
             bar = bar.child(
-                compact::header_button(Button::new("function-context"))
+                action_button(Button::new("function-context"), IconName::Eye)
                     .label(if e.parent_preview().is_some() {
                         t!("timeline.preview_parent")
                     } else {
@@ -627,8 +684,13 @@ impl Timeline {
                 .collect::<Vec<_>>();
             if !callers.is_empty() {
                 bar = bar.child(
-                    compact::header_button(Button::new("function-uses"))
-                        .label(format!("{} · {}", t!("timeline.call_uses"), callers.len()))
+                    action_button(Button::new("function-uses"), IconName::Link)
+                        .tooltip(t!("timeline.open_source_hint"))
+                        .label(format!(
+                            "{} · {}",
+                            t!("timeline.linked_source"),
+                            callers.len()
+                        ))
                         .dropdown_menu(move |menu, _, _| {
                             let mut menu = compact::menu(menu);
                             for name in &callers {
@@ -638,24 +700,16 @@ impl Timeline {
                             menu
                         }),
                 );
-            } else if !callers.is_empty() {
-                bar = bar.child(
-                    div()
-                        .overflow_hidden()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "{}   {}",
-                            t!("timeline.call_uses"),
-                            callers.join(", ")
-                        )),
-                );
             }
         }
         let owner = self.owner.clone();
         let here = address.clone();
         bar = bar.child(
-            compact::header_button(Button::new("function-add"))
-                .label(t!("timeline.call_add"))
+            compact::button(Button::new("function-add"))
+                .primary()
+                .icon(IconName::Plus)
+                .label(t!("timeline.insert_motion"))
+                .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled || choices.is_empty())
                 .dropdown_menu(move |m, _, _| {
                     let mut m = compact::menu(m);
@@ -701,8 +755,7 @@ impl Timeline {
                 }),
         );
         bar = bar.children(self.template_menu(&model, &address, enabled));
-        let rows = lanes(&model, &address);
-        let mut body = div().flex().flex_col().flex_shrink_0().text_sm().child(bar);
+        channels.tool(bar);
         for edge in model.function_calls(&projection.clip_id) {
             if rows.iter().any(|lane| lane.call == edge.id) {
                 continue;
@@ -714,363 +767,220 @@ impl Timeline {
             else {
                 continue;
             };
-            let id = edge.id.clone();
-            let route = address.clone();
-            let host = self.owner.clone();
-            let label = div()
-                .id(SharedString::from(format!("function-label-{id}")))
-                .test_support()
-                .child(format!("ƒ {name}"))
-                .on_mouse_down(MouseButton::Left, move |ev, w, cx| {
-                    if ev.click_count == 2 {
-                        let _ = host.update(cx, |o, cx| {
-                            if !route.valid(o) || !o.prepare_property_inputs(route.document, w, cx)
-                            {
-                                return;
-                            }
-                            let result = o.editor.open_definition_call(route.document, &id);
-                            o.complete_edit(result, cx);
-                        });
-                    }
-                });
-            body = body.child(
-                control_functions::grid_row(26.)
-                    .child(label)
-                    .children(self.port_controls(&model, &address, edge, enabled)),
+            let (label, actions) = channels::source_controls(
+                &name,
+                format!("function-label-{}", edge.id),
+                format!("function-open-{}", edge.id),
+                self.port_controls(&model, &address, edge, enabled),
+                address.open_definition(self.owner.clone(), edge.id.clone()),
+                cx,
             );
+            channels.properties(&edge.id, &name, label, actions);
         }
-        if !rows.is_empty() {
-            let mut list = div()
-                .id("function-lanes")
-                .flex()
-                .flex_col()
-                .max_h(compact::rem(108.))
-                .overflow_y_scroll();
-            for lane in rows {
-                list = list.child(self.lane(&model, lane, state, enabled, cx));
-            }
-            body = body.child(list);
+        for lane in rows {
+            self.lane(channels, &model, lane, state, enabled, cx);
         }
-        Some(body.into_any_element())
+        Some(())
     }
 
     fn lane(
         &self,
+        channels: &mut Channels,
         model: &DocumentState,
         lane: Lane,
         state: &TimelineViewState,
         enabled: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let range = state.time_range;
+    ) {
         let curve = lane.curve.as_deref().and_then(|source| {
             let FunctionDef::Curve(curve) = model.function_program()?.definition(source)? else {
                 return None;
             };
             Some((source, curve))
         });
-        let expanded = curve.is_some() && state.mode == TimelineDisplayMode::Curves;
+
         let id = lane.call.clone();
         let address = lane.address.clone();
-        let selected = (address.document, address.view.clone(), id.clone());
-        let active = self.selected_call.as_ref() == Some(&selected);
-        let lane_target = selected.clone();
-        let panel = self.target(cx).map(|t| t.binding);
-        let selection = self
-            .owner
-            .upgrade()
-            .and_then(|o| o.read(cx).editor.call_key_selection().cloned())
-            .filter(|s| {
-                active && panel == Some(s.binding) && lane.curve.as_ref() == Some(&s.source)
-            });
-        let selection = selection.as_ref();
+        let selected = id.clone();
+        let active = state.focused_call.as_ref() == Some(&id);
         let owner = self.owner.clone();
         let row = lane.clone();
-        let edit = compact::header_button(Button::new(SharedString::from(format!(
-            "function-key-{id}"
-        ))))
-        .label(format!("{}  K", axis::frame_label(lane.value, lane.fps)))
+        let keyed = curve.is_some_and(|(_, curve)| {
+            function_curve::CurveSource::Local(curve).has_key(address.at)
+        });
+        let value = format!(
+            "{} {}",
+            axis::frame_label(lane.value, lane.fps),
+            t!("timeline.frames_label")
+        );
+        let edit = value_button(
+            Button::new(SharedString::from(format!("function-key-{id}"))),
+            value,
+            keyed,
+            cx,
+        )
+        .tooltip(format!("{}   K", t!("timeline.change_sample")))
         .disabled(!enabled || lane.external)
         .on_click(move |_, w, cx| row.key(owner.clone(), false, w, cx));
         let timeline = cx.weak_entity();
         let name_id = id.clone();
         let route = address.clone();
-        let left = div()
+        let open = move |owner: &WeakEntity<EditorView>, w: &mut Window, cx: &mut App| {
+            let _ = owner.update(cx, |o, cx| {
+                if !route.valid(o) || !o.prepare_property_inputs(route.document, w, cx) {
+                    return;
+                }
+                let r = o.editor.enter_function(route.document, &name_id);
+                o.complete_edit(r, cx);
+            });
+        };
+        let double_click = open.clone();
+        let caption = format!("{}  ·  {}", lane.name, t!("timeline.call_sample"));
+        let name = div()
+            .id(SharedString::from(format!("function-label-{id}")))
+            .test_support()
+            .role(Role::Button)
+            .aria_label(caption.clone())
             .flex()
             .items_center()
             .gap_1()
-            .pl_2()
-            .w(self.item_column_width())
-            .flex_shrink_0()
+            .min_w_0()
+            .flex_1()
+            .cursor_pointer()
+            .child(
+                Icon::new(IconName::Film)
+                    .small()
+                    .text_color(cx.theme().primary),
+            )
             .child(
                 div()
-                    .id(SharedString::from(format!("function-label-{id}")))
-                    .test_support()
-                    .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(format!("ƒ {}  {}", lane.name, t!("timeline.call_sample")))
-                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
-                        let enter = event.click_count == 2;
-                        let Ok(owner) = timeline.update(cx, |this, cx| {
-                            this.selected_call = (!enter).then(|| selected.clone());
-                            w.focus(&this.focus, cx);
-                            cx.notify();
-                            this.owner.clone()
-                        }) else {
-                            return;
-                        };
-                        if enter {
-                            let _ = owner.update(cx, |o, cx| {
-                                if !route.valid(o)
-                                    || !o.prepare_property_inputs(route.document, w, cx)
-                                {
-                                    return;
-                                }
-                                let r = o.editor.enter_function(route.document, &name_id);
-                                o.complete_edit(r, cx);
-                            });
-                        }
-                    }),
+                    .truncate()
+                    .font_semibold()
+                    .child(lane.name.clone()),
             )
-            .child(edit)
-            .children(curve.and_then(|(source, curve)| {
-                function_curve::tools(
-                    self.owner.clone(),
+            .tooltip(move |w, cx| Tooltip::new(caption.clone()).build(w, cx))
+            .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
+                let enter = event.click_count == 2;
+                let Ok(owner) = timeline.update(cx, |this, cx| {
+                    if let Some(target) = this.target(cx) {
+                        let _ = this.owner.update(cx, |o, _| {
+                            o.editor
+                                .focus_motion_call(target.binding, Some(selected.clone()));
+                        });
+                    }
+                    w.focus(&this.focus, cx);
+                    cx.notify();
+                    this.owner.clone()
+                }) else {
+                    return;
+                };
+                if enter {
+                    double_click(&owner, w, cx);
+                }
+            });
+        let host = self.owner.clone();
+        let wide = !self.header_tiny && self.item_column_width() >= compact::scaled(200., cx);
+        let enter = action_button(
+            Button::new(SharedString::from(format!("function-open-{id}"))),
+            IconName::GitBranch,
+        )
+        .when(wide, |b| b.label(t!("timeline.open_source")))
+        .accessibility_label(format!("{} {}", t!("timeline.open_source"), lane.name))
+        .tooltip(t!("timeline.open_source_hint"))
+        .on_click(move |_, w, cx| open(&host, w, cx));
+        let tools = curve.and_then(|(source, curve)| {
+            function_curve::tools(
+                self.owner.clone(),
+                &address,
+                source,
+                curve,
+                lane.fps,
+                enabled && !lane.external,
+                cx,
+            )
+        });
+        let menu = self.wiring_menu(model, &lane, enabled, cx);
+        let line = || {
+            div()
+                .flex()
+                .items_center()
+                .w_full()
+                .gap_1()
+                .px_1()
+                .min_w_0()
+        };
+        let left = div()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .size_full()
+            .gap_1()
+            .child(line().child(name).child(enter))
+            .child(
+                line()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .pl_1()
+                            .truncate()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("timeline.call_sample")),
+                    )
+                    .child(edit)
+                    .children(tools)
+                    .child(menu),
+            );
+        let plot = || {
+            if let Some((source, curve)) = curve {
+                self.curve_track(
                     &address,
                     source,
                     curve,
-                    lane.fps,
+                    (0., lane.limit),
                     enabled && !lane.external,
+                    Some(&id),
+                    state,
+                    cx,
                 )
-            }))
-            .child(self.wiring_menu(model, &lane, enabled, cx));
-        let fraction = |v: f32| ((f64::from(v) - range.0) / (range.1 - range.0)) as f32;
-        let plot_size = curve.map(|(source, body)| match self.gesture() {
-            Some(input::Gesture::CallCurve(drag)) if drag.source == source => drag.plot,
-            _ => function_curve::Plot::new(
-                body,
-                range,
-                55. * compact::scale(cx),
-                self.graph.get().size.width.as_f32(),
-                lane.limit,
-            ),
-        });
-        let handles = curve
-            .zip(plot_size)
-            .filter(|_| expanded && enabled && !lane.external)
-            .and_then(|((source, body), plot)| {
-                Some((source, plot, plot.handles(body, address.at)?))
-            });
-        let snap = match address.view.axis.domain {
-            Domain::Seconds { fps, .. } if state.snap => Some(fps),
-            _ => None,
-        };
-        let graph = self.graph.get();
-        let selection_box = match self.gesture() {
-            Some(input::Gesture::CallRange(drag)) if lane.curve.as_ref() == Some(&drag.source) => {
-                Some(
-                    div()
-                        .absolute()
-                        .left(drag.start.min(drag.current) - graph.origin.x)
-                        .w((drag.start - drag.current).abs())
-                        .h_full()
-                        .border_1()
-                        .border_color(cx.theme().primary)
-                        .bg(cx.theme().primary.opacity(0.14)),
-                )
-            }
-            _ => None,
-        };
-        let range_target = lane_target.clone();
-        let selectable = curve
-            .filter(|_| enabled && !lane.external)
-            .map(|(s, c)| (s.to_owned(), c.clone()));
-        let plot = div()
-            .id(SharedString::from(format!("function-plot-{id}")))
-            .test_support()
-            .relative()
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .children(curve.filter(|_| expanded).map(|(_, curve)| {
-                function_curve::graph(
-                    curve,
-                    range,
-                    cx.theme().primary,
-                    plot_size,
-                    handles.as_ref().map(|h| &h.2),
-                )
-            }))
-            .children(
-                lane.keys
-                    .iter()
-                    .copied()
-                    .enumerate()
-                    .map(|(index, time)| (index, time, fraction(time)))
-                    .filter(|(_, _, x)| (0.0..=1.).contains(x))
-                    .map(|(index, time, x)| {
-                        let owner = self.owner.clone();
-                        let binding = address.clone();
-                        let lane_target = lane_target.clone();
-                        let timeline = cx.weak_entity();
-                        let drag =
-                            curve
-                                .filter(|_| enabled && !lane.external)
-                                .and_then(|(source, c)| {
-                                    let key = if index == 0 {
-                                        &c.initial
-                                    } else {
-                                        &c.segments.get(index - 1)?.end
-                                    };
-                                    Some(function_curve::Drag {
-                                        token: None,
-                                        origin: Point::default(),
-                                        source: source.to_owned(),
-                                        keys: vec![key.id.clone()],
-                                        point: key.point(),
-                                        fps: snap,
-                                        plot: plot_size?,
-                                        handle: None,
-                                        vertical: expanded,
-                                        limit: lane.limit,
-                                        last: None,
-                                    })
-                                });
-                        let highlighted = drag.as_ref().is_some_and(|d| {
-                            selection.is_some_and(|s| s.keys.contains(&d.keys[0]))
-                        });
-                        let other_keys = selection.filter(|_| highlighted).map(|s| s.keys.clone());
-                        div()
-                            .when(highlighted, |d| d.bg(cx.theme().primary.opacity(0.25)))
-                            .id(SharedString::from(format!(
-                                "function-marker-{id}-{}",
-                                time.to_bits()
-                            )))
-                            .test_support()
-                            .absolute()
-                            .left(relative(x))
-                            .ml(compact::rem(-5.))
-                            .w(compact::rem(10.))
-                            .h_full()
-                            .cursor_pointer()
-                            .text_color(cx.theme().primary)
-                            .when(!expanded, |d| {
-                                d.flex().items_center().justify_center().child("◆")
-                            })
-                            .on_mouse_down(MouseButton::Left, move |event, w, cx| {
-                                cx.stop_propagation();
-                                let located = owner.update(cx, |o, cx| {
-                                    if !binding.valid(o)
-                                        || !o.prepare_property_inputs(binding.document, w, cx)
-                                    {
-                                        return false;
-                                    }
-                                    let result = o.editor.seek_timeline(binding.document, time);
-                                    let ok = result.is_ok();
-                                    o.complete_edit(result, cx);
-                                    ok
-                                });
-                                if let (Ok(true), Some(mut drag)) = (located, drag.clone()) {
-                                    let _ = timeline.update(cx, |this, cx| {
-                                        if this.gesture().is_some() || !this.editable(w, cx) {
-                                            return;
-                                        }
-                                        w.focus(&this.focus, cx);
-                                        let Some(panel) = panel else { return };
-                                        this.selected_call = Some(lane_target.clone());
-                                        if let Some(keys) = &other_keys {
-                                            let anchor = drag.keys[0].clone();
-                                            drag.keys.extend(
-                                                keys.iter().filter(|k| **k != anchor).cloned(),
-                                            );
-                                        }
-                                        let _ = this.owner.update(cx, |o, _| {
-                                            o.editor.set_call_key_selection(
-                                                panel,
-                                                Some(zipzi_editor_core::CallKeySelection {
-                                                    binding: panel,
-                                                    source: drag.source.clone(),
-                                                    keys: drag.keys.clone(),
-                                                }),
-                                            )
-                                        });
-                                        drag.origin = event.position;
-                                        this.set_gesture(input::Gesture::CallCurve(drag));
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                    }),
-            )
-            .child(
+            } else {
                 div()
-                    .absolute()
-                    .left(relative(fraction(address.at)))
-                    .h_full()
-                    .w(px(1.))
-                    .bg(cx.theme().primary),
-            )
-            .children(
-                handles
-                    .map(|(source, plot, h)| h.controls(source, plot, &address, &self.owner, cx))
-                    .unwrap_or_default(),
-            )
-            .children(selection_box)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, w, cx| {
-                    if event.click_count != 1 {
-                        return;
-                    }
-
-                    if event.modifiers.shift
-                        && let (Some((source, curve)), Some(binding)) = (&selectable, panel)
-                        && this.editable(w, cx)
-                        && this.gesture().is_none()
-                    {
-                        let bounds = this.graph.get();
-                        let positions = std::iter::once(&curve.initial)
-                            .chain(curve.segments.iter().map(|s| &s.end))
-                            .map(|key| {
-                                (
-                                    bounds.origin.x
-                                        + bounds.size.width
-                                            * ((key.time as f64 - range.0) / (range.1 - range.0))
-                                                as f32,
-                                    key.id.clone(),
-                                )
-                            })
-                            .collect();
-                        w.focus(&this.focus, cx);
-                        this.selected_call = Some(range_target.clone());
-                        this.set_gesture(input::Gesture::CallRange(function_curve::RangeDrag {
-                            start: event.position.x,
-                            current: event.position.x,
-                            source: source.clone(),
-                            binding,
-                            positions,
-                        }));
-                        cx.stop_propagation();
-                        cx.notify();
+                    .id(SharedString::from(format!("function-plot-{id}")))
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if lane.follows_input {
+                        t!("timeline.call_follow")
+                    } else if lane.external {
+                        t!("timeline.call_output")
                     } else {
-                        this.begin_seek_at(event.position, w, cx);
-                    }
+                        t!("timeline.call_fixed")
+                    })
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, w, cx| {
+                            this.begin_input_at(ev.position, w, cx)
+                        }),
+                    )
+                    .into_any_element()
+            }
+        };
+        channels.track(
+            &lane.name,
+            left.id(SharedString::from(format!("function-lane-{id}")))
+                .test_support()
+                .when(active, |d| {
+                    d.bg(cx.theme().primary.opacity(0.12))
+                        .border_l_2()
+                        .border_color(cx.theme().primary)
                 }),
-            );
-        div()
-            .id(SharedString::from(format!("function-lane-{id}")))
-            .test_support()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .h(compact::rem(if expanded { 55. } else { 25. }))
-            .when(active, |d| d.bg(cx.theme().secondary))
-            .child(left)
-            .child(plot)
-            .into_any_element()
+            plot,
+        );
     }
 
     fn wiring_menu(
@@ -1145,7 +1055,10 @@ impl Timeline {
             "function-menu-{}",
             lane.call
         ))))
+        .ghost()
         .icon(IconName::Ellipsis)
+        .tooltip(t!("timeline.open_call_menu"))
+        .accessibility_label(t!("timeline.open_call_menu").into_owned())
         .disabled(!enabled)
         .dropdown_menu(move |m, _, _| {
             let fixed = lane.clone();

@@ -46,7 +46,7 @@ pub(super) fn at_expression_key(editor: &Editor) -> bool {
             .is_some_and(|animation| animation.edit_time == 0.)
 }
 
-impl Timeline {
+impl FunctionEditor {
     #[cfg(test)]
     pub(crate) fn expression_input(&self, id: &str) -> Entity<InputState> {
         self.expression_overlay.inputs[id].input.clone()

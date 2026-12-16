@@ -144,7 +144,7 @@ fn range_playback_preserves_fractional_remainder_and_session_state() -> anyhow::
     );
     let reopened = Document::open(&temp.path().join("fixture.zipzi"))?;
     let mut fresh = Editor::from_document(reopened);
-    fresh.set_workspace(WorkspaceKind::Animation)?;
+    fresh.set_workspace(LayoutTemplate::Animation)?;
     fresh.select_motion(
         fresh.active_id().unwrap(),
         MotionSelection {
@@ -280,7 +280,7 @@ fn range_playback_full_effect_reuses_sdk_cycle_and_observes_only_presented_passa
 fn range_playback_seek_parity_includes_physics_expression_and_motion_fade() -> anyhow::Result<()> {
     let (document, _assets) = crate::support::combined_animation_document()?;
     let mut editor = crate::support::function_editor_from_document(document);
-    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.set_workspace(LayoutTemplate::Animation)?;
     editor.set_canvas_metrics(ViewportMetrics {
         width: 256.,
         height: 256.,

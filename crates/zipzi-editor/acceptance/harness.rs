@@ -75,6 +75,9 @@ impl Harness {
                 view.dev_session = None;
                 let mut editor = Editor::from_document(document);
 
+                editor
+                    .set_workspace(zipzi_editor_core::LayoutTemplate::Modeling)
+                    .unwrap();
                 editor.enter_setup(editor.active_id().unwrap()).unwrap();
                 {
                     editor

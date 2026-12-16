@@ -9,7 +9,7 @@ fn overview_drag_is_one_transaction_and_escape_restores_the_asset(cx: &mut TestA
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
@@ -131,7 +131,7 @@ fn curve_view_draws_handles_and_restricted_handle_drag_only_changes_value(cx: &m
     let harness = setup_with_document(cx, document, assets);
     let (_first, end) = cx
         .update_window(harness.window, |_, window, cx| {
-            window.click("workspace-animation", cx);
+            crate::workspace::choose_layout(window, "layout-default", cx);
             window.render_frame(cx);
             window.click(("animation-motion", 0usize), cx);
             window.render_frame(cx);
@@ -241,7 +241,7 @@ fn seek_reuses_static_curve_geometry_and_marquee_selects_real_keys(cx: &mut Test
     let (document, assets) = document_fixture::animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.update_window(harness.window, |_, window, cx| {
-        window.click("workspace-animation", cx);
+        crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);

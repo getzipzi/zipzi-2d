@@ -40,7 +40,7 @@ pub(super) struct Plot {
     curves: Arc<[Curve]>,
 }
 
-impl Timeline {
+impl FunctionEditor {
     #[cfg(test)]
     pub(crate) fn composed_points(&self, channel: &TimelineChannelId) -> Option<&[(f32, f32)]> {
         self.effects
