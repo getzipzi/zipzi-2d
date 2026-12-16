@@ -256,6 +256,14 @@ impl Runtime {
         request: SampleRequest,
     ) -> Result<JobId> {
         let count = validate(&request.input)?;
+        if request.function_target.is_some()
+            && !matches!(request.input, SampleInput::Animation { .. })
+        {
+            return Err(error(
+                "INVALID_SAMPLE_INPUT",
+                "Function traces require animation playback",
+            ));
+        }
         sampling_admission(&self.capture(client, source)?)?;
         if request.queries.len() > 64
             || request.queries.iter().any(|q| match q {
@@ -332,8 +340,21 @@ impl Runtime {
                         zipzi_core::evaluation::VertexTrace::new(mesh, &s.vertex_ids)
                     })
                     .transpose()?;
+                let mut function_trace = None;
                 let frame = if let Some(preview) = &mut animation {
-                    seek(preview, &request.input, index, cancel)?;
+                    if let (Some(object), SampleInput::Animation { times, .. }) =
+                        (&request.function_target, &request.input)
+                    {
+                        function_trace = Some(
+                            preview
+                                .seek_with_trace(times[index], object, |_, _| {
+                                    !cancel.is_cancelled()
+                                })
+                                .map_err(animation_error)?,
+                        );
+                    } else {
+                        seek(preview, &request.input, index, cancel)?;
+                    }
                     preview
                         .evaluate_observation(rig_pose.as_mut(), vertex_trace.as_mut())
                         .map_err(animation_error)?
@@ -406,6 +427,10 @@ impl Runtime {
                     )?;
                     output.raw(b",\"bones\":")?;
                     output.json(&bones)?;
+                }
+                if let Some(trace) = function_trace {
+                    output.raw(b",\"function_trace\":")?;
+                    output.json(&trace)?;
                 }
                 if let Some(trace) = vertex_trace {
                     output.raw(b",\"vertex_trace\":")?;

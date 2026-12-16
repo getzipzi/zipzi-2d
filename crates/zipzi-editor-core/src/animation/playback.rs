@@ -856,9 +856,8 @@ impl Editor {
             candidate: animation.candidate,
             range_progress,
         };
-        animation.frames.record(identity);
         let object_states = session.document.object_state_index();
-        Some(AnimationRequest {
+        let request = AnimationRequest {
             function,
             editing_expression: (animation.expressions_enabled
                 && animation.preview_mode == AnimationPreviewMode::Editing)
@@ -885,7 +884,9 @@ impl Editor {
             } else {
                 vec![]
             },
-        })
+        };
+        animation.frames.record(&request);
+        Some(request)
     }
 }
 

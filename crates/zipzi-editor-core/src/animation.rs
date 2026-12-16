@@ -12,7 +12,8 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 pub use evaluation::{
-    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, TimelineEffectsSource,
+    AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, PresentedFunctionTrace,
+    TimelineEffectsSource,
 };
 pub use provenance::{AnimationIdentity, AnimationRequest, FunctionPreview};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};

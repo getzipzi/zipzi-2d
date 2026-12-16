@@ -22,6 +22,8 @@ mod editor;
 mod function_v1;
 #[path = "cases/function_v2.rs"]
 mod function_v2;
+#[path = "cases/function_v3.rs"]
+mod function_v3;
 #[path = "cases/keyboard.rs"]
 mod keyboard;
 #[path = "cases/locks.rs"]

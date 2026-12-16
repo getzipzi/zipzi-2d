@@ -124,6 +124,7 @@ pub struct FunctionContribution {
     pub after: Option<f32>,
     pub weight: Option<f32>,
     pub downstream: bool,
+    pub route: Option<crate::SourceRoute>,
 }
 
 impl crate::Editor {
@@ -138,6 +139,28 @@ impl crate::Editor {
             return Ok(rows);
         };
         let model = doc.skeletal_document();
+        use crate::ObjectKind as K;
+        if matches!(
+            object.kind,
+            K::Mesh
+                | K::Part
+                | K::MeshBinding
+                | K::Expression
+                | K::ExpressionEntry
+                | K::PhysicsGroup
+                | K::PhysicsInput
+                | K::PhysicsOutput
+                | K::PhysicsNode
+                | K::PoseEntry
+                | K::PoseLink
+        ) || (object.kind == K::Parameter
+            && (self.edit_target() != EditTarget::Character
+                || !model
+                    .function_program()
+                    .is_some_and(|p| p.drives_controls())))
+        {
+            return self.upstream_contributions(object);
+        }
         let Some(program) = model.function_program() else {
             return Ok(rows);
         };
@@ -146,7 +169,21 @@ impl crate::Editor {
                 let Some(p) = self.timeline_projection() else {
                     return Ok(rows);
                 };
-                let time = self.animation().unwrap().edit_time;
+                let time = if self.edit_target() == EditTarget::Result {
+                    let Some((_, _, snapshot)) = self.presented_recipe() else {
+                        return Ok(rows);
+                    };
+                    let Some(position) = snapshot
+                        .motion_positions
+                        .iter()
+                        .find(|p0| p0.motion_id == p.clip_id)
+                    else {
+                        return Ok(rows);
+                    };
+                    position.local_time
+                } else {
+                    self.animation().unwrap().edit_time
+                };
                 for (app, sample) in model.sample_motion_calls(&p.clip_id, time)? {
                     let Some(id) = field(&app.target) else {
                         continue;
@@ -175,6 +212,7 @@ impl crate::Editor {
                         })
                         .unwrap_or_else(|| call.clone());
                     rows.push(FunctionContribution {
+                        route: None,
                         call: call.clone(),
                         source: name,
                         target: p
@@ -230,6 +268,7 @@ impl crate::Editor {
                         .filter_map(|id| model.parameter(id).map(|p| p.name.clone()))
                         .collect();
                     rows.push(FunctionContribution {
+                        route: None,
                         call: call.clone(),
                         source: if names.is_empty() {
                             call.clone()

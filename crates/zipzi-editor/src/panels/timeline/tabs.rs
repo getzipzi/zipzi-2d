@@ -7,6 +7,7 @@ use zipzi_editor_core::{EditTarget, EditingContextToken, MotionSelection, PanelK
 
 #[derive(Clone)]
 enum Destination {
+    ReturnToSource,
     CreateMotion,
     Motion(MotionSelection),
     Axis(String),
@@ -34,6 +35,7 @@ impl Destination {
                 return;
             }
             let result = match self {
+                Self::ReturnToSource => o.editor.return_to_function_source(doc),
                 Self::CreateMotion => o.editor.create_timeline_motion(doc).map(|_| ()),
                 Self::Motion(motion) => o.editor.select_motion(doc, motion.clone()),
                 Self::Axis(id) => o.editor.open_character_axis(doc, id),
@@ -270,7 +272,19 @@ impl FunctionEditor {
                     .tooltip(t!("timeline.open_existing"))
                     .dropdown_menu(move |m, _, cx| function_menu(m, &owner, token, None, cx)),
             );
-        if let Some(last) = tabs.iter().find(|t| t.previous && t.valid) {
+        if editor.can_return_to_function_source() {
+            let owner = self.owner.clone();
+            nav = nav.child(
+                compact::header_button(Button::new("function-source-return"))
+                    .ghost()
+                    .icon(IconName::ChevronLeft)
+                    .tooltip(t!("timeline.source_return"))
+                    .accessibility_label(t!("timeline.source_return").into_owned())
+                    .on_click(move |_, w, cx| {
+                        Destination::ReturnToSource.open(&owner, token, w, cx)
+                    }),
+            );
+        } else if let Some(last) = tabs.iter().find(|t| t.previous && t.valid) {
             let owner = self.owner.clone();
             let to = Destination::Tab(last.definition.clone());
             let tip = format!("{}  {}", t!("timeline.call_back"), last.name);

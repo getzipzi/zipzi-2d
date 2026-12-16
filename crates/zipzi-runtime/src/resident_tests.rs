@@ -1919,6 +1919,7 @@ fn sampled_animation_reports_requested_time_and_playback_curve_coordinate_withou
     let source = QuerySource::Published(version_before);
     let times = vec![0., 0.001, 0.25, 0.5, 0.75, 1.];
     let request = zipzi_contract::kernel_tasks::SampleRequest {
+        function_target: None,
         input: zipzi_contract::kernel_tasks::SampleInput::Animation {
             times: times.clone(),
             motions: vec![(id(30), 0.)],
@@ -1971,6 +1972,7 @@ fn sampled_tasks_keep_frozen_provenance_across_publication_and_yield() {
     add(&mut rt, client, session, 2);
     let source = QuerySource::Published(version(&rt, client, session));
     let input = zipzi_contract::kernel_tasks::SampleRequest {
+        function_target: None,
         input: zipzi_contract::kernel_tasks::SampleInput::Parameters {
             values: vec![Default::default(), Default::default()],
         },

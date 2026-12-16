@@ -1,12 +1,14 @@
 //! Per-document navigation. The clip cache owns channel selection, zoom and
 //! curve settings. A tab keeps only the input and the route to the definition.
 mod definition;
+mod sources;
 use super::calls::{ControlOrigin, Parent};
 use crate::{
     AnimationPreviewMode, AnimationSelection, DocumentId, EditingContext, Editor, MotionSelection,
 };
 use anyhow::{Result, anyhow, ensure};
 pub use definition::DefinitionView;
+pub use sources::SourceRoute;
 use zipzi_core::function::{Arguments, CHARACTER_INSTANCE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,7 @@ pub(crate) enum TargetMode {
 
 #[derive(Default)]
 pub(crate) struct FunctionTabs {
+    source_origin: Option<sources::SourceOrigin>,
     pub(crate) generation: u64,
     entries: Vec<Tab>,
     recent: Vec<String>,

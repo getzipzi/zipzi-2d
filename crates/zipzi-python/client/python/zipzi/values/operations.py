@@ -628,6 +628,14 @@ class QueryFunctionControls(Query):
     outputs: tuple[str, ...]
 
 @dataclass(frozen=True, kw_only=True, repr=False)
+class QueryFunctionSources(Query):
+    """List potential writers and their upstream inputs for an object, binding,
+    group or source row. Does not sample curves or advance playback.
+    """
+    _variant = 'function_sources'
+    object: str
+
+@dataclass(frozen=True, kw_only=True, repr=False)
 class QueryMotionSummaries(Query):
     """Page lightweight MotionSummary records in document order, optionally for one clip ID.
     """
@@ -827,10 +835,10 @@ __all__ = [
     'OperationEditorMeshGenerate', 'OperationEditorMeshGenerateJob', 'OperationOpenProjects', 'OperationShowWindow',
     'ProjectFingerprint', 'Query', 'QueryCollectionCapabilities', 'QuerySummary',
     'QueryMeshSummaries', 'QueryFunctionCatalog', 'QueryFunctionDefinition', 'QueryFunctionSamples',
-    'QueryFunctionControls', 'QueryMotionSummaries', 'QueryMotionTracks', 'QueryMotionKeys',
-    'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId', 'QueryBlendEditTarget',
-    'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics', 'QueryWarpGridMetrics',
-    'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies', 'QueryAnimationDeletionImpact',
-    'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures', 'QueryMetadata',
-    'QueryObjects', 'QueryCollection',
+    'QueryFunctionControls', 'QueryFunctionSources', 'QueryMotionSummaries', 'QueryMotionTracks',
+    'QueryMotionKeys', 'QueryMeshPlacement', 'QueryMeshRemeshSource', 'QueryParameterRuntimeId',
+    'QueryBlendEditTarget', 'QueryMeshDeformSample', 'QueryMotionRangeEvents', 'QueryParameterExportDiagnostics',
+    'QueryWarpGridMetrics', 'QueryMotionIntervals', 'QueryParameterInfluences', 'QueryBoneReparentDependencies',
+    'QueryAnimationDeletionImpact', 'QueryAnimationDiagnostics', 'QueryHierarchySiblings', 'QueryObservationTextures',
+    'QueryMetadata', 'QueryObjects', 'QueryCollection',
 ]

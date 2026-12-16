@@ -193,6 +193,7 @@ fn finish(rt: &mut Runtime, c: ClientId, job: JobId) -> Result<ReadResult> {
 
 fn request(input: SampleInput, queries: Vec<Q>) -> SampleRequest {
     SampleRequest {
+        function_target: None,
         input,
         queries,
         quality: false,

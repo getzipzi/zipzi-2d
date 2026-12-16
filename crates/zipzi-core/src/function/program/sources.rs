@@ -1,0 +1,332 @@
+//! Reverse dependencies for a frozen document. Build only on explicit inspection.
+//! Host records keep their native addresses even when their program is transient.
+use super::*;
+use crate::document::{ExpressionTarget, MotionTrackTarget, PosePartRef};
+use crate::state::DocumentState;
+use serde::Serialize;
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Motion,
+    Expression,
+    Control,
+    PhysicsInput,
+    PhysicsOutput,
+    PoseEntry,
+    PoseLink,
+    Shape,
+    Slider,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum SourceStatus {
+    Available,
+    Disabled,
+    Unconfigured,
+    Unresolved { runtime_id: String },
+    Shadowed { first: String },
+    MissingOwner,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FunctionSource {
+    pub kind: SourceKind,
+    /// Graph instance or host asset/group.
+    pub owner: String,
+    /// Application, expression entry, input/output, pose entry or link.
+    pub record: String,
+    pub target: Option<String>,
+    pub inputs: Vec<String>,
+    pub path: Vec<String>,
+    pub definition: Option<String>,
+    pub output: Option<String>,
+    pub weight: Option<Argument>,
+    pub node: Option<String>,
+    pub status: SourceStatus,
+}
+
+impl FunctionSource {
+    fn new(kind: SourceKind, owner: &str, record: &str, target: Option<&str>) -> Self {
+        Self {
+            kind,
+            owner: owner.into(),
+            record: record.into(),
+            target: target.map(str::to_owned),
+            inputs: vec![],
+            path: vec![],
+            definition: None,
+            output: None,
+            weight: None,
+            node: None,
+            status: SourceStatus::Available,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Index {
+    records: Vec<FunctionSource>,
+    writers: HashMap<String, Vec<usize>>,
+    addresses: HashMap<String, Vec<usize>>,
+}
+
+impl Index {
+    fn push(&mut self, row: FunctionSource) {
+        let i = self.records.len();
+        if let Some(target) = &row.target {
+            self.writers.entry(target.clone()).or_default().push(i);
+        }
+        for id in [Some(&row.owner), Some(&row.record), row.node.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            self.addresses.entry(id.clone()).or_default().push(i);
+        }
+        self.records.push(row);
+    }
+
+    // Only the initial lookup may be by authoring address. Following inputs
+    // must never pull in unrelated outputs on the same instance.
+    fn upstream(self, object: &str) -> Vec<FunctionSource> {
+        let mut queue = VecDeque::new();
+        queue.extend(self.writers.get(object).into_iter().flatten().copied());
+        queue.extend(self.addresses.get(object).into_iter().flatten().copied());
+        let mut seen = HashSet::new();
+        let mut targets = HashSet::new();
+        let mut result = Vec::new();
+        while let Some(i) = queue.pop_front() {
+            if !seen.insert(i) {
+                continue;
+            }
+            let row = &self.records[i];
+            for input in &row.inputs {
+                if targets.insert(input) {
+                    queue.extend(self.writers.get(input).into_iter().flatten().copied());
+                }
+            }
+            result.push(row.clone());
+        }
+        result
+    }
+
+    fn graph(&mut self, doc: &DocumentState, program: &FunctionProgram) -> Result<(), Status> {
+        for (id, instance) in program.instances() {
+            let root = &instance.function_id;
+            let Some(FunctionDef::Composite(body)) = program.definition(root) else {
+                continue;
+            };
+            let schedule = &program.schedules[root];
+            for app in &instance.applications {
+                let (target, status) = match &app.target {
+                    Target::Motion {
+                        channel: MotionTrackTarget::Unresolved { runtime_id, .. },
+                    } => (
+                        None,
+                        SourceStatus::Unresolved {
+                            runtime_id: runtime_id.clone(),
+                        },
+                    ),
+                    Target::Motion {
+                        channel: MotionTrackTarget::Unspecified,
+                    } => (None, SourceStatus::Unconfigured),
+                    other => (target_id(other), SourceStatus::Available),
+                };
+                let kind = if id == CHARACTER_INSTANCE {
+                    if matches!(app.target, Target::Control { .. }) {
+                        SourceKind::Control
+                    } else {
+                        SourceKind::Shape
+                    }
+                } else if id.starts_with("slider/") {
+                    SourceKind::Slider
+                } else if doc.motion_source(id).is_some() {
+                    SourceKind::Motion
+                } else {
+                    continue;
+                }; // private source scenes never write to the character
+                let mut row = FunctionSource::new(kind, id, &app.id, target);
+                row.status = status;
+                row.output = Some(app.output_id.clone());
+                row.path = program.output_path(root, &app.output_id)?;
+                row.definition = Some(program.definition_at(root, &row.path)?.into());
+                row.weight = app.control.as_ref().map(|mix| mix.weight.clone());
+                if id == CHARACTER_INSTANCE {
+                    let mut stack = vec![row.path[0].as_str()];
+                    if let Some(Argument::Output { call_id, .. }) = &row.weight {
+                        stack.push(call_id);
+                    }
+                    let mut inputs = BTreeSet::new();
+                    let mut seen = HashSet::new();
+                    while let Some(call) = stack.pop() {
+                        if !seen.insert(call) {
+                            continue;
+                        }
+                        let c = &body.calls[schedule.calls[call]];
+                        for arg in c.arguments.values() {
+                            match arg {
+                                Argument::Input(input) => {
+                                    inputs.insert(input.clone());
+                                }
+                                Argument::Output { call_id, .. } => stack.push(call_id),
+                                Argument::Constant { .. } => {}
+                            }
+                        }
+                        if let Some(w) = &c.weights {
+                            stack.extend(w.table.iter().chain(&w.constraints).map(String::as_str));
+                        }
+                    }
+                    row.inputs = inputs.into_iter().collect();
+                }
+                self.push(row);
+            }
+        }
+        Ok(())
+    }
+
+    fn hosts(&mut self, doc: &DocumentState) {
+        for id in doc.expression_order() {
+            let asset = doc.expression(id).unwrap();
+            let mut first = HashMap::new();
+            for e in &asset.entries {
+                let mut row = FunctionSource::new(SourceKind::Expression, id, &e.id, None);
+                row.status = match &e.target {
+                    ExpressionTarget::Resolved { parameter_id } => {
+                        row.target = Some(parameter_id.clone());
+                        let first_id = first.entry(parameter_id).or_insert(&e.id);
+                        if **first_id == e.id {
+                            SourceStatus::Available
+                        } else {
+                            SourceStatus::Shadowed {
+                                first: (**first_id).clone(),
+                            }
+                        }
+                    }
+                    ExpressionTarget::Unspecified => SourceStatus::Unconfigured,
+                    ExpressionTarget::Unresolved { runtime_id } => SourceStatus::Unresolved {
+                        runtime_id: runtime_id.clone(),
+                    },
+                };
+                self.push(row);
+            }
+        }
+        if let Some(asset) = doc.physics() {
+            use zipzi_contract::physics_document::PhysicsTarget;
+            for group in &asset.data.settings {
+                let status = |target: &PhysicsTarget| match target {
+                    PhysicsTarget::Resolved { .. } if !group.enabled => SourceStatus::Disabled,
+                    PhysicsTarget::Resolved { .. } => SourceStatus::Available,
+                    PhysicsTarget::Unresolved { runtime_id } => SourceStatus::Unresolved {
+                        runtime_id: runtime_id.clone(),
+                    },
+                    PhysicsTarget::Unspecified => SourceStatus::Unconfigured,
+                };
+                for i in &group.inputs {
+                    let mut row = FunctionSource::new(
+                        SourceKind::PhysicsInput,
+                        &group.id,
+                        &i.id,
+                        Some(&group.id),
+                    );
+                    row.status = status(&i.source);
+                    row.inputs
+                        .extend(i.source.parameter_id().map(str::to_owned));
+                    self.push(row);
+                }
+                for o in &group.outputs {
+                    let mut row = FunctionSource::new(
+                        SourceKind::PhysicsOutput,
+                        &group.id,
+                        &o.id,
+                        o.destination.parameter_id(),
+                    );
+                    row.inputs.push(group.id.clone());
+                    row.node = Some(o.node_id.clone());
+                    row.status = status(&o.destination);
+                    self.push(row);
+                }
+            }
+        }
+        if let Some(pose) = doc.pose() {
+            for group in &pose.groups {
+                for e in &group.entries {
+                    let part = |kind, id: &str, p: &PosePartRef| {
+                        let mut row = FunctionSource::new(kind, &group.id, id, None);
+                        match p {
+                            PosePartRef::Resolved { part_id } => row.target = Some(part_id.clone()),
+                            PosePartRef::Unspecified => row.status = SourceStatus::Unconfigured,
+                            PosePartRef::Unresolved { runtime_id } => {
+                                row.status = SourceStatus::Unresolved {
+                                    runtime_id: runtime_id.clone(),
+                                }
+                            }
+                        }
+                        row
+                    };
+                    let mut row = part(SourceKind::PoseEntry, &e.id, &e.part);
+                    if let Some(id) = &row.target {
+                        let control = doc
+                            .part(id)
+                            .and_then(|p| doc.parameter_by_runtime_id(&p.runtime_id));
+                        row.inputs.push(control.map_or(id, |p| &p.id).clone());
+                    }
+                    let source = row.target.clone();
+                    self.push(row);
+                    for link in e.links.iter().flatten() {
+                        let mut row = part(SourceKind::PoseLink, &link.id, &link.target);
+                        if let Some(id) = &source {
+                            row.inputs.push(id.clone());
+                        } else {
+                            row.status = SourceStatus::MissingOwner;
+                        }
+                        self.push(row);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn target_id(target: &Target) -> Option<&str> {
+    use MotionTrackTarget as M;
+    use TimelineTarget as T;
+    Some(match target {
+        Target::Control { input_id: id, .. }
+        | Target::Mesh { mesh_id: id }
+        | Target::Part { part_id: id }
+        | Target::Delta { target_id: id, .. }
+        | Target::Warp { transform_id: id }
+        | Target::Rotation { transform_id: id }
+        | Target::Bone { bone_id: id }
+        | Target::Glue { glue_id: id }
+        | Target::Offscreen {
+            offscreen_id: id, ..
+        } => id,
+        Target::Motion {
+            channel: M::Parameter { parameter_id: id } | M::PartOpacity { part_id: id },
+        } => id,
+        Target::Timeline {
+            channel:
+                T::Scalar { target: id, .. }
+                | T::Attachment { slot: id }
+                | T::Sequence { attachment: id }
+                | T::MeshDeform { mesh: id }
+                | T::SourceDeform { attachment: id }
+                | T::PhysicsReset { constraint: id },
+        } => id,
+        _ => return None,
+    })
+}
+
+impl DocumentState {
+    /// Query possible writers without activating an expression, sampling a
+    /// motion or advancing a solver. Returned order is breadth-first by use.
+    pub fn function_sources(&self, object: &str) -> Result<Vec<FunctionSource>, Status> {
+        let mut index = Index::default();
+        index.graph(self, self.function_snapshot()?.as_ref())?;
+        index.hosts(self);
+        Ok(index.upstream(object))
+    }
+}

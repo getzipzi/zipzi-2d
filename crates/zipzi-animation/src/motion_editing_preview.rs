@@ -334,6 +334,7 @@ impl MotionEditingPreview {
                 1.,
                 |_| 1.,
                 snapshot,
+                None,
             )?;
             snapshot.active_motions.push(id.into());
             snapshot.motion_positions.push(MotionPlaybackPosition {
@@ -353,7 +354,7 @@ impl MotionEditingPreview {
                 0.,
                 crate::ExpressionTransition::Immediate,
             )?;
-            runtime.evaluate(document, 0., &mut snapshot.parameters);
+            runtime.evaluate(document, 0., &mut snapshot.parameters, None);
             snapshot.active_expressions = runtime.active_ids();
         }
         self.controls = if apply {

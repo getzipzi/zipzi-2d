@@ -419,6 +419,16 @@ class Session:
     @overload
     def query(
         self,
+        query: (
+            v.QueryFunctionSources
+            | v.QueryParameterExportDiagnostics
+        ),
+        *,
+        source: v.QuerySource | None = None,
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
+    @overload
+    def query(
+        self,
         query: v.QueryMeshPlacement,
         *,
         source: v.QuerySource | None = None,
@@ -444,13 +454,6 @@ class Session:
         *,
         source: v.QuerySource | None = None,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: v.QueryParameterExportDiagnostics,
-        *,
-        source: v.QuerySource | None = None,
-    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,
@@ -915,6 +918,14 @@ class Draft:
     @overload
     def query(
         self,
+        query: (
+            v.QueryFunctionSources
+            | v.QueryParameterExportDiagnostics
+        ),
+    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
+    @overload
+    def query(
+        self,
         query: v.QueryMeshPlacement,
     ) -> Snapshot[r.MeshPlacement]: ...
     @overload
@@ -932,11 +943,6 @@ class Draft:
         self,
         query: v.QueryBlendEditTarget,
     ) -> Snapshot[Mapping[str, object] | None]: ...
-    @overload
-    def query(
-        self,
-        query: v.QueryParameterExportDiagnostics,
-    ) -> Snapshot[tuple[Mapping[str, object], ...]]: ...
     @overload
     def query(
         self,

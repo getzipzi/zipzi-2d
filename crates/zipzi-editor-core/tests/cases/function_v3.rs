@@ -1,0 +1,116 @@
+use zipzi_core::function::SourceKind as K;
+use zipzi_editor_core::*;
+
+fn open() -> anyhow::Result<(Editor, tempfile::TempDir, ObjectRef)> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("hair.zipzi");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/function_v3/hair-v55.zipzi"),
+        &path,
+    )?;
+    let doc = Document::open(&path)?;
+    let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.skeletal_document().mesh_order()[0]);
+    Ok((super::support::editor_from_document(doc), dir, mesh))
+}
+
+fn start(e: &mut Editor, mesh: &ObjectRef) -> anyhow::Result<DocumentId> {
+    e.set_canvas_metrics(ViewportMetrics {
+        width: 720.,
+        height: 540.,
+        scale_factor: 1.,
+    });
+    let id = e.active_id().unwrap();
+    let model = e.document().unwrap().skeletal_document();
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id: model.motion_order()[0].clone(),
+            entry: None,
+        },
+    )?;
+    e.select_expression(id, model.expression_order()[0].clone())?;
+    e.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
+    e.seek_timeline(id, 1.)?;
+    e.inspect_animation_resource(id, mesh.clone())?;
+    Ok(id)
+}
+
+fn present(e: &mut Editor) -> anyhow::Result<AnimationIdentity> {
+    let request = e.animation_request().unwrap();
+    let result = AnimationEvaluator::default().evaluate(&request, |_, _| true)?;
+    assert!(e.present_animation(result.identity, result.snapshot));
+    Ok(request.identity)
+}
+
+#[test]
+fn pending_request_never_explains_an_older_frame() -> anyhow::Result<()> {
+    let (mut e, _dir, mesh) = open()?;
+    let static_rows = e.function_contributions(&mesh)?;
+    assert!(static_rows.iter().all(|r| r.after.is_none()));
+    assert_eq!(static_rows.len(), 5);
+    let id = start(&mut e, &mesh)?;
+    let shown = present(&mut e)?;
+    let rows = e.function_contributions(&mesh)?;
+    let add = rows
+        .iter()
+        .find(|r| r.route.as_ref().unwrap().source.kind == K::Expression)
+        .unwrap();
+    let route = add.route.as_ref().unwrap();
+    assert_eq!(route.request, Some(shown.request));
+    assert!((add.after.unwrap() - 0.7).abs() < 1e-6);
+    e.scrub_timeline(id, 0.5)?;
+    let next = e.animation_request().unwrap();
+    assert_eq!(e.function_contributions(&mesh)?, rows);
+    let result = AnimationEvaluator::default().evaluate(&next, |_, _| true)?;
+    assert!(e.present_animation(result.identity, result.snapshot));
+    assert_ne!(e.function_contributions(&mesh)?, rows);
+    assert!(e.open_function_source(id, route).is_err());
+    assert_eq!(e.edit_target(), EditTarget::Result);
+    assert!(e.execute(EditorCommand::Undo).is_err());
+    assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn navigate_from_result_to_each_writable_source_and_back() -> anyhow::Result<()> {
+    let (mut e, _dir, mesh) = open()?;
+    let id = start(&mut e, &mesh)?;
+    for (kind, target) in [
+        (K::Expression, EditTarget::Motion),
+        (K::PhysicsOutput, EditTarget::Setup),
+        (K::PhysicsInput, EditTarget::Setup),
+        (K::Shape, EditTarget::Character),
+        (K::Motion, EditTarget::Motion),
+    ] {
+        let shown = present(&mut e)?;
+        let route = e
+            .function_contributions(&mesh)?
+            .into_iter()
+            .filter_map(|r| r.route)
+            .find(|r| r.source.kind == kind)
+            .unwrap();
+        e.open_function_source(id, &route)?;
+        assert_eq!(e.edit_target(), target);
+        if kind == K::Expression {
+            assert_eq!(e.animation().unwrap().edit_time, 0.);
+            assert_eq!(
+                e.active_inspection().unwrap().object().unwrap().id,
+                route.source.record
+            );
+        }
+        if target == EditTarget::Setup {
+            assert_eq!(
+                e.active_inspection().unwrap().object().unwrap().id,
+                route.source.record
+            );
+        }
+        assert!(e.can_return_to_function_source());
+        e.return_to_function_source(id)?;
+        assert_eq!(e.edit_target(), EditTarget::Result);
+        assert_eq!(e.animation().unwrap().time, shown.time);
+        assert_eq!(e.active_inspection().unwrap().object(), Some(mesh.clone()));
+        assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
+    }
+    Ok(())
+}

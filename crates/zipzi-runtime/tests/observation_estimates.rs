@@ -132,6 +132,7 @@ fn a_small_result_budget_bounds_sampling_even_after_admission() {
             client,
             source,
             SampleRequest {
+                function_target: None,
                 input: SampleInput::Parameters {
                     values: vec![Default::default()],
                 },
@@ -352,6 +353,7 @@ fn cancelled_and_oversized_vertex_traces_release_the_sample_budget() {
                 client,
                 QuerySource::Published(version),
                 SampleRequest {
+                    function_target: None,
                     input: SampleInput::Parameters {
                         values: vec![Default::default()],
                     },

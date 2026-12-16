@@ -1481,6 +1481,37 @@ class Lifecycle(ObservationCases):
                 job.wait(timeout=15)
             self.assertAlmostEqual(lid(session), 9)
 
+    def test_function_sources_and_repeated_activation_trace(self):
+        import json
+        from zipzi.docs.recipes import read_all
+        import shutil
+        with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
+            session = runtime.sessions.create()
+            path = Path(folder) / 'hair.zipzi'
+            shutil.copyfile(ROOT / 'fixtures/function_v3/hair-v55.zipzi', path)
+            with session.open(path) as job:
+                job.wait(timeout=15)
+            mesh = '00000000-0000-4000-8000-000000000002'
+            query = v.QueryFunctionSources(object=mesh)
+            sources = session.query(query).value
+            self.assertEqual([r['kind'] for r in sources],
+                             ['shape', 'physics_output', 'physics_input', 'motion', 'expression'])
+            motion, add = sources[3]['owner'], sources[4]['owner']
+            sample = v.SampleRequest(function_target=mesh, input=v.SampleInputAnimation(
+                times=(1., 1.6, 1.), motions=((motion, 0.), (motion, 2.4)),
+                expressions=((add, .2), (add, 1.5)), physics=True))
+            with session.samples(sample) as job:
+                job.wait(timeout=15)
+                with job.blob() as blob:
+                    frames = json.loads(read_all(blob))['frames']
+            traces = [f['function_trace'] for f in frames]
+            self.assertEqual(traces[0]['contributions'], traces[2]['contributions'])
+            rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
+            self.assertEqual([r['activation'] for r in rows], [0, 1])
+            self.assertAlmostEqual(rows[0]['value'], .2)
+            with session.draft('Read the same use in a draft') as draft:
+                self.assertEqual(draft.query(query).value, sources)
+
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()

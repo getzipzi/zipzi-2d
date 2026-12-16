@@ -35,6 +35,7 @@ fn parameter(n: u32, default_value: f32) -> zipzi_core::Parameter {
 
 fn animation(times: Vec<f32>, value: Option<f32>, motions: usize) -> SampleRequest {
     SampleRequest {
+        function_target: None,
         input: SampleInput::Animation {
             times,
             motions: vec![(id(2), 0.); motions],

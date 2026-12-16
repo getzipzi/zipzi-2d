@@ -139,6 +139,7 @@ fn cpu_host_rejects_images_before_admission_and_keeps_sampling_usable() {
             client,
             before.source,
             SampleRequest {
+                function_target: None,
                 input,
                 queries: vec![],
                 quality: false,

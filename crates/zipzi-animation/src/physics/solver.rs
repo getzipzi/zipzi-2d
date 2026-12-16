@@ -14,9 +14,29 @@ impl RigState {
         setting: &PhysicsSetting,
         parameters: &mut BTreeMap<String, f32>,
         step: f32,
+        mut trace: Option<(
+            &mut crate::FunctionTrace,
+            &zipzi_core::state::PhysicsGroupSlots,
+            u32,
+        )>,
     ) {
         self.previous.clone_from(&self.current);
         let gravity = prepare_particles(self, document, asset, setting, parameters);
+        if let Some((t, slots, substep)) = &mut trace {
+            for (i, value) in self.inputs.iter().enumerate() {
+                t.write(
+                    zipzi_core::function::SourceKind::PhysicsInput,
+                    &slots.group_id,
+                    &slots.inputs.runtime_to_native[i],
+                    crate::Contribution {
+                        substep: Some(*substep),
+                        value: Some(*value),
+                        weight: Some(setting.inputs[i].weight / 100.),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
         update_particles(setting, self, gravity, step);
         for (index, output) in setting.outputs.iter().enumerate() {
             if output.vertex_index == 0 {
@@ -24,7 +44,10 @@ impl RigState {
             }
             let value = output_value(output, &self.particles);
             self.current[index] = value;
-            write_output(document, asset, output, value, parameters);
+            let result = write_output(document, asset, output, value, parameters);
+            if let (Some((t, slots, substep)), Some(result)) = (&mut trace, result) {
+                t.physics_output(slots, index, Some(*substep), output.weight, &result);
+            }
         }
     }
 

@@ -761,9 +761,14 @@ class SampleInputAnimation(SampleInput):
 @dataclass(frozen=True, kw_only=True, repr=False)
 class SampleRequest(Value):
     """SampleRequest contract value.
+
+    Fields:
+    function_target: Include the ordered writes affecting this object on the final replay
+    step of each Animation frame. Omit to avoid collecting a function trace.
     """
     _type = 'SampleRequest'
     input: SampleInput
+    function_target: str | None = None
     queries: tuple[SpatialQuery, ...] = field(default_factory=lambda: _default(SampleRequest, 'queries'))
     quality: bool = field(default_factory=lambda: _default(SampleRequest, 'quality'))
     skin_weights: SampleSkinWeights | None = None

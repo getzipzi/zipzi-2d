@@ -298,7 +298,7 @@ impl PhysicsRuntime {
             .fps
             .filter(|fps| *fps > 0.)
             .map_or(0., |fps| self.remaining / (1. / fps));
-        self.apply_outputs(document, parameters, alpha, true);
+        self.apply_outputs(document, parameters, alpha, true, None);
     }
 
     pub(crate) fn snapshot(&self, _document: &DocumentState) -> Vec<PhysicsRigSnapshot> {
@@ -339,7 +339,14 @@ impl PhysicsRuntime {
         dt: f32,
         diagnostics: &mut Vec<String>,
     ) {
-        self.evaluate_with_diagnostics(document, parameters, dt, diagnostics, &mut Vec::new());
+        self.evaluate_with_diagnostics(
+            document,
+            parameters,
+            dt,
+            diagnostics,
+            &mut Vec::new(),
+            None,
+        );
     }
     pub(crate) fn evaluate_with_diagnostics(
         &mut self,
@@ -348,6 +355,7 @@ impl PhysicsRuntime {
         dt: f32,
         diagnostics: &mut Vec<String>,
         issues: &mut Vec<crate::diagnostics::AnimationIssue>,
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) {
         let Some(projection) = &self.projection else {
             return;
@@ -391,15 +399,24 @@ impl PhysicsRuntime {
                 set_value(&mut self.parameter_cache, id, blended);
                 set_value(&mut self.input_cache, id, blended);
             }
-            for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
-                rig.step(document, asset, setting, &mut self.parameter_cache, step);
+            for (i, (setting, rig)) in asset.data.settings.iter().zip(&mut self.rigs).enumerate() {
+                rig.step(
+                    document,
+                    asset,
+                    setting,
+                    &mut self.parameter_cache,
+                    step,
+                    trace
+                        .as_deref_mut()
+                        .map(|t| (t, &projection.groups[i], count)),
+                );
             }
             self.remaining -= step;
         }
         if count >= 100_000 {
             crate::diagnostics::emit(crate::diagnostics::step_limit(owner), diagnostics, issues);
         }
-        self.apply_outputs(document, parameters, self.remaining / step, false);
+        self.apply_outputs(document, parameters, self.remaining / step, false, trace);
     }
 
     fn apply_outputs(
@@ -408,19 +425,20 @@ impl PhysicsRuntime {
         parameters: &mut BTreeMap<String, f32>,
         alpha: f32,
         reuse_only: bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) {
-        let asset = &self
-            .projection
-            .as_ref()
-            .expect("physics projection")
-            .executable;
-        for (setting, rig) in asset.data.settings.iter().zip(&mut self.rigs) {
+        let projection = self.projection.as_ref().expect("physics projection");
+        let asset = &projection.executable;
+        for (i, (setting, rig)) in asset.data.settings.iter().zip(&mut self.rigs).enumerate() {
             for (index, output) in setting.outputs.iter().enumerate() {
                 if output.vertex_index == 0 || (reuse_only && rig.outputs[index].is_none()) {
                     continue;
                 }
                 let value = rig.previous[index] * (1.0 - alpha) + rig.current[index] * alpha;
                 rig.outputs[index] = write_output(document, asset, output, value, parameters);
+                if let (Some(t), Some(result)) = (trace.as_deref_mut(), &rig.outputs[index]) {
+                    t.physics_output(&projection.groups[i], index, None, output.weight, result);
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 //! Timeline projections and session state. Persistent edits belong to the SDK.
 mod calls;
 mod tabs;
-pub use tabs::{DefinitionView, EditTarget, FunctionTab};
+pub use tabs::{DefinitionView, EditTarget, FunctionTab, SourceRoute};
 pub(crate) use tabs::{FunctionTabs, TargetMode};
 mod remap;
 pub use remap::*;

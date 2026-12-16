@@ -90,6 +90,7 @@ fn query(kind: ObjectKind, ids: impl IntoIterator<Item = String>) -> Query {
 
 fn sample(values: Vec<zipzi_core::PreviewValues>) -> SampleRequest {
     SampleRequest {
+        function_target: None,
         input: SampleInput::Parameters { values },
         queries: vec![],
         quality: false,

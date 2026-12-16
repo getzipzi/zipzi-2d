@@ -68,6 +68,10 @@ pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
             v.redraw(cx);
         });
     })?;
+    let mesh = zipzi_editor_core::ObjectRef::new(
+        zipzi_editor_core::ObjectKind::Mesh,
+        &doc.mesh_order()[0],
+    );
     let mut frames = Vec::new();
     for (step, expected) in [0.7_f32, 0.9, 0.7].into_iter().enumerate() {
         h.cx.update_window(h.window, |_, w, cx| {
@@ -77,6 +81,9 @@ pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
                     .set_animation_preview_mode(id, AnimationPreviewMode::Result)
                     .unwrap();
                 v.editor.seek_timeline(id, 1.).unwrap();
+                v.editor
+                    .inspect_animation_resource(id, mesh.clone())
+                    .unwrap();
                 v.redraw(cx);
             });
             w.render_frame(cx);
@@ -84,9 +91,58 @@ pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
         let image = h.capture()?;
         save(&image, directory, &format!("hair-{step}.png"))?;
         frames.push(h.canvas_image(&image)?);
-        h.cx.update_window(h.window, |_, w, cx| {
+        h.cx.update_window(h.window, |_, _, cx| {
             let actual = h.view.read(cx).displayed_animation().unwrap().parameters[&x];
             assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+        })?;
+        if step == 0 {
+            let index = h.cx.update_window(h.window, |_, w, cx| {
+                let rows = h
+                    .view
+                    .read(cx)
+                    .editor
+                    .function_contributions(&mesh)
+                    .unwrap();
+                let index = rows
+                    .iter()
+                    .position(|row| row.route.as_ref().is_some_and(|r| r.source.record == entry))
+                    .unwrap();
+                assert_eq!(rows[index].before, Some(0.5));
+                w.click("inspector-function-sources", cx);
+                w.render_frame(cx);
+                index
+            })?;
+            save(&h.capture()?, directory, "hair-sources.png")?;
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.click(format!("function-source-{index}"), cx);
+                w.render_frame(cx);
+                let e = &h.view.read(cx).editor;
+                assert_eq!(e.animation().unwrap().edit_time, 0.);
+                assert_eq!(e.active_inspection().unwrap().object().unwrap().id, entry);
+            })?;
+            save(&h.capture()?, directory, "hair-source-row.png")?;
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.click(format!("timeline-expression-value-{entry}"), cx);
+                w.press("cmd-a", cx);
+                w.input("0.4", cx);
+                w.press("enter", cx);
+            })?;
+            h.wait_for_frame()?;
+            h.cx.update_window(h.window, |_, w, cx| {
+                w.click("function-source-return", cx);
+                w.render_frame(cx);
+                let e = &h.view.read(cx).editor;
+                assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Result);
+                assert_eq!(e.active_inspection().unwrap().object(), Some(mesh.clone()));
+            })?;
+            h.wait_for_frame()?;
+            h.cx.update_window(h.window, |_, _, cx| {
+                let actual = h.view.read(cx).displayed_animation().unwrap().parameters[&x];
+                assert!((actual - 0.9).abs() < 1e-6);
+            })?;
+            continue;
+        }
+        h.cx.update_window(h.window, |_, w, cx| {
             h.view.update(cx, |v, cx| {
                 let id = v.editor.active_id().unwrap();
                 v.editor
@@ -99,23 +155,16 @@ pub(super) fn run(directory: &Path) -> anyhow::Result<()> {
         })?;
         h.wait_for_frame()?;
         h.cx.update_window(h.window, |_, w, cx| {
-            if step == 0 {
-                w.click(format!("timeline-expression-value-{entry}"), cx);
-                w.press("cmd-a", cx);
-                w.input("0.4", cx);
-                w.press("enter", cx);
-            } else {
-                h.view.update(cx, |v, cx| {
-                    v.editor
-                        .execute(if step == 1 {
-                            EditorCommand::Undo
-                        } else {
-                            EditorCommand::Redo
-                        })
-                        .unwrap();
-                    v.redraw(cx);
-                });
-            }
+            h.view.update(cx, |v, cx| {
+                v.editor
+                    .execute(if step == 1 {
+                        EditorCommand::Undo
+                    } else {
+                        EditorCommand::Redo
+                    })
+                    .unwrap();
+                v.redraw(cx);
+            });
             w.render_frame(cx);
         })?;
         h.wait_for_frame()?;

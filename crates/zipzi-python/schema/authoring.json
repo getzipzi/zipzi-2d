@@ -23078,6 +23078,23 @@
           "rust_name": "FunctionControls"
         },
         {
+          "doc": "List potential writers and their upstream inputs for an object, binding,\ngroup or source row. Does not sample curves or advance playback.",
+          "fields": [
+            {
+              "doc": "",
+              "name": "object",
+              "rust_name": "object",
+              "shape": {
+                "kind": "string"
+              },
+              "skip": false
+            }
+          ],
+          "form": "record",
+          "name": "function_sources",
+          "rust_name": "FunctionSources"
+        },
+        {
           "doc": "Page lightweight MotionSummary records in document order, optionally for one clip ID.",
           "fields": [
             {
@@ -26893,6 +26910,19 @@
           "shape": {
             "kind": "ref",
             "name": "SampleInput"
+          },
+          "skip": false
+        },
+        {
+          "default": null,
+          "doc": "Include the ordered writes affecting this object on the final replay\nstep of each Animation frame. Omit to avoid collecting a function trace.",
+          "name": "function_target",
+          "rust_name": "function_target",
+          "shape": {
+            "item": {
+              "kind": "string"
+            },
+            "kind": "optional"
           },
           "skip": false
         },
@@ -32699,6 +32729,12 @@
         "FunctionControls",
         {
           "shape": "record"
+        }
+      ],
+      [
+        "FunctionSources",
+        {
+          "shape": "records"
         }
       ],
       [

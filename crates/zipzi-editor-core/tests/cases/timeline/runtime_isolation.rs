@@ -61,6 +61,7 @@ fn r5_agent_batches_do_not_change_human_playback_physics_sliders_or_two_viewport
             client,
             QuerySource::Published(before.cursor),
             SampleRequest {
+                function_target: None,
                 input: SampleInput::Animation {
                     times: vec![1.5, 0.1, 0.75],
                     motions: vec![(motion.clip_id, 0.)],

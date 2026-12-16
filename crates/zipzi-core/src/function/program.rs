@@ -701,3 +701,6 @@ impl FunctionProgram {
         true
     }
 }
+
+mod sources;
+pub use sources::{FunctionSource, SourceKind, SourceStatus};

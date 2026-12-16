@@ -6,6 +6,10 @@ use super::*;
 pub(crate) struct AnimationFramePipeline {
     pub(crate) source: Option<Arc<AnimationSource>>,
     requested: Option<AnimationIdentity>,
+    // Retain only the last accepted recipe and distinct in-flight recipes.
+    // A scrub across one immutable source shares its expression and input schedule.
+    recipes: std::collections::VecDeque<(u64, u64, Arc<AnimationRequest>)>,
+    displayed: Option<(u64, Arc<AnimationRequest>, Arc<MotionSnapshot>)>,
     floor: u64,
     shown: u64,
     target_dirty: bool,
@@ -20,7 +24,31 @@ impl AnimationFramePipeline {
     pub(super) fn acceptance_floor(&self) -> u64 {
         self.floor
     }
-    pub(super) fn record(&mut self, identity: AnimationIdentity) {
+    pub(super) fn record(&mut self, request: &AnimationRequest) {
+        let identity = request.identity;
+        if identity.preview_mode == AnimationPreviewMode::Result {
+            if let Some((_, last, old)) = self.recipes.back_mut()
+                && *last + 1 == identity.request
+                && Arc::ptr_eq(&old.source, &request.source)
+                && old.motion == request.motion
+                && old.expressions == request.expressions
+                && old.physics == request.physics
+                && old.motion_fades == request.motion_fades
+                && old.eye_blink_seed == request.eye_blink_seed
+            {
+                *last = identity.request;
+            } else {
+                self.recipes.push_back((
+                    identity.request,
+                    identity.request,
+                    Arc::new(request.clone()),
+                ));
+                // Superseded asynchronous requests can be dropped by the renderer.
+                if self.recipes.len() > 3 {
+                    self.recipes.pop_front();
+                }
+            }
+        }
         self.requested = Some(identity);
         self.target_dirty = false;
     }
@@ -274,6 +302,12 @@ impl Editor {
     ) {
         let animation = &mut self.active_session_mut().unwrap().animation.playback;
         animation.frames.shown = identity.request;
+        animation.frames.displayed = animation
+            .frames
+            .recipes
+            .iter()
+            .find(|(first, last, _)| (*first..=*last).contains(&identity.request))
+            .map(|(_, _, recipe)| (identity.request, recipe.clone(), snapshot.clone()));
         if animation.preview_mode == AnimationPreviewMode::Result
             && !animation.physics_preview.manual
         {
@@ -449,5 +483,18 @@ impl Editor {
                         && state.requested_animation
                             == Some((identity.content, identity.viewport_revision))
                 })
+    }
+}
+
+impl Editor {
+    /// Match the actual presentation, even while another request is pending.
+    pub(crate) fn presented_recipe(&self) -> Option<(u64, &AnimationRequest, &MotionSnapshot)> {
+        let (id, recipe, frame) = self.animation()?.frames.displayed.as_ref()?;
+        if let Some((shown, snapshot)) = self.presented_motion_sample() {
+            if shown != *id || snapshot != frame.as_ref() {
+                return None;
+            }
+        }
+        Some((*id, recipe, frame))
     }
 }

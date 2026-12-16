@@ -29,6 +29,7 @@ struct ParameterInput {
 
 #[derive(Clone)]
 struct Playing {
+    activation: usize,
     id: String,
     start_time: f32,
     fade_in_start: f32,
@@ -239,6 +240,7 @@ impl MotionRuntime {
         apply_skeletal_resets: bool,
         fades_enabled: bool,
         snapshot: &mut MotionSnapshot,
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) -> Result<(), AnimationError> {
         // Bound event expansion before mutating state. Empty-event loops can
         // still sample arbitrarily large deltas in constant time.
@@ -293,6 +295,7 @@ impl MotionRuntime {
                 .motion_source(&self.activations[self.next_activation].motion_id)
                 .expect("scheduled motion");
             self.playing.push(Playing {
+                activation: self.next_activation,
                 id: self.activations[self.next_activation].motion_id.clone(),
                 start_time: time,
                 fade_in_start: time,
@@ -368,6 +371,7 @@ impl MotionRuntime {
                     in_weight * out_weight
                 },
                 snapshot,
+                trace.as_deref_mut().map(|t| (t, playing.activation)),
             )?;
             let source = document
                 .motion_source(&playing.id)

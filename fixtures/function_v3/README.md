@@ -8,6 +8,34 @@
 - [Joy](joy-v55.zipzi)　沿用[联动小猫](../function_v2_5/README.md)的逆序应用。新增的 Probe 读 EyeOpen、写 ParamY。将 Joy 拉至 1，Smile 为 0.8，EyeOpen 为 0.6。EyeOpen 的输入改成 0.5 时结果为 0.3。
 - [串联 Slider](slider-v55.zipzi)　由 [Spine 输入](slider.json) 导入。在约束面板选 face，将时间从 0.5 改成 0.25，pose 接收到的新时间将 lid 的世界 X 从 15 改为 12.5。该样例只含骨架。
 
+## 从发梢查看来源
+
+选中发梢，在属性面板打开「驱动来源与影响范围」。未播放时可查可能的写入者。结果预览中，菜单对应已呈现帧。物理子步和帧末插值各列一行，输入行显示求解器实际读取的值。第 30 帧的表情行应显示 Add 将 X 从 0.5 改为 0.7。选择这一行会离开只读结果，在暂停的 Cache 第 0 帧打开源条目。修改后点函数编辑器左上角的返回箭头，恢复之前的选区、播放时间和结果预览。选择物理行会显式进入 Setup。
+
+Rust 可调用 `DocumentState::function_sources` 获取静态关系。在独立的 `MotionPreview` 上调用 `seek_with_trace` 可得到最后一个逻辑步的有序写入。编辑器从已显示请求的冻结输入独立回放，核对快照后才显示结果。若输入已过期，菜单显示原因。仅打开来源菜单时请求追踪。
+
+Python Local 和 Connected 共享同一接口。下例的 `session` 已打开这份发梢工程。对 Draft 同样可以使用 `query`。返回的 `source` 是本次 `sources` 的下标，`activation` 是对应调度列表的下标，重复激活分别计数。多张表情由管理器统一混合，条目的 `weight` 与最终的 `manager_weight` 分开报告。
+
+```python
+import json
+from zipzi import values as v
+from zipzi.docs.recipes import read_all
+
+mesh = "00000000-0000-4000-8000-000000000002"
+uses = session.query(v.QueryFunctionSources(object=mesh)).value
+motion = next(s["owner"] for s in uses if s["kind"] == "motion")
+add = next(s["owner"] for s in uses if s["kind"] == "expression")
+schedule = v.SampleInputAnimation(times=(1., 1.6), motions=((motion, 0.), (motion, 2.4)),
+    expressions=((add, .2), (add, 1.5)), physics=True)
+with session.samples(v.SampleRequest(input=schedule, function_target=mesh)) as job:
+    job.wait()
+    with job.blob() as blob:
+        frames = json.loads(read_all(blob))["frames"]
+trace = frames[1]["function_trace"]
+for write in trace["contributions"]:
+    print(trace["sources"][write["source"]]["record"], write)
+```
+
 ## 回归与录制
 
 从仓库根目录执行。第二条命令需要 macOS 和 Metal，真实窗口通过控件改值、撤销、重做、保存并重开临时副本。三张发梢截图依次对应编辑前、编辑后和撤销后。

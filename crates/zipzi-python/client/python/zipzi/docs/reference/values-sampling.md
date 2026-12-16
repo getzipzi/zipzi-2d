@@ -1082,6 +1082,7 @@ SampleRequest contract value.
 | Field | Type | Constructor default (wire JSON) | Description |
 | --- | --- | --- | --- |
 | `input` | `SampleInput` | Required |  |
+| `function_target` | `str \| None` | `null` (`None`) | Include the ordered writes affecting this object on the final replay<br>step of each Animation frame. Omit to avoid collecting a function trace. |
 | `queries` | `tuple[SpatialQuery, ...]` | `[]` |  |
 | `quality` | `bool` | `false` |  |
 | `skin_weights` | `SampleSkinWeights \| None` | `null` (`None`) |  |

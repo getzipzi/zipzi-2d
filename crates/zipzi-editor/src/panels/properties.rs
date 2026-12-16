@@ -958,9 +958,11 @@ impl Render for PropertiesPanel {
             return root.into_any_element();
         };
         if matches!(target.subject, properties::InspectorSubject::PhysicsGroup) {
+            let sources = self.function_sources(state, &target.object);
             let summary = self.summary(cx);
             return root
                 .child(summary)
+                .children(sources)
                 .children(self.physics.clone())
                 .into_any_element();
         }

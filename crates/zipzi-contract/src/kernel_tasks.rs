@@ -73,6 +73,10 @@ pub struct SampleSkinWeights {
 #[serde(deny_unknown_fields)]
 pub struct SampleRequest {
     pub input: SampleInput,
+    /// Include the ordered writes affecting this object on the final replay
+    /// step of each Animation frame. Omit to avoid collecting a function trace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function_target: Option<String>,
     #[serde(default)]
     pub queries: Vec<crate::spatial::SpatialQuery>,
     #[serde(default)]

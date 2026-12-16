@@ -23,6 +23,8 @@ pub use zipzi_core::curve::{
     sample_motion_curve_base, sample_motion_segment, CompiledCurve, CompiledSegment,
 };
 pub mod diagnostics;
+mod function_trace;
+pub use function_trace::{Contribution, FunctionTrace, Participation};
 mod motion_preview;
 mod motion_runtime;
 mod motion_tracks;

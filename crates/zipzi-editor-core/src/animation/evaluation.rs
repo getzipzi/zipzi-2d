@@ -507,3 +507,48 @@ impl AnimationEvaluator {
         })
     }
 }
+
+/// Evidence retained only for an explicit inspection of the displayed frame.
+pub struct PresentedFunctionTrace {
+    pub request: u64,
+    pub source: zipzi_contract::kernel::QuerySource,
+    pub trace: zipzi_animation::FunctionTrace,
+}
+
+impl Editor {
+    pub fn presented_function_trace(&self, object: &str) -> Result<PresentedFunctionTrace> {
+        ensure!(
+            self.edit_target() == crate::EditTarget::Result,
+            "Select result preview"
+        );
+        let (request, recipe, shown) = self
+            .presented_recipe()
+            .ok_or_else(|| anyhow::anyhow!("Presented inputs unavailable"))?;
+        let frozen = recipe
+            .source
+            .candidate
+            .as_ref()
+            .unwrap_or(&recipe.source.snapshot);
+        let mut preview = result_preview(
+            frozen.snapshot.document(),
+            recipe.motion.as_ref(),
+            &recipe.expressions,
+            &recipe.physics,
+            recipe.motion_fades,
+            recipe.eye_blink_seed,
+        )?;
+        preview.bind_source(frozen.source);
+        let trace = preview.seek_with_trace(shown.time, object, |_, _| true)?;
+        let mut replay = preview.snapshot().clone();
+        replay.physics = preview.physics_snapshot();
+        ensure!(
+            &replay == shown,
+            "Live inputs for the presented sample are no longer available"
+        );
+        Ok(PresentedFunctionTrace {
+            request,
+            source: frozen.source,
+            trace,
+        })
+    }
+}

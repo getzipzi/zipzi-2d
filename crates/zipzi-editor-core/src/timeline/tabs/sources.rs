@@ -1,0 +1,372 @@
+//! Read-only result inspection and explicit transitions to a source editor.
+use super::*;
+use crate::{
+    ExpressionTrigger, FunctionContribution, ObjectKind as K, ObjectRef, TimelineChannelId,
+    TimelineRowId, TimelineViewState,
+};
+use zipzi_core::function::{FunctionSource, SourceKind as S};
+use zipzi_core::state::{ContentId, DocumentState};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceRoute {
+    pub source: FunctionSource,
+    pub request: Option<u64>,
+    pub participation: Option<zipzi_animation::Participation>,
+    pub activation: Option<usize>,
+    pub substep: Option<u32>,
+    pub value: Option<f32>,
+    pub input: Option<String>,
+    content: ContentId,
+    document: DocumentId,
+}
+
+#[derive(Clone)]
+pub(super) struct SourceOrigin {
+    tab: Tab,
+    view: Option<TimelineViewState>,
+    preview: AnimationPreviewMode,
+    time: f32,
+    local: f32,
+    cursor: Option<f32>,
+    expression: Option<String>,
+    expressions: Vec<ExpressionTrigger>,
+    selection: AnimationSelection,
+    loop_position: bool,
+}
+
+fn label(model: &DocumentState, id: &str) -> String {
+    model
+        .parameter(id)
+        .map(|p| p.name.clone())
+        .or_else(|| model.mesh(id).map(|p| p.name.clone()))
+        .or_else(|| model.part(id).map(|p| p.name.clone()))
+        .or_else(|| model.motion_source(id).map(|m| m.name.clone()))
+        .or_else(|| model.expression(id).map(|e| e.name.clone()))
+        .or_else(|| {
+            model
+                .physics()
+                .as_ref()?
+                .data
+                .settings
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.external_id.clone())
+        })
+        .or_else(|| {
+            model
+                .pose()
+                .as_ref()?
+                .groups
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| g.name.clone())
+        })
+        .unwrap_or_else(|| id.to_owned())
+}
+
+impl Editor {
+    pub(crate) fn upstream_contributions(
+        &self,
+        object: &ObjectRef,
+    ) -> Result<Vec<FunctionContribution>> {
+        let doc = self.active_id().ok_or_else(|| anyhow!("No document"))?;
+        let mut rows = Vec::new();
+        let current = self.document().unwrap().skeletal_document();
+        let presented = if self.edit_target() == EditTarget::Result {
+            Some(self.presented_function_trace(&object.id)?)
+        } else {
+            None
+        };
+        let model = if presented.is_some() {
+            self.presented_recipe()
+                .unwrap()
+                .1
+                .source
+                .evaluation_snapshot()
+                .document()
+        } else {
+            &current
+        };
+        let sources = match &presented {
+            Some(shown) => &shown.trace.sources,
+            None => &model.function_sources(&object.id)?,
+        };
+        let mut by_source = vec![vec![]; sources.len()];
+        if let Some(shown) = &presented {
+            for contribution in &shown.trace.contributions {
+                by_source[contribution.source].push(contribution);
+            }
+        }
+        for (i, source) in sources.iter().enumerate() {
+            let mut add = |item: Option<&zipzi_animation::Contribution>, axis: usize| {
+                let first = source.inputs.get(axis);
+                let input = match source.kind {
+                    S::Control | S::Shape => first.cloned(),
+                    _ => None,
+                };
+                let from = match source.kind {
+                    S::Shape | S::PhysicsInput | S::PoseEntry | S::PoseLink => {
+                        first.map_or_else(|| label(model, &source.owner), |id| label(model, id))
+                    }
+                    S::Control => source
+                        .path
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| source.record.clone()),
+                    _ => label(model, &source.owner),
+                };
+                let route = SourceRoute {
+                    input: input.clone(),
+                    document: doc,
+                    content: model.content_id(),
+                    source: source.clone(),
+                    request: presented.as_ref().map(|p| p.request),
+                    participation: presented.as_ref().map(|p| p.trace.participation[i]),
+                    activation: item.and_then(|c| c.activation),
+                    substep: item.and_then(|c| c.substep),
+                    value: item.and_then(|c| c.value),
+                };
+                rows.push(FunctionContribution {
+                    call: source.path.first().cloned().unwrap_or_default(),
+                    source: from,
+                    target: source
+                        .target
+                        .as_deref()
+                        .map(|id| label(model, id))
+                        .unwrap_or_default(),
+                    before: item.and_then(|v| v.before),
+                    after: item.and_then(|v| v.after),
+                    weight: item.and_then(|v| v.weight),
+                    input,
+                    downstream: false,
+                    route: Some(route),
+                });
+            };
+            if by_source[i].is_empty() {
+                let count = if source.kind == S::Shape {
+                    source.inputs.len().max(1)
+                } else {
+                    1
+                };
+                for j in 0..count {
+                    add(None, j);
+                }
+            } else {
+                for item in &by_source[i] {
+                    add(Some(item), item.input.unwrap_or(0));
+                }
+            }
+        }
+        Ok(rows)
+    }
+
+    fn source_origin(&self) -> Option<SourceOrigin> {
+        let s = self.active_session()?;
+        if s.document.tabs.mode != TargetMode::Function {
+            return None;
+        }
+        let a = &s.animation.playback;
+        let mut local = a.edit_time;
+        let mut time = a.time;
+        if self.edit_target() == EditTarget::Result
+            && let Some((_, _, frame)) = self.presented_recipe()
+        {
+            time = frame.time;
+            if let Some(motion) = &a.motion
+                && let Some(pos) = frame
+                    .motion_positions
+                    .iter()
+                    .find(|p| p.motion_id == motion.clip_id)
+            {
+                local = pos.local_time;
+            }
+        }
+        Some(SourceOrigin {
+            tab: s.document.tabs.current()?.clone(),
+            view: self.timeline_view().cloned(),
+            preview: a.preview_mode,
+            time,
+            local,
+            cursor: s.document.tabs.preview_cursor,
+            expression: a.expression.clone(),
+            expressions: a.expressions.clone(),
+            selection: a.selection.clone(),
+            loop_position: a.loop_position,
+        })
+    }
+
+    pub fn open_function_source(&mut self, doc: DocumentId, route: &SourceRoute) -> Result<()> {
+        ensure!(
+            route.document == doc
+                && self.active_id() == Some(doc)
+                && self
+                    .document()
+                    .is_some_and(|d| d.model().content_id() == route.content),
+            "Source changed"
+        );
+        if let Some(request) = route.request {
+            ensure!(
+                self.edit_target() == EditTarget::Result
+                    && self
+                        .presented_recipe()
+                        .is_some_and(|(shown, _, _)| shown == request),
+                "Frame changed"
+            );
+        }
+        let source = &route.source;
+        let origin = self.source_origin();
+        self.pause_animation();
+        match source.kind {
+            S::Expression => {
+                if self.edit_target() == EditTarget::Setup {
+                    self.resume_function(doc)?;
+                }
+                if matches!(
+                    self.edit_target(),
+                    EditTarget::Character | EditTarget::Definition
+                ) {
+                    self.change_function_target(doc, EditingContext::Animation)?;
+                    self.remember_cursor();
+                    self.active_session_mut()
+                        .unwrap()
+                        .document
+                        .tabs
+                        .recent
+                        .clear();
+                    self.clear_active_motion();
+                }
+                self.set_animation_preview_mode(doc, AnimationPreviewMode::Editing)?;
+                if self.edit_target() == EditTarget::Motion {
+                    self.seek_timeline(doc, 0.)?;
+                }
+                self.select_expression(doc, source.owner.clone())?;
+                self.inspect_animation_resource(
+                    doc,
+                    ObjectRef::new(K::ExpressionEntry, &source.record),
+                )?;
+            }
+            S::PhysicsInput | S::PhysicsOutput | S::PoseEntry | S::PoseLink | S::Slider => {
+                let (kind, id) = match source.kind {
+                    S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),
+                    S::PhysicsOutput => (K::PhysicsOutput, source.record.as_str()),
+                    S::PoseEntry => (K::PoseEntry, source.record.as_str()),
+                    S::PoseLink => (K::PoseLink, source.record.as_str()),
+                    S::Slider => (
+                        K::RigConstraint,
+                        source
+                            .owner
+                            .strip_prefix("slider/")
+                            .ok_or_else(|| anyhow!("Missing slider"))?,
+                    ),
+                    _ => unreachable!(),
+                };
+                self.enter_setup(doc)?;
+                self.inspect_authoring_object(doc, ObjectRef::new(kind, id))?;
+            }
+            S::Shape | S::Control => {
+                let axis = route
+                    .input
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("No parameter axis"))?;
+                self.open_character_axis(doc, axis)?;
+            }
+            S::Motion => {
+                let motion = self
+                    .document()
+                    .unwrap()
+                    .animation_catalog()
+                    .motions
+                    .iter()
+                    .find(|m| m.selection.clip_id == source.owner)
+                    .map(|m| m.selection.clone())
+                    .ok_or_else(|| anyhow!("Motion is no longer registered"))?;
+                let local = origin.as_ref().map_or(0., |o| o.local);
+                self.select_motion(doc, motion)?;
+                self.seek_timeline(doc, local)?;
+                if source.path.len() > 1 {
+                    self.enter_function(doc, &source.path[0])?;
+                } else if let Some(target) = &source.target {
+                    let row = if self.document().unwrap().model().parameter(target).is_some() {
+                        TimelineRowId::Channel(TimelineChannelId::Parameter(target.clone()))
+                    } else {
+                        TimelineRowId::Track(source.record.clone())
+                    };
+                    self.inspect_timeline_row(doc, &row)?;
+                }
+            }
+        }
+        if let Some(origin) = origin {
+            self.active_session_mut()
+                .unwrap()
+                .document
+                .tabs
+                .source_origin = Some(origin);
+        }
+        Ok(())
+    }
+
+    pub fn can_return_to_function_source(&self) -> bool {
+        self.active_session().is_some_and(|s| {
+            let tabs = &s.document.tabs;
+            tabs.source_origin.as_ref().is_some_and(|o| {
+                o.tab.valid(s.document())
+                    && tabs
+                        .entries
+                        .iter()
+                        .any(|t| t.definition == o.tab.definition)
+            })
+        })
+    }
+
+    pub fn return_to_function_source(&mut self, doc: DocumentId) -> Result<()> {
+        ensure!(
+            self.active_id() == Some(doc) && self.can_return_to_function_source(),
+            "Original function unavailable"
+        );
+        let saved = self
+            .active_session()
+            .unwrap()
+            .document
+            .tabs
+            .source_origin
+            .clone()
+            .unwrap();
+        let definition = saved.tab.definition.clone();
+        self.remember_cursor();
+        let tabs = &mut self.active_session_mut().unwrap().document.tabs;
+        *tabs
+            .entries
+            .iter_mut()
+            .find(|t| t.definition == definition)
+            .unwrap() = saved.tab.clone();
+        self.activate_function_tab(doc, &definition)?;
+        if matches!(saved.tab.source, Source::Motion { .. }) {
+            if let Some(view) = saved.view {
+                self.update_timeline_view(doc, |v| *v = view)?;
+            }
+            self.set_animation_preview_mode(doc, saved.preview)?;
+            let s = self.active_session_mut().unwrap();
+            s.document.tabs.preview_cursor = saved.cursor;
+            let a = &mut s.animation.playback;
+            a.selection = saved.selection;
+            a.expression = saved
+                .expression
+                .filter(|id| s.document.model().expression(id).is_some());
+            a.expressions = saved
+                .expressions
+                .into_iter()
+                .filter(|t| s.document.model().expression(&t.expression_id).is_some())
+                .collect();
+            a.time = saved.time;
+            a.edit_time = saved.local;
+            a.loop_position = saved.loop_position;
+            a.rebuild();
+        }
+        self.active_session_mut()
+            .unwrap()
+            .document
+            .tabs
+            .source_origin = None;
+        Ok(())
+    }
+}

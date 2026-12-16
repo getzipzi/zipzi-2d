@@ -45,6 +45,7 @@ pub(crate) fn apply_motion_tracks(
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
     snapshot: &mut MotionSnapshot,
+    mut trace: Option<(&mut crate::FunctionTrace, usize)>,
 ) -> Result<(), crate::AnimationError> {
     // Only the root host mixes effects. Model outputs from either source
     // must be available before any parameter is applied.
@@ -85,57 +86,102 @@ pub(crate) fn apply_motion_tracks(
     }
     let [blink, lip_sync] = effects;
     let has_effects = blink.is_some() || lip_sync.is_some();
-    let parameter_value =
-        |snapshot: &mut MotionSnapshot, parameter_id: &str, mut value: f32, weight: f32| {
-            let parameter = document
-                .parameter(parameter_id)
-                .expect("resolved parameter");
-            let blink = blink.filter(|_| {
-                settings
-                    .motion_effect_parameters("EyeBlink")
-                    .any(|id| id == parameter_id)
-            });
-            let lip_sync = lip_sync.filter(|_| {
-                settings
-                    .motion_effect_parameters("LipSync")
-                    .any(|id| id == parameter_id)
-            });
-            if let Some(blink) = blink {
-                value *= blink;
-            }
-            if let Some(lip_sync) = lip_sync {
-                value += lip_sync;
-            }
-            let driven = blink.is_some() || lip_sync.is_some();
-            if driven {
-                value = repeat_value(parameter, value);
-            }
-            apply_value(snapshot, parameter, value, weight, driven);
-        };
+    let parameter_value = |trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
+                           snapshot: &mut MotionSnapshot,
+                           record: &str,
+                           parameter_id: &str,
+                           mut value: f32,
+                           weight: f32| {
+        let parameter = document
+            .parameter(parameter_id)
+            .expect("resolved parameter");
+        let blink = blink.filter(|_| {
+            settings
+                .motion_effect_parameters("EyeBlink")
+                .any(|id| id == parameter_id)
+        });
+        let lip_sync = lip_sync.filter(|_| {
+            settings
+                .motion_effect_parameters("LipSync")
+                .any(|id| id == parameter_id)
+        });
+        if let Some(blink) = blink {
+            value *= blink;
+        }
+        if let Some(lip_sync) = lip_sync {
+            value += lip_sync;
+        }
+        let driven = blink.is_some() || lip_sync.is_some();
+        if driven {
+            value = repeat_value(parameter, value);
+        }
+        let before = trace.as_ref().map(|_| snapshot.parameters[parameter_id]);
+        apply_value(snapshot, parameter, value, weight, driven);
+        if let Some((t, activation)) = trace {
+            t.write(
+                zipzi_core::function::SourceKind::Motion,
+                &clip.id,
+                record,
+                crate::Contribution {
+                    activation: Some(*activation),
+                    before,
+                    value: Some(value),
+                    weight: Some(weight),
+                    after: Some(snapshot.parameters[parameter_id]),
+                    ..Default::default()
+                },
+            );
+        }
+    };
     for track in &clip.tracks {
         if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
             crate::diagnostics::emit(issue, &mut snapshot.coverage, &mut snapshot.diagnostics);
         }
         match &track.target {
             MotionTrackTarget::Parameter { parameter_id } => {
-                parameter_value(snapshot, parameter_id, sample(track), track_weight(track));
+                parameter_value(
+                    &mut trace,
+                    snapshot,
+                    &track.id,
+                    parameter_id,
+                    sample(track),
+                    track_weight(track),
+                );
             }
             MotionTrackTarget::PartOpacity { part_id } if !has_effects => {
-                apply_part_opacity(document, part_id, sample(track), snapshot);
+                apply_part_opacity(
+                    document,
+                    part_id,
+                    sample(track),
+                    snapshot,
+                    &clip.id,
+                    &track.id,
+                    &mut trace,
+                );
             }
             MotionTrackTarget::Model { .. } | MotionTrackTarget::PartOpacity { .. } => {}
             MotionTrackTarget::Unspecified | MotionTrackTarget::Unresolved { .. } => {}
         }
     }
-    for (target, value) in called() {
-        match target {
-            Target::Control { input_id, .. } => {
-                parameter_value(snapshot, input_id, value, motion_weight)
-            }
+    for (app, sample) in &calls {
+        let Some(value) = sample.scalar() else {
+            continue;
+        };
+        match &app.target {
+            Target::Control { input_id, .. } => parameter_value(
+                &mut trace,
+                snapshot,
+                &app.id,
+                input_id,
+                value,
+                motion_weight,
+            ),
             Target::Motion {
                 channel: MotionTrackTarget::PartOpacity { part_id },
             } if !has_effects => {
-                apply_part_opacity(document, part_id, value, snapshot);
+                apply_part_opacity(
+                    document, part_id, value, snapshot, &clip.id, &app.id, &mut trace,
+                );
             }
             _ => {}
         }
@@ -157,15 +203,28 @@ pub(crate) fn apply_motion_tracks(
         }
         for track in &clip.tracks {
             if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
-                apply_part_opacity(document, part_id, sample(track), snapshot);
+                apply_part_opacity(
+                    document,
+                    part_id,
+                    sample(track),
+                    snapshot,
+                    &clip.id,
+                    &track.id,
+                    &mut trace,
+                );
             }
         }
-        for (target, value) in called() {
+        for (app, sample) in &calls {
+            let Some(value) = sample.scalar() else {
+                continue;
+            };
             if let Target::Motion {
                 channel: MotionTrackTarget::PartOpacity { part_id },
-            } = target
+            } = &app.target
             {
-                apply_part_opacity(document, part_id, value, snapshot);
+                apply_part_opacity(
+                    document, part_id, value, snapshot, &clip.id, &app.id, &mut trace,
+                );
             }
         }
     }
@@ -200,14 +259,32 @@ fn apply_part_opacity(
     part_id: &str,
     value: f32,
     snapshot: &mut MotionSnapshot,
+    clip: &str,
+    record: &str,
+    trace: &mut Option<(&mut crate::FunctionTrace, usize)>,
 ) {
-    if let Some(parameter) = real_parameter_for_part(document, part_id) {
-        set_value(
+    let (values, id, after) = if let Some(parameter) = real_parameter_for_part(document, part_id) {
+        (
             &mut snapshot.parameters,
-            &parameter.id,
+            parameter.id.as_str(),
             value.clamp(parameter.minimum, parameter.maximum),
-        );
+        )
     } else {
-        set_value(&mut snapshot.part_opacity_channels, part_id, value);
+        (&mut snapshot.part_opacity_channels, part_id, value)
+    };
+    if let Some((t, activation)) = trace {
+        t.write(
+            zipzi_core::function::SourceKind::Motion,
+            clip,
+            record,
+            crate::Contribution {
+                activation: Some(*activation),
+                before: values.get(id).copied(),
+                value: Some(value),
+                after: Some(after),
+                ..Default::default()
+            },
+        );
     }
+    set_value(values, id, after);
 }

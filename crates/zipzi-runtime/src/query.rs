@@ -507,6 +507,9 @@ pub(crate) fn read(
             };
             bounded(&samples, &mut remaining)?
         }
+        Query::FunctionSources { object } => {
+            bounded(&s.function_sources(&object)?, &mut remaining)?
+        }
         Query::FunctionControls { inputs, outputs } => {
             let program = s.function_snapshot()?;
             let mut parameters = inputs.into_iter().collect();

@@ -123,6 +123,11 @@ pub enum Query {
         inputs: crate::evaluation::PreviewValues,
         outputs: Vec<String>,
     },
+    /// List potential writers and their upstream inputs for an object, binding,
+    /// group or source row. Does not sample curves or advance playback.
+    FunctionSources {
+        object: String,
+    },
     /// Page lightweight MotionSummary records in document order, optionally for one clip ID.
     MotionSummaries {
         clip: Option<String>,
@@ -272,6 +277,7 @@ pub const QUERY_RESULTS: &[(&str, QueryResultType)] = {
         ("FunctionDefinition", Record),
         ("FunctionSamples", Record),
         ("FunctionControls", Record),
+        ("FunctionSources", Records),
         ("MotionSummaries", Named("Collection")),
         ("MotionTracks", Named("Collection")),
         ("MotionKeys", Named("Collection")),

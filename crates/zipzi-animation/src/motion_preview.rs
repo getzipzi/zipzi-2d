@@ -728,6 +728,15 @@ impl MotionPreview {
     }
 
     fn advance_frame(&mut self, dt: f32, reapply_physics: bool) -> Result<(), AnimationError> {
+        self.advance_observed(dt, reapply_physics, None)
+    }
+
+    fn advance_observed(
+        &mut self,
+        dt: f32,
+        reapply_physics: bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<(), AnimationError> {
         let time = self.snapshot.time + dt;
         let skeletal_physics = self.physics_enabled && self.skeletal_physics;
         self.motion.evaluate(
@@ -737,9 +746,14 @@ impl MotionPreview {
             skeletal_physics,
             self.motion_fades_enabled,
             &mut self.snapshot,
+            trace.as_deref_mut(),
         )?;
-        self.expressions
-            .evaluate(&self.document, time, &mut self.snapshot.parameters);
+        self.expressions.evaluate(
+            &self.document,
+            time,
+            &mut self.snapshot.parameters,
+            trace.as_deref_mut(),
+        );
         self.snapshot.active_expressions = self.expressions.active_ids();
         if !self.breath_targets.is_empty() {
             // Cubism Native R5 OpenGL demo's ParamBreath settings. Apply to the
@@ -765,6 +779,9 @@ impl MotionPreview {
             .document
             .apply_character_controls(&mut self.snapshot.parameters)
             .map_err(|s| AnimationError::Evaluation(s.message))?;
+        if let (Some(t), Some(frame)) = (trace.as_deref_mut(), &self.controls) {
+            t.controls(frame);
+        }
         if self.physics_enabled {
             self.physics.evaluate_with_diagnostics(
                 &self.document,
@@ -772,6 +789,7 @@ impl MotionPreview {
                 dt,
                 &mut self.snapshot.coverage,
                 &mut self.snapshot.diagnostics,
+                trace.as_deref_mut(),
             );
             if reapply_physics || (dt == 0. && self.physics_stabilized_start) {
                 self.physics
@@ -831,6 +849,9 @@ impl MotionPreview {
         self.snapshot.coverage.dedup();
         self.snapshot.diagnostics.sort();
         self.snapshot.diagnostics.dedup();
+        if let Some(t) = trace {
+            t.finish(&self.document, &self.snapshot)?;
+        }
         Ok(())
     }
 
@@ -920,6 +941,35 @@ impl MotionPreview {
         time: f32,
         mut progress: impl FnMut(u32, u32) -> bool,
     ) -> Result<&MotionSnapshot, AnimationError> {
+        self.seek_observed(time, &mut progress, None)?;
+        Ok(&self.snapshot)
+    }
+
+    /// Inspect exactly the last canonical update, including a fractional tail.
+    /// An exact cache hit must replay that update to recover the individual writes.
+    pub fn seek_with_trace(
+        &mut self,
+        time: f32,
+        object: &str,
+        mut progress: impl FnMut(u32, u32) -> bool,
+    ) -> Result<crate::FunctionTrace, AnimationError> {
+        let sources = self
+            .document
+            .function_sources(object)
+            .map_err(|s| AnimationError::Evaluation(s.message))?;
+        let mut trace =
+            crate::FunctionTrace::new(sources, self.operation.clone(), self.physics_enabled);
+        self.seek_observed(time, &mut progress, Some(&mut trace))?;
+        trace.operation = self.operation.clone();
+        Ok(trace)
+    }
+
+    fn seek_observed(
+        &mut self,
+        time: f32,
+        progress: &mut impl FnMut(u32, u32) -> bool,
+        mut trace: Option<&mut crate::FunctionTrace>,
+    ) -> Result<(), AnimationError> {
         let mut steps = crate::replay::ReplaySteps::new(time)?;
         let mut candidate = Self::from_shared(Arc::clone(&self.document), Arc::clone(&self.curves));
         candidate.breath_targets = Arc::clone(&self.breath_targets);
@@ -936,7 +986,8 @@ impl MotionPreview {
         candidate.expressions.clone_from(&self.expressions);
         candidate.reset_state();
         let mut cache = self.cache.clone();
-        let checkpoint = cache.nearest(time);
+        let tracing = trace.is_some();
+        let checkpoint = cache.nearest(if tracing { time.next_down() } else { time });
         if self.live_physics && checkpoint.is_none() {
             cache.clear();
         }
@@ -967,9 +1018,21 @@ impl MotionPreview {
                 fractional_base = Some(candidate.checkpoint(step - 1));
             }
             // ReplaySteps already supplies the 60 Hz grid, including its fractional tail.
-            candidate.advance_frame((next - candidate.snapshot.time).max(0.0), false)?;
+            let mut observer = if step == start + total {
+                trace.take()
+            } else {
+                None
+            };
+            if let Some(t) = observer.as_deref_mut() {
+                t.step = step;
+            }
+            candidate.advance_observed(
+                (next - candidate.snapshot.time).max(0.0),
+                false,
+                observer,
+            )?;
             // Never retain partial tail steps, seek(0), or arbitrary advance state.
-            if step.is_multiple_of(60) && next == step as f32 / 60.0 {
+            if !tracing && step.is_multiple_of(60) && next == step as f32 / 60.0 {
                 cache.insert(candidate.checkpoint_bytes(), || Checkpoint {
                     step,
                     snapshot: candidate.snapshot.clone(),
@@ -993,7 +1056,7 @@ impl MotionPreview {
         });
         candidate.fractional_base = fractional_base;
         *self = candidate;
-        Ok(&self.snapshot)
+        Ok(())
     }
 
     /// Advance on the same absolute 60 Hz grid as canonical seek, reusing the

@@ -26,6 +26,7 @@ struct Activation {
 
 #[derive(Debug, Clone)]
 struct PlayingExpression {
+    activation: usize,
     id: String,
     transition: ExpressionTransition,
     fade_in_start: Option<f32>,
@@ -137,6 +138,7 @@ impl ExpressionRuntime {
         document: &DocumentState,
         time: f32,
         values: &mut BTreeMap<String, f32>,
+        trace: Option<&mut crate::FunctionTrace>,
     ) {
         while self.next_activation < self.activations.len()
             && self.activations[self.next_activation].time <= time
@@ -150,6 +152,7 @@ impl ExpressionRuntime {
                 }
             }
             self.playing.push(PlayingExpression {
+                activation: self.next_activation,
                 id: self.activations[self.next_activation].expression_id.clone(),
                 transition,
                 fade_in_start: None,
@@ -158,13 +161,14 @@ impl ExpressionRuntime {
             });
             self.next_activation += 1;
         }
-        self.update_expressions(document, time, values);
+        self.update_expressions(document, time, values, trace);
     }
     fn update_expressions(
         &mut self,
         document: &DocumentState,
         time: f32,
         values: &mut BTreeMap<String, f32>,
+        mut trace: Option<&mut crate::FunctionTrace>,
     ) {
         if self.projection_source != Some(document.content_id()) {
             self.projections.clear();
@@ -226,6 +230,20 @@ impl ExpressionRuntime {
                 let entry = entries.iter().find(|entry| {
                     matches!(&entry.target, ExpressionTarget::Resolved { parameter_id } if parameter_id == id)
                 });
+                if let (Some(t), Some(e)) = (trace.as_deref_mut(), entry) {
+                    t.write(
+                        zipzi_core::function::SourceKind::Expression,
+                        &playing.id,
+                        &e.id,
+                        crate::Contribution {
+                            activation: Some(playing.activation),
+                            before: Some(current),
+                            value: Some(e.value),
+                            weight: Some(weight),
+                            ..Default::default()
+                        },
+                    );
+                }
                 let desired = entry.map_or(
                     Components {
                         additive: 0.0,
@@ -275,16 +293,18 @@ impl ExpressionRuntime {
             let base = *values.get(&id).expect("resolved parameter exists");
             let desired = (slot.overwrite + slot.additive) * slot.multiply;
             let parameter = document.parameter(&id).expect("resolved parameter exists");
-            values.insert(
-                id,
+            let after=
                 // CubismModel::SetParameterValue clamps the target before
                 // applying the manager's fade weight to the current value.
                 lerp(
                     base,
                     desired.clamp(parameter.minimum, parameter.maximum),
                     expression_weight,
-                ),
-            );
+                );
+            if let Some(t) = trace.as_deref_mut() {
+                t.expression_result(&id, after, expression_weight);
+            }
+            values.insert(id, after);
         }
     }
 }
