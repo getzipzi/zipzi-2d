@@ -20,6 +20,7 @@ fn source_label(row: &zipzi_editor_core::FunctionContribution) -> String {
             S::Expression => t!("timeline.source_expression"),
             S::Motion => t!("timeline.source_motion"),
             S::PhysicsInput => t!("timeline.source_input"),
+            S::PhysicsOutput if route.open_node => t!("timeline.source_node"),
             S::PhysicsOutput => t!("timeline.source_output"),
             S::PoseEntry | S::PoseLink => t!("timeline.source_pose"),
             S::Slider => "Slider".into(),

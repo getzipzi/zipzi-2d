@@ -251,6 +251,8 @@ fields! {
         opaque_source_ids,
     ];
     ExpressionEntry => [id, target, extensions];
+    crate::function::PhysicsRig => [inputs,nodes,normalization.extensions];
+    crate::function::PhysicsPort => [id,extensions];
     crate::function::StageBinding => [owner,instance_id];
     expression_source::ExpressionSource => [binding,registration,calls,scene];
     expression_source::Registration => [name,file_type,extensions,opaque_source_ids,opaque_source_content_hash];
@@ -297,6 +299,8 @@ fields! {
     PoseLink => [id, target];
     PoseEntry => [id, part, links, extensions];
     PoseAsset => [id, file_type, groups, extensions, opaque_source_ids, opaque_source_content_hash];
+    physics_source::PhysicsSource => [binding,meta.extensions,meta.forces.extensions,meta.dictionary,extensions,opaque_source_ids,opaque_source_content_hash,groups];
+    physics_source::PhysicsCall => [call,rig,drivers,applications,external_id,extensions];
     PhysicsAsset => [id, data, opaque_source_ids, opaque_source_content_hash];
     crate::document::PhysicsDefinition => [
         settings,
@@ -1103,6 +1107,21 @@ fields! {
     shape_functions::OffscreenSource => [function, runtime_id, name, masks];
 }
 
+impl Retained for crate::function::Driver {
+    fn retained(&self, cost: &mut Footprint) {
+        match self {
+            Self::PhysicsInput {
+                source,
+                reference_extensions,
+            } => {
+                source.retained(cost);
+                reference_extensions.retained(cost);
+            }
+            Self::Control { runtime_id, .. } => runtime_id.retained(cost),
+            Self::Clock { .. } => {}
+        }
+    }
+}
 impl Retained for crate::function::Argument {
     fn retained(&self, cost: &mut Footprint) {
         match self {
@@ -1119,6 +1138,7 @@ impl Retained for crate::function::Argument {
 impl Retained for crate::function::FunctionDef {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::PhysicsRig(rig) => rig.retained(cost),
             Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
@@ -1174,6 +1194,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
+            Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),
             Target::Motion { channel } => channel.retained(cost),
             Target::Control {

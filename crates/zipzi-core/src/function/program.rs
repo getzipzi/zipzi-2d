@@ -48,6 +48,7 @@ impl FunctionSample {
 pub struct FunctionProgram {
     graph: Arc<FunctionGraph>,
     controls: Arc<ControlPlan>,
+    session_outputs: Arc<HashMap<String, HashSet<String>>>,
     // A drag keeps the already validated call topology. Only changed numeric
     // leaves and their compiled samplers differ from the base snapshot.
     numeric: BTreeMap<String, Arc<FunctionDef>>,
@@ -117,8 +118,20 @@ impl FunctionProgram {
             schedules,
             units,
             controls,
-            ..
+            routes,
         } = routes(&graph, ranges)?;
+        let mut session_outputs = HashMap::<String, HashSet<String>>::new();
+        for ((root, output), route) in routes {
+            if matches!(
+                &graph.functions[route.source_id],
+                FunctionDef::PhysicsRig(_)
+            ) {
+                session_outputs
+                    .entry(root.into())
+                    .or_default()
+                    .insert(output.into());
+            }
+        }
         let units = units.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let mut curves: HashMap<String, HashMap<u32, Arc<CompiledCurve>>> = HashMap::new();
         let mut callers = HashMap::new();
@@ -161,6 +174,7 @@ impl FunctionProgram {
         Ok(Self {
             graph,
             controls: Arc::new(controls),
+            session_outputs: Arc::new(session_outputs),
             schedules: Arc::new(schedules),
             callers: Arc::new(callers),
             numeric: Default::default(),
@@ -260,6 +274,7 @@ impl FunctionProgram {
             graph: self.graph.clone(),
             // Share steps, but reject any results sampled before this numeric edit.
             controls: Arc::new((*self.controls).clone()),
+            session_outputs: self.session_outputs.clone(),
             numeric,
             resolved: Default::default(),
             schedules: self.schedules.clone(),
@@ -303,12 +318,27 @@ impl FunctionProgram {
         self.sample_outputs(root, inputs, &outputs)
     }
 
+    pub fn requires_session(&self, root: &str, output: &str) -> bool {
+        self.session_outputs
+            .get(root)
+            .is_some_and(|set| set.contains(output))
+    }
+
     pub fn sample_outputs(
         &self,
         root: &str,
         inputs: &Arguments,
         outputs: &[&str],
     ) -> Result<Samples, Status> {
+        if let Some(stateful) = self.session_outputs.get(root) {
+            if let Some(output) = outputs.iter().find(|&&o| stateful.contains(o)) {
+                let path = self.output_path(root, output)?;
+                return Err(Status::error(
+                    "FUNCTION_SESSION_REQUIRED",
+                    format!("{root}/{}/{}", path.join("/"), output),
+                ));
+            }
+        }
         self.eval(root, inputs, outputs, &mut vec![], &mut Trace::default())
     }
 
@@ -514,6 +544,12 @@ impl FunctionProgram {
                 trace.found = Some(args.clone());
             }
             let value = if active {
+                if matches!(def, FunctionDef::PhysicsRig(_)) {
+                    return Err(Status::error(
+                        "FUNCTION_SESSION_REQUIRED",
+                        format!("{callee}/{}: {}", path.join("/"), ports.join(",")),
+                    ));
+                }
                 self.leaf(c, call, def, &mut args)?
             } else {
                 SampleValue::Inactive

@@ -114,3 +114,37 @@ fn navigate_from_result_to_each_writable_source_and_back() -> anyhow::Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn physics_output_links_to_the_bound_node_and_input() -> anyhow::Result<()> {
+    let (mut e, _dir, mesh) = open()?;
+    let id = start(&mut e, &mesh)?;
+    present(&mut e)?;
+    let route = e
+        .function_contributions(&mesh)?
+        .into_iter()
+        .filter_map(|r| r.route)
+        .find(|r| r.source.kind == K::PhysicsOutput)
+        .unwrap();
+    e.open_function_source(id, &route)?;
+    let output = ObjectRef::new(ObjectKind::PhysicsOutput, &route.source.record);
+    let routes: Vec<_> = e
+        .function_contributions(&output)?
+        .into_iter()
+        .filter_map(|r| r.route)
+        .collect();
+    assert!(routes.iter().any(|r| r.source.kind == K::PhysicsInput));
+    let node = routes.iter().find(|r| r.open_node).unwrap();
+    e.open_function_source(id, node)?;
+    assert_eq!(
+        e.active_inspection().unwrap().object(),
+        Some(ObjectRef::new(
+            ObjectKind::PhysicsNode,
+            route.source.node.unwrap()
+        ))
+    );
+    assert!(e.can_return_to_function_source());
+    e.return_to_function_source(id)?;
+    assert_eq!(e.edit_target(), EditTarget::Result);
+    Ok(())
+}

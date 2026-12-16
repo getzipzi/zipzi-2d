@@ -115,8 +115,24 @@ impl<T: FunctionPayload, Cache: Default> Records<FunctionRecord<T>, Cache> {
     }
 }
 
+/// A singleton uses the same projection boundary as an ordered collection.
+fn publish_root<T>(record: &mut Arc<FunctionRecord<T>>, base: &FunctionRecord<T>)
+where
+    T: FunctionPayload<Layout = Option<Arc<<T as FunctionPayload>::Source>>>,
+{
+    if let FunctionRecord::Domain(value) = record.as_ref() {
+        *record = Arc::new(FunctionRecord::publish(
+            value.clone(),
+            base.source_handle().cloned(),
+        ));
+    }
+}
+
 impl Content {
     pub(super) fn publish_functions(&mut self, writes: &WriteSet, base: &DocumentState) {
+        if writes.roots.contains(&RootDomain::Physics) {
+            publish_root(&mut self.physics, &base.content.physics);
+        }
         for write in writes.records() {
             if write.change == RecordChange::Deleted {
                 continue;

@@ -1515,6 +1515,30 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
+            output = sources[1]
+            physics = session.query(v.QueryFunctionDefinition(
+                definition=output['instance'])).value
+            self.assertEqual(physics['binding']['phase'], 'physics')
+            self.assertIn(output['record'], physics['session_outputs'])
+            self.assertEqual(physics['drivers'][sources[2]['record']]['source']['parameter_id'],
+                             sources[4]['target'])
+            rig = v.QueryFunctionDefinition(definition=output['definition'])
+
+            def mobility(reader):
+                nodes = reader.query(rig).value['body']['nodes']
+                return next(n['mobility'] for n in nodes if n['id'] == output['node'])
+
+            original = mobility(session)
+            changed = .25 if original != .25 else .5
+            patch = v.PhysicsPatch(asset_id=physics['binding']['owner'], asset_changes=(),
+                rig=v.PhysicsRigPatch(group_id=output['owner'], changes=(
+                    v.PhysicsPropertyVertexMobility(id=output['node'], value=changed),)))
+            with session.draft('Edit a particle by node ID') as draft:
+                draft.apply(v.CommandPhysics(edit=v.PhysicsEditPatch(patch=patch)))
+                self.assertAlmostEqual(mobility(draft), changed)
+            self.assertAlmostEqual(mobility(session), changed)
+            session.undo()
+            self.assertEqual(mobility(session), original)
             source = sources[4]
             root = source['instance']
             entry = source['record']

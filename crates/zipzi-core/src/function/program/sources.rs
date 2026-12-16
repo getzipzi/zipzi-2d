@@ -190,7 +190,7 @@ impl Index {
         Ok(())
     }
 
-    fn hosts(&mut self, doc: &DocumentState) {
+    fn hosts(&mut self, doc: &DocumentState, program: &FunctionProgram) {
         for id in doc.expression_order() {
             let source = doc.expression_function(id).unwrap();
             let mut first = HashMap::new();
@@ -226,7 +226,11 @@ impl Index {
         }
         if let Some(asset) = doc.physics() {
             use zipzi_contract::physics_document::PhysicsTarget;
-            for group in &asset.data.settings {
+            let root = &doc.physics_binding().unwrap().instance_id;
+            let FunctionDef::Composite(body) = program.definition(root).unwrap() else {
+                unreachable!()
+            };
+            for (group, call) in asset.data.settings.iter().zip(&body.calls) {
                 let status = |target: &PhysicsTarget| match target {
                     PhysicsTarget::Resolved { .. } if !group.enabled => SourceStatus::Disabled,
                     PhysicsTarget::Resolved { .. } => SourceStatus::Available,
@@ -242,7 +246,8 @@ impl Index {
                         &i.id,
                         Some(&group.id),
                     );
-                    row.instance = Some(physics_instance(&asset.id));
+                    row.instance = Some(root.clone());
+                    row.definition = Some(call.function_id.clone());
                     row.path.push(group.id.clone());
                     row.status = status(&i.source);
                     row.inputs
@@ -256,7 +261,8 @@ impl Index {
                         &o.id,
                         o.destination.parameter_id(),
                     );
-                    row.instance = Some(physics_instance(&asset.id));
+                    row.instance = Some(root.clone());
+                    row.definition = Some(call.function_id.clone());
                     row.path.push(group.id.clone());
                     row.output = Some(o.id.clone());
                     row.inputs.push(group.id.clone());
@@ -342,8 +348,9 @@ impl DocumentState {
     /// motion or advancing a solver. Returned order is breadth-first by use.
     pub fn function_sources(&self, object: &str) -> Result<Vec<FunctionSource>, Status> {
         let mut index = Index::default();
-        index.graph(self, self.function_snapshot()?.as_ref())?;
-        index.hosts(self);
+        let program = self.function_snapshot()?;
+        index.graph(self, &program)?;
+        index.hosts(self, &program);
         Ok(index.upstream(object))
     }
 }

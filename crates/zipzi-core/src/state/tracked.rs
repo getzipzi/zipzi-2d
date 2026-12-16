@@ -236,7 +236,7 @@ impl DocumentBuilder {
     }
     pub(super) fn physics_mut(&mut self) -> &mut Option<Arc<PhysicsAsset>> {
         self.roots_touched.insert(RootDomain::Physics);
-        Arc::make_mut(&mut self.content.physics)
+        Arc::make_mut(&mut self.content.physics).edit()
     }
     pub(super) fn model3_settings_mut(&mut self) -> &mut Model3Settings {
         self.roots_touched.insert(RootDomain::Model3Settings);

@@ -10,6 +10,7 @@ use zipzi_core::state::{ContentId, DocumentState};
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceRoute {
     pub source: FunctionSource,
+    pub open_node: bool,
     pub request: Option<u64>,
     pub participation: Option<zipzi_animation::Participation>,
     pub activation: Option<usize>,
@@ -98,6 +99,44 @@ impl Editor {
             }
         }
         for (i, source) in sources.iter().enumerate() {
+            if object.kind == K::PhysicsOutput
+                && source.kind == S::PhysicsOutput
+                && source.record == object.id
+            {
+                if let Some(node) = source.node.as_ref().and_then(|id| {
+                    model
+                        .physics()
+                        .as_ref()?
+                        .data
+                        .settings
+                        .iter()
+                        .find(|g| g.id == source.owner)?
+                        .node_index(id)
+                }) {
+                    rows.push(FunctionContribution {
+                        call: source.owner.clone(),
+                        source: label(model, &source.owner),
+                        target: format!("#{}", node + 1),
+                        before: None,
+                        after: None,
+                        weight: None,
+                        input: None,
+                        downstream: false,
+                        route: Some(SourceRoute {
+                            source: source.clone(),
+                            open_node: true,
+                            document: doc,
+                            content: model.content_id(),
+                            input: None,
+                            request: presented.as_ref().map(|p| p.request),
+                            participation: None,
+                            activation: None,
+                            substep: None,
+                            value: None,
+                        }),
+                    });
+                }
+            }
             let mut add = |item: Option<&zipzi_animation::Contribution>, axis: usize| {
                 let first = source.inputs.get(axis);
                 let input = match source.kind {
@@ -120,6 +159,7 @@ impl Editor {
                     document: doc,
                     content: model.content_id(),
                     source: source.clone(),
+                    open_node: false,
                     request: presented.as_ref().map(|p| p.request),
                     participation: presented.as_ref().map(|p| p.trace.participation[i]),
                     activation: item.and_then(|c| c.activation),
@@ -248,6 +288,13 @@ impl Editor {
             S::PhysicsInput | S::PhysicsOutput | S::PoseEntry | S::PoseLink | S::Slider => {
                 let (kind, id) = match source.kind {
                     S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),
+                    S::PhysicsOutput if route.open_node => (
+                        K::PhysicsNode,
+                        source
+                            .node
+                            .as_deref()
+                            .ok_or_else(|| anyhow!("Missing physics node"))?,
+                    ),
                     S::PhysicsOutput => (K::PhysicsOutput, source.record.as_str()),
                     S::PoseEntry => (K::PoseEntry, source.record.as_str()),
                     S::PoseLink => (K::PoseLink, source.record.as_str()),

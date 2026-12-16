@@ -373,6 +373,112 @@ fn state_reads_are_scoped_to_the_session_and_do_not_advance_physics() {
     assert_eq!(combined.snapshot(), cold.seek(11.).unwrap());
 }
 
+#[test]
+fn physics_calls_consume_the_workspace_at_each_substep_and_require_history() {
+    use zipzi_core::function::{Driver, FunctionDef, Stage, Target};
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = &loaded.document;
+    let owner = &base.physics().as_ref().unwrap().id;
+    let multi = zipzi_project::import_physics3(
+        base,
+        owner,
+        include_str!("../../../fixtures/animation_cpu/multi.physics3.json"),
+    )
+    .unwrap()
+    .candidate;
+    let binding = multi.physics_binding().unwrap();
+    assert_eq!(binding.phase, Stage::Physics);
+    let root = &binding.instance_id;
+    let p = multi.function_snapshot().unwrap();
+    let instance = &p.instances()[root];
+    let groups = &multi.physics().as_ref().unwrap().data.settings;
+    let FunctionDef::Composite(c) = p.definition(root).unwrap() else {
+        panic!()
+    };
+    assert_eq!(c.calls.len(), 2);
+    for (i, g) in groups.iter().enumerate() {
+        let call = &c.calls[i];
+        assert_eq!(call.id, g.id);
+        let FunctionDef::PhysicsRig(rig) = p.definition(&call.function_id).unwrap() else {
+            panic!()
+        };
+        assert_eq!(rig.nodes, g.vertices);
+        let Driver::PhysicsInput { source, .. } = &instance.drivers[&g.inputs[0].id] else {
+            panic!()
+        };
+        assert_eq!(source, &g.inputs[0].source);
+        let Target::Physics { mapping } = &instance.applications[i].target else {
+            panic!()
+        };
+        assert_eq!(mapping, &g.outputs[0]);
+        let output = &mapping.id;
+        assert!(p.requires_session(root, output));
+        let err = p
+            .sample_outputs(root, &Default::default(), &[output])
+            .unwrap_err();
+        assert_eq!(err.code, "FUNCTION_SESSION_REQUIRED");
+        assert!(err.message.contains(&call.id));
+        assert!(err.message.contains(output));
+    }
+    let mut differentiated = false;
+    for fps in [30., 120.] {
+        let mut asset = multi.physics().as_ref().unwrap().as_ref().clone();
+        asset.data.meta.fps = Some(fps);
+        let doc = prepare(&multi, |b| b.replace_physics(Some(asset)));
+        let reopened =
+            load_native_with_resources(&native_bytes_with_resources(&doc, &loaded.resources))
+                .unwrap()
+                .document;
+        assert_eq!(reopened.physics(), doc.physics());
+        assert_eq!(reopened.physics_binding(), Some(binding));
+        assert_eq!(
+            reopened.function_snapshot().unwrap().instances()[root],
+            *instance
+        );
+        let mut preview = MotionPreview::new(&reopened);
+        preview.schedule_parameter_input(PARAM, 0., 0.75).unwrap();
+        let trace = preview.seek_with_trace(1. / 30., Y, |_, _| true).unwrap();
+        let steps = trace.states[0].last_substeps;
+        assert_eq!(steps, if fps == 30. { 1 } else { 2 });
+        assert_eq!(trace.states[1].last_substeps, steps);
+        for step in 1..=steps {
+            let rows: Vec<_> = trace
+                .contributions
+                .iter()
+                .filter(|r| r.substep == Some(step))
+                .collect();
+            assert_eq!(rows.len(), 4);
+            let order: Vec<_> = rows
+                .iter()
+                .map(|r| trace.sources[r.source].record.as_str())
+                .collect();
+            assert_eq!(
+                order,
+                [
+                    &groups[0].inputs[0].id,
+                    &groups[0].outputs[0].id,
+                    &groups[1].inputs[0].id,
+                    &groups[1].outputs[0].id
+                ]
+            );
+            assert_eq!(rows[1].after, rows[2].value);
+            assert_eq!(rows[1].after, rows[3].before);
+            differentiated |= rows[1].after != rows[1].before;
+        }
+        let mut isolated = zipzi_animation::PhysicsPreview::new(&reopened);
+        isolated.set_parameter(PARAM, 0.75).unwrap();
+        preview.reset();
+        for dt in [0.18, 0., 0.01, 0.03, 0.23, 5.1] {
+            isolated.set_parameter(Y, 0.).unwrap();
+            assert_eq!(
+                preview.advance(dt).unwrap().parameters[Y],
+                isolated.advance(dt).unwrap()[Y]
+            );
+        }
+    }
+    assert!(differentiated);
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

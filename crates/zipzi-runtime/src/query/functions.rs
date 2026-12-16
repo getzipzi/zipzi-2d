@@ -61,6 +61,11 @@ pub(super) fn definition(
     #[derive(Serialize)]
     struct Detail<'a> {
         body: &'a FunctionDef,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        binding: Option<&'a zipzi_core::function::StageBinding>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drivers: Option<&'a std::collections::BTreeMap<String, zipzi_core::function::Driver>>,
+        session_outputs: Vec<&'a str>,
         applications: &'a [Application],
         locations: Vec<FunctionLocation>,
     }
@@ -80,6 +85,23 @@ pub(super) fn definition(
     bounded(
         &Detail {
             body,
+            binding: s
+                .physics_binding()
+                .filter(|b| b.instance_id == id)
+                .or_else(|| {
+                    s.expression_binding(id.strip_prefix("expression/")?)
+                        .filter(|b| b.instance_id == id)
+                }),
+            drivers: g.instances.get(id).map(|i| &i.drivers),
+            session_outputs: match body {
+                FunctionDef::Composite(c) => c
+                    .outputs
+                    .iter()
+                    .filter(|o| program.requires_session(id, &o.id))
+                    .map(|o| o.id.as_str())
+                    .collect(),
+                _ => vec![],
+            },
             applications,
             locations: program.locations(id),
         },

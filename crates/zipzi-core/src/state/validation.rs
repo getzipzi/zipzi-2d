@@ -378,7 +378,7 @@ impl Content {
         if let Some(pose) = self.pose.as_ref() {
             checked(model.validate_pose(pose))?;
         }
-        if let Some(physics) = self.physics.as_ref() {
+        if let Some(physics) = &**self.physics {
             checked(model.validate_physics(physics, false))?;
         }
         if let Some(groups) = self.draw_order_groups().as_ref() {

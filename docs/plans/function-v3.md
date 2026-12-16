@@ -1,6 +1,6 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 修订 · 阶段 0–3 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
+2026-12-16 修订 · 阶段 0–4 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
@@ -242,7 +242,7 @@ read(published_step, instance, call_path, output)        → value
 
 ### 3–4 · Live2D Physics 先迁调度，再迁每组数据
 
-阶段 3 已用 [PhysicsStage](../../crates/zipzi-animation/src/physics/stage.rs) 调度 `MotionPreview` 持有的 [PhysicsRuntime](../../crates/zipzi-animation/src/physics.rs)。`function_states()` 按会话和调用返回节点、积分与稳定化计数，`physics_output()` 只读已发布端口。[独立对照](../../crates/zipzi-project/tests/function_v3.rs)逐步比较旁路后输入与单独求解器的结果，同时覆盖取消、跨会话误读和缓存淘汰。新调度先传入与 v55 相同的联动后参数表和 `dt`。稳定化启动时先解析基线联动，手动稳定化时复用已有的联动结果。独立 `PhysicsPreview` 仍只处理传入的物理输入。通过逐步对照后，[原编辑命令](../../crates/zipzi-core/src/state/physics.rs)再按下表改写图。多组工程在整套组顺序可表达后一次切换，避免同一个物理资源被推进两遍。
+阶段 3 已用 [PhysicsStage](../../crates/zipzi-animation/src/physics/stage.rs) 调度 `MotionPreview` 持有的 [PhysicsRuntime](../../crates/zipzi-animation/src/physics.rs)。`function_states()` 按会话和调用返回节点、积分与稳定化计数，`physics_output()` 只读已发布端口。[独立对照](../../crates/zipzi-project/tests/function_v3.rs)逐步比较旁路后输入与单独求解器的结果，同时覆盖取消、跨会话误读和缓存淘汰。阶段 4 已将[角色物理源](../../crates/zipzi-core/src/state/physics_source.rs)移到按原序执行的 `PhysicsRig` 调用，按位置读参数，输出应用保留节点 ID。`requires_session()` 标明需要历史的输出。工程测试在 30 和 120 FPS 逐步核对串联组的读写，原面板、节点跳转和 v55 交叉编辑已复测。调度传入与 v55 相同的联动后参数表和 `dt`。稳定化启动时先解析基线联动，手动稳定化时复用已有的联动结果。独立 `PhysicsPreview` 仍只处理传入的物理输入。通过逐步对照后，[原编辑命令](../../crates/zipzi-core/src/state/physics.rs)再按下表改写图。多组工程在整套组顺序可表达后一次切换，避免同一个物理资源被推进两遍。
 
 | 原数据 | 迁移目标 | 必须保留 |
 | --- | --- | --- |

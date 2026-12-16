@@ -34,6 +34,7 @@ pub struct StageBinding {
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Expression,
+    Physics,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -47,12 +48,33 @@ impl Constant {
     pub const OUTPUT: &'static str = "value";
 }
 
+/// Solver configuration. Character parameter addresses belong to the
+/// instance drivers and applications. Call IDs own independent state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicsRig {
+    pub inputs: Vec<PhysicsPort>,
+    pub nodes: Vec<crate::physics_document::PhysicsNode>,
+    pub normalization: crate::physics::PhysicsNormalization,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicsPort {
+    pub id: String,
+    pub weight: f32,
+    pub axis: crate::physics::PhysicsAxis,
+    pub reflect: bool,
+    pub extensions: BTreeMap<String, serde_json::Value>,
+}
+
 /// A leaf owns its samples. A composite owns the input declarations and calls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
+    PhysicsRig(std::sync::Arc<PhysicsRig>),
     Curve(Curve),
     Timeline(Timeline),
     MeshGrid(MeshGrid),
@@ -158,6 +180,11 @@ impl Domain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Driver {
+    /// Read the current workspace at this call's position in the substep.
+    PhysicsInput {
+        source: crate::physics_document::PhysicsTarget,
+        reference_extensions: BTreeMap<String, serde_json::Value>,
+    },
     Control {
         runtime_id: String,
         classification: ParameterKind,
@@ -403,6 +430,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Physics {
+        mapping: crate::physics_document::PhysicsOutput,
+    },
     Expression {
         parameter: crate::document::ExpressionTarget,
         blend: Option<crate::document::ExpressionBlend>,

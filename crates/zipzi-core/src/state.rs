@@ -67,6 +67,7 @@ pub use motion_timelines::{MotionTimelines, SkeletalSource, TimelineUse};
 mod motions;
 pub use motion_source::MotionSource;
 mod physics;
+mod physics_source;
 mod pose;
 mod records;
 mod resources;
@@ -136,7 +137,7 @@ struct Content {
     motion_groups: Arc<Vec<MotionGroup>>,
     motion_roots: Arc<Vec<MotionRegistration>>,
     pose: Arc<Option<Arc<PoseAsset>>>,
-    physics: Arc<Option<Arc<PhysicsAsset>>>,
+    physics: Arc<FunctionRecord<Option<Arc<PhysicsAsset>>>>,
     missing_attachments: Arc<Vec<String>>,
     model3_settings: Arc<Model3Settings>,
     package_attachments: Arc<Vec<PackageAttachment>>,
@@ -223,7 +224,7 @@ impl DocumentState {
                 motion_groups: Arc::default(),
                 motion_roots: Arc::default(),
                 pose: Arc::default(),
-                physics: Arc::default(),
+                physics: Arc::new(None.into()),
                 missing_attachments: Arc::default(),
                 model3_settings: Arc::default(),
                 package_attachments: Arc::default(),

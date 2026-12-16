@@ -194,6 +194,10 @@ fn routes<'a>(
                     continue;
                 }
             }
+            FunctionDef::PhysicsRig(rig) => {
+                unique(rig.inputs.iter().map(|p| p.id.as_str()))?;
+                unique(rig.nodes.iter().map(|p| p.id.as_str()))?;
+            }
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
                     return Err(Status::error("NON_FINITE", id));
@@ -401,6 +405,12 @@ fn link<'a>(
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
         }
         let arity = match def {
+            FunctionDef::PhysicsRig(rig) => {
+                for input in &rig.inputs {
+                    check_argument(call, &input.id, Unit::Control, None)?;
+                }
+                rig.inputs.len()
+            }
             FunctionDef::SampleWeights(t) => weights::argument(
                 call,
                 &t.input_id,
@@ -526,6 +536,16 @@ fn link<'a>(
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
+            FunctionDef::PhysicsRig(rig) if rig.nodes.iter().any(|n| n.id == output) => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: rig
+                    .inputs
+                    .iter()
+                    .filter_map(|p| direct(call, &p.id))
+                    .collect(),
+            },
             FunctionDef::Constant(_) if output == Constant::OUTPUT => Route {
                 computed: true,
                 weights: None,

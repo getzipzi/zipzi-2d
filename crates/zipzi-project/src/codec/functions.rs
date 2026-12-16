@@ -74,9 +74,14 @@ fn check_legacy_functions(
 ) -> Result<(), Status> {
     use zipzi_core::function::{FunctionDef, Target};
     if graph
-        .functions
+        .instances
         .values()
-        .any(|d| matches!(d, FunctionDef::Constant(_)))
+        .flat_map(|i| i.drivers.values())
+        .any(|d| matches!(d, zipzi_core::function::Driver::PhysicsInput { .. }))
+        || graph
+            .functions
+            .values()
+            .any(|d| matches!(d, FunctionDef::Constant(_) | FunctionDef::PhysicsRig(_)))
         || graph
             .instances
             .values()
@@ -87,7 +92,7 @@ fn check_legacy_functions(
                     .flat_map(|c| c.values())
                     .flat_map(|t| &t.applications),
             )
-            .any(|a| matches!(a.target, Target::Expression { .. }))
+            .any(|a| matches!(a.target, Target::Expression { .. } | Target::Physics { .. }))
     {
         return Err(Status::error(
             "INVALID_PROJECT",
