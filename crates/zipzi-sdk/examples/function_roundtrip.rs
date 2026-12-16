@@ -1,6 +1,6 @@
 //! Reproducible reader-first checkpoint. Build once before the default-version
 //! switch and keep a copy of the executable outside Cargo's rebuild path.
-//! function_roundtrip input.zipzi new-output.zipzi [edit-blink|edit-joy]
+//! function_roundtrip input.zipzi new-output.zipzi [edit-blink|edit-joy|edit-add|edit-physics|edit-pose|edit-slider]
 use std::{path::PathBuf, sync::Arc};
 use zipzi_sdk::{AuthoringSession, ProjectIo};
 
@@ -68,14 +68,95 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })?;
             session.publish(draft.prepare("Halve the smile at maximum Joy")?)?;
         }
-        Some(_) => return Err("expected edit-blink or edit-joy".into()),
+        Some("edit-add") => {
+            let doc = session.snapshot().document();
+            let mut add = doc
+                .expression_order()
+                .iter()
+                .filter_map(|id| doc.expression(id))
+                .find(|e| e.name == "Add")
+                .ok_or("missing Add")?
+                .clone();
+            let entry = add.entries.first_mut().ok_or("missing contribution")?;
+            entry.value = if entry.value == 0.2 { 0.4 } else { 0.2 };
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| c.replace_expression(add))?;
+            session.publish(draft.prepare("Change Add contribution")?)?;
+        }
+        Some("edit-physics") => {
+            let mut asset = session
+                .snapshot()
+                .document()
+                .physics()
+                .as_deref()
+                .ok_or("missing physics")?
+                .clone();
+            let group = Arc::make_mut(asset.data.settings.first_mut().ok_or("missing group")?);
+            group.enabled = !group.enabled;
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| c.replace_physics(Some(asset)))?;
+            session.publish(draft.prepare("Toggle physics group")?)?;
+        }
+        Some("edit-pose") => {
+            let mut pose = session
+                .snapshot()
+                .document()
+                .pose()
+                .as_deref()
+                .ok_or("missing Pose")?
+                .clone();
+            pose.fade_in = Some(if pose.fade_in == Some(0.35) {
+                0.5
+            } else {
+                0.35
+            });
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| c.replace_pose(Some(pose)))?;
+            session.publish(draft.prepare("Retune Pose fade")?)?;
+        }
+        Some("edit-slider") => {
+            let doc = session.snapshot().document();
+            let id = &doc
+                .rig()
+                .ok_or("missing rig")?
+                .constraints
+                .iter()
+                .find(|c| c.name == "pose")
+                .ok_or("missing pose slider")?
+                .target;
+            let mut motion = doc.motion(id).ok_or("missing target")?.clone();
+            let rig = motion.skeletal.as_mut().ok_or("missing target channels")?;
+            let track = Arc::make_mut(&mut rig.channels)
+                .scalars
+                .first_mut()
+                .ok_or("missing lid")?;
+            let key = &mut Arc::make_mut(&mut track.curve.segments)
+                .first_mut()
+                .ok_or("missing end key")?
+                .end;
+            key.value = if key.value == 20. { 24. } else { 20. };
+            let mut draft = session.begin_draft();
+            draft.batch(draft.source(), |c| c.replace_motion(motion))?;
+            session.publish(draft.prepare("Move slider target key")?)?;
+        }
+        Some(_) => return Err("unknown round-trip edit".into()),
     }
-    let expected = session.snapshot().document().function_data()?;
+    let before = session.snapshot().clone();
+    let expected = before.document().function_data()?;
     session.save_as(&io, &output, None, || true)?;
     let (reopened, diagnostics) = AuthoringSession::open(&io, &output, || true)?;
     let doc = reopened.snapshot().document();
     assert!(diagnostics.is_empty());
     assert_eq!(doc.function_data()?, expected);
+    assert_eq!(doc.physics(), before.document().physics());
+    assert_eq!(doc.pose(), before.document().pose());
+    assert_eq!(doc.rig(), before.document().rig());
+    for id in before.document().expression_order() {
+        assert_eq!(doc.expression(id), before.document().expression(id));
+    }
+    for id in before.document().motion_order() {
+        assert_eq!(doc.motion(id), before.document().motion(id));
+    }
     println!(
         "v{read} -> v{}  {}",
         reopened.project().unwrap().document_version(),

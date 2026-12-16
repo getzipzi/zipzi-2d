@@ -1,6 +1,6 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 修订 · 迁移方案，尚未实施 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
+2026-12-16 修订 · 阶段 0 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
@@ -10,7 +10,7 @@
 
 ## 第一份可以试用的工程
 
-阶段 0 从[现有组合播放样例](../../crates/zipzi-animation/tests/motion_preview/common.rs)生成一份 v55 工程。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
+[v55 对照工程与操作步骤](../../fixtures/function_v3/README.md)已留存。发梢工程与[组合播放测试](../../crates/zipzi-animation/tests/motion_preview/common.rs)共用构造和调度代码。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
 
 ```text
 Cache [Composite] ─── ParamX ──┐
@@ -45,7 +45,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 | `schedule_expression` | 同一 Add 在 0.2、1.5 秒各激活一次，沿用淡入淡出 |
 | `schedule_parameter_input` | 1.1 秒将 ParamX 设为 0.8 |
 
-在 `6f1b74fd4` 的 `combined_cache_preview()` 上，只替换 Add 条目的 Value，分别从新会话依次调用 `seek(1.0)`、`seek(3.37)`、`seek(1.01)`、`seek(3.37)`。下表为已复现的 CPU 播放结果，发梢网格和来源导航待阶段 0、1 实现。
+在 `6f1b74fd4` 的 `combined_cache_preview()` 上，只替换 Add 条目的 Value，分别从新会话依次调用 `seek(1.0)`、`seek(3.37)`、`seek(1.01)`、`seek(3.37)`。下表为已复现的 CPU 播放结果，发梢网格已加入回归，来源导航见阶段 1。
 
 | 表情贡献 | 1 秒的 X | 1 秒的 Y | 3.37 秒的 X | 首次到 3.37 秒的 Y | 回拖后再到 3.37 秒的 Y |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -60,7 +60,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ### Joy 联动与物理
 
-阶段 0 另存一份 [Joy v55](../../fixtures/function_v2_5/joy-v55.zipzi) 的副本。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
+阶段 0 已从 [Joy v55](../../fixtures/function_v2_5/joy-v55.zipzi) 另存一份[带物理的副本](../../fixtures/function_v3/joy-v55.zipzi)。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
 
 在副本中增加范围为 −1 到 1、默认值为 0 的 ParamY，将 [30 FPS 物理组](../../fixtures/animation_cpu/thirty.physics3.json)的输入改接 EyeOpen，输出接 ParamY。两边都从默认姿势启动，不激活动作。联动会话在 0.5 秒将 Joy 设为 1，1 秒恢复 0。无联动的对照会话在相同时刻直接将 EyeOpen 设为 0.6、1。逐步比较物理输入、粒子和 ParamY。重复绘制、稳定化和回拖后，EyeOpen 均只混合一次。
 
@@ -402,7 +402,7 @@ v55 基线构建重开并再编辑 ← v55 副本 ← 检查可表达性、按 v
 | `24e38d76` · v54 历史记录 | 38 | 64 | 6 | 43 | 55 | 44 | 250 |
 | `6f1b74fd4` · v55 当前基线 | 40 | 76 | 7 | 51 | 67 | 55 | 296 |
 
-这些结果覆盖迁移前的 v55 读写、联动、Slider 和统一编辑入口。新增的发梢网格、Joy 联动物理副本、跨阶段来源、迁移后逐步对照、v56 往返、Python 宿主和真实窗口仍需按阶段验证。
+这些结果覆盖迁移前的 v55 读写、联动、Slider 和统一编辑入口。阶段 0 另通过[三份工程轨迹和窗口验收](../../fixtures/function_v3/README.md)。真实窗口已验证表情改值、撤销恢复画布、物理禁用和 Slider 时间修改后保存重开。
 
 以下命令用于复查迁移前的行为。测试按涉及的领域选跑。工程导入用例需要本地 `third_party/spine-runtimes/examples/diamond/export` 下的 JSON、二进制、图集和图片。
 

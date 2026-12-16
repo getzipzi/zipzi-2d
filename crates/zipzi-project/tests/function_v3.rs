@@ -1,0 +1,339 @@
+//! Compare public observations of frozen v55 projects with independent recordings.
+#[path = "../../../fixtures/function_v3/cache.rs"]
+mod cache;
+#[path = "function_v3/record.rs"]
+mod record;
+mod support;
+
+use cache::{Schedule, ADD, MOTION, PARAM, Y};
+use serde_json::{json, Value};
+use support::{load_native_with_resources, native_bytes_with_resources, prepare};
+use zipzi_animation::MotionPreview;
+use zipzi_core::{function::FunctionEdit, skeleton::ConstraintChannel, state::DocumentState};
+
+fn fixture(file: &str) -> Vec<u8> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3");
+    std::fs::read(root.join(file)).unwrap()
+}
+
+fn edit_add(doc: &DocumentState) -> DocumentState {
+    let mut add = doc.expression(ADD).unwrap().clone();
+    add.entries[0].value = 0.4;
+    prepare(doc, |b| b.replace_expression(add))
+}
+
+fn observation(preview: &MotionPreview, input: &str, hair: bool) -> Value {
+    let s = preview.snapshot();
+    let physics = preview.physics_snapshot();
+    let rig = physics.first();
+    let frame = preview.evaluate_drawables().unwrap();
+    let tip = hair.then(|| frame.drawables[0].positions.last().unwrap());
+    assert!(s.active_motions.iter().all(|id| id == MOTION));
+    assert!(s.active_expressions.iter().all(|id| id == ADD));
+    let clocks: Vec<_> = s
+        .motion_positions
+        .iter()
+        .map(|p| (p.local_time, p.loop_index, p.cycle_origin))
+        .collect();
+    let opacity: Vec<_> = s.part_opacities.values().collect();
+    let out = rig.and_then(|r| {
+        r.outputs[0]
+            .as_ref()
+            .map(|o| (o.raw, o.before, o.after, o.clamped))
+    });
+    json!([
+        s.time,
+        s.parameters[input],
+        s.parameters[Y],
+        clocks,
+        s.active_motions.len(),
+        s.active_expressions.len(),
+        s.fired_events,
+        opacity,
+        rig.map(|r| &r.inputs),
+        rig.map(|r| &r.particles),
+        out,
+        tip
+    ])
+}
+
+fn hair_frames(doc: &DocumentState) -> Vec<Value> {
+    let mut preview = Schedule::reference().preview(doc);
+    let mut no_manual = Schedule {
+        manual: None,
+        ..Schedule::reference()
+    }
+    .preview(doc);
+    (1..=243)
+        .map(|i| {
+            let t = i as f32 / 60.;
+            let a = preview.advance_to_with_progress(t, |_, _| true).unwrap();
+            let b = no_manual.advance_to_with_progress(t, |_, _| true).unwrap();
+            assert_eq!(a, b);
+            observation(&preview, PARAM, true)
+        })
+        .collect()
+}
+
+fn parameter<'a>(doc: &'a DocumentState, runtime: &str) -> &'a str {
+    doc.parameter_order()
+        .iter()
+        .find(|id| doc.parameter(id).unwrap().runtime_id == runtime)
+        .unwrap()
+}
+
+fn joy_frames(doc: &DocumentState) -> Vec<Value> {
+    let direct = prepare(doc, |b| {
+        b.edit_function_batch(
+            ["apply-NarrowEyes", "apply-HappyFace"]
+                .map(|id| FunctionEdit::RemoveControl { id: id.into() })
+                .to_vec(),
+        )
+    });
+    let mut a = MotionPreview::new(doc);
+    let mut b = MotionPreview::new(&direct);
+    let eye = parameter(doc, "EyeOpen");
+    let joy = parameter(doc, "Joy");
+    for (time, input, output) in [(0.5, 1., 0.6), (1., 0., 1.)] {
+        a.schedule_parameter_input(joy, time, input).unwrap();
+        b.schedule_parameter_input(eye, time, output).unwrap();
+    }
+    let mut result = Vec::new();
+    for frame in (1..=120).chain([37, 92, 60, 120]) {
+        let t = frame as f32 / 60.;
+        for p in [&mut a, &mut b] {
+            p.advance_to_with_progress(t, |_, _| true).unwrap();
+        }
+        assert_eq!(a.snapshot().parameters[eye], b.snapshot().parameters[eye]);
+        assert_eq!(a.snapshot().parameters[Y], b.snapshot().parameters[Y]);
+        assert_eq!(a.physics_snapshot(), b.physics_snapshot());
+        let row = observation(&a, eye, false);
+        assert_eq!(row, observation(&a, eye, false));
+        result.push(row);
+    }
+    for p in [&mut a, &mut b] {
+        p.seek(0.75).unwrap();
+        p.stabilize_physics();
+    }
+    assert_eq!(a.snapshot().parameters[eye], 0.6);
+    assert_eq!(a.physics_snapshot(), b.physics_snapshot());
+    result.push(observation(&a, eye, false));
+    result
+}
+
+fn slider_frames(doc: &DocumentState) -> Vec<Value> {
+    let face = &doc.rig().unwrap().constraints[0];
+    [
+        (false, 1., 15.),
+        (true, 1., 0.),
+        (false, 0., 0.),
+        (false, 0.5, 6.25),
+    ]
+    .into_iter()
+    .map(|(reverse, mix, x)| {
+        let mut constraint = face.clone();
+        constraint.setup.insert(ConstraintChannel::Mix, mix);
+        let state = prepare(doc, |b| {
+            b.replace_skeletal_constraint(constraint)?;
+            if reverse {
+                b.move_skeletal_constraint(&face.id, 1)?;
+            }
+            Ok(())
+        });
+        let mut result = zipzi_core::evaluation::EvaluatedRigPose {
+            constraint_trace: Some(vec![]),
+            ..Default::default()
+        };
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            &state,
+            &Default::default(),
+            Default::default(),
+            &mut Default::default(),
+            &mut result,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        assert_eq!(result.worlds[2].origin[0], x);
+        assert_eq!(result.worlds[3].origin[0], x + 2.);
+        json!([
+            reverse,
+            mix,
+            result.worlds[2].origin,
+            result.worlds[3].origin,
+            result.constraint_values,
+            result.constraint_trace
+        ])
+    })
+    .collect()
+}
+
+fn scenarios(name: &str, doc: &DocumentState) -> Vec<(&'static str, Vec<Value>)> {
+    match name {
+        "hair" => vec![
+            ("hair", hair_frames(doc)),
+            ("edited", hair_frames(&edit_add(doc))),
+        ],
+        "joy" => vec![("joy", joy_frames(doc))],
+        "slider" => vec![("slider", slider_frames(doc))],
+        _ => unreachable!(),
+    }
+}
+
+fn matches(actual: &Value, expected: &Value) -> bool {
+    match (actual, expected) {
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| matches(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, v)| b.get(k).is_some_and(|e| matches(v, e)))
+        }
+        (Value::Number(a), Value::Number(b)) if a.is_f64() && b.is_f64() => {
+            // v55 was recorded on Apple Silicon. Compare at the original
+            // solver precision, allowing for platform math libraries elsewhere.
+            let a = a.as_f64().unwrap() as f32;
+            let b = b.as_f64().unwrap() as f32;
+            a == b
+                || (!cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                    && (a - b).abs() < 1e-6)
+        }
+        _ => actual == expected,
+    }
+}
+
+#[test]
+fn recorded_v55_trajectories_and_two_reopens() {
+    for name in ["hair", "joy", "slider"] {
+        let loaded = load_native_with_resources(&fixture(&format!("{name}-v55.zipzi"))).unwrap();
+        assert_eq!(loaded.document_version, 55);
+        support::verify_function_archive(&loaded.document, &loaded.resources);
+        let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
+        let saved = load_native_with_resources(&bytes).unwrap();
+        assert_eq!(loaded.document.physics(), saved.document.physics());
+        assert_eq!(loaded.document.pose(), saved.document.pose());
+        let runs = scenarios(name, &loaded.document);
+        assert_eq!(runs, scenarios(name, &saved.document));
+        for (case, rows) in runs {
+            let golden = String::from_utf8(fixture(&format!("{case}.jsonl"))).unwrap();
+            assert_eq!(rows.len(), golden.lines().count());
+            for (index, (row, line)) in rows.iter().zip(golden.lines()).enumerate() {
+                let expected = serde_json::from_str(line).unwrap();
+                assert!(
+                    matches(row, &expected),
+                    "{case} sample {index}: {row} vs {line}"
+                );
+            }
+        }
+    }
+}
+
+fn near(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+}
+
+#[test]
+fn schedule_sensitivity_and_fractional_seek() {
+    let base = load_native_with_resources(&fixture("hair-v55.zipzi"))
+        .unwrap()
+        .document;
+    for (doc, x, y, end) in [
+        (&base, 0.69166666, -0.0046584588, 0.6849999),
+        (&edit_add(&base), 0.89166665, -0.0038300725, 0.8849999),
+    ] {
+        let mut preview = Schedule::reference().preview(doc);
+        let frame = preview.seek(1.).unwrap();
+        near(frame.parameters[PARAM], x);
+        near(frame.parameters[Y], y);
+        let expected = preview.seek(3.37).unwrap().clone();
+        near(expected.parameters[PARAM], end);
+        near(expected.parameters[Y], -0.0054869647);
+        near(expected.motion_positions[0].local_time, 0.97);
+        let outputs = observation(&preview, PARAM, true);
+        preview.seek(1.01).unwrap();
+        assert_eq!(preview.seek(3.37).unwrap(), &expected);
+        assert_eq!(observation(&preview, PARAM, true), outputs);
+        let mut cold = Schedule::reference().preview(doc);
+        cold.set_seek_cache_budget(0);
+        assert_eq!(cold.seek(3.37).unwrap(), &expected);
+        assert_eq!(observation(&cold, PARAM, true), outputs);
+    }
+    let mut once = Schedule::reference();
+    once.motions.pop();
+    let mut preview = once.preview(&base);
+    let s = preview.seek(3.37).unwrap();
+    near(s.parameters[PARAM], 0.85999995);
+    near(s.motion_positions[0].local_time, 1.32);
+    near(s.parameters[Y], -0.0054869647);
+    for (manual, x, y) in [(true, 1., 0.13501745), (false, 0.2, 0.00001663)] {
+        let mut schedule = Schedule::reference();
+        schedule.motions.clear();
+        if !manual {
+            schedule.manual = None;
+        }
+        let mut preview = schedule.preview(&base);
+        let s = preview.seek(1.25).unwrap();
+        near(s.parameters[PARAM], x);
+        near(s.parameters[Y], y);
+    }
+    let mut schedule = Schedule::reference();
+    assert_eq!(
+        schedule
+            .preview(&base)
+            .seek(1.6)
+            .unwrap()
+            .active_expressions,
+        [ADD, ADD]
+    );
+    schedule.expressions.pop();
+    assert_eq!(
+        schedule
+            .preview(&base)
+            .seek(1.6)
+            .unwrap()
+            .active_expressions,
+        [ADD]
+    );
+}
+
+#[test]
+fn playback_costs() {
+    use std::time::Instant;
+    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let doc = &loaded.document;
+    let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for _ in 0..9 {
+        let start = Instant::now();
+        let mut preview = Schedule::reference().preview(doc);
+        preview
+            .advance_to_with_progress(1. / 60., |_, _| true)
+            .unwrap();
+        preview.evaluate_drawables().unwrap();
+        samples[0].push(start.elapsed());
+        let start = Instant::now();
+        for i in 2..=61 {
+            preview
+                .advance_to_with_progress(i as f32 / 60., |_, _| true)
+                .unwrap();
+            preview.evaluate_drawables().unwrap();
+        }
+        samples[1].push(start.elapsed());
+        preview.clear_seek_cache();
+        let start = Instant::now();
+        preview.seek(3.37).unwrap();
+        samples[2].push(start.elapsed());
+        preview.seek(1.01).unwrap();
+        let start = Instant::now();
+        preview.seek(3.37).unwrap();
+        samples[3].push(start.elapsed());
+        if samples[0].len() == 1 {
+            println!("warm replay {:?}", preview.seek_cache_stats());
+        }
+    }
+    for (label, mut values) in ["first", "60 frames", "cold seek", "warm seek"]
+        .into_iter()
+        .zip(samples)
+    {
+        values.sort();
+        println!("{label} median {:?}", values[4]);
+    }
+}
