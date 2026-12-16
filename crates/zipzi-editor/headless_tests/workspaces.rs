@@ -1059,3 +1059,108 @@ fn camera_and_display_settings_follow_document_and_workspace_across_presets(
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn function_editor_restores_both_layouts_in_a_new_window(cx: &mut TestAppContext) {
+    use gpui_kit::{Bounds, WindowBounds, WindowOptions, size};
+    use zipzi_editor_core::EditTarget;
+    let _setup = setup(cx);
+    let open = |cx: &mut gpui_kit::App| {
+        crate::host::open_test_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(820.), px(540.)),
+                ))),
+                ..crate::workspace::title_bar::window_options()
+            },
+            cx,
+            |w, cx| {
+                cx.new(|cx| {
+                    if std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() == Ok("0") {
+                        crate::EditorView::new_with_function_editor(w, cx, true)
+                    } else {
+                        crate::EditorView::new(w, cx)
+                    }
+                })
+            },
+        )
+        .unwrap()
+    };
+    for reopen in [false, true] {
+        let (window, view) = cx.update(open);
+        cx.update_window(window, |_, w, cx| {
+            w.activate_window();
+            view.update(cx, |v, cx| {
+                v.dismiss_welcome(w, cx);
+                v.editor.new_document().unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.simulate_next_frame(cx);
+            assert_eq!(view.read(cx).editor.workspace(), WorkspaceKind::Modeling);
+            assert_eq!(
+                view.read(cx).editor.edit_target(),
+                EditTarget::ChooseFunction
+            );
+            for id in ["edit-setup", "edit-function", "edit-choose-function"] {
+                let button = w.find(id);
+                assert!(
+                    button.visible() && button.bounds().right() <= px(820.),
+                    "{id}"
+                );
+            }
+            if reopen {
+                assert!(
+                    view.read(cx)
+                        .dock
+                        .as_ref()
+                        .unwrap()
+                        .contains(PanelKind::AnimationTimeline, cx)
+                );
+            } else {
+                view.update(cx, |v, cx| {
+                    v.show_panel(PanelKind::AnimationTimeline, w, cx)
+                });
+                w.render_frame(cx);
+                w.simulate_next_frame(cx);
+            }
+            w.click("edit-setup", cx);
+            w.render_frame(cx);
+            assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
+            w.click("workspace-animation", cx);
+            w.render_frame(cx);
+            assert_eq!(view.read(cx).editor.edit_target(), EditTarget::Setup);
+            assert_eq!(view.read(cx).editor.workspace(), WorkspaceKind::Animation);
+            if reopen {
+                assert!(
+                    view.read(cx)
+                        .dock
+                        .as_ref()
+                        .unwrap()
+                        .contains(PanelKind::Constraints, cx)
+                );
+            } else {
+                view.update(cx, |v, cx| v.show_panel(PanelKind::Constraints, w, cx));
+                w.render_frame(cx);
+                w.simulate_next_frame(cx);
+            }
+            w.click("edit-function", cx);
+            w.render_frame(cx);
+            w.click("workspace-modeling", cx);
+            w.render_frame(cx);
+            w.simulate_next_frame(cx);
+            assert_eq!(
+                view.read(cx).editor.edit_target(),
+                EditTarget::ChooseFunction
+            );
+            assert_eq!(
+                view.read(cx).editor.document().unwrap().history_lengths(),
+                (0, 0)
+            );
+            assert!(view.read(cx).feedback.error.is_none());
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}

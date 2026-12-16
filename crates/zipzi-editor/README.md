@@ -96,6 +96,33 @@ See [test coverage and prerequisites](../../tools/README.md#test-coverage) and
 `./tools/test-editor.sh --help` for the available gates. Full and acceptance
 runs are more expensive than focused tests.
 
+## Function Editor
+
+The desktop editor starts in the [unified workspace](../../docs/plans/function-v2.6.md#启动和回退).
+Use the viewport toolbar to select Setup or a function. Modeling and Animation
+select dock layouts. Each layout is initialized from its original file and saved
+separately. Start a new process with `ZIPZI_FUNCTION_EDITOR=0` to use the original
+layout files and editing behavior.
+
+```sh
+uv run --locked python tools/dev.py editor run
+./tools/test-editor.sh fast function_v2::
+./tools/test-editor.sh fast viewport_targets::function_editor
+./tools/test-editor.sh ui function_editor
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2.6 ZIPZI_SCREENSHOT_DIR="$PWD/target/function-editor" cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
+```
+
+In the Blink sample, double-click the call name to edit the source at
+the mapped time. The context menu can pin the caller pose while the local
+playhead moves. In the caller, drag a diamond to move a mapping key. Shift-drag
+empty lane space to select several keys. The timeline copy, paste and delete
+commands operate on this selection. Choose Bézier for an interval to expose
+its two handles. Escape cancels a drag and release commits one undo step.
+
+The screenshot test needs macOS and Metal. Focused tests exercise both
+workspace modes with explicit fixtures. Keep the environment variable unset
+for the full regression suite so the desktop default is also tested.
+
 ## Animation interval curves
 
 Select starting keyframes in the Dope Sheet or Curves view, or click a curve

@@ -94,7 +94,7 @@ impl EditorView {
         Self::new_with_function_editor(
             window,
             cx,
-            std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() == Ok("1"),
+            std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() != Ok("0"),
         )
     }
 
