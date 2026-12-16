@@ -7,7 +7,13 @@ impl SkeletalPhysics {
     pub(super) fn skip_constraint(&mut self, id: &str) {
         if let Some(state) = self.history.get_mut(id) {
             state.skipped = true;
+            state.last_substeps = 0;
         }
+    }
+
+    /// Read one checkpoint slot without integrating or reapplying an offset.
+    pub fn state(&self, id: &str) -> Option<&Spring> {
+        self.history.get(id)
     }
 
     pub fn heap_bytes(&self) -> usize {
@@ -55,11 +61,15 @@ impl BonePhysicsOffset {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub(super) struct Spring {
+/// A single spring epoch. The next reset or a long skipped interval starts a new one.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct Spring {
+    pub steps: u64,
+    pub integrations: u64,
+    pub last_substeps: u32,
     time: Option<f64>,
     skipped: bool,
-    remainder: f64,
+    pub remainder: f64,
     anchor: V,
     center: V,
     tip: V,
@@ -86,6 +96,7 @@ impl Spring {
             *self = Self::default();
         }
         self.skipped = false;
+        self.steps += 1;
         let Some(previous) = self.time else {
             self.time = Some(time);
             self.center = bone.origin;
@@ -109,6 +120,8 @@ impl Spring {
             rest -= h;
             steps += 1;
         }
+        self.last_substeps = steps;
+        self.integrations += u64::from(steps);
         let old_lag = 1. - self.remainder / h;
         self.remainder = rest;
         let fraction = 1. - rest / h;

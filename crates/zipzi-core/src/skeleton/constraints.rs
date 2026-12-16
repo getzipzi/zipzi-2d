@@ -1048,4 +1048,4 @@ pub use path::EvaluatedPath;
 
 mod physics;
 pub(super) use physics::PhysicsStep;
-pub use physics::{BonePhysicsOffset, SkeletalPhysics};
+pub use physics::{BonePhysicsOffset, SkeletalPhysics, Spring};

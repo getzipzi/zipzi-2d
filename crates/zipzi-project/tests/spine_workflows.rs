@@ -984,6 +984,69 @@ fn physics_bypass_restores_fk_and_reenabling_replays_the_spring() {
 }
 
 #[test]
+fn spring_call_state_is_per_session_and_resets_once_before_integration() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let actor = ProjectImporter::default().import_spine(&path).unwrap();
+    let doc = &actor.document;
+    let id = &doc.skeletal_constraint_order()[0];
+    let mut clip = doc.motion(&doc.motion_order()[0]).unwrap().clone();
+    let track = std::sync::Arc::make_mut(&mut clip.skeletal.as_mut().unwrap().channels)
+        .physics_resets
+        .get_mut(id)
+        .unwrap();
+    track.keys[0].time = 0.5;
+    let reset = track.id.clone();
+    let mut edit = doc.builder();
+    edit.replace_motion(clip).unwrap();
+    let doc = edit.freeze().unwrap().state;
+    let mut warm = preview(&doc);
+    warm.seek(1.1).unwrap();
+    // Seek starts the queued motion on the first positive step.
+    // In f32 the local time at step 31 is just below 0.5.
+    let reset_frame = (1..=60)
+        .map(|n| n as f32 / 60.)
+        .find(|t| t - 1. / 60. >= 0.5)
+        .unwrap();
+    for time in [reset_frame, 0.75, 0.25, 1.1, reset_frame] {
+        let trace = warm.seek_with_trace(time, id, |_, _| true).unwrap();
+        assert_eq!(trace.states.len(), 1);
+        let state = &trace.states[0];
+        assert_eq!(state.address.instance, format!("rig/{id}"));
+        assert_eq!(state.address.path, ["solve"]);
+        if time == reset_frame {
+            assert_eq!(state.steps, 1);
+            assert_eq!(state.integrations, 0);
+            assert_eq!(
+                trace
+                    .contributions
+                    .iter()
+                    .filter(|w| trace.sources[w.source].record == reset)
+                    .count(),
+                1
+            );
+        } else {
+            assert!(state.integrations > 0);
+        }
+        let mut cold = preview(&doc);
+        cold.seek(time).unwrap();
+        let other = cold.function_states();
+        assert_ne!(state.address.session, other[0].address.session);
+        assert_eq!(state.spring, other[0].spring);
+        for _ in 0..2 {
+            warm.evaluate_drawables().unwrap();
+            assert_eq!(trace.states, warm.function_states());
+        }
+    }
+    warm.set_physics_enabled(false);
+    let trace = warm.seek_with_trace(0.5, id, |_, _| true).unwrap();
+    assert!(trace.states.is_empty());
+    assert!(trace
+        .participation
+        .contains(&zipzi_animation::Participation::Bypassed));
+}
+
+#[test]
 fn queued_skeletal_reset_at_the_loop_tail_fires_across_the_wrap() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/spine_compat/dating/timed-tracks.json");

@@ -22,6 +22,8 @@ pub struct CallState {
     pub last_substeps: u32,
     pub remainder: f32,
     pub slots: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spring: Option<Box<zipzi_core::skeleton::Spring>>,
 }
 
 #[derive(Clone)]
@@ -86,6 +88,7 @@ impl PhysicsStage {
                 last_substeps: rig.last_substeps,
                 remainder: self.runtime.remaining,
                 slots: group.nodes.clone(),
+                spring: None,
             })
             .collect()
     }

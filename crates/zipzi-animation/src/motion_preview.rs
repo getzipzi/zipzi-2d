@@ -288,8 +288,34 @@ impl MotionPreview {
         if !self.physics_enabled {
             return Vec::new();
         }
-        self.physics
-            .states(&self.document, &self.operation.preview_id)
+        let session = &self.operation.preview_id;
+        let mut states = self.physics.states(&self.document, session);
+        if self.skeletal_physics {
+            for id in self.document.skeletal_constraint_order() {
+                let Some(spring) = self.motion.springs.state(id) else {
+                    continue;
+                };
+                let Some(binding) = self.document.constraint_binding(id) else {
+                    continue;
+                };
+                states.push(crate::CallState {
+                    address: crate::StateAddress {
+                        session: session.clone(),
+                        instance: binding.instance_id,
+                        activation: None,
+                        path: vec!["solve".into()],
+                    },
+                    steps: spring.steps,
+                    integrations: spring.integrations,
+                    last_substeps: spring.last_substeps,
+                    stabilizations: 0,
+                    remainder: spring.remainder as f32,
+                    slots: vec![id.clone()],
+                    spring: Some(Box::new(spring.clone())),
+                });
+            }
+        }
+        states
     }
 
     /// A borrowed port is valid until the next mutable operation on this session.
@@ -1054,6 +1080,20 @@ impl MotionPreview {
             .map_err(|s| AnimationError::Evaluation(s.message))?;
         let mut trace =
             crate::FunctionTrace::new(sources, self.operation.clone(), self.physics_enabled);
+        if !self.physics_enabled {
+            for (source, status) in trace.sources.iter().zip(&mut trace.participation) {
+                if source.kind == zipzi_core::function::SourceKind::RigConstraint
+                    && self
+                        .document
+                        .skeletal_constraint(&source.owner)
+                        .is_some_and(|c| {
+                            matches!(c.kind, zipzi_core::skeleton::ConstraintKind::Physics(_))
+                        })
+                {
+                    *status = crate::Participation::Bypassed;
+                }
+            }
+        }
         trace.defer_rig = defer_rig && trace.needs_rig();
         self.seek_observed(time, &mut progress, Some(&mut trace))?;
         trace.operation = self.operation.clone();

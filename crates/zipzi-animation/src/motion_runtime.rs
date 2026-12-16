@@ -425,6 +425,17 @@ impl MotionRuntime {
                     };
                     if crossed {
                         self.springs.reset_constraint(id);
+                        if let Some(t) = trace.as_deref_mut() {
+                            t.write(
+                                zipzi_core::function::SourceKind::Motion,
+                                &playing.id,
+                                &track.id,
+                                crate::Contribution {
+                                    activation: Some(playing.activation),
+                                    ..Default::default()
+                                },
+                            );
+                        }
                     }
                 }
             }

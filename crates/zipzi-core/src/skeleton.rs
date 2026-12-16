@@ -8,7 +8,9 @@ mod authoring;
 mod constraints;
 mod trace;
 pub use authoring::BoneRotationBasis;
-pub use constraints::{BoneConstraintEffect, BonePhysicsOffset, EvaluatedPath, SkeletalPhysics};
+pub use constraints::{
+    BoneConstraintEffect, BonePhysicsOffset, EvaluatedPath, SkeletalPhysics, Spring,
+};
 pub use trace::*;
 mod rig;
 mod skinning;

@@ -1259,7 +1259,6 @@ class ObservationCases:
                 v.QueryCollection(kind=v.ObjectKind.BONE, offset=0, limit=8)
             ).records(v.BoneRecord)
             spring = next(b for b in joints if b.bone.name == "spring")
-            driven = next(b for b in joints if b.bone.name == "driven")
             weights = bind_test_triangle(session, spring)
             selection = v.BoneSelection()
 
@@ -1267,7 +1266,7 @@ class ObservationCases:
                 with session.samples(
                     v.SampleRequest(
                         input=pose,
-                        function_target=driven.bone.id,
+                        function_target=spring.bone.id,
                         bones=selection,
                         skin_weights=weights,
                         queries=(v.SpatialQueryBoneConstraints(),),
@@ -1286,7 +1285,11 @@ class ObservationCases:
             frames = sample(pose)
             solutions = [f["spatial"][0]["value"] for f in frames]
             for frame, rows, y in zip(frames, solutions, (0, 5)):
-                path = frame["function_trace"]["rig"]["solvers"][0]
+                path, spring_call = frame["function_trace"]["rig"]["solvers"]
+                self.assertEqual(spring_call["applied"], rows[1])
+                state, = frame["function_trace"]["states"]
+                self.assertEqual(state["slots"], [rows[1]["constraint_id"]])
+                self.assertGreater(state["spring"]["integrations"], 0)
                 self.assertEqual(path["applied"], rows[0])
                 self.assertEqual(len(path["path"]), 6)
                 self.assertTrue(all(p[1] == y for p in path["path"]))
@@ -1310,6 +1313,8 @@ class ObservationCases:
             self.assertAlmostEqual(abs(origins[1][1] - origins[0][1]), 5)
             (replay,) = sample(replace(pose, times=(0.7,)))
             self.assertEqual(replay["bones"], frames[-1]["bones"])
+            self.assertEqual(replay["function_trace"]["states"][0]["spring"],
+                             frames[-1]["function_trace"]["states"][0]["spring"])
             (disabled,) = sample(replace(pose, times=(0.7,), physics=False))
             self.assertEqual(
                 [c["kind"] for c in disabled["spatial"][0]["value"]], ["path"]
