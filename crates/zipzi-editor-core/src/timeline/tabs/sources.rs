@@ -288,6 +288,7 @@ impl Editor {
             }
             S::Cursor
             | S::Breath
+            | S::AutoEyeBlink
             | S::MotionEffect
             | S::PhysicsInput
             | S::PhysicsOutput
@@ -298,7 +299,9 @@ impl Editor {
                 let (kind, id) = match source.kind {
                     S::Cursor => (K::Parameter, source.record.as_str()),
                     S::Breath => (K::Document, current.id()),
-                    S::MotionEffect => (K::ModelParameterMember, source.record.as_str()),
+                    S::AutoEyeBlink | S::MotionEffect => {
+                        (K::ModelParameterMember, source.record.as_str())
+                    }
                     S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),
                     S::PhysicsOutput if route.open_node => (
                         K::PhysicsNode,

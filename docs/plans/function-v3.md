@@ -1,6 +1,6 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 修订 · 阶段 0–4 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
+2026-12-16 修订 · 阶段 0–5 已完成，迁移进行中 · 代码基线 `6f1b74fd4` · 当前原生工程 v55 · 拟议版本 v56
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
@@ -273,7 +273,7 @@ read(published_step, instance, call_path, output)        → value
 1. **Pose（5a 已完成）。** [冻结源](../../crates/zipzi-core/src/state/pose_source.rs)将[部件组](../../fixtures/animation_cpu/minimal.pose3.json)迁成有序 `PoseGroup` 调用，保留组、条目、链接 ID。与 Part 的运行时 ID 同名的真实参数优先，否则读取虚拟部件通道。沿用[可见度算法](../../crates/zipzi-animation/src/pose.rs)，首个大于 0.001 的控制生效，全关时回到首项。各组计算完再复制链接透明度。验证两项同时开启、零时长、缺失链接和跨组链接。可见度历史归会话，禁止给旧工程批量补建同名参数。
 2. **EyeBlink / LipSync 效果组（5b 已完成）。** [分组映射](../../crates/zipzi-core/src/state/effect_source.rs)持有成员应用，保留原引用 ID。[动作轨应用](../../crates/zipzi-animation/src/motion_tracks.rs)按组读取映射，追踪模型通道、打键前后的贡献和未打键写入。已打键成员先乘眨眼值再加口型值。直连轨和子调用写入都算已打键。无键成员按两组的既有顺序处理，最后应用部件轨。覆盖同一参数同时属于两组及嵌套调用的情况。
 3. **呼吸和鼠标。** 阶段 5c 已将[呼吸](../../crates/zipzi-core/src/state/interactive_source.rs)迁成按会话时间采样的加法贡献，放在表情后、角色联动前。阶段 5d 已由编辑器采集鼠标位置，按目标轴、方向和影响比例采样映射，在输入生效的逻辑步记录贡献。保持覆盖与释放的原有时刻、默认值和退出试用时的 Function Editor 游标。未开启交互的工程不自动增加驱动。
-4. **自动眨眼。** 把[自动眨眼](../../crates/zipzi-animation/src/eye_blink.rs)的阶段、等待和随机数状态交给会话。保持原来的 `!motion_updated` 条件和手动覆盖优先级。固定种子跑两次，再穿插动作启停、拖眼睛和释放。手工 Blink 继续允许独立调用和倒放。
+4. **自动眨眼（5e 已完成）。** 把[自动眨眼](../../crates/zipzi-animation/src/eye_blink.rs)的阶段、等待和随机数状态交给会话。保持原来的 `!motion_updated` 条件和手动覆盖优先级。固定种子跑两次，再穿插动作启停、拖眼睛和释放。手工 Blink 继续允许独立调用和倒放。
 
 ### 6 · 骨架一次迁一种约束
 

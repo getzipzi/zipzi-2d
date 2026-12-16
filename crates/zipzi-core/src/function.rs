@@ -201,6 +201,11 @@ fn routes<'a>(
                 unique(rig.inputs.iter().map(|p| p.id.as_str()))?;
                 unique(rig.nodes.iter().map(|p| p.id.as_str()))?;
             }
+            FunctionDef::AutoEyeBlink(timing) => {
+                if *timing != AutoEyeBlinkDef::STANDARD {
+                    return Err(Status::error("INVALID_BLINK_TIMING", id));
+                }
+            }
             FunctionDef::Mapping(_) => {}
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
@@ -540,7 +545,9 @@ fn link<'a>(
                 }
                 axes.iter().filter(|a| !a.unassigned).count()
             }
-            FunctionDef::Constant(_) | FunctionDef::MappedAppearance(_) => 0,
+            FunctionDef::AutoEyeBlink(_)
+            | FunctionDef::Constant(_)
+            | FunctionDef::MappedAppearance(_) => 0,
             FunctionDef::Composite(child) => {
                 for port in &child.inputs {
                     check_argument(call, &port.id, port.domain.unit(), Some(port.domain))?;
@@ -561,6 +568,12 @@ fn link<'a>(
         let missing = || Status::error("MISSING_FUNCTION_OUTPUT", output);
         let computed = call.arguments.values().any(|a| a.input().is_none());
         let route = match &graph.functions[target] {
+            FunctionDef::AutoEyeBlink(_) if output == Constant::OUTPUT => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: Default::default(),
+            },
             FunctionDef::PoseGroup(group) if group.entries.iter().any(|e| e.id == output) => {
                 Route {
                     computed: true,

@@ -73,6 +73,7 @@ pub(super) fn definition(
         .strip_prefix("interactive/cursor/")
         .and_then(|id| s.cursor_binding(id));
     let breath = s.breath_binding();
+    let blink = s.blink_binding();
     let program = s.function_snapshot()?;
     let g = program.graph();
     let body = g
@@ -98,6 +99,7 @@ pub(super) fn definition(
                         .map(|g| &g.binding)
                 })
                 .or(cursor.as_ref())
+                .or_else(|| blink.as_ref().filter(|b| b.instance_id == id))
                 .or_else(|| breath.as_ref().filter(|b| b.instance_id == id))
                 .or_else(|| s.pose_binding().filter(|b| b.instance_id == id))
                 .or_else(|| {

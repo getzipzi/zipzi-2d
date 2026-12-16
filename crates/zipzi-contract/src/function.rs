@@ -33,6 +33,7 @@ pub struct StageBinding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    AutoEyeBlink,
     Cursor,
     Breath,
     MotionEffect,
@@ -140,6 +141,27 @@ pub struct PhysicsPort {
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
+/// Cubism automatic eye blink timing, in seconds. Playback owns the seed,
+/// next deadline and current phase.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutoEyeBlinkDef {
+    pub max_wait: f64,
+    pub closing: f64,
+    pub closed: f64,
+    pub opening: f64,
+}
+
+impl AutoEyeBlinkDef {
+    // Cubism Native 5 R5 uses 2 × interval − 1 with a four-second interval.
+    pub const STANDARD: Self = Self {
+        max_wait: 7.,
+        closing: 0.1,
+        closed: 0.05,
+        opening: 0.15,
+    };
+}
+
 /// A leaf owns its samples. A composite owns the input declarations and calls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -147,6 +169,7 @@ pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
     Mapping(ScalarMapping),
+    AutoEyeBlink(AutoEyeBlinkDef),
     PhysicsRig(std::sync::Arc<PhysicsRig>),
     PoseGroup(std::sync::Arc<PoseGroupDef>),
     Curve(Curve),

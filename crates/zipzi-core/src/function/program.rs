@@ -124,7 +124,9 @@ impl FunctionProgram {
         for ((root, output), route) in routes {
             if matches!(
                 &graph.functions[route.source_id],
-                FunctionDef::PhysicsRig(_) | FunctionDef::PoseGroup(_)
+                FunctionDef::PhysicsRig(_)
+                    | FunctionDef::PoseGroup(_)
+                    | FunctionDef::AutoEyeBlink(_)
             ) {
                 session_outputs
                     .entry(root.into())
@@ -214,7 +216,7 @@ impl FunctionProgram {
     /// Typed scalar outputs that can be wired to another call in the same scope.
     pub fn scalar_outputs(&self, id: &str) -> Vec<(&str, Unit)> {
         let unit = |leaf: &str| match self.definition(leaf)? {
-            FunctionDef::Mapping(_) => Some(Unit::Control),
+            FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_) => Some(Unit::Control),
             FunctionDef::Constant(c) => Some(c.unit),
             FunctionDef::Curve(c) => Some(c.signature.map_or(Unit::Control, |s| s.output)),
             FunctionDef::Timeline(Timeline::Scalar { .. }) => {
@@ -231,7 +233,9 @@ impl FunctionProgram {
                     Some((e.id.as_str(), unit(self.definition_at(id, &path).ok()?)?))
                 })
                 .collect(),
-            Some(FunctionDef::Mapping(_)) => vec![(Constant::OUTPUT, Unit::Control)],
+            Some(FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_)) => {
+                vec![(Constant::OUTPUT, Unit::Control)]
+            }
             Some(FunctionDef::Constant(c)) => vec![(Constant::OUTPUT, c.unit)],
             Some(FunctionDef::Curve(c)) => vec![(&c.output_id, unit(id).unwrap())],
             Some(FunctionDef::Timeline(Timeline::Scalar { .. })) => {
@@ -546,7 +550,12 @@ impl FunctionProgram {
                 trace.found = Some(args.clone());
             }
             let value = if active {
-                if matches!(def, FunctionDef::PhysicsRig(_) | FunctionDef::PoseGroup(_)) {
+                if matches!(
+                    def,
+                    FunctionDef::PhysicsRig(_)
+                        | FunctionDef::PoseGroup(_)
+                        | FunctionDef::AutoEyeBlink(_)
+                ) {
                     return Err(Status::error(
                         "FUNCTION_SESSION_REQUIRED",
                         format!("{callee}/{}: {}", path.join("/"), ports.join(",")),

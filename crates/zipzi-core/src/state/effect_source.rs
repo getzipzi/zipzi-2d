@@ -2,8 +2,8 @@
 //! effect groups own ordered applications addressed by reference-entry ID.
 use super::*;
 use crate::function::{
-    Application, Argument, Call, Composite, ControlDomain, Domain, Driver, Export, FunctionDef,
-    FunctionGraph, Input, Instance, ScalarMapping, Stage, StageBinding, Target,
+    Application, Argument, AutoEyeBlinkDef, Call, Composite, ControlDomain, Domain, Driver, Export,
+    FunctionDef, FunctionGraph, Input, Instance, ScalarMapping, Stage, StageBinding, Target,
 };
 
 #[derive(Debug, PartialEq)]
@@ -28,7 +28,13 @@ impl Effect {
         }
     }
     pub fn members(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.applications.iter().take(64).filter_map(|a| {
+        self.resolved_members(64)
+    }
+    pub fn all_members(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.resolved_members(usize::MAX)
+    }
+    fn resolved_members(&self, limit: usize) -> impl Iterator<Item = (&str, &str)> {
+        self.applications.iter().take(limit).filter_map(|a| {
             let Target::EffectMember { member } = &a.target else {
                 return None;
             };
@@ -111,7 +117,48 @@ impl DocumentState {
     pub fn motion_effect(&self, name: &str) -> Option<&Effect> {
         self.effects().find(|v| v.name() == name)
     }
+    pub fn blink_binding(&self) -> Option<StageBinding> {
+        Some(StageBinding {
+            owner: self.motion_effect("EyeBlink")?.binding.owner.clone(),
+            instance_id: "interactive/eye_blink".into(),
+            phase: Stage::AutoEyeBlink,
+        })
+    }
     pub(super) fn append_effects(&self, graph: &mut FunctionGraph) -> Result<(), Status> {
+        if let Some(binding) = self.blink_binding() {
+            let id = binding.instance_id;
+            let leaf = format!("{id}/generator");
+            let body = Composite {
+                inputs: vec![],
+                calls: vec![Call {
+                    id: "sample".into(),
+                    function_id: leaf.clone(),
+                    ..Default::default()
+                }],
+                outputs: vec![Export {
+                    id: "value".into(),
+                    call_id: "sample".into(),
+                    output_id: "value".into(),
+                }],
+            };
+            let instance = Instance {
+                function_id: id.clone(),
+                drivers: Default::default(),
+                applications: self.motion_effect("EyeBlink").unwrap().applications.clone(),
+            };
+            if graph
+                .functions
+                .insert(leaf, FunctionDef::AutoEyeBlink(AutoEyeBlinkDef::STANDARD))
+                .is_some()
+                || graph
+                    .functions
+                    .insert(id.clone(), FunctionDef::Composite(body))
+                    .is_some()
+                || graph.instances.insert(id.clone(), instance).is_some()
+            {
+                return Err(Status::error("CONFLICTING_FUNCTION", id));
+            }
+        }
         for effect in self.effects() {
             let id = &effect.binding.instance_id;
             let mapping = format!("{id}/mix");

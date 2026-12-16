@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, VecDeque};
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
+    AutoEyeBlink,
     Motion,
     MotionEffect,
     Breath,
@@ -237,9 +238,21 @@ impl Index {
                         runtime_id: runtime_id.clone(),
                     },
                     ModelTargetRef::Unspecified => SourceStatus::Unconfigured,
-                    _ if i >= 64 => SourceStatus::Disabled,
+
                     _ => SourceStatus::Available,
                 };
+                if name == "EyeBlink" {
+                    let mut auto = row.clone();
+                    auto.kind = SourceKind::AutoEyeBlink;
+                    auto.instance = Some("interactive/eye_blink".into());
+                    auto.definition = Some("interactive/eye_blink/generator".into());
+                    auto.path = vec!["sample".into()];
+                    auto.inputs.clear();
+                    self.push(auto);
+                }
+                if i >= 64 && row.status == SourceStatus::Available {
+                    row.status = SourceStatus::Disabled;
+                }
                 self.push(row);
             }
         }

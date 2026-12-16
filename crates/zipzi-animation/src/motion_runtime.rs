@@ -447,7 +447,12 @@ impl MotionRuntime {
         });
         copy_values(&mut self.motion_parameters, &snapshot.parameters);
         if let Some(blink) = self.auto_eye_blink.as_mut().filter(|_| !motion_updated) {
-            blink.apply(document, &mut snapshot.parameters, time - snapshot.time);
+            blink.apply(
+                document,
+                &mut snapshot.parameters,
+                time - snapshot.time,
+                trace,
+            );
         }
         snapshot.active_motions = self.playing.iter().map(|item| item.id.clone()).collect();
         Ok(())

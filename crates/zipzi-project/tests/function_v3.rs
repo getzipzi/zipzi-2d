@@ -570,6 +570,65 @@ fn mouse_mapping_preserves_axis_direction_range_and_release_even_after_seek() {
     }
 }
 
+#[test]
+fn automatic_blink_replays_seed_overrides_and_motion_pauses() {
+    use zipzi_core::function::SourceKind;
+    let base = load_native_with_resources(&fixture("hair-v55.zipzi"))
+        .unwrap()
+        .document;
+    let settings = zipzi_project::model3::import_settings(
+        &base,
+        &json!({"Groups":[
+            {"Target":"Parameter","Name":"EyeBlink","Ids":["ParamX"]}
+        ]}),
+    )
+    .unwrap();
+    let doc = prepare(&base, |b| b.set_model3_settings(settings));
+    let id = doc.blink_binding().unwrap().instance_id;
+    let program = doc.function_snapshot().unwrap();
+    assert!(program.requires_session(&id, "value"));
+    assert_eq!(
+        program.sample(&id, &Default::default()).unwrap_err().code,
+        "FUNCTION_SESSION_REQUIRED"
+    );
+    assert_eq!(
+        MotionPreview::new(&doc).seek(0.).unwrap().parameters[PARAM],
+        0.
+    );
+    let make = || {
+        let mut p = MotionPreview::interactive(&doc, 7);
+        p.schedule_parameter_input(PARAM, 0.25, 0.4).unwrap();
+        p.release_parameter_input(PARAM, 0.5).unwrap();
+        p.schedule_motion(MOTION, 2.).unwrap();
+        p
+    };
+    let mut warm = make();
+    let mut saw_closed = false;
+    for t in [0., 0.25, 0.5, 1.8, 2.25, 4., 1.8, 0.25, 0.5, 1.8, 2.25] {
+        let trace = warm.seek_with_trace(t, PARAM, |_, _| true).unwrap();
+        let v = warm.snapshot().parameters[PARAM];
+        let actual = trace
+            .contributions
+            .iter()
+            .find(|r| trace.sources[r.source].kind == SourceKind::AutoEyeBlink);
+        assert_eq!(v, make().seek(t).unwrap().parameters[PARAM]);
+        if t == 0.25 || t == 2.25 {
+            assert!(actual.is_none());
+            if t == 0.25 {
+                assert_eq!(v, 0.4);
+            }
+        } else if t < 2. {
+            assert_eq!(actual.unwrap().after, Some(v));
+            if t == 1.8 {
+                saw_closed |= v < 0.1;
+            } else {
+                assert_eq!(v, 1.);
+            }
+        }
+    }
+    assert!(saw_closed);
+}
+
 fn near(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

@@ -170,7 +170,11 @@ pub(super) fn output_unit(
         leaf => (callee, leaf, false),
     };
     match leaf {
-        FunctionDef::Mapping(_) if exported || output == Constant::OUTPUT => Ok(Unit::Control),
+        FunctionDef::Mapping(_) | FunctionDef::AutoEyeBlink(_)
+            if exported || output == Constant::OUTPUT =>
+        {
+            Ok(Unit::Control)
+        }
         FunctionDef::Constant(c) if exported || output == Constant::OUTPUT => Ok(c.unit),
         FunctionDef::Curve(curve) if exported || curve.output_id == output => {
             Ok(curve.signature.map_or(Unit::Control, |s| s.output))

@@ -94,6 +94,7 @@ fn check_legacy_functions(
                     | FunctionDef::Constant(_)
                     | FunctionDef::PhysicsRig(_)
                     | FunctionDef::PoseGroup(_)
+                    | FunctionDef::AutoEyeBlink(_)
             )
         })
         || graph

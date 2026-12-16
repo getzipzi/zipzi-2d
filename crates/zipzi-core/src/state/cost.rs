@@ -1154,7 +1154,7 @@ impl Retained for crate::function::FunctionDef {
         match self {
             Self::PoseGroup(group) => group.retained(cost),
             Self::PhysicsRig(rig) => rig.retained(cost),
-            Self::Mapping(_) | Self::Constant(_) => {}
+            Self::AutoEyeBlink(_) | Self::Mapping(_) | Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
