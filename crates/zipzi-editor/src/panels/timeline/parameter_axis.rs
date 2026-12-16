@@ -103,6 +103,7 @@ impl FunctionEditor {
             bar = bar.child(div().flex_1()).child(
                 compact::button(Button::new("grid-cell-key"))
                     .label(format!("{}  K", t!("timeline.keyform")))
+                    .tooltip(t!("timeline.cell_legend"))
                     .disabled(selection.is_none())
                     .on_click(cx.listener(|this, _, w, cx| this.key_cell(w, cx))),
             );
@@ -250,17 +251,6 @@ impl FunctionEditor {
                     });
                 element
             });
-        }
-        if show_grid {
-            channels.push(
-                "",
-                ROW,
-                div()
-                    .px_2()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t!("timeline.cell_legend")),
-            );
         }
     }
 
@@ -454,14 +444,45 @@ impl FunctionEditor {
         if window.has_active_dialog(cx) {
             return;
         }
-        let title = format!(
-            "{}  ·  {}   {} → {}",
-            plan.row().label,
-            t!("timeline.keyform"),
-            plan.row().size,
-            plan.new_size()
-        );
         let owner = self.owner.clone();
+        let extra = plan.new_size() - plan.row().size;
+        if extra == 0 || plan.coordinates().len() == 1 {
+            window.defer(cx, move |window, cx| {
+                _ = owner.update(cx, |o, cx| {
+                    if o.editor.active_id() != Some(document)
+                        || !o.prepare_property_inputs(document, window, cx)
+                    {
+                        return;
+                    }
+                    let result = if extra == 0 {
+                        Ok(())
+                    } else {
+                        o.editor.write_grid_cell(document, &plan, None).map(|_| ())
+                    };
+                    if result.is_ok() {
+                        o.show_panel(PanelKind::Properties, window, cx);
+                    }
+                    o.complete_edit(result, cx);
+                });
+            });
+            return;
+        }
+        let shape = |expanded: bool| {
+            plan.row()
+                .axes
+                .iter()
+                .zip(plan.coordinates())
+                .map(|(a, c)| (a.samples.len() + usize::from(expanded && c.insert)).to_string())
+                .collect::<Vec<_>>()
+                .join(" × ")
+        };
+        let title = format!(
+            "{} · {} → {}  (+{})",
+            t!("timeline.keyform"),
+            shape(false),
+            shape(true),
+            extra
+        );
         let description = plan
             .coordinates()
             .iter()
@@ -474,28 +495,19 @@ impl FunctionEditor {
             })
             .collect::<Vec<_>>()
             .join("     ");
-        let input = cx.new(|cx| InputState::new(window, cx));
-        let initial_focus = input.read(cx).focus_handle(cx);
+        let description = format!("{}\n{}", plan.row().label, description);
         let dialog = cx.new(|cx: &mut Context<CellDialog>| {
             let mut state = FormDialogState::new(cx);
             state.set_validation(true, true);
-            let events = cx.subscribe_in(&input, window, |this, _, event, w, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.state.edited();
-                    cx.notify();
-                }
-                form_dialog::input_enter(event, w, cx);
-            });
             CellDialog {
                 description,
                 document,
                 owner,
                 plan,
-                input,
                 state,
-                _events: events,
             }
         });
+        let initial_focus = dialog.read(cx).state.focus.clone();
         form_dialog::open(
             dialog,
             FormDialogOptions {
@@ -517,9 +529,7 @@ struct CellDialog {
     document: DocumentId,
     description: String,
     plan: GridCellEdit,
-    input: Entity<InputState>,
     state: FormDialogState,
-    _events: Subscription,
 }
 impl FormDialogView for CellDialog {
     fn dialog(&self) -> &FormDialogState {
@@ -532,21 +542,8 @@ impl FormDialogView for CellDialog {
         e.to_string()
     }
     fn submit(&mut self, _: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        let text = self.input.read(cx).value();
-        let opacity = if text.trim().is_empty() {
-            None
-        } else {
-            Some(
-                text.trim()
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|v| (0.0..=1.0).contains(v))
-                    .ok_or_else(|| anyhow::anyhow!(t!("timeline.opacity_range")))?,
-            )
-        };
         self.owner.update(cx, |o, cx| -> anyhow::Result<()> {
-            o.editor
-                .write_grid_cell(self.document, &self.plan, opacity)?;
+            o.editor.write_grid_cell(self.document, &self.plan, None)?;
             o.redraw(cx);
             Ok(())
         })??;
@@ -554,8 +551,7 @@ impl FormDialogView for CellDialog {
     }
 }
 impl Render for CellDialog {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = t!("timeline.cell_opacity");
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("grid-cell-dialog")
             .test_support()
@@ -564,17 +560,6 @@ impl Render for CellDialog {
             .flex_col()
             .gap_2()
             .child(self.description.clone())
-            .child(label.clone())
-            .child(crate::ui::slide_number_input::SlideNumberInput::text_field(
-                &self.input,
-                "grid-cell-opacity",
-                label,
-                0.0..=1.0,
-                0.01,
-                false,
-                w,
-                cx,
-            ))
             .when_some(self.state.error.clone(), |v, e| {
                 v.child(div().text_color(cx.theme().red).child(e))
             })

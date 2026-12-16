@@ -193,11 +193,15 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     cx.update_window(h.window, |_, w, cx| {
-        w.click("grid-cell-opacity", cx);
-        w.press("cmd-a", cx);
-        w.input("0.25", cx);
+        let before = h.view.update(cx, |v, _| {
+            v.editor.preview().unwrap().scene.runtime_frame.drawables[0].opacity
+        });
+        assert!(w.try_find("grid-cell-opacity").is_none());
         w.click("grid-cell-submit", cx);
         w.render_frame(cx);
+        w.click("grid-cell-key", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("grid-cell-dialog").is_none());
         w.click(format!("axis-switch-{Y}"), cx);
         h.view.update(cx, |v, _| {
             let doc = v.editor.document().unwrap();
@@ -206,7 +210,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
             assert_eq!(p.rows[0].size, 16);
             assert_eq!(doc.history_lengths(), (1, 0));
             let opacity = v.editor.preview().unwrap().scene.runtime_frame.drawables[0].opacity;
-            assert_eq!(opacity, 0.25);
+            assert!((opacity - before).abs() < 1e-5);
             v.editor.execute(EditorCommand::Undo).unwrap();
             assert_eq!(
                 v.editor
