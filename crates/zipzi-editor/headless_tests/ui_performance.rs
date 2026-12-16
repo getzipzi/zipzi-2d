@@ -17,6 +17,217 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use zipzi_editor_core::property as schema;
 
 #[gpui_kit::test]
+fn signed_rotation_scale_input_and_canvas_drag_share_the_existing_preview(cx: &mut TestAppContext) {
+    use super::slide_number_input::{press, release, slide};
+    use gpui_kit::{point, px};
+    use std::{cell::Cell, rc::Rc};
+    use zipzi_editor_core::{DeformerHandle, EditorCommand, ObjectKind, PropertyValue};
+
+    let (mut document, assets) =
+        super::document_fixture::sample_document_with_scene_objects().unwrap();
+    let object = super::document_fixture::object(ObjectKind::Deformer, 501);
+    document.navigate(object.clone()).unwrap();
+    let h = setup_with_document(cx, document, assets);
+    let scale = |view: &crate::EditorView| {
+        view.editor
+            .document()
+            .unwrap()
+            .view()
+            .model()
+            .transform(&object.id)
+            .unwrap()
+            .rotation()
+            .unwrap()
+            .pose
+            .scale
+    };
+    super::properties::fill(&h, "property-input-scale", "-125", cx);
+    cx.update_window(h.window, |_, window, cx| {
+        use gpui_kit::component::WindowExt as _;
+        assert_eq!(window.focused_input(cx).unwrap().value(cx).as_ref(), "-125");
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let panel = cx
+        .update_window(h.window, |_, window, cx| {
+            window.render_frame(cx);
+            h.view.update(cx, |view, cx| {
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+                let doc = view.editor.document().unwrap();
+                assert_eq!(
+                    doc.property_values(&object).unwrap()[&schema::deformer::SCALE.key],
+                    PropertyValue::Float(-1.25)
+                );
+                assert_eq!(doc.history_lengths(), (1, 0));
+                view.presentation._frames = None;
+                view.presentation.requests = Some(crate::preview::RequestSender::deferred());
+                view.editor
+                    .execute(EditorCommand::SelectObject(object.clone()))
+                    .unwrap();
+                view.editor.reset_view();
+                view.redraw(cx);
+                view.dock.as_ref().unwrap().properties.clone()
+            })
+        })
+        .unwrap();
+    let present = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.update_window(h.window, |_, window, cx| {
+            let presented = h.view.update(cx, |view, cx| {
+                let Some(request) = view.presentation.requests.as_ref().unwrap().take_pending()
+                else {
+                    return false;
+                };
+                view.receive_viewport_frame_in(
+                    crate::preview::Frame {
+                        binding: Some(request.binding),
+                        trace_id: request.trace_id,
+                        revision: request.revision,
+                        canvas: request.canvas,
+                        animation: None,
+                        stats: Default::default(),
+                        image: Ok(crate::preview::test_image()),
+                    },
+                    Some(window),
+                    cx,
+                );
+                true
+            });
+            window.render_frame(cx);
+            presented
+        })
+        .unwrap()
+    };
+    super::canvas::common::present_canvas(&h, cx);
+    for cancel in [true, false] {
+        let (center, tip, span) = cx
+            .update_window(h.window, |_, window, cx| {
+                let canvas = &h.view.read(cx).modeling_frame().unwrap().canvas;
+                let control = canvas
+                    .geometry
+                    .controls
+                    .iter()
+                    .find(|c| c.object == object)
+                    .unwrap();
+                let gizmo = canvas
+                    .geometry
+                    .deformer_gizmo(control, canvas.transform)
+                    .unwrap();
+                let (handle, tip) = gizmo.handles[0];
+                assert_eq!(handle, DeformerHandle::RotationScale);
+                let span = (tip.x - gizmo.center.x).hypot(tip.y - gizmo.center.y);
+                let bounds = window.find("canvas-body").bounds();
+                let origin = bounds.origin;
+                let center = origin + point(px(gizmo.center.x), px(gizmo.center.y));
+                let tip = origin + point(px(tip.x), px(tip.y));
+                assert!(bounds.contains(&tip), "{tip:?} outside {bounds:?}");
+                press(window, tip, cx);
+                assert_eq!(scale(h.view.read(cx)), -1.25);
+                assert!(
+                    h.view
+                        .read(cx)
+                        .editor
+                        .viewport_interaction_binding()
+                        .is_some()
+                );
+                (center, tip, span)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let notifications = Rc::new(Cell::new(0));
+        let observed = notifications.clone();
+        let owner =
+            cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+        let position =
+            |ratio: f32| center + point((tip.x - center.x) * ratio, (tip.y - center.y) * ratio);
+        for ratio in [1.5, 0.5, -0.25, 2.] {
+            let work = cx
+                .update_window(h.window, |_, window, cx| {
+                    let capture = zipzi_core::benchmark::Capture::start();
+                    slide(window, position(ratio), false, cx);
+                    capture.finish()
+                })
+                .unwrap();
+            assert!(
+                present(cx),
+                "ratio {ratio}, candidate {}",
+                h.view.read_with(cx, |view, _| scale(view))
+            );
+            cx.run_until_parked();
+            h.view.read_with(cx, |view, _| {
+                assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
+                let doc = view.editor.document().unwrap();
+                let expected = -1.25 * ratio.max(0.0001);
+                let candidate = scale(view);
+                assert!(
+                    (candidate - expected).abs() < 0.00001,
+                    "{candidate} vs {expected}"
+                );
+                assert!(doc.has_pending_edit());
+                assert_eq!(doc.history_lengths(), (1, 0));
+                let canvas = &view.modeling_frame().unwrap().canvas;
+                let pose = canvas
+                    .geometry
+                    .source
+                    .viewport_frame
+                    .deformers
+                    .iter()
+                    .find(|deformer| deformer.id == object.id)
+                    .unwrap();
+                let [x, _] = pose.rotation_basis.unwrap();
+                assert_eq!(x.x, candidate);
+                let control = canvas
+                    .geometry
+                    .controls
+                    .iter()
+                    .find(|c| c.object == object)
+                    .unwrap();
+                let gizmo = canvas
+                    .geometry
+                    .deformer_gizmo(control, canvas.transform)
+                    .unwrap();
+                let tip = gizmo.handles[0].1;
+                let length = (tip.x - gizmo.center.x).hypot(tip.y - gizmo.center.y);
+                assert!((length - span * (candidate / -1.25)).abs() < 0.001);
+            });
+            assert_eq!(work["core.evaluate"].calls, 1, "{work:?}");
+            assert!(!work.contains_key("editor.object_index_build"), "{work:?}");
+            assert!(
+                !work.contains_key("editor.canvas_topology_build"),
+                "{work:?}"
+            );
+        }
+        assert_eq!(notifications.get(), 0);
+        drop(owner);
+        cx.update_window(h.window, |_, window, cx| {
+            if cancel {
+                window.press("escape", cx);
+            }
+            release(window, position(2.), cx);
+        })
+        .unwrap();
+        present(cx);
+        h.view.update(cx, |view, cx| {
+            let doc = view.editor.document().unwrap();
+            assert!(!doc.has_pending_edit());
+            assert_eq!(doc.history_lengths(), (if cancel { 1 } else { 2 }, 0));
+            assert!((scale(view) - if cancel { -1.25 } else { -2.5 }).abs() < 0.00001);
+            let input = panel.read(cx).field_input(schema::deformer::SCALE.key);
+            let shown = input.read(cx).value().parse::<f32>().unwrap() / 100.;
+            assert!((shown - scale(view)).abs() < 0.00001);
+            if !cancel {
+                view.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(scale(view), -1.25);
+                view.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(scale(view), 1.);
+                view.redraw(cx);
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn selection_refreshes_displayed_tree_and_defers_hidden_panel(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
     use std::{cell::Cell, rc::Rc};

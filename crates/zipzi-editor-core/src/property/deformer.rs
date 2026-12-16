@@ -200,7 +200,7 @@ pub const SCALE: PropertySpec = PropertySpec::new(
     "rotation.pose.scale",
     PropertyType::Float,
 )
-.range(0., f32::MAX as f64, 0.01)
+.range(-(f32::MAX as f64), f32::MAX as f64, 0.01)
 .keyframed()
 .preview(
     FromBaseline,
@@ -561,7 +561,7 @@ pub(crate) fn plan(model: &DocumentState, id: &str, patch: &super::PropertyPatch
                 pose_changed = true;
             }
             V::Float(value) if key == SCALE.key => {
-                ensure!(*value > 0., "Rotation scale must be positive");
+                ensure!(*value != 0., "Rotation scale must be nonzero");
                 pose.scale = *value;
                 pose_changed = true;
             }

@@ -946,8 +946,8 @@ impl ControlEdit {
                 .ok_or_else(|| anyhow::anyhow!("Deformer no longer exists"))?
                 .rotation_scale_bounds();
             ensure!(
-                (minimum..=maximum).contains(&(pose.scale * scale)),
-                "Rotation scale must be between {minimum} and {maximum}"
+                (minimum..=maximum).contains(&(pose.scale * scale).abs()),
+                "Rotation scale magnitude must be between {minimum} and {maximum}"
             );
             ensure!(
                 (-3600. ..=3600.).contains(&(pose.angle + angle)),
