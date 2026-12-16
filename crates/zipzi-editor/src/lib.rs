@@ -91,11 +91,28 @@ impl EditorView {
         std::time::Duration::from_secs(4);
 
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_function_editor(
+            window,
+            cx,
+            std::env::var("ZIPZI_FUNCTION_EDITOR").as_deref() == Ok("1"),
+        )
+    }
+
+    fn new_with_function_editor(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        unified: bool,
+    ) -> Self {
         let host = cx.try_global::<host::DesktopHost>().cloned();
         let (mut editor, runtime_notices) = host
             .as_ref()
             .map(|host| host.take_editor())
             .unwrap_or_else(|| (Editor::empty(), vec![]));
+        if unified {
+            editor
+                .enable_function_editor()
+                .expect("Initialize Function Editor");
+        }
         editor
             .set_workspace(cx.global::<settings::Settings>().workspace)
             .unwrap();
@@ -270,7 +287,8 @@ impl EditorView {
         self.refresh_modeling_preview_for_input(result, input, cx);
         if let Some(dock) = &self.dock {
             if dock.displayed(zipzi_editor_core::PanelKind::AnimationTimeline, cx)
-                && self.editor.workspace() == zipzi_editor_core::WorkspaceKind::Modeling
+                && self.editor.editing_context()
+                    == Some(zipzi_editor_core::EditingContext::Modeling)
             {
                 App::notify(cx, dock.timeline.entity_id());
             }
@@ -443,7 +461,7 @@ pub fn run() {
         #[cfg(windows)]
         // GUI executables do not inherit a console. Preserve redirected pipes.
         unsafe {
-            use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+            use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
             let _ = AttachConsole(ATTACH_PARENT_PROCESS);
         }
         match result {

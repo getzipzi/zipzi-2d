@@ -178,7 +178,7 @@ fn timeline_item_column_restores_in_a_new_window_and_resets_with_both_presets(
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
+            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, false)),
         )
         .unwrap()
     });

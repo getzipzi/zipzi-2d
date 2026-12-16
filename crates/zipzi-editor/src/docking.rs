@@ -14,9 +14,11 @@ mod registry;
 mod skin;
 mod viewports;
 mod workspace;
+pub use layout::LayoutConfig;
 pub(crate) use layout::LayoutPreset;
-pub use layout::{LayoutConfig, validate_layout};
-use layout::{layout_file, layout_version, timeline_height};
+#[cfg(test)]
+pub use layout::validate_layout;
+use layout::{layout_version, timeline_height};
 use persistence::LayoutWriter;
 
 type PanelViews = HashMap<PanelKind, RegisteredPanel>;
@@ -70,6 +72,7 @@ pub struct DockWorkspace {
     layouts: HashMap<WorkspaceKind, LayoutConfig>,
     layout_epoch: u64,
     writer: LayoutWriter,
+    unified: bool,
     errors: Option<async_channel::Receiver<String>>,
 }
 
@@ -147,7 +150,11 @@ impl DockWorkspace {
     }
 
     pub fn toggle(&self, kind: PanelKind, window: &mut Window, cx: &mut App) {
-        if !kind.spec().available(self.workspace) || kind.is_viewport() {
+        if !kind
+            .spec()
+            .available_in_layout(self.workspace, self.unified)
+            || kind.is_viewport()
+        {
             return;
         }
         let panel = &self.panels[&kind];
@@ -269,7 +276,11 @@ impl DockWorkspace {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if kind.is_viewport() || !kind.spec().available(self.workspace) {
+        if kind.is_viewport()
+            || !kind
+                .spec()
+                .available_in_layout(self.workspace, self.unified)
+        {
             return;
         }
         let panel = self.panels[&kind].handle.clone();
@@ -509,7 +520,7 @@ mod tests {
     {
         let dir = tempfile::tempdir()?;
         let store = ConfigStore::new(dir.path());
-        let (writer, errors) = super::LayoutWriter::new(store.clone());
+        let (writer, errors) = super::LayoutWriter::new(store.clone(), false);
         let modeling = LayoutConfig {
             workspace: WorkspaceKind::Modeling,
             layout: layout(),
@@ -550,7 +561,7 @@ mod tests {
 
         let blocked = dir.path().join("not-a-directory");
         std::fs::write(&blocked, "blocked")?;
-        let (writer, errors) = super::LayoutWriter::new(ConfigStore::new(blocked));
+        let (writer, errors) = super::LayoutWriter::new(ConfigStore::new(blocked), false);
         writer.save(modeling)?;
         drop(writer);
         assert!(errors.try_recv().is_ok());

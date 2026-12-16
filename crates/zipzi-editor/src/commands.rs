@@ -365,10 +365,9 @@ impl EditorView {
                 | CommandId::AnimationTimeline
                 | CommandId::Expressions
                 | CommandId::Physics) => {
-                    if let (Some(kind), Some(dock)) = (
-                        zipzi_editor_core::PanelKind::for_command(id, self.editor.workspace()),
-                        &mut self.dock,
-                    ) {
+                    if let (Some(kind), Some(dock)) =
+                        (self.editor.panel_for_command(id), &mut self.dock)
+                    {
                         dock.toggle(kind, window, cx);
                     }
                     cx.notify();

@@ -81,6 +81,15 @@ pub(crate) fn setup_with_document(
     document: Document,
     assets: tempfile::TempDir,
 ) -> Harness {
+    setup_with_document_mode(cx, document, assets, false)
+}
+
+pub(crate) fn setup_with_document_mode(
+    cx: &mut TestAppContext,
+    document: Document,
+    assets: tempfile::TempDir,
+    unified: bool,
+) -> Harness {
     i18n::activate(Some("en"));
     let config_dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
@@ -103,13 +112,17 @@ pub(crate) fn setup_with_document(
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
+            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, unified)),
         )
         .unwrap()
     });
     cx.update_window(window, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.replace_editor(Editor::from_document(document), cx);
+            let mut editor = Editor::from_document(document);
+            if unified {
+                editor.enable_function_editor().unwrap();
+            }
+            view.replace_editor(editor, cx);
             cx.notify();
         });
         gpui_kit::test::TestWindowExt::render_frame(window, cx);

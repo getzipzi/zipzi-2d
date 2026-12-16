@@ -8,25 +8,27 @@ pub(super) struct LayoutWriter {
     sender: Option<mpsc::Sender<LayoutConfig>>,
     worker: Option<thread::JoinHandle<()>>,
     #[cfg(test)]
-    test_store: Option<zipzi_editor_core::ConfigStore>,
+    test_store: Option<(zipzi_editor_core::ConfigStore, bool)>,
 }
 impl LayoutWriter {
     #[cfg(test)]
     pub(super) fn new_sync(
         store: zipzi_editor_core::ConfigStore,
+        unified: bool,
     ) -> (Self, async_channel::Receiver<String>) {
         let (_, errors) = async_channel::unbounded();
         (
             Self {
                 sender: None,
                 worker: None,
-                test_store: Some(store),
+                test_store: Some((store, unified)),
             },
             errors,
         )
     }
     pub(super) fn new(
         store: zipzi_editor_core::ConfigStore,
+        unified: bool,
     ) -> (Self, async_channel::Receiver<String>) {
         let (sender, receiver) = mpsc::channel::<LayoutConfig>();
         let (errors, error_receiver) = async_channel::unbounded();
@@ -43,7 +45,9 @@ impl LayoutWriter {
                     }
                 };
                 for (workspace, latest) in pending {
-                    if let Err(error) = store.write(layout_file(workspace), &latest) {
+                    if let Err(error) =
+                        store.write(layout::config_file(workspace, unified), &latest)
+                    {
                         let _ = errors.try_send(error.to_string());
                     }
                 }
@@ -64,8 +68,8 @@ impl LayoutWriter {
     }
     pub(super) fn save(&self, config: LayoutConfig) -> anyhow::Result<()> {
         #[cfg(test)]
-        if let Some(store) = &self.test_store {
-            return store.write(layout_file(config.workspace), &config);
+        if let Some((store, unified)) = &self.test_store {
+            return store.write(layout::config_file(config.workspace, *unified), &config);
         }
         self.sender
             .as_ref()

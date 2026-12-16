@@ -71,7 +71,10 @@ fn items(
     };
     let mut entries: Vec<_> = PANELS
         .iter()
-        .filter(|spec| spec.available(workspace) && spec.command.is_some())
+        .filter(|spec| {
+            spec.command
+                .is_some_and(|cmd| view.read(cx).editor.panel_for_command(cmd) == Some(spec.kind))
+        })
         .map(|spec| {
             (
                 spec,

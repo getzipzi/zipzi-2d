@@ -11,6 +11,7 @@ impl Global for WorkspacePanels {}
 impl DockWorkspace {
     pub fn new(
         workspace: WorkspaceKind,
+        unified: bool,
         owner: WeakEntity<EditorView>,
         viewport_slots: [zipzi_editor_core::ViewportId; 2],
         thumbnails: Entity<crate::mesh_thumbnails::MeshThumbnails>,
@@ -211,9 +212,10 @@ impl DockWorkspace {
         let last_valid = area.read(cx).dump(cx);
         #[cfg(test)]
         let (writer, errors) =
-            LayoutWriter::new_sync(cx.global::<settings::Settings>().store.clone());
+            LayoutWriter::new_sync(cx.global::<settings::Settings>().store.clone(), unified);
         #[cfg(not(test))]
-        let (writer, errors) = LayoutWriter::new(cx.global::<settings::Settings>().store.clone());
+        let (writer, errors) =
+            LayoutWriter::new(cx.global::<settings::Settings>().store.clone(), unified);
 
         Self {
             input_regions,
@@ -238,6 +240,7 @@ impl DockWorkspace {
                 .unwrap_or_default(),
             pending_layout_measurement: false,
             workspace,
+            unified,
             layouts: HashMap::new(),
             layout_epoch: 0,
             writer,

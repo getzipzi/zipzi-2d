@@ -18,7 +18,9 @@ fn animation_window_defers_modeling_brush_bar_until_modeling_opens(cx: &mut Test
         crate::host::open_test_window(
             crate::workspace::title_bar::window_options(),
             cx,
-            |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
+            |window, cx| {
+                cx.new(|cx| crate::EditorView::new_with_function_editor(window, cx, false))
+            },
         )
         .unwrap()
     });
@@ -81,7 +83,7 @@ fn timeline_dock_size_and_hidden_state_restore_in_new_windows(cx: &mut TestAppCo
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| EditorView::new(window, cx)),
+            |window, cx| cx.new(|cx| EditorView::new_with_function_editor(window, cx, false)),
         )
         .unwrap()
     };
@@ -581,7 +583,9 @@ fn workspace_and_layout_restore_in_a_new_window_and_transport_fits_small_windows
                 ..crate::workspace::title_bar::window_options()
             },
             cx,
-            |window, cx| cx.new(|cx| crate::EditorView::new(window, cx)),
+            |window, cx| {
+                cx.new(|cx| crate::EditorView::new_with_function_editor(window, cx, false))
+            },
         )
         .unwrap()
     });

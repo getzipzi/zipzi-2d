@@ -27,6 +27,52 @@ pub(super) fn layout_file(workspace: WorkspaceKind) -> &'static str {
     }
 }
 
+pub(super) fn config_file(workspace: WorkspaceKind, unified: bool) -> &'static str {
+    if !unified {
+        return layout_file(workspace);
+    }
+    match workspace {
+        WorkspaceKind::Modeling => "layout-function-modeling.json",
+        WorkspaceKind::Animation => "layout-function-animation.json",
+    }
+}
+
+// Keep the dock's stable factory IDs so hidden tabs, split sizes and active
+// indices survive migration. The legacy files are never opened for writing.
+fn read_config(
+    store: &zipzi_editor_core::ConfigStore,
+    workspace: WorkspaceKind,
+    unified: bool,
+) -> anyhow::Result<Option<LayoutConfig>> {
+    let file = config_file(workspace, unified);
+    let saved = store.read::<LayoutConfig>(file)?;
+    let migrate = unified && saved.is_none();
+    let saved = if migrate {
+        store.read::<LayoutConfig>(layout_file(workspace))?
+    } else {
+        saved
+    };
+    if let Some(config) = &saved {
+        anyhow::ensure!(
+            config.workspace == workspace,
+            "Layout workspace does not match"
+        );
+        validate_config(&config.layout, workspace, unified && !migrate)?;
+        if migrate {
+            store.write(file, config)?;
+            let copy = store
+                .read::<LayoutConfig>(file)?
+                .ok_or_else(|| anyhow::anyhow!("Missing migrated layout"))?;
+            anyhow::ensure!(
+                copy.workspace == workspace,
+                "Layout workspace does not match"
+            );
+            validate_config(&copy.layout, workspace, true)?;
+        }
+    }
+    Ok(saved)
+}
+
 pub(super) fn layout_version(workspace: WorkspaceKind) -> usize {
     match workspace {
         WorkspaceKind::Modeling => 5,
@@ -194,7 +240,7 @@ impl DockWorkspace {
         LayoutConfig {
             workspace: self.workspace,
             layout,
-            timeline_item_width: if self.workspace == WorkspaceKind::Animation {
+            timeline_item_width: if self.unified || self.workspace == WorkspaceKind::Animation {
                 self.timeline.read(cx).saved_item_column_width()
             } else {
                 None
@@ -238,7 +284,7 @@ impl DockWorkspace {
         self.area
             .update(cx, |area, cx| area.load(config.layout, window, cx))?;
         self.last_valid = self.area.read(cx).dump(cx);
-        if self.workspace == WorkspaceKind::Animation {
+        if self.unified || self.workspace == WorkspaceKind::Animation {
             self.timeline.update(cx, |timeline, cx| {
                 timeline.restore_item_column_layout(self.preset, config.timeline_item_width, cx);
             });
@@ -254,9 +300,11 @@ impl DockWorkspace {
         let saved = if let Some(layout) = self.layouts.get(&self.workspace) {
             Some(layout.clone())
         } else {
-            cx.global::<settings::Settings>()
-                .store
-                .read::<LayoutConfig>(layout_file(self.workspace))?
+            read_config(
+                &cx.global::<settings::Settings>().store,
+                self.workspace,
+                self.unified,
+            )?
         };
         let Some(saved) = saved else {
             self.reset(self.preset, window, cx);
@@ -266,7 +314,7 @@ impl DockWorkspace {
             saved.workspace == self.workspace,
             "Layout workspace does not match"
         );
-        validate_layout(&saved.layout, self.workspace)?;
+        validate_config(&saved.layout, self.workspace, self.unified)?;
         self.load(saved, window, cx)
     }
 
@@ -283,7 +331,7 @@ impl DockWorkspace {
             prune_empty_docks(area, window, cx);
             area.dump(cx)
         });
-        let previous = if validate_layout(&previous, self.workspace).is_ok() {
+        let previous = if validate_config(&previous, self.workspace, self.unified).is_ok() {
             previous
         } else {
             self.last_valid.clone()
@@ -304,13 +352,23 @@ impl DockWorkspace {
     }
 }
 
+#[cfg(test)]
 pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyhow::Result<()> {
+    validate_config(state, workspace, false)
+}
+
+pub(super) fn validate_config(
+    state: &DockAreaState,
+    workspace: WorkspaceKind,
+    unified: bool,
+) -> anyhow::Result<()> {
     use anyhow::ensure;
     fn walk(
         node: &PanelState,
         seen: &mut std::collections::HashSet<String>,
         depth: usize,
         workspace: WorkspaceKind,
+        unified: bool,
     ) -> anyhow::Result<usize> {
         ensure!(
             depth < 16 && node.children.len() < 32,
@@ -325,7 +383,7 @@ pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyho
                 let kind = PanelKind::from_name(&node.panel_name)
                     .ok_or_else(|| anyhow::anyhow!("Unknown panel"))?;
                 ensure!(
-                    kind.spec().available(workspace),
+                    kind.spec().available_in_layout(workspace, unified),
                     "Panel is unavailable in this workspace"
                 );
                 ensure!(seen.insert(node.panel_name.clone()), "Duplicate panel");
@@ -343,7 +401,7 @@ pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyho
                 );
                 let mut canvas = 0;
                 for child in &node.children {
-                    canvas += walk(child, seen, depth + 1, workspace)?;
+                    canvas += walk(child, seen, depth + 1, workspace, unified)?;
                 }
                 Ok(canvas)
             }
@@ -357,7 +415,7 @@ pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyho
                 );
                 let mut canvas = 0;
                 for child in &node.children {
-                    canvas += walk(child, seen, depth + 1, workspace)?;
+                    canvas += walk(child, seen, depth + 1, workspace, unified)?;
                 }
                 Ok(canvas)
             }
@@ -368,7 +426,7 @@ pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyho
         "Unsupported layout version"
     );
     let mut seen = std::collections::HashSet::new();
-    let mut canvases = walk(&state.center, &mut seen, 0, workspace)?;
+    let mut canvases = walk(&state.center, &mut seen, 0, workspace, unified)?;
     for (placement, dock) in [
         (DockPlacement::Left, &state.left_dock),
         (DockPlacement::Right, &state.right_dock),
@@ -385,10 +443,70 @@ pub fn validate_layout(state: &DockAreaState, workspace: WorkspaceKind) -> anyho
             dock.size().as_f32().is_finite() && dock.size().as_f32() >= 0.,
             "Invalid dock size"
         );
-        canvases += walk(dock.panel(), &mut seen, 0, workspace)?;
+        canvases += walk(dock.panel(), &mut seen, 0, workspace, unified)?;
     }
     // Product workspaces declare one required viewport kind. Simultaneous
     // instances are exercised by the test scene without expanding product layouts.
     ensure!(canvases == 1, "Exactly one primary viewport is required");
     Ok(())
+}
+
+#[cfg(test)]
+mod function_editor_tests {
+    use super::{LayoutConfig, LayoutPreset, WorkspaceKind, config_file, layout_file, read_config};
+    use gpui_kit::px;
+
+    #[test]
+    fn function_editor_migrates_layouts_independently_and_keeps_originals() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = zipzi_editor_core::ConfigStore::new(dir.path());
+        let size = gpui_kit::size(px(1440.), px(900.));
+        for (workspace, preset) in [
+            (WorkspaceKind::Animation, LayoutPreset::Spine),
+            (WorkspaceKind::Modeling, LayoutPreset::Live2d),
+        ] {
+            let mut old = LayoutConfig::from_preset(preset, workspace, size);
+            old.timeline_item_width = Some(217.);
+            old.layout.center.children.swap(0, 1);
+            store.write(layout_file(workspace), &old)?;
+            let before = std::fs::read(dir.path().join(layout_file(workspace)))?;
+            let mut migrated = read_config(&store, workspace, true)?.unwrap();
+            assert_eq!(
+                serde_json::to_value(&old)?,
+                serde_json::to_value(&migrated)?
+            );
+            migrated.timeline_item_width = Some(191.);
+            let (writer, _) = super::super::LayoutWriter::new(store.clone(), true);
+            writer.save(migrated)?;
+            drop(writer);
+            assert_eq!(
+                std::fs::read(dir.path().join(layout_file(workspace)))?,
+                before
+            );
+            assert_eq!(
+                read_config(&store, workspace, true)?
+                    .unwrap()
+                    .timeline_item_width,
+                Some(191.)
+            );
+            assert_eq!(
+                read_config(&store, workspace, false)?
+                    .unwrap()
+                    .timeline_item_width,
+                Some(217.)
+            );
+        }
+        std::fs::write(
+            dir.path().join(config_file(WorkspaceKind::Modeling, true)),
+            "{",
+        )?;
+        assert!(read_config(&store, WorkspaceKind::Modeling, true).is_err());
+        assert_eq!(
+            read_config(&store, WorkspaceKind::Animation, true)?
+                .unwrap()
+                .timeline_item_width,
+            Some(191.)
+        );
+        Ok(())
+    }
 }
