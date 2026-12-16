@@ -7,6 +7,8 @@ pub struct RigFunctionTrace {
     pub solvers: Vec<SolverStep>,
     #[serde(skip)]
     pub(super) bone_count: usize,
+    #[serde(skip)]
+    pub(super) path_points: usize,
     pub sliders: Vec<SliderStep>,
     pub writes: Vec<SliderWrite>,
 }
@@ -23,6 +25,9 @@ pub struct SolverStep {
     pub preceding_writes: usize,
     pub applied: zipzi_contract::spatial::AppliedConstraint,
     pub target: Option<BoneSample>,
+    /// Deformed control points consumed by Path, in solver order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<[f64; 2]>,
     /// In applied.bone_ids order, captured at this position, before later solvers.
     pub before: Vec<BoneSample>,
     pub after: Vec<BoneSample>,

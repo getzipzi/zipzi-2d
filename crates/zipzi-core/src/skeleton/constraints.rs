@@ -385,12 +385,13 @@ impl Solver {
                 ));
             }
             Some((
-                Some(sample(s, self.target)),
+                (!self.is_path()).then(|| sample(s, self.target)),
                 driven.iter().map(|&i| sample(s, i)).collect(),
             ))
         } else {
             None
         };
+        let mut path_points = Vec::new();
         let mut applied = true;
         let mut slider_time = 0.;
         match &self.data.kind {
@@ -486,6 +487,16 @@ impl Solver {
                             slot_world,
                             &values,
                         );
+                        if let Some(t) = functions.as_deref_mut().filter(|_| applied) {
+                            t.path_points += vertices.len();
+                            if t.path_points > 100_000 {
+                                return Err(Status::error(
+                                    "RESOURCE_LIMIT",
+                                    "Too many traced path points",
+                                ));
+                            }
+                            path_points.clone_from(&vertices);
+                        }
                         if let Some(path) = captured {
                             path.points = vertices;
                         }
@@ -659,6 +670,7 @@ impl Solver {
                 }
                 t.solvers.push(SolverStep {
                     preceding_writes: t.writes.len(),
+                    path: path_points,
                     applied: row.clone(),
                     target,
                     before,

@@ -134,6 +134,27 @@ impl Index {
             let schedule = &program.schedules[root];
             for app in &instance.applications {
                 if let Target::Rig { binding } = &app.target {
+                    let mut inputs = vec![app.id.clone(), binding.target.clone()];
+                    if let Some(slot) = doc.slot(&binding.target) {
+                        let mut sources = BTreeSet::from([slot.bone_id.as_str()]);
+                        for member in &slot.members {
+                            let Some(shape) = member.control() else {
+                                continue;
+                            };
+                            if !matches!(shape.kind, crate::skeleton::ControlKind::Path { .. }) {
+                                continue;
+                            }
+                            sources.insert(member.target_id());
+                            for v in shape.skinning.iter().flat_map(|s| &s.vertices) {
+                                sources
+                                    .extend(v.influences.iter().map(|i| i.bind.bone_id.as_str()));
+                            }
+                        }
+                        inputs.extend(sources.into_iter().map(str::to_owned));
+                    }
+                    if inputs.len().saturating_mul(binding.bones.len()) > 100_000 {
+                        return Err(Status::error("RESOURCE_LIMIT", "Too many rig dependencies"));
+                    }
                     for bone in &binding.bones {
                         let mut row = FunctionSource::new(
                             SourceKind::RigConstraint,
@@ -145,7 +166,7 @@ impl Index {
                         row.path = program.output_path(root, &app.output_id)?;
                         row.output = Some(app.output_id.clone());
                         row.definition = Some(program.definition_at(root, &row.path)?.into());
-                        row.inputs = vec![app.id.clone(), binding.target.clone()];
+                        row.inputs = inputs.clone();
                         self.push(row);
                     }
                     continue;

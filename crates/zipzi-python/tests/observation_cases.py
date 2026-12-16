@@ -1259,6 +1259,7 @@ class ObservationCases:
                 v.QueryCollection(kind=v.ObjectKind.BONE, offset=0, limit=8)
             ).records(v.BoneRecord)
             spring = next(b for b in joints if b.bone.name == "spring")
+            driven = next(b for b in joints if b.bone.name == "driven")
             weights = bind_test_triangle(session, spring)
             selection = v.BoneSelection()
 
@@ -1266,6 +1267,7 @@ class ObservationCases:
                 with session.samples(
                     v.SampleRequest(
                         input=pose,
+                        function_target=driven.bone.id,
                         bones=selection,
                         skin_weights=weights,
                         queries=(v.SpatialQueryBoneConstraints(),),
@@ -1283,6 +1285,11 @@ class ObservationCases:
             )
             frames = sample(pose)
             solutions = [f["spatial"][0]["value"] for f in frames]
+            for frame, rows, y in zip(frames, solutions, (0, 5)):
+                path = frame["function_trace"]["rig"]["solvers"][0]
+                self.assertEqual(path["applied"], rows[0])
+                self.assertEqual(len(path["path"]), 6)
+                self.assertTrue(all(p[1] == y for p in path["path"]))
             self.assertEqual(
                 [[c["kind"] for c in rows] for rows in solutions],
                 [["path", "physics"], ["path", "physics"]],

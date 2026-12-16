@@ -1363,6 +1363,27 @@ fn current_weighted_path_roundtrips_with_packed_deform() {
         for time in [0., 0.5, 1.] {
             let pose = clip.sample(time).unwrap();
             let tip = prepared.pose_worlds(pose.pose(None)).unwrap()[2];
+            let mut result = zipzi_core::evaluation::EvaluatedRigPose {
+                function_trace: Some(Default::default()),
+                ..Default::default()
+            };
+            let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+                doc,
+                &Default::default(),
+                pose.pose(None),
+                &mut Default::default(),
+                &mut result,
+            );
+            assert!(status.is_ok(), "{status:?}");
+            let functions = result.function_trace.unwrap();
+            let step = &functions.solvers[0];
+            assert_eq!(step.applied.path_member_id.as_ref(), Some(&id));
+            assert_eq!(step.after[0].world, tip);
+            assert_eq!(step.path.len(), 6);
+            assert!(step
+                .path
+                .iter()
+                .all(|point| (point[1] - f64::from(time) * 3.).abs() < 1e-5));
             assert!(
                 (tip.origin[1] - f64::from(time) * 3.).abs() < 1e-5,
                 "{:?}",

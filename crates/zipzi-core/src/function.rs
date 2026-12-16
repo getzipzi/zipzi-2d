@@ -23,7 +23,7 @@ pub(crate) fn is_solver_call(kind: &crate::skeleton::ConstraintKind) -> bool {
     use crate::skeleton::ConstraintKind;
     matches!(
         kind,
-        ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. }
+        ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. } | ConstraintKind::Path { .. }
     )
 }
 
