@@ -147,6 +147,8 @@ impl crate::Editor {
                 | K::MeshBinding
                 | K::Expression
                 | K::ExpressionEntry
+                | K::ModelParameterGroup
+                | K::ModelParameterMember
                 | K::PhysicsGroup
                 | K::PhysicsInput
                 | K::PhysicsOutput

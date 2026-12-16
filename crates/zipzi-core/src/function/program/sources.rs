@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, VecDeque};
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     Motion,
+    MotionEffect,
     Expression,
     Control,
     PhysicsInput,
@@ -135,6 +136,13 @@ impl Index {
                     Target::Motion {
                         channel: MotionTrackTarget::Unspecified,
                     } => (None, SourceStatus::Unconfigured),
+                    Target::Motion {
+                        channel: MotionTrackTarget::Model { runtime_id },
+                    } => (
+                        doc.motion_effect(runtime_id)
+                            .map(|g| g.binding.owner.as_str()),
+                        SourceStatus::Available,
+                    ),
                     other => (target_id(other), SourceStatus::Available),
                 };
                 let kind = if id == CHARACTER_INSTANCE {
@@ -191,6 +199,34 @@ impl Index {
     }
 
     fn hosts(&mut self, doc: &DocumentState, program: &FunctionProgram) {
+        for name in crate::document::MOTION_EFFECT_GROUPS {
+            let Some(effect) = doc.motion_effect(name) else {
+                continue;
+            };
+            let id = &effect.binding.owner;
+            for (i, app) in effect.applications.iter().enumerate() {
+                use crate::document::ModelTargetRef;
+                let Target::EffectMember { member } = &app.target else {
+                    unreachable!()
+                };
+                let mut row =
+                    FunctionSource::new(SourceKind::MotionEffect, id, &app.id, member.object_id());
+                row.path.push(id.clone());
+                row.inputs.push(id.clone());
+                row.output = Some(app.output_id.clone());
+                row.instance = Some(effect.binding.instance_id.clone());
+                row.definition = Some(format!("{}/mix", effect.binding.instance_id));
+                row.status = match member {
+                    ModelTargetRef::Unresolved { runtime_id } => SourceStatus::Unresolved {
+                        runtime_id: runtime_id.clone(),
+                    },
+                    ModelTargetRef::Unspecified => SourceStatus::Unconfigured,
+                    _ if i >= 64 => SourceStatus::Disabled,
+                    _ => SourceStatus::Available,
+                };
+                self.push(row);
+            }
+        }
         for id in doc.expression_order() {
             let source = doc.expression_function(id).unwrap();
             let mut first = HashMap::new();

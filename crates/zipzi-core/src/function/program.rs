@@ -214,6 +214,7 @@ impl FunctionProgram {
     /// Typed scalar outputs that can be wired to another call in the same scope.
     pub fn scalar_outputs(&self, id: &str) -> Vec<(&str, Unit)> {
         let unit = |leaf: &str| match self.definition(leaf)? {
+            FunctionDef::Mapping(_) => Some(Unit::Control),
             FunctionDef::Constant(c) => Some(c.unit),
             FunctionDef::Curve(c) => Some(c.signature.map_or(Unit::Control, |s| s.output)),
             FunctionDef::Timeline(Timeline::Scalar { .. }) => {
@@ -230,6 +231,7 @@ impl FunctionProgram {
                     Some((e.id.as_str(), unit(self.definition_at(id, &path).ok()?)?))
                 })
                 .collect(),
+            Some(FunctionDef::Mapping(_)) => vec![(Constant::OUTPUT, Unit::Control)],
             Some(FunctionDef::Constant(c)) => vec![(Constant::OUTPUT, c.unit)],
             Some(FunctionDef::Curve(c)) => vec![(&c.output_id, unit(id).unwrap())],
             Some(FunctionDef::Timeline(Timeline::Scalar { .. })) => {
@@ -586,6 +588,7 @@ impl FunctionProgram {
             }
         };
         match def {
+            FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(|port| args[port])),
             FunctionDef::Constant(c) => scalar(c.unit, c.value),
             FunctionDef::Curve(curve) => {
                 let (fps, restricted) = timing(c, call, curve);

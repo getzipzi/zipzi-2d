@@ -160,8 +160,33 @@ fn model_effects_mix_keyed_and_unkeyed_parameters_in_cubism_order() {
     let document = import_motion3(&document, &id(9), "Model effects", &source.to_string())
         .unwrap()
         .candidate;
+    let program = document.function_snapshot().unwrap();
+    for (name, expected) in [("EyeBlink", 0.4), ("LipSync", 1.3)] {
+        let group = document.motion_effect(name).unwrap();
+        let root = &group.binding.instance_id;
+        let sample = program
+            .sample(root, &[("base".into(), 0.8), ("effect".into(), 0.5)].into())
+            .unwrap();
+        assert_eq!(sample["value"].scalar(), Some(expected));
+        assert_eq!(group.members().count(), 2);
+    }
     let mut playback = MotionPreview::new(&document);
     playback.schedule_motion(&id(9), 0.).unwrap();
+    for (target, values) in [(id(2), vec![0.4, 0.65]), (id(3), vec![0.5, 0.25])] {
+        let trace = playback.seek_with_trace(1.5, &target, |_, _| true).unwrap();
+        let entries: Vec<_> = trace
+            .contributions
+            .iter()
+            .filter(|r| {
+                trace.sources[r.source].kind == zipzi_core::function::SourceKind::MotionEffect
+            })
+            .collect();
+        assert_eq!(entries.len(), 2);
+        for (entry, value) in entries.iter().zip(values) {
+            assert!((entry.after.unwrap() - value).abs() < 1e-6);
+        }
+    }
+    playback.reset();
     playback.advance(0.).unwrap();
     let frame = playback.advance(0.5).unwrap();
     // ParamX uses its track fade and multiplies before adding. Unkeyed ParamY

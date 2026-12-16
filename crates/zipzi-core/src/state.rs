@@ -45,6 +45,8 @@ mod bones;
 mod hierarchy;
 pub use hierarchy::HierarchyLayout;
 mod domains;
+mod effect_source;
+pub use effect_source::Effect;
 mod expression_source;
 mod expressions;
 mod frame_payload;
@@ -140,7 +142,7 @@ struct Content {
     pose: Arc<FunctionRecord<Option<Arc<PoseAsset>>>>,
     physics: Arc<FunctionRecord<Option<Arc<PhysicsAsset>>>>,
     missing_attachments: Arc<Vec<String>>,
-    model3_settings: Arc<Model3Settings>,
+    model3_settings: Arc<FunctionRecord<Model3Settings>>,
     package_attachments: Arc<Vec<PackageAttachment>>,
     // A recovery index travels with its content; readers never see a stale map.
     parameter_runtime_ids: Arc<HashMap<String, String>>,
@@ -227,7 +229,7 @@ impl DocumentState {
                 pose: Arc::new(None.into()),
                 physics: Arc::new(None.into()),
                 missing_attachments: Arc::default(),
-                model3_settings: Arc::default(),
+                model3_settings: Arc::new(Model3Settings::default().into()),
                 package_attachments: Arc::default(),
             }),
         })

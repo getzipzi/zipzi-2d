@@ -353,7 +353,7 @@ impl Model<'_> {
         let mut motion_roots = (*candidate.content.motion_roots).clone();
         let mut pose = (*candidate.pose()).clone();
         let mut physics = (*candidate.physics()).clone();
-        let mut model3_settings = (*candidate.content.model3_settings).clone();
+        let mut model3_settings = (*candidate.model3_settings()).clone();
         let mut package_attachments = (*candidate.content.package_attachments).clone();
         let removed: BTreeSet<_> = report.removed.iter().map(|r| r.object.clone()).collect();
         let deleted = |kind, id: &str| removed.contains(&object(kind, id));
@@ -708,7 +708,7 @@ impl Model<'_> {
         if physics != *candidate.physics() {
             *candidate.physics_mut() = physics;
         }
-        if model3_settings != *candidate.content.model3_settings {
+        if model3_settings != *candidate.model3_settings() {
             *candidate.model3_settings_mut() = model3_settings;
         }
         if package_attachments != *candidate.content.package_attachments {

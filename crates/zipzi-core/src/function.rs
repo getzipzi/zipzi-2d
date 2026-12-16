@@ -201,6 +201,7 @@ fn routes<'a>(
                 unique(rig.inputs.iter().map(|p| p.id.as_str()))?;
                 unique(rig.nodes.iter().map(|p| p.id.as_str()))?;
             }
+            FunctionDef::Mapping(_) => {}
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
                     return Err(Status::error("NON_FINITE", id));
@@ -408,6 +409,12 @@ fn link<'a>(
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
         }
         let arity = match def {
+            FunctionDef::Mapping(m) => {
+                for port in m.inputs() {
+                    check_argument(call, port, Unit::Control, None)?;
+                }
+                m.inputs().len()
+            }
             FunctionDef::PoseGroup(group) => {
                 for port in &group.entries {
                     check_argument(call, &port.id, Unit::Control, None)?;
@@ -566,6 +573,12 @@ fn link<'a>(
                     .iter()
                     .filter_map(|p| direct(call, &p.id))
                     .collect(),
+            },
+            FunctionDef::Mapping(m) if output == Constant::OUTPUT => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: m.inputs().iter().filter_map(|p| direct(call, p)).collect(),
             },
             FunctionDef::Constant(_) if output == Constant::OUTPUT => Route {
                 computed: true,

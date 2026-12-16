@@ -1515,6 +1515,19 @@ class Lifecycle(ObservationCases):
             rows = [r for r in traces[1]['contributions'] if r['source'] == 4]
             self.assertEqual([r['activation'] for r in rows], [0, 1])
             self.assertAlmostEqual(rows[0]['value'], .2)
+            member = v.ReferenceEntryModelTargetRef(id=str(uuid4()),
+                target=v.ModelTargetRefResolved(object_id=sources[4]['target']))
+            group = v.ModelParameterGroup(id=str(uuid4()), name='EyeBlink', parameters=(member,))
+            with session.draft('Bind a model effect') as draft:
+                draft.apply(v.CommandModelSettings(value=v.Model3Settings(groups=(group,), extensions={})))
+                mapping, = [s for s in draft.query(query).value if s['kind'] == 'motion_effect']
+                self.assertEqual(mapping['record'], member.id)
+                mix = v.QueryFunctionSamples(definition=mapping['instance'],
+                    inputs={'base': .8, 'effect': .5}, outputs=('value',))
+                self.assertAlmostEqual(draft.query(mix).value['value']['value']['value'], .4)
+            self.assertAlmostEqual(session.query(mix).value['value']['value']['value'], .4)
+            session.undo()
+            self.assertEqual(session.query(query).value, sources)
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
             pose = next(r['definition'] for r in roots if r['definition'].startswith('pose/'))
             detail = session.query(v.QueryFunctionDefinition(definition=pose)).value

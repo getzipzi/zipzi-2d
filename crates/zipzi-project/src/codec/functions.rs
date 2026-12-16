@@ -80,14 +80,19 @@ fn check_legacy_functions(
         .any(|d| {
             matches!(
                 d,
-                zipzi_core::function::Driver::PhysicsInput { .. }
+                zipzi_core::function::Driver::MotionEffect { .. }
+                    | zipzi_core::function::Driver::KeyedValue
+                    | zipzi_core::function::Driver::PhysicsInput { .. }
                     | zipzi_core::function::Driver::PoseControl { .. }
             )
         })
         || graph.functions.values().any(|d| {
             matches!(
                 d,
-                FunctionDef::Constant(_) | FunctionDef::PhysicsRig(_) | FunctionDef::PoseGroup(_)
+                FunctionDef::Mapping(_)
+                    | FunctionDef::Constant(_)
+                    | FunctionDef::PhysicsRig(_)
+                    | FunctionDef::PoseGroup(_)
             )
         })
         || graph
@@ -103,7 +108,8 @@ fn check_legacy_functions(
             .any(|a| {
                 matches!(
                     a.target,
-                    Target::Expression { .. }
+                    Target::EffectMember { .. }
+                        | Target::Expression { .. }
                         | Target::Physics { .. }
                         | Target::Pose { .. }
                         | Target::PoseLink { .. }

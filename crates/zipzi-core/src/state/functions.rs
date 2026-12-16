@@ -146,6 +146,9 @@ impl Content {
         if writes.roots.contains(&RootDomain::Pose) {
             publish_root(&mut self.pose, &base.content.pose);
         }
+        if writes.root_changed(RootDomain::Model3Settings) {
+            publish_root(&mut self.model3_settings, &base.content.model3_settings);
+        }
         for write in writes.records() {
             if write.change == RecordChange::Deleted {
                 continue;

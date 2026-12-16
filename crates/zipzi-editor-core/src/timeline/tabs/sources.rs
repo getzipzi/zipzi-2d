@@ -42,6 +42,7 @@ fn label(model: &DocumentState, id: &str) -> String {
         .or_else(|| model.mesh(id).map(|p| p.name.clone()))
         .or_else(|| model.part(id).map(|p| p.name.clone()))
         .or_else(|| model.motion_source(id).map(|m| m.name.clone()))
+        .or_else(|| model.model_parameter_group(id).map(|g| g.name.clone()))
         .or_else(|| model.expression(id).map(|e| e.name.clone()))
         .or_else(|| {
             model
@@ -285,8 +286,14 @@ impl Editor {
                     ObjectRef::new(K::ExpressionEntry, &source.record),
                 )?;
             }
-            S::PhysicsInput | S::PhysicsOutput | S::PoseEntry | S::PoseLink | S::Slider => {
+            S::MotionEffect
+            | S::PhysicsInput
+            | S::PhysicsOutput
+            | S::PoseEntry
+            | S::PoseLink
+            | S::Slider => {
                 let (kind, id) = match source.kind {
+                    S::MotionEffect => (K::ModelParameterMember, source.record.as_str()),
                     S::PhysicsInput => (K::PhysicsInput, source.record.as_str()),
                     S::PhysicsOutput if route.open_node => (
                         K::PhysicsNode,

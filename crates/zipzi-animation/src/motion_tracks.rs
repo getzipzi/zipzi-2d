@@ -56,32 +56,46 @@ pub(crate) fn apply_motion_tracks(
             .iter()
             .filter_map(|(app, sample)| Some((&app.target, sample.scalar()?)))
     };
-    let settings = document.model3_settings();
+    let groups = MOTION_EFFECT_GROUPS.map(|name| document.motion_effect(name));
     let mut effects = [None, None];
-    let mut model = |runtime_id: &str, value: f32| {
+    let mut model = |record: &str, runtime_id: &str, value: f32| {
         if runtime_id == "Opacity" {
             snapshot.model_opacity = value;
         } else if let Some(index) = MOTION_EFFECT_GROUPS.iter().position(|&id| id == runtime_id) {
-            if settings
-                .motion_effect_parameters(runtime_id)
-                .next()
-                .is_some()
-            {
+            if groups[index].is_some_and(|g| g.members().next().is_some()) {
+                if let Some((observer, activation)) = &mut trace {
+                    observer.write(
+                        zipzi_core::function::SourceKind::Motion,
+                        &clip.id,
+                        record,
+                        crate::Contribution {
+                            activation: Some(*activation),
+                            before: effects[index],
+                            value: Some(value),
+                            after: Some(value),
+                            ..Default::default()
+                        },
+                    );
+                }
                 effects[index] = Some(value);
             }
         }
     };
     for track in &clip.tracks {
         if let MotionTrackTarget::Model { runtime_id } = &track.target {
-            model(runtime_id, sample(track));
+            model(&track.id, runtime_id, sample(track));
         }
     }
-    for (target, value) in called() {
+    for (app, sample) in &calls {
+        let Some(value) = sample.scalar() else {
+            continue;
+        };
+        let target = &app.target;
         if let Target::Motion {
             channel: MotionTrackTarget::Model { runtime_id },
         } = target
         {
-            model(runtime_id, value);
+            model(&app.id, runtime_id, value);
         }
     }
     let [blink, lip_sync] = effects;
@@ -95,23 +109,32 @@ pub(crate) fn apply_motion_tracks(
         let parameter = document
             .parameter(parameter_id)
             .expect("resolved parameter");
-        let blink = blink.filter(|_| {
-            settings
-                .motion_effect_parameters("EyeBlink")
-                .any(|id| id == parameter_id)
-        });
-        let lip_sync = lip_sync.filter(|_| {
-            settings
-                .motion_effect_parameters("LipSync")
-                .any(|id| id == parameter_id)
-        });
-        if let Some(blink) = blink {
-            value *= blink;
+        let mut driven = false;
+        for (group, effect) in groups.into_iter().zip(effects) {
+            let (Some(group), Some(effect)) = (group, effect) else {
+                continue;
+            };
+            let Some((row, _)) = group.members().find(|(_, id)| *id == parameter_id) else {
+                continue;
+            };
+            let before = value;
+            value = group.apply(value, effect);
+            driven = true;
+            if let Some((observer, activation)) = trace {
+                observer.write(
+                    zipzi_core::function::SourceKind::MotionEffect,
+                    &group.binding.owner,
+                    row,
+                    crate::Contribution {
+                        activation: Some(*activation),
+                        before: Some(before),
+                        value: Some(effect),
+                        after: Some(value),
+                        ..Default::default()
+                    },
+                );
+            }
         }
-        if let Some(lip_sync) = lip_sync {
-            value += lip_sync;
-        }
-        let driven = blink.is_some() || lip_sync.is_some();
         if driven {
             value = repeat_value(parameter, value);
         }
@@ -188,15 +211,31 @@ pub(crate) fn apply_motion_tracks(
     }
     if has_effects {
         // Native SDK applies unkeyed members in EyeBlink, LipSync order, then Parts.
-        for (group, effect) in MOTION_EFFECT_GROUPS.into_iter().zip(effects) {
-            if let Some(value) = effect {
-                for id in settings.motion_effect_parameters(group) {
+        for (group, effect) in groups.into_iter().zip(effects) {
+            if let (Some(group), Some(value)) = (group, effect) {
+                for (row, id) in group.members() {
                     let keyed = clip.tracks.iter().any(|track| {
                         matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
                     }) || called().any(|(target, _)| matches!(target, Target::Control { input_id, .. } if input_id == id));
                     if !keyed {
                         let parameter = document.parameter(id).expect("resolved effect member");
+                        let before = trace.as_ref().map(|_| snapshot.parameters[id]);
                         apply_value(snapshot, parameter, value, motion_weight, true);
+                        if let Some((observer, activation)) = &mut trace {
+                            observer.write(
+                                zipzi_core::function::SourceKind::MotionEffect,
+                                &group.binding.owner,
+                                row,
+                                crate::Contribution {
+                                    activation: Some(*activation),
+                                    before,
+                                    value: Some(value),
+                                    weight: Some(motion_weight),
+                                    after: Some(snapshot.parameters[id]),
+                                    ..Default::default()
+                                },
+                            );
+                        }
                     }
                 }
             }

@@ -33,6 +33,7 @@ pub struct StageBinding {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
+    MotionEffect,
     Expression,
     Physics,
     Pose,
@@ -47,6 +48,29 @@ pub struct Constant {
 
 impl Constant {
     pub const OUTPUT: &'static str = "value";
+}
+
+/// Host-independent numerical mappings. Motion effects receive the sampled
+/// model channel and the keyed parameter before fade and normalization.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mapping", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ScalarMapping {
+    EyeBlink,
+    LipSync,
+}
+
+impl ScalarMapping {
+    pub fn inputs(self) -> &'static [&'static str] {
+        match self {
+            Self::EyeBlink | Self::LipSync => &["base", "effect"],
+        }
+    }
+    pub fn sample(self, input: impl Fn(&str) -> f32) -> f32 {
+        match self {
+            Self::EyeBlink => input("base") * input("effect"),
+            Self::LipSync => input("base") + input("effect"),
+        }
+    }
 }
 
 /// Selection and crossfade share the original group order. A link reads
@@ -91,6 +115,7 @@ pub struct PhysicsPort {
 pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
+    Mapping(ScalarMapping),
     PhysicsRig(std::sync::Arc<PhysicsRig>),
     PoseGroup(std::sync::Arc<PoseGroupDef>),
     Curve(Curve),
@@ -198,6 +223,10 @@ impl Domain {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Driver {
+    MotionEffect {
+        group: String,
+    },
+    KeyedValue,
     PoseControl {
         part: crate::document::PosePartRef,
         parameter: Option<String>,
@@ -452,6 +481,9 @@ pub struct Application {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    EffectMember {
+        member: crate::document::ModelTargetRef,
+    },
     Pose {
         part: crate::document::PosePartRef,
     },

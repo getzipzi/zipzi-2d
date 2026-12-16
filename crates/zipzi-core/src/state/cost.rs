@@ -328,6 +328,8 @@ fields! {
     crate::document::PhysicsNode => [id, extensions];
     ModelParameterGroup => [id, name, parameters, extensions];
     ModelHitArea => [id, name, mesh, extensions];
+    effect_source::ModelSettingsSource => [registration,effects];
+    effect_source::Effect => [binding,applications];
     Model3Settings => [
         groups,
         layout,
@@ -1114,6 +1116,8 @@ fields! {
 impl Retained for crate::function::Driver {
     fn retained(&self, cost: &mut Footprint) {
         match self {
+            Self::KeyedValue => {}
+            Self::MotionEffect { group } => group.retained(cost),
             Self::PoseControl { part, parameter } => {
                 part.retained(cost);
                 parameter.retained(cost);
@@ -1148,7 +1152,7 @@ impl Retained for crate::function::FunctionDef {
         match self {
             Self::PoseGroup(group) => group.retained(cost),
             Self::PhysicsRig(rig) => rig.retained(cost),
-            Self::Constant(_) => {}
+            Self::Mapping(_) | Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
@@ -1203,6 +1207,7 @@ impl Retained for crate::function::Target {
                     MeshDeform { mesh } => mesh.retained(cost),
                 }
             }
+            Target::EffectMember { member } => member.retained(cost),
             Target::Pose { part } | Target::PoseLink { part } => part.retained(cost),
             Target::Physics { mapping } => mapping.retained(cost),
             Target::Expression { parameter, .. } => parameter.retained(cost),

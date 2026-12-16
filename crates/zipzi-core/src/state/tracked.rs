@@ -240,7 +240,7 @@ impl DocumentBuilder {
     }
     pub(super) fn model3_settings_mut(&mut self) -> &mut Model3Settings {
         self.roots_touched.insert(RootDomain::Model3Settings);
-        Arc::make_mut(&mut self.content.model3_settings)
+        Arc::make_mut(&mut self.content.model3_settings).edit()
     }
     pub(super) fn package_attachments_mut(&mut self) -> &mut Vec<PackageAttachment> {
         self.roots_touched.insert(RootDomain::PackageAttachments);

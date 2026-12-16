@@ -483,7 +483,7 @@ impl DocumentBuilder {
     pub fn set_model3_settings(&mut self, value: Model3Settings) -> Result<(), Status> {
         self.write(|this| {
             this.roots_touched.insert(RootDomain::Model3Settings);
-            this.content.model3_settings = Arc::new(value);
+            this.content.model3_settings = Arc::new(value.into());
             Ok(())
         })
     }
