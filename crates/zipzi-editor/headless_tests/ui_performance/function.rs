@@ -1340,3 +1340,295 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn function_editor_dragging_a_mapping_previews_and_commits_one_draft(cx: &mut TestAppContext) {
+    drag_argument_curve(cx, false);
+}
+
+#[gpui_kit::test]
+fn function_editor_dragging_a_handle_previews_and_commits_one_draft(cx: &mut TestAppContext) {
+    drag_argument_curve(cx, true);
+}
+
+fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
+    use super::super::canvas::common::present_motion;
+    use zipzi_editor_core::{AnimationEvaluator, MotionSelection};
+    const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scrub.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let eye = doc.skeletal_document().parameter_order()[0].clone();
+    let h = setup_with_document(cx, doc, dir);
+    let mut evaluator = AnimationEvaluator::default();
+    let time = if handle { 46. / 30. } else { 48. / 30. };
+    let history = usize::from(handle);
+    let origin = cx
+        .update_window(h.window, |_, w, cx| {
+            w.activate_window();
+            h.view.update(cx, |v, cx| {
+                v.editor.enable_function_editor().unwrap();
+                let id = v.editor.active_id().unwrap();
+                v.editor
+                    .select_motion(
+                        id,
+                        MotionSelection {
+                            clip_id: HAPPY.into(),
+                            entry: None,
+                        },
+                    )
+                    .unwrap();
+                v.editor
+                    .update_timeline_view(id, |s| {
+                        s.time_range = (0., 2.);
+                        s.snap = true;
+                    })
+                    .unwrap();
+                v.show_panel(PanelKind::AnimationTimeline, w, cx);
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.click("timeline-view", cx);
+            w.render_frame(cx);
+            if handle {
+                h.view.update(cx, |v, cx| {
+                    let id = v.editor.active_id().unwrap();
+                    v.editor.seek_timeline(id, time).unwrap();
+                    v.redraw(cx);
+                });
+                w.render_frame(cx);
+                w.click(format!("function-curve-pace/{HAPPY}"), cx);
+                w.render_frame(cx);
+                w.click("function-interval-bezier", cx);
+                w.render_frame(cx);
+                w.click("function-submit", cx);
+                w.render_frame(cx);
+                return w
+                    .find(format!("function-handle-pace/{HAPPY}-1"))
+                    .bounds()
+                    .center();
+            }
+            w.find(format!("function-marker-blink-{}", (48f32 / 30.).to_bits()))
+                .bounds()
+                .center()
+        })
+        .unwrap();
+    let initial = h.view.read_with(cx, |v, _| {
+        v.editor
+            .document()
+            .unwrap()
+            .skeletal_document()
+            .sample_motion_calls(HAPPY, time)
+            .unwrap()[0]
+            .1
+            .scalar()
+            .unwrap()
+    });
+    let pos = |dy| origin + point(px(0.), px(dy));
+    for cancel in [true, false] {
+        cx.update_window(h.window, |_, w, cx| {
+            press(w, origin, cx);
+            w.render_frame(cx);
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.animation().unwrap().edit_time, time);
+            assert!(e.timeline_edit().is_none());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let projection = h
+            .view
+            .read_with(cx, |v, _| v.editor.timeline_projection().unwrap());
+        let notifications = Rc::new(Cell::new(0));
+        let observed = notifications.clone();
+        let guard =
+            cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
+        let mut previous = initial;
+        for dy in [7., 15.] {
+            cx.update_window(h.window, |_, w, cx| {
+                slide(w, pos(dy), false, cx);
+                w.render_frame(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            h.view.update(cx, |v, cx| {
+                let view = v.editor.timeline_document_view().unwrap();
+                let value = view.model().sample_motion_calls(HAPPY, time).unwrap()[0]
+                    .1
+                    .scalar()
+                    .unwrap();
+                assert!(value > previous, "{value} <= {previous}");
+                previous = value;
+                assert!(v.editor.timeline_edit().is_some());
+                assert!(Arc::ptr_eq(
+                    &projection,
+                    &v.editor.timeline_projection().unwrap()
+                ));
+                assert_eq!(v.editor.document().unwrap().history_lengths(), (history, 0));
+                present_motion(v, cx, &mut evaluator);
+                assert_eq!(v.displayed_animation().unwrap().parameters[&eye], value);
+            });
+        }
+        cx.run_until_parked();
+        drop(guard);
+        assert_eq!(notifications.get(), 0);
+        cx.update_window(h.window, |_, w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, pos(18.), cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                assert!(v.editor.timeline_edit().is_none());
+                let doc = v.editor.document().unwrap();
+                assert_eq!(doc.history_lengths(), (history + usize::from(!cancel), 0));
+                let value = doc
+                    .skeletal_document()
+                    .sample_motion_calls(HAPPY, time)
+                    .unwrap()[0]
+                    .1
+                    .scalar()
+                    .unwrap();
+                if cancel {
+                    assert_eq!(value, initial);
+                } else {
+                    assert!(value > previous);
+                    v.editor.execute(EditorCommand::Undo).unwrap();
+                    assert_eq!(
+                        v.editor
+                            .document()
+                            .unwrap()
+                            .skeletal_document()
+                            .sample_motion_calls(HAPPY, time)
+                            .unwrap()[0]
+                            .1
+                            .scalar(),
+                        Some(initial)
+                    );
+                    v.redraw(cx);
+                }
+            });
+        })
+        .unwrap();
+    }
+    if !handle {
+        use crate::headless_tests::slide_number_input::press_with_modifiers;
+        use gpui_kit::Modifiers;
+        cx.update_window(h.window, |_, w, cx| {
+            w.render_frame(cx);
+            let bounds = w.find("function-plot-blink").bounds();
+            let at = |frame: f32| {
+                point(
+                    bounds.left() + bounds.size.width * (frame / 60.),
+                    bounds.center().y,
+                )
+            };
+            let select = |w: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                press_with_modifiers(
+                    w,
+                    at(42.),
+                    Modifiers {
+                        shift: true,
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                slide(w, at(49.), true, cx);
+                w.render_frame(cx);
+                release(w, at(50.), cx);
+                w.render_frame(cx);
+            };
+            select(w, cx);
+            press(w, at(48.), cx);
+            slide(w, at(49.), false, cx);
+            w.render_frame(cx);
+            release(w, at(50.), cx);
+            w.render_frame(cx);
+            let times = |v: &crate::EditorView| {
+                let model = v.editor.document().unwrap().skeletal_document();
+                let Some(zipzi_core::function::FunctionDef::Curve(curve)) = model
+                    .function_program()
+                    .unwrap()
+                    .definition(&format!("pace/{HAPPY}"))
+                else {
+                    panic!()
+                };
+                curve
+                    .segments
+                    .iter()
+                    .map(|s| (s.end.time * 30.).round() as u32)
+                    .collect::<Vec<_>>()
+            };
+            h.view.update(cx, |v, cx| {
+                assert_eq!(times(v), [30, 40, 46, 50, 52]);
+                assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            select(w, cx);
+            crate::keybindings::reset(cx).unwrap();
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .call_key_selection()
+                    .unwrap()
+                    .keys
+                    .len(),
+                2
+            );
+            w.press("secondary-a", cx);
+            assert_eq!(
+                h.view
+                    .read(cx)
+                    .editor
+                    .call_key_selection()
+                    .unwrap()
+                    .keys
+                    .len(),
+                6
+            );
+            h.view.update(cx, |v, _| {
+                let id = v.editor.active_id().unwrap();
+                v.editor.seek_timeline(id, 48. / 30.).unwrap();
+            });
+            for (shortcut, frame) in [("secondary-left", 44.), ("secondary-right", 48.)] {
+                w.press(shortcut, cx);
+                let editor = &h.view.read(cx).editor;
+                assert_eq!(editor.call_key_selection().unwrap().keys.len(), 1);
+                assert_eq!(editor.animation().unwrap().edit_time, frame / 30.);
+            }
+            select(w, cx);
+            w.press("secondary-c", cx);
+            w.press("backspace", cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                assert_eq!(times(v), [30, 40, 52]);
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(times(v), [30, 40, 44, 48, 52]);
+                let id = v.editor.active_id().unwrap();
+                v.editor.seek_timeline(id, 2. / 30.).unwrap();
+                v.redraw(cx);
+            });
+            w.render_frame(cx);
+            w.press("secondary-v", cx);
+            w.render_frame(cx);
+            h.view.update(cx, |v, cx| {
+                assert_eq!(times(v), [6, 20, 30, 40, 44, 48, 52]);
+                let id = v.editor.active_id().unwrap();
+                let before = v.editor.document().unwrap().history_lengths();
+                assert!(v.editor.paste_timeline(id, None).is_err());
+                assert_eq!(v.editor.document().unwrap().history_lengths(), before);
+                v.editor.execute(EditorCommand::Undo).unwrap();
+                assert_eq!(times(v), [30, 40, 44, 48, 52]);
+                v.redraw(cx);
+            });
+        })
+        .unwrap();
+    }
+}

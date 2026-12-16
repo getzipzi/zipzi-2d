@@ -8,6 +8,8 @@ pub(super) enum Gesture {
         button: MouseButton,
     },
     Seek(super::seek::SeekDrag),
+    CallCurve(super::function_curve::Drag),
+    CallRange(super::function_curve::RangeDrag),
     LoopRange(super::loop_range::Drag),
     Duration(super::duration::Drag),
     Marquee {
@@ -49,7 +51,7 @@ pub(super) enum Gesture {
 impl Gesture {
     pub(super) fn edge_scroll(&self) -> Option<bool> {
         match self {
-            Self::Pan { .. } => None,
+            Self::Pan { .. } | Self::CallCurve(_) | Self::CallRange(_) => None,
             Self::Seek(_) | Self::Duration(_) | Self::Event { .. } => Some(false),
             Self::LoopRange(_) | Self::Marquee { .. } | Self::Keys { .. } | Self::Handle { .. } => {
                 Some(true)
@@ -65,6 +67,7 @@ impl Gesture {
     }
     pub fn token(&self) -> Option<TimelineCandidateIdentity> {
         match self {
+            Self::CallCurve(drag) => drag.token,
             Self::Keys { token, .. } => *token,
             Self::Handle { token, .. } | Self::Event { token, .. } => Some(*token),
             _ => None,
@@ -389,6 +392,19 @@ impl Timeline {
             cx.stop_propagation();
             return;
         }
+        if let Some(Gesture::CallRange(range)) =
+            TimelineInteraction::pointer_mut(&mut self.interaction)
+        {
+            range.current = event.position.x;
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if matches!(self.gesture(), Some(Gesture::CallCurve(_))) {
+            self.move_call_curve(event.position, cx);
+            cx.stop_propagation();
+            return;
+        }
         let local = self.local(event.position);
         let Some(owner) = self.owner.upgrade() else {
             return;
@@ -432,6 +448,8 @@ impl Timeline {
         };
         let command = match TimelineInteraction::pointer_mut(&mut self.interaction).unwrap() {
             Gesture::Pan { .. }
+            | Gesture::CallRange(_)
+            | Gesture::CallCurve(_)
             | Gesture::Seek(_)
             | Gesture::LoopRange(_)
             | Gesture::Duration(_) => {
@@ -601,7 +619,23 @@ impl Timeline {
             self.update_duration_drag(event.position, window, cx);
             self.edge_scroll = None;
         }
+        if matches!(self.gesture(), Some(Gesture::CallCurve(_))) {
+            if !self.move_call_curve(event.position, cx) {
+                self.cancel(window, cx);
+                return;
+            }
+        }
         if let Some(gesture) = self.take_gesture() {
+            if let Gesture::CallRange(range) = gesture {
+                let binding = range.binding;
+                let _ = self.owner.update(cx, |o, _| {
+                    o.editor
+                        .set_call_key_selection(binding, range.finish(event.position.x))
+                });
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
             if let Gesture::Duration(drag) = gesture {
                 self.finish_duration_drag(drag, cx);
                 cx.notify();

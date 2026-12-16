@@ -840,6 +840,16 @@ impl Timeline {
         let address = lane.address.clone();
         let selected = (address.document, address.view.clone(), id.clone());
         let active = self.selected_call.as_ref() == Some(&selected);
+        let lane_target = selected.clone();
+        let panel = self.target(cx).map(|t| t.binding);
+        let selection = self
+            .owner
+            .upgrade()
+            .and_then(|o| o.read(cx).editor.call_key_selection().cloned())
+            .filter(|s| {
+                active && panel == Some(s.binding) && lane.curve.as_ref() == Some(&s.source)
+            });
+        let selection = selection.as_ref();
         let owner = self.owner.clone();
         let row = lane.clone();
         let edit = compact::header_button(Button::new(SharedString::from(format!(
@@ -904,6 +914,46 @@ impl Timeline {
             }))
             .child(self.wiring_menu(model, &lane, enabled, cx));
         let fraction = |v: f32| ((f64::from(v) - range.0) / (range.1 - range.0)) as f32;
+        let plot_size = curve.map(|(source, body)| match self.gesture() {
+            Some(input::Gesture::CallCurve(drag)) if drag.source == source => drag.plot,
+            _ => function_curve::Plot::new(
+                body,
+                range,
+                55. * compact::scale(cx),
+                self.graph.get().size.width.as_f32(),
+                lane.limit,
+            ),
+        });
+        let handles = curve
+            .zip(plot_size)
+            .filter(|_| expanded && enabled && !lane.external)
+            .and_then(|((source, body), plot)| {
+                Some((source, plot, plot.handles(body, address.at)?))
+            });
+        let snap = match address.view.axis.domain {
+            Domain::Seconds { fps, .. } if state.snap => Some(fps),
+            _ => None,
+        };
+        let graph = self.graph.get();
+        let selection_box = match self.gesture() {
+            Some(input::Gesture::CallRange(drag)) if lane.curve.as_ref() == Some(&drag.source) => {
+                Some(
+                    div()
+                        .absolute()
+                        .left(drag.start.min(drag.current) - graph.origin.x)
+                        .w((drag.start - drag.current).abs())
+                        .h_full()
+                        .border_1()
+                        .border_color(cx.theme().primary)
+                        .bg(cx.theme().primary.opacity(0.14)),
+                )
+            }
+            _ => None,
+        };
+        let range_target = lane_target.clone();
+        let selectable = curve
+            .filter(|_| enabled && !lane.external)
+            .map(|(s, c)| (s.to_owned(), c.clone()));
         let plot = div()
             .id(SharedString::from(format!("function-plot-{id}")))
             .test_support()
@@ -913,21 +963,115 @@ impl Timeline {
             .min_w_0()
             .overflow_hidden()
             .children(curve.filter(|_| expanded).map(|(_, curve)| {
-                function_curve::graph(curve, range, cx.theme().primary, None, None)
+                function_curve::graph(
+                    curve,
+                    range,
+                    cx.theme().primary,
+                    plot_size,
+                    handles.as_ref().map(|h| &h.2),
+                )
             }))
             .children(
                 lane.keys
                     .iter()
                     .copied()
-                    .map(fraction)
-                    .filter(|x| !expanded && (0.0..=1.).contains(x))
-                    .map(|x| {
+                    .enumerate()
+                    .map(|(index, time)| (index, time, fraction(time)))
+                    .filter(|(_, _, x)| (0.0..=1.).contains(x))
+                    .map(|(index, time, x)| {
+                        let owner = self.owner.clone();
+                        let binding = address.clone();
+                        let lane_target = lane_target.clone();
+                        let timeline = cx.weak_entity();
+                        let drag =
+                            curve
+                                .filter(|_| enabled && !lane.external)
+                                .and_then(|(source, c)| {
+                                    let key = if index == 0 {
+                                        &c.initial
+                                    } else {
+                                        &c.segments.get(index - 1)?.end
+                                    };
+                                    Some(function_curve::Drag {
+                                        token: None,
+                                        origin: Point::default(),
+                                        source: source.to_owned(),
+                                        keys: vec![key.id.clone()],
+                                        point: key.point(),
+                                        fps: snap,
+                                        plot: plot_size?,
+                                        handle: None,
+                                        vertical: expanded,
+                                        limit: lane.limit,
+                                        last: None,
+                                    })
+                                });
+                        let highlighted = drag.as_ref().is_some_and(|d| {
+                            selection.is_some_and(|s| s.keys.contains(&d.keys[0]))
+                        });
+                        let other_keys = selection.filter(|_| highlighted).map(|s| s.keys.clone());
                         div()
+                            .when(highlighted, |d| d.bg(cx.theme().primary.opacity(0.25)))
+                            .id(SharedString::from(format!(
+                                "function-marker-{id}-{}",
+                                time.to_bits()
+                            )))
+                            .test_support()
                             .absolute()
                             .left(relative(x))
-                            .ml(compact::rem(-4.))
+                            .ml(compact::rem(-5.))
+                            .w(compact::rem(10.))
+                            .h_full()
+                            .cursor_pointer()
                             .text_color(cx.theme().primary)
-                            .child("◆")
+                            .when(!expanded, |d| {
+                                d.flex().items_center().justify_center().child("◆")
+                            })
+                            .when(unified, |d| {
+                                d.on_mouse_down(MouseButton::Left, move |event, w, cx| {
+                                    cx.stop_propagation();
+                                    let located = owner.update(cx, |o, cx| {
+                                        if !binding.valid(o)
+                                            || !o.prepare_property_inputs(binding.document, w, cx)
+                                        {
+                                            return false;
+                                        }
+                                        let result = o.editor.seek_timeline(binding.document, time);
+                                        let ok = result.is_ok();
+                                        o.complete_edit(result, cx);
+                                        ok
+                                    });
+                                    if let (Ok(true), Some(mut drag)) = (located, drag.clone()) {
+                                        let _ = timeline.update(cx, |this, cx| {
+                                            if this.gesture().is_some() || !this.editable(w, cx) {
+                                                return;
+                                            }
+                                            w.focus(&this.focus, cx);
+                                            let Some(panel) = panel else { return };
+                                            this.selected_call = Some(lane_target.clone());
+                                            if let Some(keys) = &other_keys {
+                                                let anchor = drag.keys[0].clone();
+                                                drag.keys.extend(
+                                                    keys.iter().filter(|k| **k != anchor).cloned(),
+                                                );
+                                            }
+                                            let _ = this.owner.update(cx, |o, _| {
+                                                o.editor.set_call_key_selection(
+                                                    panel,
+                                                    Some(zipzi_editor_core::CallKeySelection {
+                                                        binding: panel,
+                                                        source: drag.source.clone(),
+                                                        keys: drag.keys.clone(),
+                                                    }),
+                                                )
+                                            });
+                                            drag.origin = event.position;
+                                            this.set_gesture(input::Gesture::CallCurve(drag));
+                                            cx.notify();
+                                        });
+                                    }
+                                })
+                            })
                     }),
             )
             .child(
@@ -938,10 +1082,49 @@ impl Timeline {
                     .w(px(1.))
                     .bg(cx.theme().primary),
             )
+            .children(
+                handles
+                    .map(|(source, plot, h)| h.controls(source, plot, &address, &self.owner, cx))
+                    .unwrap_or_default(),
+            )
+            .children(selection_box)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, w, cx| {
-                    if event.click_count == 1 {
+                cx.listener(move |this, event: &MouseDownEvent, w, cx| {
+                    if event.click_count != 1 {
+                        return;
+                    }
+
+                    if event.modifiers.shift
+                        && let (Some((source, curve)), Some(binding)) = (&selectable, panel)
+                        && this.editable(w, cx)
+                        && this.gesture().is_none()
+                    {
+                        let bounds = this.graph.get();
+                        let positions = std::iter::once(&curve.initial)
+                            .chain(curve.segments.iter().map(|s| &s.end))
+                            .map(|key| {
+                                (
+                                    bounds.origin.x
+                                        + bounds.size.width
+                                            * ((key.time as f64 - range.0) / (range.1 - range.0))
+                                                as f32,
+                                    key.id.clone(),
+                                )
+                            })
+                            .collect();
+                        w.focus(&this.focus, cx);
+                        this.selected_call = Some(range_target.clone());
+                        this.set_gesture(input::Gesture::CallRange(function_curve::RangeDrag {
+                            start: event.position.x,
+                            current: event.position.x,
+                            source: source.clone(),
+                            binding,
+                            positions,
+                        }));
+                        cx.stop_propagation();
+                        cx.notify();
+                    } else {
                         this.begin_seek_at(event.position, w, cx);
                     }
                 }),

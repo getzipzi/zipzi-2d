@@ -340,3 +340,196 @@ pub(super) fn graph(
     .size_full()
     .into_any_element()
 }
+
+#[derive(Clone)]
+pub(super) struct Drag {
+    pub token: Option<TimelineCandidateIdentity>,
+    pub origin: Point<Pixels>,
+    pub source: String,
+    pub keys: Vec<String>,
+    pub point: zipzi_core::document::MotionPoint,
+    pub fps: Option<f32>,
+    pub plot: Plot,
+    pub handle: Option<(bool, f32, f32)>,
+    pub vertical: bool,
+    pub limit: f32,
+    pub last: Option<Edit>,
+}
+
+impl Timeline {
+    pub(super) fn move_call_curve(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(input::Gesture::CallCurve(drag)) = self.gesture() else {
+            return false;
+        };
+        let delta = position - drag.origin;
+        let (x, y) = (delta.x.as_f32(), delta.y.as_f32());
+        if drag.token.is_none() && x.abs().max(y.abs()) < 3. {
+            return true;
+        }
+        let Some(target) = self.target(cx) else {
+            return false;
+        };
+        let mut coordinate = drag.point.time + x * drag.plot.seconds_per_pixel;
+        if let Some(fps) = drag.fps.filter(|_| x.abs() >= 1.) {
+            coordinate = (coordinate * fps).round() / fps;
+        }
+        let value = if drag.vertical {
+            drag.point.value - y * drag.plot.slope()
+        } else {
+            drag.point.value
+        };
+        let change = match drag.handle {
+            Some((second, lo, hi)) => Edit::Handle {
+                second,
+                point: MotionPoint {
+                    time: coordinate.clamp(lo, hi),
+                    value,
+                },
+            },
+            None => Edit::Move {
+                coordinate,
+                value: value.clamp(0., drag.limit),
+            },
+        };
+        if drag.last == Some(change) && self.error.is_none() {
+            return true;
+        }
+        let (source, keys) = (drag.source.clone(), drag.keys.clone());
+        let token = match drag.token {
+            Some(token) => token,
+            None => match self.owner.update(cx, |o, _| {
+                o.editor
+                    .begin_timeline_edit_for(target.binding, "Edit call mapping")
+            }) {
+                Ok(Ok(token)) => token,
+                _ => return false,
+            },
+        };
+        let result = self.owner.update(cx, |o, cx| {
+            anyhow::ensure!(
+                o.editor.timeline_edit_owned(target.binding, token),
+                "Timeline gesture changed"
+            );
+            o.editor
+                .update_call_curve(target.document, token, &source, &keys, change)?;
+            o.refresh_motion_candidate(crate::frame_trace::current_input(), cx);
+            o.sync_animation_clock(cx);
+            Ok::<_, anyhow::Error>(())
+        });
+        let Some(input::Gesture::CallCurve(drag)) =
+            TimelineInteraction::pointer_mut(&mut self.interaction)
+        else {
+            return false;
+        };
+        drag.token = Some(token);
+        drag.last = Some(change);
+        self.error = result.and_then(|r| r).err().map(|e| e.to_string());
+        cx.notify();
+        self.error.is_none()
+    }
+}
+
+impl Handles {
+    pub fn controls(
+        &self,
+        source: &str,
+        plot: Plot,
+        address: &Address,
+        owner: &WeakEntity<EditorView>,
+        cx: &mut Context<Timeline>,
+    ) -> Vec<AnyElement> {
+        let mut controls = Vec::new();
+        let (lo, hi) = (self.pairs[0].0.time, self.pairs[1].0.time);
+        for (index, (_, position)) in self.pairs.iter().enumerate() {
+            let x = ((position.time as f64 - plot.range.0) / (plot.range.1 - plot.range.0)) as f32;
+            if !(0.0..=1.0).contains(&x) {
+                continue;
+            }
+            let y = 5. + (plot.values.1 - position.value) / plot.slope();
+            let drag = Drag {
+                origin: Point::default(),
+                token: None,
+                source: source.into(),
+                keys: vec![self.key.clone()],
+                point: *position,
+                fps: None,
+                plot,
+                handle: Some((index == 1, lo, hi)),
+                vertical: true,
+                limit: 0.,
+                last: None,
+            };
+            let address = address.clone();
+            let owner = owner.clone();
+            let timeline = cx.weak_entity();
+            controls.push(
+                div()
+                    .id(SharedString::from(format!(
+                        "function-handle-{source}-{index}"
+                    )))
+                    .test_support()
+                    .absolute()
+                    .left(relative(x))
+                    .top(px(y - 5.))
+                    .ml(px(-5.))
+                    .size(px(10.))
+                    .border_1()
+                    .border_color(cx.theme().primary)
+                    .rounded(px(5.))
+                    .bg(cx.theme().background)
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        let valid = owner.update(cx, |o, cx| {
+                            address.valid(o) && o.prepare_property_inputs(address.document, w, cx)
+                        });
+                        if !matches!(valid, Ok(true)) {
+                            return;
+                        }
+                        let _ = timeline.update(cx, |this, cx| {
+                            if this.gesture().is_some() || !this.editable(w, cx) {
+                                return;
+                            }
+                            w.focus(&this.focus, cx);
+                            let mut drag = drag.clone();
+                            drag.origin = event.position;
+                            this.set_gesture(input::Gesture::CallCurve(drag));
+                            cx.notify();
+                        });
+                    })
+                    .into_any_element(),
+            );
+        }
+        controls
+    }
+}
+
+use zipzi_editor_core::CallKeySelection;
+pub(super) struct RangeDrag {
+    pub start: Pixels,
+    pub current: Pixels,
+    pub source: String,
+    pub binding: zipzi_editor_core::TimelineBinding,
+    pub positions: Vec<(Pixels, String)>,
+}
+
+impl RangeDrag {
+    pub fn finish(self, end: Pixels) -> Option<CallKeySelection> {
+        let bounds = self.start.min(end)..=self.start.max(end);
+        let keys: Vec<_> = self
+            .positions
+            .into_iter()
+            .filter(|(x, _)| bounds.contains(x))
+            .map(|(_, id)| id)
+            .collect();
+        (!keys.is_empty()).then_some(CallKeySelection {
+            binding: self.binding,
+            source: self.source,
+            keys,
+        })
+    }
+}
