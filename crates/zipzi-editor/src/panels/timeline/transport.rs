@@ -36,6 +36,7 @@ fn time_readouts(
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
     pub modes: bool,
+    pub captions: bool,
     pub speed: bool,
     pub keys: bool,
     pub looping: bool,
@@ -48,6 +49,7 @@ impl Layout {
         let room = (width - slot).as_f32() / compact::scale(cx);
         Self {
             modes: room >= 560.,
+            captions: room >= 720.,
             speed: room >= 380.,
             keys: room >= 270.,
             looping: room >= 224.,

@@ -1142,6 +1142,61 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
         w.within("popup-menu").hover(0usize, cx);
         w.render_frame(cx);
+        w.click(format!("control-custom-{eye}"), cx);
+        w.render_frame(cx);
+        assert!(w.try_find("link-preview").is_some());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("popup-menu").is_none());
+        for (field, value) in [("link-min", "1"), ("link-max", "0"), ("link-weight", "0.5")] {
+            w.click(field, cx);
+            w.render_frame(cx);
+            w.press("cmd-a", cx);
+            w.input(value, cx);
+            w.render_frame(cx);
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        let doc = h.view.read(cx).editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (0, 0));
+        assert!(
+            doc.skeletal_document()
+                .function_applications(CHARACTER_INSTANCE)
+                .all(|a| !matches!(a.target, Target::Control { .. }))
+        );
+        let timeline = h.view.read(cx).dock.as_ref().unwrap().timeline.read(cx);
+        let (inputs, review) = timeline.mapping_review(cx);
+        assert_eq!(review, Ok("1 → 0.875"), "{inputs:?}");
+        w.click("link-apply", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(h.window, |_, w, cx| {
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            assert_eq!(
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value,
+                0.875,
+                "{:?}",
+                v.feedback.error
+            );
+            assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("axis-add", cx);
+        w.render_frame(cx);
+        w.click("control-link", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(0usize, cx);
+        w.render_frame(cx);
         w.click(format!("control-link-{eye}-Overwrite-true"), cx);
         w.render_frame(cx);
         assert_eq!(
@@ -1480,7 +1535,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.click("function-interval-stepped", cx);
         w.render_frame(cx);
-        w.click("function-submit", cx);
+        assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.document().unwrap();
@@ -2012,7 +2067,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
                 w.render_frame(cx);
                 w.click("function-interval-bezier", cx);
                 w.render_frame(cx);
-                w.click("function-submit", cx);
+                assert!(w.try_find("function-submit").is_none());
                 w.render_frame(cx);
                 return w
                     .find(format!("function-handle-pace/{HAPPY}-1"))

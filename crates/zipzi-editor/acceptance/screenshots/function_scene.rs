@@ -62,6 +62,25 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         save(&shot, directory, &format!("Happy-{frame}.png"))?;
         canvas.push(h.canvas_image(&shot)?);
     }
+    // Locale changes are process-wide. Exercise them in this isolated
+    // screenshot process, not alongside other concurrent UI tests.
+    for locale in ["en", "ja", "zh-CN"] {
+        crate::i18n::activate(Some(locale));
+        h.cx.update_window(h.window, |_, w, cx| {
+            h.view.update(cx, |v, cx| v.redraw(cx));
+            w.refresh();
+            w.render_frame(cx);
+        })?;
+        let shot = h.capture()?;
+        if locale != "zh-CN" {
+            save(&shot, directory, &format!("Happy-48-{locale}.png"))?;
+        }
+        h.cx.update_window(h.window, |_, w, _| {
+            let left = w.find("function-add").bounds();
+            let play = w.find("animation-play-pause").bounds();
+            assert!(left.right() <= play.left(), "{locale} {left:?} {play:?}");
+        })?;
+    }
     anyhow::ensure!(
         canvas[0] != canvas[1] && canvas[1] != canvas[2],
         "the two blinks must close and reopen the eyes"
@@ -127,7 +146,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         w.render_frame(cx);
         w.click("function-interval-bezier", cx);
         w.render_frame(cx);
-        w.click("function-submit", cx);
+        assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
         w.find(format!("function-handle-pace/{clip}-0"));
     })?;

@@ -28,7 +28,11 @@ pub(super) fn grid_row(height: f32) -> Div {
 }
 
 impl FunctionEditor {
-    fn parameter_actions(&self, cx: &App) -> Option<Div> {
+    fn parameter_actions(
+        &self,
+        panel: WeakEntity<Self>,
+        cx: &Context<gpui_kit::component::popover::PopoverState>,
+    ) -> Option<Div> {
         let owner = self.owner.upgrade()?;
         let editor = &owner.read(cx).editor;
         let doc = editor.document()?;
@@ -91,7 +95,7 @@ impl FunctionEditor {
                     )
                 }),
         );
-        bar = bar.child(self.link_controls(&model, &address));
+        bar = bar.child(self.link_controls(&model, &address, panel, cx.weak_entity()));
         let targets = view
             .rows
             .iter()
@@ -196,7 +200,7 @@ impl FunctionEditor {
                 .content(move |_, _, cx| {
                     let actions = panel
                         .upgrade()
-                        .and_then(|panel| panel.read(cx).parameter_actions(cx));
+                        .and_then(|panel| panel.read(cx).parameter_actions(panel.downgrade(), cx));
                     div().flex().flex_col().gap_1().children(actions)
                 })
                 .into_any_element(),

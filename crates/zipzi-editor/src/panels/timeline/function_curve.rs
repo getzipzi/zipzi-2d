@@ -115,7 +115,7 @@ pub(super) fn tools(
                         m = m.item(selection.item(
                             name,
                             curve_authoring::kind_label(kind),
-                            Field::Confirm,
+                            Field::Immediate,
                             move |_| Ok(Edit::Interpolation(kind)),
                         ));
                     }
@@ -188,7 +188,7 @@ pub(super) fn tools(
                         m = m.item(selection.item(
                             "delete",
                             t!("timeline.delete_source_key").into_owned(),
-                            Field::Confirm,
+                            Field::Immediate,
                             |_| Ok(Edit::Delete),
                         ));
                     }

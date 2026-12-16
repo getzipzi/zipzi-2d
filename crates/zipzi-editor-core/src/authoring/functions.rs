@@ -35,6 +35,26 @@ impl Document {
         )?)
     }
 
+    /// Evaluate the actual pending mapping with the same raw inputs as the canvas.
+    /// An isolated shape slice must not replace either side of a control mix.
+    pub fn planned_control_values(
+        &self,
+        plan: &EditPreview<FunctionTarget>,
+        application: &str,
+    ) -> Result<(f32, f32)> {
+        let model = plan.snapshot().snapshot.document();
+        let (_, frame) = self.authoring_parameters(model)?;
+        frame
+            .as_ref()
+            .and_then(|f| {
+                f.contributions
+                    .iter()
+                    .find(|c| c.application == application)
+            })
+            .map(|c| (c.before, c.after))
+            .ok_or_else(|| anyhow::anyhow!("Control contribution unavailable"))
+    }
+
     pub fn execute_function(
         &mut self,
         plan: &EditPreview<FunctionTarget>,

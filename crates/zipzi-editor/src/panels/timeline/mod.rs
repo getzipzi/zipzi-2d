@@ -80,6 +80,7 @@ pub struct FunctionEditor {
     tracks: Entity<drawing::TracksLayer>,
     visible_rows: Arc<[TimelineRow]>,
     expression_table_state: expressions::ExpressionTable,
+    link_form: Option<control_links::LinkForm>,
     samples: HashMap<String, calls::sample::SampleInput>,
     effects: effects::Plot,
     tab_scroll: ScrollHandle,
@@ -201,6 +202,7 @@ impl FunctionEditor {
                 tracks: cx.new(|_| drawing::TracksLayer::new(scene.clone())),
                 visible_rows: Arc::from([]),
                 expression_table_state: Default::default(),
+                link_form: None,
                 effects: effects::Plot::default(),
                 _search_events: cx.subscribe_in(
                     &search,

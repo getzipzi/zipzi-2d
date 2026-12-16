@@ -124,12 +124,21 @@ impl FunctionEditor {
         let curves_label = t!("timeline.curves");
         let curves_button =
             compact::header_button(compact::toggle(Button::new("timeline-view"), curves))
-                .child(
-                    div()
-                        .font_semibold()
-                        .whitespace_nowrap()
-                        .child(curves_label.clone()),
-                )
+                .when(!compact_header, |b| {
+                    b.child(
+                        div()
+                            .font_semibold()
+                            .whitespace_nowrap()
+                            .child(curves_label.clone()),
+                    )
+                })
+                .when(compact_header, |b| {
+                    b.icon(
+                        gpui_kit::component::Icon::default()
+                            .data(include_bytes!("../../../assets/icons/bezier-curve.svg")),
+                    )
+                    .tooltip(curves_label.clone())
+                })
                 .accessibility_label(curves_label)
                 .disabled(!allowed);
         let curve_tools = if !compact_header {
@@ -172,7 +181,10 @@ impl FunctionEditor {
                 })),
             )
         };
-        let curve_tools = curve_tools.child(self.flow_button(compact_header, cx));
+        let hide_flow = layout.is_some_and(|l| !l.looping);
+        let curve_tools = curve_tools.when(!hide_flow, |d| {
+            d.child(self.flow_button(layout.is_some_and(|l| !l.captions), cx))
+        });
         let mut right = div()
             .flex()
             .flex_shrink_0()
@@ -205,6 +217,18 @@ impl FunctionEditor {
                             cx,
                         ))
                         .separator();
+                    if hide_flow {
+                        let panel = weak.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(t!("timeline.flow_title").into_owned())
+                                .icon(IconName::GitBranch)
+                                .on_click(move |_, _, cx| {
+                                    let _ = panel.update(cx, |this, cx| {
+                                        this.change_view(|v| v.connections = true, cx)
+                                    });
+                                }),
+                        );
+                    }
                     for (id, icon, label, selected, enabled) in &actions {
                         if layout.speed && matches!(*id, "timeline-snap" | "timeline-fit") {
                             continue;

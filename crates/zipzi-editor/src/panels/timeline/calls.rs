@@ -110,7 +110,7 @@ impl Address {
 pub(super) enum Field {
     Number(f32, f32, f32),
     Name(String),
-    Confirm,
+    Immediate,
 }
 pub(super) fn confirm(
     owner: WeakEntity<EditorView>,
@@ -197,12 +197,22 @@ pub(super) fn confirm_action(
     let text = match field {
         Field::Number(v, ..) => axis::number(f64::from(v)),
         Field::Name(ref name) => name.clone(),
-        Field::Confirm => String::new(),
+        Field::Immediate => {
+            let _ = owner.update(cx, |o, cx| {
+                if !address.valid(o)
+                    || !o.prepare_property_inputs(address.document, w, cx)
+                    || !address.valid(o)
+                {
+                    return;
+                }
+                let result = action(&mut o.editor, address.document, "");
+                o.complete_edit(result, cx);
+            });
+            return;
+        }
     };
     let input = cx.new(|cx| InputState::new(w, cx).default_value(text));
-    if !matches!(field, Field::Confirm) {
-        input.update(cx, |input, cx| input.select_all(w, cx));
-    }
+    input.update(cx, |input, cx| input.select_all(w, cx));
     let dialog = cx.new(|cx: &mut Context<CallDialog>| {
         let mut state = FormDialogState::new(cx);
         state.set_validation(true, true);
@@ -225,10 +235,7 @@ pub(super) fn confirm_action(
         }
     });
     let d = dialog.read(cx);
-    let initial_focus = match d.field {
-        Field::Confirm => d.state.focus.clone(),
-        _ => d.input.read(cx).focus_handle(cx),
-    };
+    let initial_focus = d.input.read(cx).focus_handle(cx);
     form_dialog::open(
         dialog,
         FormDialogOptions {
@@ -710,9 +717,13 @@ impl FunctionEditor {
                 .primary()
                 .icon(IconName::Plus)
                 .accessibility_label(t!("timeline.add_content").into_owned())
-                .when(!self.header_compact, |b| {
-                    b.label(t!("timeline.add_content"))
-                })
+                .when(
+                    !self.header_compact
+                        && self
+                            .toolbar_width
+                            .is_some_and(|w| w >= compact::scaled(860., cx)),
+                    |b| b.label(t!("timeline.add_content")),
+                )
                 .tooltip(t!("timeline.call_add"))
                 .disabled(!enabled || (choices.is_empty() && templates.is_none()))
                 .dropdown_menu(move |m, _, _| {
@@ -1090,7 +1101,7 @@ impl FunctionEditor {
                                 address.clone(),
                                 title.clone(),
                                 name.clone(),
-                                Field::Confirm,
+                                Field::Immediate,
                                 move |_| Ok(action.clone()),
                                 w,
                                 cx,

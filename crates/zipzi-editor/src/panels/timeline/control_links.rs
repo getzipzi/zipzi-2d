@@ -36,7 +36,13 @@ fn point(call: &str, axis: &str, unit: Unit, coordinate: f32, value: f32) -> Fun
 }
 
 impl FunctionEditor {
-    pub(super) fn link_controls(&self, model: &DocumentState, address: &Address) -> AnyElement {
+    pub(super) fn link_controls(
+        &self,
+        model: &DocumentState,
+        address: &Address,
+        panel: WeakEntity<Self>,
+        popover: WeakEntity<gpui_kit::component::popover::PopoverState>,
+    ) -> AnyElement {
         let host = self.owner.clone();
         let at = address.clone();
         action_button(Button::new("control-link"), IconName::Link)
@@ -52,7 +58,7 @@ impl FunctionEditor {
                 };
                 let model = doc.skeletal_document();
                 let axis = &at.view.axis;
-                let Domain::Control(domain) = axis.domain else {
+                let Domain::Control(_) = axis.domain else {
                     return menu;
                 };
                 for id in model.parameter_order().iter().filter(|id| **id != axis.id) {
@@ -60,6 +66,8 @@ impl FunctionEditor {
                         continue;
                     };
                     let (host, at, id, p) = (host.clone(), at.clone(), id.clone(), p.clone());
+                    let panel = panel.clone();
+                    let popover = popover.clone();
                     menu = menu.submenu(p.name.clone(), window, cx, move |menu, _, _| {
                         let mut menu = compact::menu(menu);
                         let range = p.maximum - p.minimum;
@@ -84,37 +92,40 @@ impl FunctionEditor {
                                     div().id(item.clone()).test_support().child(label.clone())
                                 })
                                 .on_click(move |_, w, cx| {
-                                    let (target, axis) = (target.clone(), at.view.axis.id.clone());
-                                    let call = guid();
-                                    let unit = if blend == Blend::Multiply {
-                                        Unit::Ratio
-                                    } else {
-                                        Unit::Control
-                                    };
                                     at.apply(
                                         &host,
-                                        vec![
-                                            point(&call, &axis, unit, domain.minimum, lo),
-                                            point(&call, &axis, unit, domain.maximum, hi),
-                                            FunctionEdit::ApplyControl {
-                                                id: guid(),
-                                                call,
-                                                output: "value".into(),
-                                                parameter: target.clone(),
-                                                blend,
-                                                weight: FunctionValue::Constant {
-                                                    unit: Unit::Weight,
-                                                    value: 1.,
-                                                },
-                                            },
-                                        ],
+                                        link_edits(&at, &target, blend, lo, hi, 1., guid()),
                                         w,
                                         cx,
                                     );
                                 }),
                             );
                         }
-                        menu
+                        let (panel, at, id, p) = (panel.clone(), at.clone(), id.clone(), p.clone());
+                        let popover = popover.clone();
+                        let key = SharedString::from(format!("control-custom-{id}"));
+                        menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                div()
+                                    .id(key.clone())
+                                    .test_support()
+                                    .child(t!("timeline.custom_curve"))
+                            })
+                            .on_click(move |_, w, cx| {
+                                let _ = popover.update(cx, |state, cx| state.dismiss(w, cx));
+                                let _ = panel.update(cx, |this, cx| {
+                                    this.create_link_form(
+                                        at.clone(),
+                                        id.clone(),
+                                        p.name.clone(),
+                                        p.minimum,
+                                        p.maximum,
+                                        w,
+                                        cx,
+                                    )
+                                });
+                            }),
+                        )
                     });
                 }
                 menu
@@ -565,5 +576,275 @@ impl FunctionEditor {
                 );
             }
         }
+    }
+}
+
+fn link_edits(
+    at: &Address,
+    target: &str,
+    blend: Blend,
+    lo: f32,
+    hi: f32,
+    weight: f32,
+    id: String,
+) -> Vec<FunctionEdit> {
+    let axis = &at.view.axis;
+    let Domain::Control(domain) = axis.domain else {
+        return vec![];
+    };
+    let call = guid();
+    let unit = if blend == Blend::Multiply {
+        Unit::Ratio
+    } else {
+        Unit::Control
+    };
+    vec![
+        point(&call, &axis.id, unit, domain.minimum, lo),
+        point(&call, &axis.id, unit, domain.maximum, hi),
+        FunctionEdit::ApplyControl {
+            id,
+            call,
+            output: "value".into(),
+            parameter: target.into(),
+            blend,
+            weight: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: weight,
+            },
+        },
+    ]
+}
+
+pub(super) struct LinkForm {
+    at: Address,
+    target: String,
+    label: String,
+    blend: Blend,
+    inputs: [Entity<InputState>; 3],
+    _events: Vec<Subscription>,
+    preview: Result<
+        (
+            zipzi_editor_core::EditPreview<zipzi_editor_core::FunctionTarget>,
+            String,
+        ),
+        String,
+    >,
+}
+impl FunctionEditor {
+    fn create_link_form(
+        &mut self,
+        at: Address,
+        target: String,
+        label: String,
+        lo: f32,
+        hi: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.owner.upgrade().is_some_and(|h| at.valid(h.read(cx))) {
+            return;
+        }
+        let inputs = [lo, hi, 1.]
+            .map(|value| cx.new(|cx| InputState::new(w, cx).default_value(value.to_string())));
+        let events = inputs
+            .iter()
+            .map(|input| {
+                cx.subscribe(input, |this, _, event, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.refresh_link(cx);
+                    }
+                })
+            })
+            .collect();
+        self.link_form = Some(LinkForm {
+            at,
+            target,
+            label,
+            blend: Blend::Overwrite,
+            inputs,
+            _events: events,
+            preview: Err(String::new()),
+        });
+        self.refresh_link(cx);
+    }
+    #[cfg(test)]
+    pub(crate) fn mapping_review(&self, cx: &App) -> ([String; 3], Result<&str, &str>) {
+        let form = self.link_form.as_ref().unwrap();
+        (
+            form.inputs
+                .each_ref()
+                .map(|v| v.read(cx).value().to_string()),
+            form.preview
+                .as_ref()
+                .map(|(_, s)| s.as_str())
+                .map_err(String::as_str),
+        )
+    }
+    fn refresh_link(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.link_form.as_mut() else {
+            return;
+        };
+        let Some(host) = self.owner.upgrade() else {
+            return;
+        };
+        let o = host.read(cx);
+        form.preview = (|| -> anyhow::Result<_> {
+            anyhow::ensure!(form.at.valid(o), "{}", t!("timeline.call_stale"));
+            let [Some(lo), Some(hi), Some(weight)] = form.inputs.each_ref().map(|s| {
+                s.read(cx)
+                    .value()
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+            }) else {
+                anyhow::bail!("{}", t!("timeline.invalid_number"))
+            };
+            anyhow::ensure!(
+                (0. ..=1.).contains(&weight),
+                "{} 0 … 1",
+                t!("timeline.control_weight")
+            );
+            let id = guid();
+            let doc = o.editor.document().unwrap();
+            let plan = doc.plan_functions(link_edits(
+                &form.at,
+                &form.target,
+                form.blend,
+                lo,
+                hi,
+                weight,
+                id.clone(),
+            ))?;
+            let (before, after) = doc.planned_control_values(&plan, &id)?;
+            Ok((
+                plan,
+                format!(
+                    "{} → {}",
+                    axis::number(before.into()),
+                    axis::number(after.into())
+                ),
+            ))
+        })()
+        .map_err(|e| e.to_string());
+        cx.notify();
+    }
+    pub(super) fn link_preview(&mut self, cx: &Context<Self>) -> Option<AnyElement> {
+        use gpui_kit::component::input::Input;
+        if !self.link_form.as_ref().is_some_and(|f| {
+            self.owner
+                .upgrade()
+                .is_some_and(|host| f.at.valid(host.read(cx)))
+        }) {
+            self.link_form = None;
+            return None;
+        }
+        let form = self.link_form.as_ref()?;
+        let panel = cx.weak_entity();
+        let mut row = div()
+            .id("link-preview")
+            .test_support()
+            .overflow_x_scroll()
+            .w_full()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap_2()
+            .p_1()
+            .child(format!("{} → {}", form.at.view.axis.name, form.label))
+            .child(
+                Button::new("link-mode")
+                    .xsmall()
+                    .label(mode(form.blend))
+                    .dropdown_menu(move |m, _, _| {
+                        let mut m = compact::menu(m);
+                        for blend in [Blend::Overwrite, Blend::Add, Blend::Multiply] {
+                            let panel = panel.clone();
+                            m = m.item(PopupMenuItem::new(mode(blend)).on_click(
+                                move |_, _, cx| {
+                                    let _ = panel.update(cx, |this, cx| {
+                                        if let Some(form) = &mut this.link_form {
+                                            form.blend = blend;
+                                            this.refresh_link(cx);
+                                        }
+                                    });
+                                },
+                            ));
+                        }
+                        m
+                    }),
+            );
+        let Domain::Control(domain) = form.at.view.axis.domain else {
+            return None;
+        };
+        for (i, id, label) in [
+            (0, "link-min", format!("{} →", domain.minimum)),
+            (1, "link-max", format!("{} →", domain.maximum)),
+            (2, "link-weight", t!("timeline.control_weight").into_owned()),
+        ] {
+            row = row.child(label).child(
+                div()
+                    .w(compact::rem(58.))
+                    .flex_shrink_0()
+                    .child(Input::new(&form.inputs[i]).id(id).small()),
+            );
+        }
+        let hint = match &form.preview {
+            Ok((_, text)) => text,
+            Err(error) => error,
+        };
+        Some(
+            row.child(
+                div()
+                    .text_color(if form.preview.is_err() {
+                        cx.theme().red
+                    } else {
+                        cx.theme().primary
+                    })
+                    .child(hint.clone()),
+            )
+            .child(
+                Button::new("link-apply")
+                    .small()
+                    .label(t!("timeline.apply_change"))
+                    .disabled(form.preview.is_err())
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        let Some(form) = this.link_form.take() else {
+                            return;
+                        };
+                        if let Ok((plan, _)) = form.preview {
+                            let owner = this.owner.clone();
+                            // Settling focused inputs reads the timeline itself.
+                            w.defer(cx, move |w, cx| {
+                                let _ = owner.update(cx, |o, cx| {
+                                    if !form.at.valid(o)
+                                        || !o.prepare_property_inputs(form.at.document, w, cx)
+                                        || !form.at.valid(o)
+                                    {
+                                        return;
+                                    }
+                                    let result = o
+                                        .editor
+                                        .execute_function(form.at.document, &plan)
+                                        .map(|_| ());
+                                    o.complete_edit(result, cx);
+                                });
+                            });
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("link-cancel")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::X)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.link_form = None;
+                        cx.notify();
+                    })),
+            )
+            .into_any_element(),
+        )
     }
 }

@@ -976,3 +976,67 @@ fn transport_fits_the_visible_panel_as_dock_width_changes(cx: &mut TestAppContex
         .unwrap();
     }
 }
+
+#[gpui_kit::test]
+fn transport_fits_measured_dock_widths_at_all_ui_scales(cx: &mut TestAppContext) {
+    use crate::settings::{Settings, UiScale};
+    use gpui_kit::BorrowAppContext;
+    use gpui_kit::component::ThemeMode;
+    let h = animation(cx);
+    for scale in UiScale::ALL {
+        cx.update_window(h.window, |_, w, cx| {
+            cx.update_global::<Settings, _>(|s, _| s.set_ui_scale(scale).unwrap());
+            crate::theme::change(ThemeMode::Dark, cx);
+            h.view.update(cx, |_, cx| cx.notify());
+            w.refresh();
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for target in [1024., 780., 480., 320.] {
+            let mut width = target + 320.;
+            // Account for the left dock, splitters and padding in this layout.
+            for _ in 0..4 {
+                cx.simulate_window_resize(h.window.into(), gpui_kit::size(px(width), px(680.)));
+                cx.run_until_parked();
+                let measured = cx
+                    .update_window(h.window, |_, w, cx| {
+                        w.render_frame(cx);
+                        w.find("timeline-toolbar").bounds().size.width.as_f32()
+                    })
+                    .unwrap();
+                if (measured - target).abs() <= 0.5 {
+                    break;
+                }
+                width += target - measured;
+            }
+            cx.update_window(h.window, |_, w, cx| {
+                w.render_frame(cx);
+                let outer = w.find("timeline-toolbar").bounds();
+                assert!(
+                    (outer.size.width.as_f32() - target).abs() <= 0.5,
+                    "{target} {scale:?} {outer:?}"
+                );
+                let mut edge = outer.left();
+                for id in [
+                    "timeline-curve-tools",
+                    "function-add",
+                    "animation-play-pause",
+                    "timeline-time",
+                    "timeline-more",
+                ] {
+                    let Some(item) = w.try_find(id) else {
+                        assert_eq!(id, "function-add");
+                        continue;
+                    };
+                    let b = item.bounds();
+                    assert!(
+                        b.left() >= edge - px(0.5) && b.right() <= outer.right() + px(0.5),
+                        "{target} {scale:?} {id} {b:?} after {edge:?}, {outer:?}"
+                    );
+                    edge = b.right();
+                }
+            })
+            .unwrap();
+        }
+    }
+}

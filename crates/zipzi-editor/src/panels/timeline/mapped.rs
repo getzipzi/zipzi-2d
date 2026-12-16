@@ -164,7 +164,7 @@ impl FunctionEditor {
                 pos.clone(),
                 t!("timeline.call_remove").into_owned(),
                 name.clone(),
-                Field::Confirm,
+                Field::Immediate,
                 move |_| {
                     Ok(FunctionEdit::RemoveCall {
                         owner: CHARACTER_INSTANCE.into(),

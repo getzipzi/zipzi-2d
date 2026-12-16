@@ -386,6 +386,7 @@ impl Render for FunctionEditor {
             .px_1();
         use zipzi_editor_core::FunctionChannels;
         let editor = &owner.read(cx).editor;
+        let link = self.link_preview(cx);
         let Some(active) = editor.function_projection() else {
             self.axis = None;
             self.visible_rows = Arc::from([]);
@@ -520,7 +521,8 @@ impl Render for FunctionEditor {
         }
         panel = panel
             .child(toolbar)
-            .children(self.source_bar(channels.context, cx));
+            .children(self.source_bar(channels.context, cx))
+            .children(link);
         if tools.len() > 0 {
             panel = panel.child(
                 div()

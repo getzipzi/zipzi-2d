@@ -288,7 +288,7 @@ impl FunctionEditor {
                                 producer.clone(),
                             );
                             let field = if source.is_some() {
-                                Field::Confirm
+                                Field::Immediate
                             } else {
                                 numeric.clone()
                             };
