@@ -245,7 +245,15 @@ impl AnimationEvaluator {
     ) -> Result<AnimationEvaluated> {
         let id = request.identity;
         if id.preview_mode == AnimationPreviewMode::Editing && !request.physics.manual {
-            if self.editing.is_none()
+            let editing_model = if request.function.is_some() {
+                request.source.evaluation_snapshot().document()
+            } else {
+                request.source.document()
+            };
+            if self
+                .editing
+                .as_ref()
+                .is_none_or(|preview| !preview.matches_document(editing_model))
                 || self.identity.is_none_or(|previous| {
                     previous.document != id.document
                         || previous.model_generation != id.model_generation
@@ -261,7 +269,7 @@ impl AnimationEvaluator {
                     #[cfg(feature = "bench-instrumentation")]
                     let _benchmark_preview =
                         zipzi_core::benchmark::span("editor.new_motion_editing_preview");
-                    zipzi_animation::MotionEditingPreview::new(request.source.document())
+                    zipzi_animation::MotionEditingPreview::new(editing_model)
                 });
             }
             let mut progress = progress;
@@ -282,7 +290,34 @@ impl AnimationEvaluator {
                         .ok_or_else(|| anyhow::anyhow!("Missing motion {}", motion.clip_id))
                 })
                 .transpose()?;
-            preview.sample_clip(clip, id.time)?;
+            if let Some(view) = &request.function {
+                match view.instance.as_deref() {
+                    Some(zipzi_core::function::CHARACTER_INSTANCE) => {
+                        preview.sample_character_call(
+                            &view.parent_values,
+                            &view.path,
+                            &view.inputs,
+                        )?;
+                    }
+                    Some(motion) => {
+                        let source = editing_model
+                            .motion_source(motion)
+                            .ok_or_else(|| anyhow::anyhow!("Missing caller {motion}"))?;
+                        let time = *view
+                            .parent_values
+                            .get(&source.time.id)
+                            .ok_or_else(|| anyhow::anyhow!("Missing caller time"))?;
+                        preview.sample_occurrence(motion, time, &view.path, &view.inputs)?;
+                    }
+                    None => {
+                        preview.sample_template(&view.definition, &view.inputs)?;
+                    }
+                }
+            } else if let Some(expression) = &request.editing_expression {
+                preview.sample_with_expression(clip, id.time, expression)?;
+            } else {
+                preview.sample_clip(clip, id.time)?;
+            }
             let (frame, pose) = if request.capture_pose {
                 let (frame, pose) = preview.evaluate_drawables_with_pose()?;
                 (frame, Some(pose))
@@ -290,7 +325,11 @@ impl AnimationEvaluator {
                 (preview.evaluate_drawables()?, None)
             };
             let frame = Arc::new(frame);
-            let snapshot = Arc::new(preview.snapshot().clone());
+            // Presentation follows the local edit clock. The caller position
+            // remains in motion_positions and never advances the local cursor.
+            let mut snapshot = preview.snapshot().clone();
+            snapshot.time = id.time;
+            let snapshot = Arc::new(snapshot);
             let scene = SceneSnapshot {
                 viewport_frame: request.object_states.viewport_frame(&frame),
                 modeling_rig_pose: None,

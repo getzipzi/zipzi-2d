@@ -53,6 +53,7 @@ impl DocumentSummary {
 pub struct Editor {
     runtime: crate::RuntimeHost,
     workspace: WorkspaceKind,
+    function_editor: bool,
     pub(crate) viewports: crate::ViewportRegistry,
     pub(crate) timeline_panels: crate::TimelinePanels,
     pub(crate) timeline_scrub_owner: Option<crate::TimelineScrubToken>,
@@ -135,6 +136,7 @@ impl Editor {
         Self {
             runtime,
             workspace: WorkspaceKind::default(),
+            function_editor: false,
             viewports: Default::default(),
             timeline_panels: Default::default(),
             timeline_scrub_owner: None,
@@ -177,7 +179,12 @@ impl Editor {
         for viewport in self.viewport_ids() {
             session.views.entry(viewport).or_default();
         }
-        self.documents.push(Entry::new(id, self.workspace, session));
+        self.documents.push(Entry::new(
+            id,
+            self.workspace,
+            session,
+            self.function_editor,
+        ));
         self.advance_editing_context();
         self.active = Some(id);
         self.inspection_generation += 1;
@@ -202,11 +209,37 @@ impl Editor {
     pub fn workspace(&self) -> WorkspaceKind {
         self.workspace
     }
+    /// During migration this is enabled once, before the first interaction.
+    /// Legacy windows retain their original workspace and tool policy.
+    pub fn enable_function_editor(&mut self) -> Result<()> {
+        if self.function_editor {
+            return Ok(());
+        }
+        if let Some(id) = self.active {
+            self.end_editing(id, EditingLifecycle::ContextChange)?;
+        }
+        self.function_editor = true;
+        for entry in &mut self.documents {
+            entry.enable_function_editor();
+        }
+        self.inspection_generation += 1;
+        self.invalidate_viewport_bindings();
+        Ok(())
+    }
+    pub fn function_editor_enabled(&self) -> bool {
+        self.function_editor
+    }
     pub fn editing_context(&self) -> Option<crate::EditingContext> {
         Some(self.entry(self.active?).ok()?.context)
     }
     pub fn set_editing_context(&mut self, context: crate::EditingContext) -> Result<()> {
         let id = self.active.ok_or_else(|| anyhow!("No active document"))?;
+        if self.function_editor {
+            return match context {
+                crate::EditingContext::Modeling => self.enter_setup(id),
+                crate::EditingContext::Animation => self.resume_function(id),
+            };
+        }
         if self.entry(id)?.context == context {
             return Ok(());
         }
@@ -217,6 +250,21 @@ impl Editor {
         self.invalidate_primary_presentation();
         Ok(())
     }
+    pub(crate) fn change_function_target(
+        &mut self,
+        id: DocumentId,
+        context: crate::EditingContext,
+    ) -> Result<()> {
+        ensure!(
+            self.function_editor && self.active == Some(id) && !self.is_busy() && !self.exiting(),
+            "Editing target changed"
+        );
+        self.end_editing(id, EditingLifecycle::ContextChange)?;
+        self.entry_mut(id)?.context = context;
+        self.inspection_generation += 1;
+        self.invalidate_viewport_bindings();
+        Ok(())
+    }
     pub fn workspace_revision(&self) -> u64 {
         self.workspace_revision
     }
@@ -224,7 +272,7 @@ impl Editor {
     /// changing modes. View revisions also reject frames from the old mode.
     pub fn set_workspace(&mut self, workspace: WorkspaceKind) -> Result<()> {
         if self.workspace == workspace {
-            return if self.active.is_some() {
+            return if !self.function_editor && self.active.is_some() {
                 self.set_editing_context(workspace.into())
             } else {
                 Ok(())
@@ -235,9 +283,12 @@ impl Editor {
             self.end_editing(id, EditingLifecycle::ContextChange)?;
         }
         if let Some(id) = self.active {
+            let legacy = !self.function_editor;
             let entry = self.entry_mut(id)?;
             entry.workspace = workspace;
-            entry.context = workspace.into();
+            if legacy {
+                entry.context = workspace.into();
+            }
         }
         self.update_workspace(workspace);
         Ok(())
@@ -355,6 +406,42 @@ impl Editor {
     pub fn execute_for(&mut self, id: DocumentId, command: EditorCommand) -> Result<()> {
         self.sync_runtime()?;
         let policy = command.policy();
+        if self.function_editor {
+            use crate::EditTarget as T;
+            use crate::editor::CommandEffect as E;
+            let target = self.edit_target();
+            ensure!(self.active == Some(id), "Document changed");
+            if let EditorCommand::OpenParameterTimeline(axis) = &command {
+                return self.open_character_axis(id, axis);
+            }
+            if command.is_weight_command() {
+                ensure!(
+                    matches!(target, T::Setup | T::SetupWeights),
+                    "Enter Setup to edit weights"
+                );
+            } else if let EditorCommand::SetObjectProperties { object, patch } = &command {
+                ensure!(
+                    self.property_write_allowed(object, &patch.scope),
+                    "Property target changed"
+                );
+            } else if matches!(command, EditorCommand::EditSelectedParameterKeyforms { .. }) {
+                ensure!(
+                    target == T::Character,
+                    "Open a character axis to edit keyforms"
+                );
+            } else if matches!(
+                policy.effect,
+                E::Authoring | E::Property { .. } | E::AppearancePreview | E::Locks | E::Visibility
+            ) {
+                ensure!(target == T::Setup, "Enter Setup to change base data");
+            }
+            if target == T::Result {
+                ensure!(
+                    !matches!(policy.effect, E::History),
+                    "Exit read-only preview before editing"
+                );
+            }
+        }
         if self.entry(id)?.context == crate::EditingContext::Animation
             && command.is_weight_command()
         {
@@ -732,7 +819,8 @@ impl Editor {
         self.sync_runtime()?;
         ensure!(self.active == Some(id), "Manual mesh target changed");
         ensure!(
-            self.entry(id)?.context == crate::EditingContext::Modeling,
+            self.entry(id)?.context == crate::EditingContext::Modeling
+                && self.edit_target() == crate::EditTarget::Setup,
             "Manual mesh editing requires the Modeling workspace"
         );
         let session = self

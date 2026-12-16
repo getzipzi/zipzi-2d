@@ -130,14 +130,15 @@ impl Editor {
         }
         if let Some(token) = self.viewport_interaction.filter(|token| {
             token.binding.document == document
-                && matches!(
-                    token.kind,
-                    crate::ViewportInteractionKind::AnimationSelection
-                        | crate::ViewportInteractionKind::AnimationWeights
-                        | crate::ViewportInteractionKind::CursorPreview
-                        | crate::ViewportInteractionKind::CreateBone
-                        | crate::ViewportInteractionKind::Pose
-                )
+                && ((self.function_editor && reason == EditingLifecycle::ContextChange)
+                    || matches!(
+                        token.kind,
+                        crate::ViewportInteractionKind::AnimationSelection
+                            | crate::ViewportInteractionKind::AnimationWeights
+                            | crate::ViewportInteractionKind::CursorPreview
+                            | crate::ViewportInteractionKind::CreateBone
+                            | crate::ViewportInteractionKind::Pose
+                    ))
         }) {
             self.cancel_viewport_interaction(token);
         }
@@ -149,6 +150,12 @@ impl Editor {
         }
         let session = self.entry_mut(document)?.session_mut();
         if let Some(session) = session {
+            if matches!(
+                reason,
+                EditingLifecycle::ContextChange | EditingLifecycle::Close
+            ) {
+                session.document.tabs.generation += 1;
+            }
             if session.animation.playback.mode.cursor().is_some() {
                 session.animation.playback.barrier();
             } else {

@@ -14,7 +14,7 @@ use anyhow::{Result, ensure};
 pub use evaluation::{
     AnimationCanvasGeometry, AnimationEvaluated, AnimationEvaluator, TimelineEffectsSource,
 };
-pub use provenance::{AnimationIdentity, AnimationRequest};
+pub use provenance::{AnimationIdentity, AnimationRequest, FunctionPreview};
 pub use range::{AnimationRangeEvents, AnimationRangeProgress};
 pub use resources::{ExpressionResource, ExpressionTrigger, MotionResource, MotionSelection};
 use std::sync::Arc;

@@ -66,8 +66,19 @@ pub struct AnimationIdentity {
     pub range_progress: Option<AnimationRangeProgress>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FunctionPreview {
+    pub definition: String,
+    pub instance: Option<String>,
+    pub parent_values: zipzi_core::function::Arguments,
+    pub path: Vec<String>,
+    pub inputs: zipzi_core::function::Arguments,
+}
+
 #[derive(Clone)]
 pub struct AnimationRequest {
+    pub function: Option<FunctionPreview>,
+    pub editing_expression: Option<String>,
     pub capture_pose: bool,
     pub capture_meshes: bool,
     pub physics: crate::PhysicsPreviewSettings,
@@ -117,6 +128,8 @@ impl AnimationRequest {
             && self.capture_pose == other.capture_pose
             && self.capture_meshes == other.capture_meshes
             && self.motion == other.motion
+            && self.function == other.function
+            && self.editing_expression == other.editing_expression
             && self.expressions == other.expressions
             && self.physics == other.physics
             && self.motion_fades == other.motion_fades
@@ -195,7 +208,12 @@ impl AnimationSession {
 
 impl Editor {
     fn animation_owner_matches(&self, identity: AnimationIdentity) -> bool {
-        identity.workspace == WorkspaceKind::Animation
+        identity.workspace
+            == (if self.function_editor_enabled() {
+                self.workspace()
+            } else {
+                WorkspaceKind::Animation
+            })
             && self.workspace_revision() == identity.workspace_revision
             && self.active_id() == Some(identity.document)
     }
@@ -229,7 +247,7 @@ impl Editor {
     /// Incoming CPU/GPU results must still pass `accepts_animation` / `present_animation`.
     pub fn can_display_animation_image(&self, identity: AnimationIdentity) -> bool {
         self.animation_owner_matches(identity)
-            && self.workspace() == WorkspaceKind::Animation
+            && (self.function_editor_enabled() || self.workspace() == WorkspaceKind::Animation)
             && self.editing_context() == Some(crate::EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.model_generation == identity.model_generation

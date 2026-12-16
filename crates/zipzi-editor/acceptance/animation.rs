@@ -276,6 +276,8 @@ fn model(
             vec![1.125, 0.25, 1.125]
         } {
             let mut request = zipzi_editor_core::AnimationRequest {
+                function: None,
+                editing_expression: None,
                 capture_pose: false,
                 capture_meshes: false,
                 physics: Default::default(),

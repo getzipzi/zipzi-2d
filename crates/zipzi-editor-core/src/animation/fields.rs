@@ -79,7 +79,8 @@ impl Editor {
     }
 
     pub fn motion_head_editable(&self) -> bool {
-        self.editing_context() == Some(EditingContext::Animation)
+        self.motion_target_writable()
+            && self.editing_context() == Some(EditingContext::Animation)
             && self.animation().is_some_and(|a| {
                 a.motion.is_some() && !a.playing && !a.is_scrubbing() && !a.physics_preview.manual
             })
@@ -129,8 +130,14 @@ impl Editor {
         };
         let source = source.or(selected.as_deref());
         let playhead = f64::from(self.animation()?.edit_time);
-        let snapped =
-            f64::from(timeline_time(playhead, projection.fps, self.timeline_view()?.snap).ok()?);
+        let snapped = f64::from(
+            timeline_time(
+                playhead,
+                projection.fps,
+                !self.function_editor_enabled() && self.timeline_view()?.snap,
+            )
+            .ok()?,
+        );
         Some(
             channel
                 .tracks
@@ -450,7 +457,7 @@ impl Editor {
             self.field_track(channel)?
         };
         let playhead = f64::from(self.animation().unwrap().edit_time);
-        let snap = self.timeline_view().unwrap().snap;
+        let snap = !self.function_editor_enabled() && self.timeline_view().unwrap().snap;
         let time = f64::from(timeline_time(playhead, projection.fps, snap)?);
         let mut selected_key = None;
         if let Some(track) = &track_id {

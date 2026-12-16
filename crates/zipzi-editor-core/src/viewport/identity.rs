@@ -53,10 +53,11 @@ pub(crate) struct ViewportRegistry {
     generation: u64,
 }
 impl ViewportRegistry {
-    fn refresh(&mut self, document: Option<DocumentId>) {
+    fn refresh(&mut self, document: Option<DocumentId>, presentation: Option<ViewportKind>) {
         for (&viewport, entry) in &mut self.registrations {
             let document = document.filter(|_| entry.enabled);
-            if entry.binding.map(|binding| binding.document) == document {
+            let kind = presentation.unwrap_or(entry.kind);
+            if entry.binding.map(|b| (b.document, b.kind)) == document.map(|d| (d, kind)) {
                 continue;
             }
             self.generation += 1;
@@ -66,7 +67,7 @@ impl ViewportRegistry {
             }
             entry.binding = document.map(|document| ViewportBinding {
                 viewport,
-                kind: entry.kind,
+                kind,
                 document,
                 generation: self.generation,
             });
@@ -242,7 +243,14 @@ impl Editor {
         let document = self
             .active_id()
             .filter(|_| !self.is_busy() && !self.exiting());
-        self.viewports.refresh(document);
+        let presentation = self
+            .editing_context()
+            .filter(|_| self.function_editor_enabled())
+            .map(|context| match context {
+                crate::EditingContext::Animation => ViewportKind::Animation,
+                crate::EditingContext::Modeling => ViewportKind::Modeling,
+            });
+        self.viewports.refresh(document, presentation);
         if self.bone_chain.as_ref().is_some_and(|chain| {
             Some(chain.document) != document
                 || self

@@ -290,7 +290,7 @@ impl crate::Editor {
             document,
             &state.projection,
             f64::from(session.animation.playback.edit_time),
-            state.view.snap,
+            !self.function_editor_enabled() && state.view.snap,
             target.as_ref(),
         )?;
         let event_ids: BTreeSet<_> = events.iter().map(|event| event.id.clone()).collect();

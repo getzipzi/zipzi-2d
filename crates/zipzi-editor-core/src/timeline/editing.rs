@@ -1240,8 +1240,22 @@ impl Editor {
         &mut self,
         document: DocumentId,
     ) -> Result<crate::OperationResult> {
-        self.ensure_animation_target(document)?;
-        self.cancel_timeline_edit();
+        if self.function_editor_enabled() {
+            ensure!(
+                self.active_id() == Some(document)
+                    && !self.is_busy()
+                    && !self.exiting()
+                    && !matches!(
+                        self.edit_target(),
+                        crate::EditTarget::Result | crate::EditTarget::SetupWeights
+                    ),
+                "Exit preview before creating a motion"
+            );
+            self.end_editing(document, crate::EditingLifecycle::ContextChange)?;
+        } else {
+            self.ensure_animation_target(document)?;
+            self.cancel_timeline_edit();
+        }
         let result = self
             .active_session_mut()
             .unwrap()
@@ -1269,6 +1283,7 @@ impl Editor {
         label: impl Into<String>,
     ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
+        ensure!(self.motion_target_writable(), "Choose an editable function");
         self.set_physics_manual(document, false)?;
         ensure!(
             !self.animation().unwrap().playing,
@@ -1363,14 +1378,17 @@ impl Editor {
         command: TimelineCommand,
     ) -> Result<TimelineCandidateIdentity> {
         self.ensure_animation_target(document)?;
+        let allow_snap =
+            !self.function_editor_enabled() || matches!(command, TimelineCommand::MoveKeys { .. });
         let session = self.active_session_mut().unwrap();
-        let snap = session
-            .animation
-            .timeline
-            .current()
-            .ok_or_else(|| anyhow::anyhow!("Select a motion"))?
-            .view
-            .snap;
+        let snap = allow_snap
+            && session
+                .animation
+                .timeline
+                .current()
+                .ok_or_else(|| anyhow::anyhow!("Select a motion"))?
+                .view
+                .snap;
         let previous_projection = session
             .animation
             .timeline

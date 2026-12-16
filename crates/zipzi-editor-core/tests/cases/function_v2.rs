@@ -2,6 +2,7 @@ use super::support;
 use std::sync::Arc;
 use zipzi_editor_core::*;
 
+const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
 const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
 const LID: &str = "54000000-0000-4000-8000-000000000022";
 const BLINK: &str = "54000000-0000-4000-8000-000000000003";
@@ -184,7 +185,6 @@ fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<
 #[test]
 fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> anyhow::Result<()> {
     use zipzi_core::skeleton::BoneChannel;
-    const IDLE: &str = "440fc326-bb8d-4cb9-a885-becc3f56bca9";
     let (doc, _dir) = open_fixture("blink-v54")?;
     let mut e = Editor::from_document(doc);
     e.set_workspace(WorkspaceKind::Animation)?;
@@ -533,5 +533,174 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
         [parent, before, after],
         [(25., 25.), (25., 25.), (30., 30.)]
     );
+    Ok(())
+}
+
+#[test]
+fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyhow::Result<()> {
+    use zipzi_core::{function::FunctionEdit, skeleton::BoneChannel};
+    let (doc, dir) = open_fixture("blink-v54")?;
+    let mut e = Editor::from_document(doc);
+    e.enable_function_editor()?;
+    let id = e.active_id().unwrap();
+    let panel = TimelineId::new();
+    e.set_timeline_visible(panel, true);
+    assert_eq!(e.edit_target(), EditTarget::ChooseFunction);
+    e.select_motion(
+        id,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    assert_eq!(e.workspace(), WorkspaceKind::Modeling);
+    assert_eq!(e.edit_target(), EditTarget::Motion);
+    e.seek_timeline(id, 48. / 30.)?;
+    e.update_timeline_view(id, |v| v.time_range = (0.2, 1.9))?;
+    let happy = e.function_tabs()[0].definition.clone();
+    let eye = TimelineChannelId::Parameter(
+        e.document().unwrap().skeletal_document().parameter_order()[0].clone(),
+    );
+    let lid = TimelineChannelId::Bone {
+        bone_id: LID.into(),
+        channel: BoneChannel::Rotation,
+    };
+    for (frame, angle) in [(5., 9.), (3.25, 5.85)] {
+        let plan = e
+            .document()
+            .unwrap()
+            .plan_function(FunctionEdit::ArgumentKey {
+                owner: happy.clone(),
+                call: "blink".into(),
+                port: "time".into(),
+                axis: "time".into(),
+                curve: format!("pace/{HAPPY}"),
+                create: false,
+                coordinate: 48. / 30.,
+                value: frame / 30.,
+            })?;
+        e.execute_function(id, &plan)?;
+        assert!((e.motion_field_value(&lid).unwrap() - angle).abs() < 0.00001);
+        assert_eq!(e.function_tabs().len(), 1);
+    }
+    e.enter_function(id, "blink")?;
+    let blink = e.function_tabs()[1].definition.clone();
+    let at = 3.25 / 30.;
+    assert_eq!(e.animation().unwrap().edit_time, at);
+    assert!(!e.timeline_view().unwrap().snap);
+    assert!((e.motion_field_value(&eye).unwrap() - 0.675).abs() < 0.00001);
+    e.update_timeline_view(id, |v| v.snap = true)?;
+    let key = e.motion_field_command(&eye, None)?;
+    e.execute_timeline(id, key)?;
+    let projection = e.timeline_projection().unwrap();
+    let track = &projection.channel(&eye).unwrap().tracks[0];
+    assert_eq!(
+        projection.tracks[track]
+            .visible_keys(at.into(), at.into())
+            .len(),
+        1
+    );
+    e.execute_timeline(id, e.motion_field_command(&eye, None)?)?;
+    assert_eq!(e.document().unwrap().history_lengths(), (3, 0));
+    e.execute(EditorCommand::Undo)?;
+    e.seek_timeline(id, 7. / 30.)?;
+    e.activate_function_tab(id, &happy)?;
+    assert_eq!(e.animation().unwrap().edit_time, 48. / 30.);
+    assert_eq!(e.timeline_view().unwrap().time_range, (0.2, 1.9));
+    e.execute(EditorCommand::Undo)?;
+    e.execute(EditorCommand::Undo)?;
+    e.activate_function_tab(id, &blink)?;
+    assert_eq!(e.animation().unwrap().edit_time, 7. / 30.);
+    assert_eq!(e.timeline_projection().unwrap().context.path, ["blink"]);
+    e.activate_function_tab(id, &happy)?;
+    e.enter_function(id, "blink")?;
+    assert!(e.timeline_view().unwrap().snap);
+    assert_eq!(e.animation().unwrap().edit_time, 10. / 30.);
+    assert_eq!(e.function_tabs().len(), 2);
+    let rotation = e.motion_field_command(&lid, Some(24.))?;
+    e.set_workspace(WorkspaceKind::Animation)?;
+    e.set_workspace(WorkspaceKind::Modeling)?;
+    assert_eq!(e.edit_target(), EditTarget::Motion);
+    e.execute_timeline(id, rotation.clone())?;
+    assert_eq!(e.motion_field_value(&lid), Some(24.));
+    e.enter_setup(id)?;
+    assert_eq!(e.edit_target(), EditTarget::Setup);
+    assert!(e.execute_timeline(id, rotation.clone()).is_err());
+    e.resume_function(id)?;
+    e.close_function_tab(id, &blink)?;
+    assert_eq!(e.animation().unwrap().edit_time, 48. / 30.);
+    let binding = e.timeline_binding(panel).unwrap();
+    let token = e.editing_context_token().unwrap();
+    e.close_function_tab(id, &happy)?;
+    assert_eq!(e.edit_target(), EditTarget::ChooseFunction);
+    assert!(!e.editing_context_token_valid(token));
+    assert!(e.begin_timeline_edit_for(binding, "late").is_err());
+    assert!(e.execute_timeline(id, rotation).is_err());
+    assert!(e.timeline_projection().is_none());
+    assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
+    let save = e.prepare_save(id, &dir.path().join("tabs.zipzi"), false)?;
+    let saved = e.finish_save(&mut save.run())?;
+    let reopened = Document::open(&saved.path)?;
+    let model = reopened.skeletal_document();
+    for frame in [30., 48.] {
+        assert_eq!(
+            model.sample_motion_calls(HAPPY, frame / 30.)?[1].1.scalar(),
+            Some(24.)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::Result<()> {
+    let (doc, _dir) = open("face")?;
+    let mut editor = Editor::from_document(doc);
+    editor.enable_function_editor()?;
+    let id = editor.active_id().unwrap();
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    editor.open_character_axis(id, X)?;
+    assert_eq!(editor.edit_target(), EditTarget::Character);
+    assert_eq!(editor.workspace(), WorkspaceKind::Animation);
+    let mut capture = editor.parameter_preview_input().unwrap();
+    assert!(
+        editor
+            .apply_parameter_preview_input(&mut capture, vec![(X.into(), 15.), (Y.into(), 15.)])?
+    );
+    editor.open_character_axis(id, Y)?;
+    assert!(!editor.apply_parameter_preview_input(&mut capture, vec![(X.into(), 0.)])?);
+    assert_eq!(editor.function_tabs().len(), 1);
+    editor.set_workspace(WorkspaceKind::Modeling)?;
+    editor.enter_setup(id)?;
+    assert!(!editor.function_tabs()[0].active);
+    let mut setup = editor.parameter_preview_input().unwrap();
+    assert!(editor.apply_parameter_preview_input(&mut setup, vec![(X.into(), -15.)])?);
+    editor.resume_function(id)?;
+    assert_eq!(editor.edit_target(), EditTarget::Character);
+    let axis = editor.document().unwrap().parameter_timeline().unwrap();
+    assert_eq!(axis.context.axis.id, Y);
+    assert_eq!(axis.context.fixed[X], 15.);
+    editor.close_function_tab(id, &axis.context.definition)?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert!(editor.parameter_preview_input().is_none());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn function_editor_parent_pose_overrides_only_one_call() -> anyhow::Result<()> {
+    let (doc, _dir) = open_fixture("blink-v54")?;
+    let model = doc.skeletal_document();
+    let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
+    let local = zipzi_core::function::Arguments::from([("time".into(), 3.25 / 30.)]);
+    let snap = preview.sample_occurrence(HAPPY, 48. / 30., &["blink".into()], &local)?;
+    assert_eq!(snap.time, 48. / 30.);
+    assert!(snap.fired_events.is_empty());
+    assert!((snap.parameters[&model.parameter_order()[0]] - 0.675).abs() < 0.00001);
+    let (_, pose) = preview.evaluate_drawables_with_pose()?;
+    assert!((pose.locals[0].rotation - 5.85).abs() < 0.00001);
+    preview.sample(Some(HAPPY), 48. / 30.)?;
+    let (_, pose) = preview.evaluate_drawables_with_pose()?;
+    assert!((pose.locals[0].rotation - 18.).abs() < 0.00001);
+    assert_eq!(doc.history_lengths(), (0, 0));
     Ok(())
 }

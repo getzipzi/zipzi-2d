@@ -16,11 +16,34 @@ pub(crate) struct ControlOrigin {
 #[derive(Clone)]
 pub(crate) struct Parent {
     selection: AnimationSelection,
-    motion: MotionSelection,
+    pub(super) motion: MotionSelection,
     view: TimelineViewState,
     time: f32,
     call: String,
     child: String,
+}
+
+pub(super) fn valid_path(
+    model: &zipzi_core::state::DocumentState,
+    active: &str,
+    parents: &[Parent],
+    origin: Option<&ControlOrigin>,
+) -> bool {
+    let matches = |owner: &str, child: &str, call: &str| {
+        model.motion_source(child).is_some_and(|target| {
+            model
+                .function_calls(owner)
+                .any(|edge| edge.id == call && target.function_id == edge.function_id)
+        })
+    };
+    let mut child = active;
+    for parent in parents.iter().rev() {
+        if parent.child != child || !matches(&parent.motion.clip_id, child, &parent.call) {
+            return false;
+        }
+        child = &parent.motion.clip_id;
+    }
+    origin.is_none_or(|o| o.child == child && matches(CHARACTER_INSTANCE, child, &o.call))
 }
 
 impl TimelineSession {
@@ -30,34 +53,14 @@ impl TimelineSession {
             self.origin = None;
             return;
         };
-        let mut owner = active;
-        for parent in self.parents.iter().rev() {
-            if parent.child != owner
-                || !model.function_calls(&parent.motion.clip_id).any(|a| {
-                    a.id == parent.call
-                        && model
-                            .motion_source(owner)
-                            .is_some_and(|m| m.function_id == a.function_id)
-                })
-            {
-                owner = active;
-                self.parents.clear();
-                self.origin = None;
-                break;
-            }
-            owner = &parent.motion.clip_id;
-        }
-        if let Some(origin) = &self.origin
-            && (origin.child != owner
-                || !model.function_calls(CHARACTER_INSTANCE).any(|call| {
-                    call.id == origin.call
-                        && model
-                            .motion_source(owner)
-                            .is_some_and(|m| m.function_id == call.function_id)
-                }))
-        {
+        if !valid_path(model, active, &self.parents, self.origin.as_ref()) {
+            self.parents.clear();
             self.origin = None;
         }
+        let owner = self
+            .parents
+            .first()
+            .map_or(active, |parent| parent.motion.clip_id.as_str());
         let instance = if self.origin.is_some() {
             CHARACTER_INSTANCE
         } else {
@@ -81,10 +84,24 @@ impl TimelineSession {
 }
 
 impl Editor {
+    pub(crate) fn caller_playback(&self) -> Option<(MotionSelection, f32)> {
+        let timeline = &self.active_session()?.animation.timeline;
+        let root = timeline.parents.first()?;
+        Some((root.motion.clone(), root.time))
+    }
+
     /// After switching to the Animation workspace, enter through the actual
     /// character edge. The parameter view and fixed values stay with the tab.
     pub fn enter_mapped_motion(&mut self, document: DocumentId, call: &str) -> Result<()> {
-        self.ensure_animation_target(document)?;
+        if !self.function_editor_enabled() {
+            self.ensure_animation_target(document)?;
+        } else {
+            ensure!(
+                self.active_id() == Some(document)
+                    && self.edit_target() == crate::EditTarget::Character,
+                "Character axis changed"
+            );
+        }
         let doc = self.document().ok_or_else(|| anyhow!("Missing document"))?;
         let model = doc.skeletal_document();
         let view = doc
@@ -110,12 +127,20 @@ impl Editor {
             child: mapped.source.clip,
         };
         self.pause_animation();
+        let first = !self
+            .active_session()
+            .unwrap()
+            .animation
+            .timeline
+            .clips
+            .contains_key(&selection.clip_id);
         self.select_motion(document, selection)?;
         self.set_animation_preview_mode(document, crate::AnimationPreviewMode::Editing)?;
         self.seek_timeline(document, mapped.seconds)?;
         let t = &mut self.active_session_mut().unwrap().animation.timeline;
         t.origin = Some(origin);
         t.sync_path(&model);
+        self.record_call_tab(mapped.seconds, first);
         Ok(())
     }
 
@@ -140,6 +165,11 @@ impl Editor {
             .function_calls(&motion.clip_id)
             .find(|p| p.id == call)
             .ok_or_else(|| anyhow!("The call no longer exists"))?;
+        if self.function_editor_enabled()
+            && model.function_catalog().contains_key(&edge.function_id)
+        {
+            return self.open_definition_call(document, call);
+        }
         let target = session
             .document()
             .motion_resources()
@@ -176,12 +206,18 @@ impl Editor {
             call: call.into(),
             child,
         });
+        let first = !session
+            .animation
+            .timeline
+            .clips
+            .contains_key(&target.selection.clip_id);
         self.select_motion(document, target.selection)?;
         self.seek_timeline(document, local)?;
         let timeline = &mut self.active_session_mut().unwrap().animation.timeline;
         timeline.origin = origin;
         timeline.parents = parents;
         timeline.sync_path(&model);
+        self.record_call_tab(local, first);
         Ok(())
     }
 
@@ -207,6 +243,9 @@ impl Editor {
             .clone();
         if parents.is_empty() && origin.is_some() {
             self.pause_animation();
+            if self.function_editor_enabled() {
+                return self.activate_function_tab(document, CHARACTER_INSTANCE);
+            }
             self.set_workspace(crate::WorkspaceKind::Modeling)?;
             let session = self.active_session_mut().unwrap();
             let model = session.document().skeletal_document();
@@ -247,6 +286,36 @@ impl Editor {
             .collect()
     }
 
+    pub(crate) fn function_root_inputs(&self) -> Result<(String, Arguments)> {
+        let s = self
+            .active_session()
+            .ok_or_else(|| anyhow!("Missing document"))?;
+        let model = s.document().skeletal_document();
+        let t = &s.animation.timeline;
+        let (definition, inputs) = if let Some(o) = &t.origin {
+            (CHARACTER_INSTANCE, o.inputs.clone())
+        } else {
+            let (clip, time) = if let Some(root) = t.parents.first() {
+                (&root.motion.clip_id, root.time)
+            } else {
+                (
+                    t.active
+                        .as_ref()
+                        .ok_or_else(|| anyhow!("No active motion"))?,
+                    self.animation().unwrap().edit_time,
+                )
+            };
+            let source = model
+                .motion_source(clip)
+                .ok_or_else(|| anyhow!("Missing parent"))?;
+            (
+                source.function_id.as_str(),
+                Arguments::from([(source.time.id.clone(), time.clamp(0., source.duration()))]),
+            )
+        };
+        Ok((definition.into(), inputs))
+    }
+
     /// Read a selected occurrence at the frozen parent time, with the local
     /// playhead supplied as an override. No timeline or document state changes.
     pub fn function_context_values(&self) -> Result<Vec<(String, FunctionSample)>> {
@@ -259,24 +328,8 @@ impl Editor {
         let program = model
             .function_program()
             .ok_or_else(|| anyhow!("Missing program"))?;
-        let (definition, inputs) = if let Some(o) = &t.origin {
-            (CHARACTER_INSTANCE, o.inputs.clone())
-        } else {
-            let root = t
-                .parents
-                .first()
-                .ok_or_else(|| anyhow!("Already at root"))?;
-            let source = model
-                .motion_source(&root.motion.clip_id)
-                .ok_or_else(|| anyhow!("Missing parent"))?;
-            (
-                source.function_id.as_str(),
-                Arguments::from([(
-                    source.time.id.clone(),
-                    root.time.clamp(0., source.duration()),
-                )]),
-            )
-        };
+        let (definition, inputs) = self.function_root_inputs()?;
+        let definition = definition.as_str();
         let FunctionView { axis, path, .. } = &t
             .current()
             .ok_or_else(|| anyhow!("Missing Timeline"))?
