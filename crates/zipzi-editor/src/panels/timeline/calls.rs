@@ -99,7 +99,8 @@ pub(super) fn confirm_operation(
     title: String,
     description: String,
     field: Field,
-    action: impl Fn(&Document, &str) -> anyhow::Result<EditPreview<()>> + 'static,
+    action: impl Fn(&Document, &str) -> anyhow::Result<EditPreview<zipzi_editor_core::FunctionTarget>>
+    + 'static,
     w: &mut Window,
     cx: &mut App,
 ) {
@@ -152,7 +153,8 @@ pub(super) fn confirm_operation(
         cx,
     )
 }
-type Action = Box<dyn Fn(&Document, &str) -> anyhow::Result<EditPreview<()>>>;
+type Action =
+    Box<dyn Fn(&Document, &str) -> anyhow::Result<EditPreview<zipzi_editor_core::FunctionTarget>>>;
 struct CallDialog {
     owner: WeakEntity<EditorView>,
     address: Address,

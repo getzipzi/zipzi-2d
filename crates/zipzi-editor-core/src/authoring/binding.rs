@@ -70,6 +70,7 @@ impl crate::Editor {
     fn ensure_binding_authoring_target(&self, document: crate::DocumentId) -> Result<()> {
         ensure!(
             self.editing_context() == Some(crate::EditingContext::Modeling)
+                && self.edit_target() == crate::EditTarget::Setup
                 && self.active_id() == Some(document)
                 && !self.is_busy()
                 && !self.exiting(),

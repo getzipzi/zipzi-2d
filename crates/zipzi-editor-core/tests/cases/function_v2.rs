@@ -687,6 +687,105 @@ fn character_tab_reuses_axes_across_layouts_without_enabling_setup() -> anyhow::
 }
 
 #[test]
+fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -> anyhow::Result<()>
+{
+    let (doc, dir) = open_fixture("blink-v54")?;
+    let mut editor = Editor::from_document(doc);
+    editor.enable_function_editor()?;
+    let first = editor.active_id().unwrap();
+    editor.select_motion(
+        first,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    editor.seek_timeline(first, 48. / 30.)?;
+    let capture = editor.inspection_context_token();
+    let edit = zipzi_core::function::FunctionEdit::ArgumentKey {
+        owner: format!("motion/{HAPPY}"),
+        call: "blink".into(),
+        port: "time".into(),
+        axis: "time".into(),
+        curve: format!("pace/{HAPPY}"),
+        create: false,
+        coordinate: 48. / 30.,
+        value: 5. / 30.,
+    };
+    let draft = editor.document().unwrap().plan_function(edit.clone())?;
+    let second = editor.new_document()?;
+    assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
+    assert!(editor.function_tabs().is_empty());
+    editor.enter_setup(second)?;
+    editor.set_workspace(WorkspaceKind::Animation)?;
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    let save = editor.prepare_save(second, &dir.path().join("second.zipzi"), false)?;
+    editor.activate(first)?;
+    editor.finish_save(&mut save.run())?;
+    assert_eq!(editor.edit_target(), EditTarget::Motion);
+    assert_ne!(capture, editor.inspection_context_token());
+    assert_eq!(editor.animation().unwrap().edit_time, 48. / 30.);
+    assert!(editor.execute_function(first, &draft).is_err());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    let draft = editor.document().unwrap().plan_function(edit)?;
+    editor.enter_function(first, "blink")?;
+    assert!(editor.execute_function(first, &draft).is_err());
+    editor.activate(second)?;
+    assert_eq!(editor.edit_target(), EditTarget::Setup);
+    editor.close_document(second, true)?;
+    assert_eq!(editor.edit_target(), EditTarget::Motion);
+    assert_eq!(editor.animation().unwrap().edit_time, 10. / 30.);
+    assert_eq!(editor.function_tabs().len(), 2);
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    Ok(())
+}
+
+#[test]
+fn function_editor_result_rejects_resource_edits_and_setup_is_explicit() -> anyhow::Result<()> {
+    let (doc, _dir) = open_fixture("blink-v54")?;
+    let mut editor = Editor::from_document(doc);
+    editor.enable_function_editor()?;
+    let id = editor.active_id().unwrap();
+    let physics = editor
+        .document()
+        .unwrap()
+        .physics_group_creation("test".into());
+    assert!(editor.plan_physics_authoring(id, physics.clone()).is_err());
+    editor.select_motion(
+        id,
+        MotionSelection {
+            clip_id: HAPPY.into(),
+            entry: None,
+        },
+    )?;
+    let object = ObjectRef::new(ObjectKind::Motion, HAPPY);
+    assert!(editor.property_write_allowed(&object, &PropertyScope::Resource { revision: 0 }));
+    assert!(!editor.property_write_allowed(
+        &ObjectRef::new(ObjectKind::Motion, IDLE),
+        &PropertyScope::Resource { revision: 0 }
+    ));
+    editor.seek_timeline(id, 1.)?;
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Result)?;
+    editor.seek_timeline(id, 0.)?;
+    assert!(!editor.property_write_allowed(&object, &PropertyScope::Resource { revision: 0 }));
+    assert!(editor.execute(EditorCommand::Undo).is_err());
+    assert!(editor.create_timeline_motion(id).is_err());
+    assert!(editor.plan_physics_authoring(id, physics.clone()).is_err());
+    assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
+    editor.set_animation_preview_mode(id, AnimationPreviewMode::Editing)?;
+    assert_eq!(editor.animation().unwrap().edit_time, 1.);
+    editor.enter_setup(id)?;
+    let plan = editor.plan_physics_authoring(id, physics)?;
+    editor.execute_physics_authoring(id, &plan)?;
+    assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
+    editor.execute(EditorCommand::Undo)?;
+    editor.resume_function(id)?;
+    assert_eq!(editor.edit_target(), EditTarget::Motion);
+    assert_eq!(editor.animation().unwrap().edit_time, 1.);
+    Ok(())
+}
+
+#[test]
 fn function_editor_parent_pose_overrides_only_one_call() -> anyhow::Result<()> {
     let (doc, _dir) = open_fixture("blink-v54")?;
     let model = doc.skeletal_document();

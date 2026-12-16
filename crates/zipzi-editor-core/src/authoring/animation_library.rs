@@ -556,7 +556,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &AnimationLibraryPlan,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_animation_library(plan))
@@ -566,7 +566,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_expression_authoring(plan))

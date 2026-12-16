@@ -88,10 +88,12 @@ impl crate::Editor {
         opacity: Option<f32>,
     ) -> Result<OperationResult> {
         ensure!(
-            self.editing_context() == Some(crate::EditingContext::Modeling),
+            self.editing_context() == Some(crate::EditingContext::Modeling)
+                && (!self.function_editor_enabled()
+                    || self.edit_target() == crate::EditTarget::Character),
             "Modeling context changed"
         );
-        self.ensure_authoring_target(document, "Function")?;
+        self.ensure_authoring_session(document, "Function")?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.write_grid_cell(plan, opacity))

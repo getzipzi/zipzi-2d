@@ -596,7 +596,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         owner: &str,
     ) -> Result<usize> {
-        self.ensure_authoring_target(document, "Copy drawing group contents")?;
+        self.ensure_authoring_session(document, "Copy drawing group contents")?;
         let state = self.document().unwrap().skeletal_document();
         let group = state
             .resolved_drawing_groups()
@@ -630,7 +630,7 @@ impl crate::Editor {
         bindings: Vec<String>,
         suffix: &str,
     ) -> Result<ObjectPastePlan> {
-        self.ensure_authoring_target(document, "Copy independent blend table")?;
+        self.ensure_authoring_session(document, "Copy independent blend table")?;
         ensure!(
             self.object_clipboard_ready()
                 && self.editing_context() == Some(EditingContext::Modeling),
@@ -676,7 +676,7 @@ impl crate::Editor {
         objects: &[ObjectRef],
         scope: CopyScope,
     ) -> Result<usize> {
-        self.ensure_authoring_target(document, "Copy objects")?;
+        self.ensure_authoring_session(document, "Copy objects")?;
         ensure!(
             self.clipboard_context_matches(objects),
             "Select objects in the active workspace"

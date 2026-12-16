@@ -46,7 +46,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         intent: MotionEdit,
     ) -> Result<crate::EditPreview<()>> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.document().unwrap().plan_motion_authoring(intent)
     }
     pub fn execute_motion_authoring(
@@ -54,7 +54,7 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &crate::EditPreview<()>,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_resource_edit(document)?;
         self.active_session_mut()
             .unwrap()
             .execute_authoring(|document| document.execute_motion_authoring(plan))

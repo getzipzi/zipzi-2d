@@ -1,10 +1,11 @@
 //! UI-independent adaptation of SDK authoring results. Selection and location
 //! suggestions are transient; they never activate an expression or enter history.
 use super::*;
-#[path = "authoring/grid_cell.rs"]
-mod grid_cell;
 #[path = "authoring/functions.rs"]
 mod functions;
+pub use functions::FunctionTarget;
+#[path = "authoring/grid_cell.rs"]
+mod grid_cell;
 #[path = "authoring/preview.rs"]
 mod preview;
 use crate::{ObjectKind, ObjectRef};
@@ -144,7 +145,40 @@ impl Document {
 }
 
 impl crate::Editor {
+    pub(crate) fn ensure_resource_edit(&self, id: crate::DocumentId) -> anyhow::Result<()> {
+        self.ensure_animation_target(id)?;
+        anyhow::ensure!(
+            !self.function_editor_enabled()
+                || matches!(
+                    self.edit_target(),
+                    crate::EditTarget::ChooseFunction | crate::EditTarget::Motion
+                ),
+            "Choose a motion or exit preview to edit animation resources"
+        );
+        Ok(())
+    }
+
+    pub(crate) fn ensure_setup_resource(&self, id: crate::DocumentId) -> anyhow::Result<()> {
+        if self.function_editor_enabled() {
+            self.ensure_authoring_target(id, "Setup")
+        } else {
+            self.ensure_animation_target(id)
+        }
+    }
+
     pub(crate) fn ensure_authoring_target(
+        &self,
+        id: crate::DocumentId,
+        context: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.function_editor_enabled() || self.edit_target() == crate::EditTarget::Setup,
+            "Enter Setup to edit base data"
+        );
+        self.ensure_authoring_session(id, context)
+    }
+
+    pub(crate) fn ensure_authoring_session(
         &self,
         id: crate::DocumentId,
         context: &str,

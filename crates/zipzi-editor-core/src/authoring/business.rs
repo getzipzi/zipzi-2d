@@ -631,14 +631,15 @@ impl crate::Editor {
         document: crate::DocumentId,
         plan: &BusinessPlan,
     ) -> Result<OperationResult> {
-        self.ensure_animation_target(document)?;
+        self.ensure_setup_resource(document)?;
         let result = self
             .active_session_mut()
             .unwrap()
             .execute_authoring(|doc| doc.execute_business(plan))?;
-        if self
-            .document()
-            .is_some_and(|d| d.physics_definition().is_none())
+        if self.editing_context() == Some(crate::EditingContext::Animation)
+            && self
+                .document()
+                .is_some_and(|d| d.physics_definition().is_none())
             && self.animation().is_some_and(|a| a.physics_preview.manual)
         {
             self.set_physics_manual(document, false)?;

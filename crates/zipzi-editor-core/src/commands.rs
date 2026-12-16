@@ -323,6 +323,15 @@ impl Editor {
         if !valid_target {
             return Err(disabled());
         }
+        if self.function_editor_enabled() {
+            use crate::EditTarget;
+            if (matches!(command.id, Undo | Redo) && self.edit_target() == EditTarget::Result)
+                || (command.id.scene_creation_type().is_some()
+                    && self.edit_target() != EditTarget::Setup)
+            {
+                return Err(disabled());
+            }
+        }
         let target = command.document().is_some();
         let modeling = match command.target {
             CommandTarget::Viewport(binding) => {
@@ -349,8 +358,7 @@ impl Editor {
             PartsTree | DrawOrder | Deformers | BoneTree | Skins | Constraints | Properties
             | Relations | Parameters | Keyforms | BlendShapes | Glue | Pose | Resources
             | Motions | AnimationTimeline | Expressions | Physics => {
-                !self.exiting()
-                    && crate::PanelKind::for_command(command.id, self.workspace()).is_some()
+                !self.exiting() && self.panel_for_command(command.id).is_some()
             }
             TimelineDelete
             | TimelineSelectAll
@@ -380,8 +388,11 @@ impl Editor {
             | CreatePoseEntry
             | CreatePoseLink => {
                 let creation_in_modeling = command.id.scene_creation_type().is_some();
-                modeling == creation_in_modeling
-                    && target
+                (if self.function_editor_enabled() {
+                    self.edit_target() == crate::EditTarget::Setup
+                } else {
+                    modeling == creation_in_modeling
+                }) && target
                     && !self.is_busy()
                     && !self.exiting()
                     && authoring_available()

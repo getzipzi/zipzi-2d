@@ -913,6 +913,10 @@ impl crate::Editor {
                 ),
             "Preview is unavailable for this object in Animation"
         );
+        ensure!(
+            self.property_write_allowed(&object, &patch.scope),
+            "Property target changed"
+        );
         let property = patch
             .preview_key()
             .ok_or_else(|| anyhow::anyhow!("Preview edits one property or the Warp grid group"))?;
