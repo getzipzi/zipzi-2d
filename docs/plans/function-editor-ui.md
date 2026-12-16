@@ -1,6 +1,6 @@
 # Zipzi 编辑工作台 · 界面与交互定稿
 
-2026-12-17 · 待实施 · 基线 `a2136f165`（[Function v3.1](function-v3.1.md)，工程 v56）
+2026-12-17 · 已按批次实施，见[原生验收记录](#原生验收记录) · 基线 `a2136f165`（[Function v3.1](function-v3.1.md)，工程 v56）
 
 **创作者打开动作就能调节奏，打开参数就能做形态，选中画布上的对象就能查明这一帧为什么会这样。** 只有在复用、独立副本和编辑共享源时才需要认识函数。
 
@@ -15,7 +15,7 @@
 | 为什么画面是这样？ | 右侧属性先显示选中项、本次输入、实际结果和来源。需要时追踪到已呈现帧。 |
 | 改完还会影响谁？ | 本地引用与共享源分开显示。进入源前能看到使用位置，进入后能返回原处。 |
 
-**优先交付 Happy → Blink → Happy。** 第一批先解决播放抖动、工具栏拥挤和采样值弹窗。后续每批都要能单独试用。本文规定目标体验，文中的验收值用于后续验证。
+**先走通 Happy → Blink → Happy。** 第一批解决播放抖动、工具栏拥挤和采样值弹窗。下文记录设计目标、实施顺序和验收依据，文末列出各批的实测结果。
 
 沿用原生 GPUI、Dock、现有主题和编辑历史。内部保留 `FunctionEditor`、`panel.function-editor` 和旧名称读取兼容。沿用 [v3 的执行位置与工程契约](function-v3.md)。不升级文件格式，不改变播放求值顺序，不为界面另存一张可写关系图。
 
@@ -184,7 +184,7 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 | 4　表情与溯源 | 从发梢到 Add 改值并原位返回 | 增加独立表情目标，移除第 0 帧依赖，保留激活曲线，接通逐阶段来源卡。验证 F |
 | 5　连接与收尾 | 同时看当前曲线和全局关系，定位正确的源 | 接入局部图与关系面板，验证 G。复跑全部场景、窄栏、三语与保存回归，更新编辑器使用文档 |
 
-### 首个实现任务
+### 首批开发记录
 
 从 [时间导航测试](../../crates/zipzi-editor/headless_tests/timeline_navigation.rs) 新增播控稳定性用例开始。复用 [原生采样测试](../../crates/zipzi-editor-core/tests/cases/function_v2.rs) 和 [拖动预览测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 的工程。先测当前实现，再改 [transport.rs](../../crates/zipzi-editor/src/panels/timeline/transport.rs)、[view.rs](../../crates/zipzi-editor/src/panels/timeline/view.rs) 和 [controls.rs](../../crates/zipzi-editor/src/panels/timeline/controls.rs)。在此提交中不改 Dock 树、参数语义和执行器。下一提交接 [calls.rs](../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[tabs.rs](../../crates/zipzi-editor/src/panels/timeline/tabs.rs) 与 [数值输入](../../crates/zipzi-editor/src/ui/slide_number_input.rs)，让内联采样复用现有映射编辑与历史。
 
@@ -260,7 +260,7 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 - 编辑会话在联动完成后覆盖隔离轴与固定切片，属性、画布、格点计划使用同一坐标。联动预览恢复输入并阻止形态写入。接线、调用、混合与非轴输出移至检查器，过滤无关调用。原生场景走通 EyeOpen 输入 0.50 → 结果 0.30 → 拖到 0.50 打点 → 联动 0.30 → 撤销。编辑器 71 个测试、核心 26 个测试通过。权重直操与添加菜单继续单独验证。
 - 检查器标量与权重支持拖动、文本、撤销及 Esc。权重菱形在当前坐标创建或更新本地曲线。覆盖和加法可互换，比例来源保持乘法。同一参数的应用可上移或解除。联动预览只限制形态写入，可修改并撤销驱动权重。
 - 实际拖动 NarrowEyes，EyeOpen 依次为 0.32、0.34、0.40，取消和一次撤销均恢复 0.30，输入保持 0.50，连续移动未通知顶层窗口。59 个原生参数和工作台测试通过。
-- 参数工作台将添加操作收在一个入口，目标参数各列一次，子菜单显示方向、范围和混合方式。添加联动与映射、调序、断开和添加已有定义走一次发布。动作工作台合并动作引用和复用定义入口。原生截图 14 张位于本机 `target/workbench/axis3shots/`。添加菜单、标题、播放与工作台回归通过。当前映射方向使用预设，未开放任意起止值的创建前试摆。
+- 参数工作台将添加操作收在一个入口，目标参数各列一次，子菜单显示方向、范围和混合方式。添加联动与映射、调序、断开和添加已有定义走一次发布。动作工作台合并动作引用和复用定义入口。原生截图 14 张位于本机 `target/workbench/axis3shots/`。添加菜单、标题、播放与工作台回归通过。该批提供预设方向，后续在第 5 批补充自定义起止值与数值试算。
 
 ### 第 4 批 · 表情条目
 
@@ -274,3 +274,9 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 - 18 个原生交互与播放测试通过。Happy → Blink → Happy、Joy → HappyFace 或 NarrowEyes → Joy、EyeOpen 上游、关系搜索均已实测。16 张工作台截图在本机 `target/workbench/flowshots/`。发梢连接与属性共用同一份追踪，9 张截图在本机 `target/workbench/flowhair/`。建模布局也已跑通发梢的卡片路径。
 - 测得实际工作台宽度 320、480、780、1024 逻辑像素和 100%、110%、125% 三种缩放的按钮边界。修正 320 标准、780 放大时左侧与播控重叠，12 种组合通过。中英日三语控制栏与交互截图 18 张位于本机 `target/workbench/finalshots/`。
 - 参数映射新增自定义起止值、混合和权重。表单以待发布草稿计算当前输入对应的前后值，应用前不改变画布和历史。试算 1 → 0.875、提交及撤销已验证。切换兼容来源、插值、移除调用等普通菜单选择直接执行。
+- 「添加」可搜索尚未打键的参数与对象属性，选择后在当前帧打第一个键，可一次撤销。端口值、固定采样、创建名称与提取名称在工作台内填写，Enter 与应用按钮均已验证。创建独立副本仍需确认共享路径。
+
+### 收尾回归
+
+- `./tools/test-editor.sh fast` 通过 993 项，忽略 2 项。`env -u ZIPZI_DEV_SESSION_DIR cargo test --locked -p zipzi-editor --lib` 通过 987 项，忽略 5 项。两组均无失败。
+- 最终三组原生场景共生成 36 张截图。中英日三语与动作和参数交互见本机 `target/workbench/finalscene/`。两种布局的发梢追踪、跳转、返回、撤销和临时副本重开见 `target/workbench/finalhair/` 与 `target/workbench/finalmodel2/`。

@@ -98,35 +98,59 @@ runs are more expensive than focused tests.
 
 ## Function Editor
 
-The [unified workspace](../../docs/plans/function-v2.6.md#启动和回退) opens each
-document in Choose Function. Use the Function Editor's Open menu to select
-motions, parameters and definitions. The eye button on its tab strip toggles
-read-only result preview for motions. Open Source follows an
-existing call and Back returns to the last tab. Call Motion and Call Function
-insert calls into the active function. Editing a sample in the caller changes
-that call, while edits to a shared source affect all of its callers.
+The [Workbench](../../docs/plans/function-editor-ui.md) opens at the bottom of
+the editor. The title bar shows **Setup** and the current editing target.
+Click the target to resume it. The global preview control switches a motion
+between editing and a read-only result. The viewport header groups display
+and navigation controls in the sliders menu on narrow panels.
+
+Use **Open** in the tab strip or open **Assets**. Search assets by name,
+category or usage. A single click inspects an item. Double-click it or use
+the open button to make it the editing target. Selecting a preview expression
+in the animation library still changes the activation schedule.
+
+- **Motions.** Playback and editing controls are below the tabs. More contains
+  frame stepping, ruler units and controls that do not fit at the current width.
+  Use Add to search for an unkeyed parameter or object property and insert
+  its first key at the current frame. The same menu offers existing motions
+  and reusable definitions. Type or drag
+  the sampling frame in the caller. With a call selected, K focuses its sample.
+  In Happy at frame 48, changing Blink from frame 10 to 5 edits this mapping.
+  Follow the arrow to edit Blink itself. Changes there affect every shared use.
+  The context bar can show the parent pose, return to the sampled frame and
+  return to the caller. The parent pose is read-only.
+- **Parameters.** The inspector contains the drivers, blend modes, weights,
+  order and ports. A control can overwrite, add or multiply according to the
+  units of its source. Under Add, choose a target parameter and either a
+  preset mapping or Custom. For a custom mapping, edit both endpoints and the
+  weight. The proposed before and after values come from the pending edit.
+  Apply publishes the mapping in one history step. In linked preview, the input and effective values are
+  distinct. In shape editing, the grid and canvas use the isolated coordinate.
+  With EyeOpen at 0.50 and a linked result of 0.30, keying at 0.50 writes the
+  shape at 0.50. Keying an existing cell selects it. Adding a coordinate to a
+  multidimensional grid shows the resulting size before expansion.
+- **Expressions.** Open the expression itself to filter entries, edit values
+  or choose a blend mode. The curve button opens a separate activation axis.
+  Times there are measured in seconds from activation. Editing the initial
+  value preserves later keys. There is no need to seek the motion to frame zero.
+- **Connections.** Switch to Connections to follow a local path. A node selects
+  its associated object. An arrow enters an available source. Use Back to
+  restore the previous view. Look under More for Connections on very narrow panels. Expand branches to see more outputs. In Relations,
+  pin a selection and search direct references and indirect influences while
+  continuing to edit curves.
+- **Result inspection.** Select a mesh in result preview and use Trace frame.
+  Properties and Connections share a snapshot of the displayed request.
+  Activation, physics substep and frame-end values are labeled separately.
+  Refresh an older trace before following it. After editing a source, return
+  to the same motion position to compare the new result.
 
 [FunctionEditor](src/panels/timeline/view.rs) renders the active
-[FunctionProjection](../zipzi-editor-core/src/timeline/editor.rs). Motion calls,
-character inputs and standalone definitions add rows to the same
-[channel list](src/panels/timeline/channels.rs). Each input keeps its own zoom,
-scroll position, search and key selection when switching tabs or axes.
+[FunctionProjection](../zipzi-editor-core/src/timeline/editor.rs).
+Each input keeps its own zoom, scroll position, search and key selection.
 The dock uses `FunctionEditor` and accepts `AnimationTimeline` in saved layouts.
-The dock header hosts function tabs. Playback and editing controls sit below them.
-
 Use [curve_track](src/panels/timeline/function_curve.rs) for local scalar
-curves and call arguments. Motion playback supplies the cached track layer
-and transport controls. Mesh slices keep their coordinate and cell insertion
-rules. Only show a nested curve against the current ruler when each call
-forwards that input directly.
-
-The centered **Setup** and **Animate** buttons in the window title bar
-switch the edit target. Animate reopens the last target and reveals the
-Function Editor. When no target is open, choose one there. Editable bone
-handles are red in Setup and orange in Animate.
-Switching preserves the camera, isolation, selected scene objects and
-compatible tools. The viewport header contains display and navigation
-controls, grouped in the sliders menu on narrow panels.
+curves and call arguments. Only show a nested curve against the current ruler
+when each call forwards that input directly.
 
 Use H to pan in either mode. Function brush selection operates on the
 displayed mesh vertices. Use Shift to add and Alt to remove, then switch
@@ -136,13 +160,13 @@ Pause an editable motion and select a mesh with an independent source image.
 The pencil on the left toolbar opens Setup mesh editing with the displayed
 pose as a fixed reference outline. The outline follows the camera and cannot
 be selected. Mesh operations use Setup coordinates and normal topology checks.
-Click **Animate** to return to the paused motion. With the weight
+Click the motion name in the title bar to return to the paused motion. With the weight
 tool active, the corresponding action paints base weights on the posed mesh.
 
 Open **… → Layout** at the top right to see or change the active layout.
 **Default Layout** groups Bone Tree, Deformers, Parts Tree and Draw Order on
-the left. On the right, Properties and Relations share the upper group, with
-Parameters and Constraints below. The Function Editor stays at the bottom.
+the left alongside Assets. On the right, Properties and Relations share the upper group, with
+Parameters and Constraints below. The Workbench stays at the bottom.
 **Modeling Layout** keeps the former Modeling arrangement. Switching documents
 keeps the window layout and restores each document’s editing target.
 
@@ -163,6 +187,7 @@ uv run --locked python tools/dev.py editor run
 ./tools/test-editor.sh fast function_v2::
 ./tools/test-editor.sh fast viewport_targets::function_editor
 ./tools/test-editor.sh ui function_editor
+env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v3 ZIPZI_SCREENSHOT_DIR="$PWD/target/function-stages" cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2.6 ZIPZI_SCREENSHOT_DIR="$PWD/target/function-editor" cargo test --locked -p zipzi-editor --features test-support --test headless_screenshot
 ```
 
