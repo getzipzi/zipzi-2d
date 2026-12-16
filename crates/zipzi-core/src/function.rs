@@ -21,7 +21,10 @@ pub use weights::BoundWeights;
 /// Migrated pose solvers share one order with the v55 motion-backed Slider.
 pub(crate) fn is_solver_call(kind: &crate::skeleton::ConstraintKind) -> bool {
     use crate::skeleton::ConstraintKind;
-    matches!(kind, ConstraintKind::Ik { .. })
+    matches!(
+        kind,
+        ConstraintKind::Ik { .. } | ConstraintKind::Transform { .. }
+    )
 }
 
 pub fn physics_instance(owner: &str) -> String {

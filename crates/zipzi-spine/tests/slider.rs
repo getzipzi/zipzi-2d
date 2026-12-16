@@ -134,6 +134,59 @@ fn each_slider_reads_only_preceding_writes_including_descendants() {
 }
 
 #[test]
+fn ik_slider_transform_use_one_order_and_one_current_pose() {
+    let mut s = source();
+    s["bones"].as_array_mut().unwrap().extend([
+        json!({"name":"goal","parent":"root","x":-0.25,"y":5}),
+        json!({"name":"copy","parent":"root","x":2}),
+    ]);
+    s["constraints"] = json!([
+        {"type":"ik","name":"point","target":"goal","bones":["driver"]},
+        {"type":"slider","name":"follow","animation":"target","bone":"driver","property":"rotate","local":true,"scale":1./180.},
+        {"type":"transform","name":"copy","source":"lid","bones":["copy"],"mixX":0.5,
+         "properties":{"x":{"to":{"x":{}}}}}
+    ]);
+    let doc = load(&s);
+    let ids = doc.skeletal_constraint_order();
+    for (reverse, input, x) in [(false, 90., 15.), (true, 0., 10.)] {
+        let mut builder = doc.builder();
+        if reverse {
+            builder.move_skeletal_constraint(&ids[0], 1).unwrap();
+        }
+        let doc = builder.freeze().unwrap().state;
+        let mut pose = zipzi_core::evaluation::EvaluatedRigPose {
+            function_trace: Some(Default::default()),
+            ..Default::default()
+        };
+        let status = zipzi_core::FrameEvaluator::default().evaluate_rig_with_pose(
+            &doc,
+            &Default::default(),
+            Default::default(),
+            &mut Default::default(),
+            &mut pose,
+        );
+        assert!(status.is_ok(), "{status:?}");
+        let trace = pose.function_trace.unwrap();
+        assert_eq!(trace.solvers.len(), 2);
+        assert_eq!(trace.sliders.len(), 1);
+        assert_eq!(trace.solvers[0].preceding_writes, usize::from(reverse));
+        assert_eq!(trace.solvers[1].preceding_writes, 1);
+        assert_eq!(trace.sliders[0].input, input);
+        assert_eq!(trace.solvers[1].target.as_ref().unwrap().world.origin[0], x);
+        assert_eq!(pose.worlds[3].origin[0], x + 2.);
+        assert_eq!(pose.worlds[5].origin[0], (x + 2.) * 0.5);
+        let sources = doc
+            .function_sources(&doc.rig().unwrap().bones[5].id)
+            .unwrap();
+        for id in ids {
+            assert!(sources
+                .iter()
+                .any(|row| row.owner == *id || row.owner == format!("slider/{id}")));
+        }
+    }
+}
+
+#[test]
 fn nested_slider_rebinds_after_an_ordinary_key_edit_and_rejects_target_deletion() {
     use zipzi_core::function::{FunctionArgument, FunctionEdit, FunctionValue, Unit};
     let mut s = source();

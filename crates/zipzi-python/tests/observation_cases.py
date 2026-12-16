@@ -141,6 +141,42 @@ class ObservationCases:
                 places=5,
             )
 
+    def test_transform_function_uses_current_target_and_mix(self):
+        import json
+        from zipzi.docs.recipes import read_all
+
+        with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
+            path = Path(folder).resolve() / "copy.json"
+            path.write_text(
+                """{
+                "skeleton":{"spine":"4.3.26","images":"."},
+                "bones":[{"name":"root"},{"name":"source","parent":"root","x":12},{"name":"copy","parent":"root","x":2}],
+                "constraints":[{"type":"transform","name":"Follow","source":"source","bones":["copy"],
+                "mixX":0.5,"properties":{"x":{"to":{"x":{}}}}}]
+                }""",
+                encoding="utf-8",
+            )
+            session = runtime.sessions.create()
+            with session.import_project(path, v.ImportFormat.SPINE) as job:
+                job.wait()
+            (constraint,) = session.query(
+                v.QueryCollection(kind=v.ObjectKind.SKELETAL_CONSTRAINT, offset=0, limit=10)
+            ).records(v.RigConstraint)
+            (row,) = session.query(v.QueryFunctionSources(object=constraint.bones[0])).value
+            self.assertEqual(row["owner"], constraint.id)
+            request = v.SampleRequest(
+                input=v.SampleInputAnimation(times=(0.,), motions=(), physics=False),
+                function_target=constraint.id,
+            )
+            with session.samples(request) as job:
+                job.wait()
+                with job.blob() as blob:
+                    frame, = json.loads(read_all(blob))["frames"]
+            step, = frame["function_trace"]["rig"]["solvers"]
+            self.assertEqual(step["target"]["world"]["origin"][0], 12)
+            self.assertEqual(step["before"][0]["world"]["origin"][0], 2)
+            self.assertEqual(step["after"][0]["world"]["origin"][0], 7)
+
     def test_imported_ik_constraint_roundtrips_typed_query_and_edit(self):
         with tempfile.TemporaryDirectory() as folder, self.factory() as runtime:
             path = Path(folder).resolve() / "arm.json"
