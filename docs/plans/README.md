@@ -1,5 +1,6 @@
 # 计划索引
 
+- **Python SDK 动画创作与随包文档**（API v1 已定稿，待实现）。规定模型发现、Function 接线、动作复用、按键 ID 修改和同源预览，区分 Python 基础接口与 Runtime 选择、追踪能力。[调用示例、实测与验收](python-sdk-animation-authoring.md)
 - **Function Grid 统一**（已实施）。七类 Grid 共用容器、寻址、结构编辑和 v53 表结构，保留各自的采样精度与载荷规则。[方案与验收](function-grid.md)
 - **编辑器跨文档对象复制与粘贴**（待评审，暂不实施）。讨论同一编辑器内的复制范围、依赖匹配和内存管理。当前保留单文档实现。[跨文档复制方案](editor-cross-document-clipboard.md)
 - **骨骼 AutoSmooth**（已停止推进）。保留自动切线、编辑规则和格式兼容性的原设计。[设计记录](bone-auto-smooth.md)
