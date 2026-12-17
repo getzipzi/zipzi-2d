@@ -1,5 +1,5 @@
-//! An independent reference for the two outputs of SmileResponse. The v55
-//! project already has the equivalent eye mix and a downstream particle rig.
+//! An independent reference for the two outputs of SmileResponse. The Joy
+//! fixture already has the equivalent eye mix and a downstream particle rig.
 mod support;
 
 use support::{load_native, prepare};
@@ -7,7 +7,7 @@ use zipzi_animation::MotionPreview;
 use zipzi_core::{document::ExpressionBlend, function::*, state::DocumentState};
 use zipzi_project::codec::CURRENT_DOCUMENT_VERSION;
 
-const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v55.zipzi");
+const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v53.zipzi");
 
 fn reference(doc: &DocumentState, strength: f32) -> DocumentState {
     prepare(doc, |b| {
@@ -64,22 +64,34 @@ use serde_json::json;
 use support::{
     load_native_with_resources, native_bytes_with_resources, project_json, replace_project_json,
 };
-use zipzi_project::{LoadedProject, ProjectIo, ResourceStore};
 
-fn upgrade_joy() -> LoadedProject {
-    let src = load_native_with_resources(JOY).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("smile.zipzi");
-    let io = ProjectIo::new(dir.path(), ResourceStore::default()).for_upgrade_copy();
-    io.save(&src.document, &src.resources, &path, None, || true)
-        .unwrap();
-    let loaded = io.load(&path, || true).unwrap();
-    assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
-    loaded
+#[test]
+fn legacy_files_accept_new_edits_in_memory_but_not_new_fields_on_disk() {
+    let seed = include_bytes!("../../../fixtures/function_v1/blink-v48.zipzi");
+    let source = load_native_with_resources(seed).unwrap();
+    assert_eq!(source.document_version, 48);
+    let mut prefs = source.document.editor_state().clone();
+    prefs.breath_preset = Some(BreathDef::STANDARD);
+    prefs.blink_timing = Some(AutoEyeBlinkDef::STANDARD);
+    let edited = prepare(&source.document, |b| b.set_editor_state(prefs.clone()));
+    let bytes = native_bytes_with_resources(&edited, &source.resources);
+    let reopened = load_native_with_resources(&bytes).unwrap();
+    assert_eq!(reopened.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(reopened.document.editor_state(), &prefs);
+    for field in ["breath_preset", "blink_timing"] {
+        let mut wire = project_json(seed);
+        wire["document"]["editor_state"][field] = json!(prefs)[field].clone();
+        assert_eq!(
+            load_native(&replace_project_json(seed, &wire))
+                .unwrap_err()
+                .code,
+            "PROJECT_VERSION_REQUIRED"
+        );
+    }
 }
 
 #[test]
-fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_records() {
+fn scalar_operations_and_labels_roundtrip_and_reject_malformed_records() {
     let source = load_native_with_resources(JOY).unwrap();
     let add = |b: &mut zipzi_core::state::DocumentBuilder| {
         b.edit_functions(|graph, catalog| {
@@ -105,9 +117,7 @@ fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_record
         load_native(&saved).unwrap().function_data().unwrap(),
         edited.function_data().unwrap()
     );
-    assert_eq!(source.document_version, 55);
-    let mut loaded = upgrade_joy();
-    loaded.document = prepare(&loaded.document, add);
+    let mut loaded = load_native_with_resources(&saved).unwrap();
     let expected = json!({"kind":"scalar_op","op":"lerp","unit":"ratio"});
     for _ in 0..2 {
         let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
@@ -129,31 +139,19 @@ fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_record
         let mut bad = wire.clone();
         bad["document"]["function_graph"]["functions"]["lerp"]["extra"] = json!(3);
         assert!(load_native(&replace_project_json(&bytes, &bad)).is_err());
-        let mut staged = wire;
-        staged["document"]["function_catalog"]["NarrowEyes"]
-            .as_object_mut()
-            .unwrap()
-            .remove("output_names");
-        staged["format_version"] = json!(56);
-        assert_eq!(
-            load_native(&replace_project_json(&bytes, &staged))
-                .unwrap_err()
-                .code,
-            "PROJECT_VERSION_REQUIRED"
-        );
     }
-    for seed in [
-        include_bytes!("../../../fixtures/function_v2/single-v53.zipzi").as_slice(),
-        include_bytes!("../../../fixtures/function_v2/blink-v54.zipzi").as_slice(),
-        JOY,
-    ] {
-        let mut old = project_json(seed);
-        old["document"]["function_graph"]["functions"]["lerp"] = expected.clone();
+}
+
+#[test]
+fn intermediate_headers_cannot_open_a_function_graph() {
+    let mut wire = project_json(JOY);
+    for version in 54..=61 {
+        wire["format_version"] = json!(version);
         assert_eq!(
-            load_native(&replace_project_json(seed, &old))
+            load_native(&replace_project_json(JOY, &wire))
                 .unwrap_err()
                 .code,
-            "PROJECT_VERSION_REQUIRED"
+            "UNSUPPORTED_VERSION"
         );
     }
 }
@@ -162,7 +160,7 @@ fn historical_input_accepts_edits_in_memory_but_rejects_relabelled_scalar_record
 fn flat_exports_report_both_lerp_paths_before_writing() {
     use zipzi_project::{TransferFormat, TransferSnapshot};
     let loaded = load_native_with_resources(include_bytes!(
-        "../../../fixtures/function_v4/smile-v57.zipzi"
+        "../../../fixtures/function_v4/smile-v53.zipzi"
     ))
     .unwrap();
     let doc = &loaded.document;
@@ -225,17 +223,12 @@ fn flat_exports_report_both_lerp_paths_before_writing() {
 }
 
 #[test]
-fn scalar_grid_keeps_samples_and_rejects_older_headers_and_damaged_tables() {
-    let bytes = include_bytes!("../../../fixtures/function_v4/grid-v58.zipzi");
+fn scalar_grid_keeps_samples_and_rejects_damaged_tables_even_when_unused() {
+    let bytes = include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi");
     let loaded = load_native_with_resources(bytes).unwrap();
-    assert_eq!(loaded.document_version, 58);
+    assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
     support::verify_function_archive(&loaded.document, &loaded.resources);
     let original = project_json(bytes);
-    for version in 53..=57 {
-        let mut old = original.clone();
-        old["format_version"] = json!(version);
-        assert!(load_native(&replace_project_json(bytes, &old)).is_err());
-    }
     for key in ["rows", "value", "id"] {
         let mut damaged = original.clone();
         let cells = &mut damaged["document"]["function_graph"]["functions"]["eye-weight"]["cells"];
@@ -247,15 +240,13 @@ fn scalar_grid_keeps_samples_and_rejects_older_headers_and_damaged_tables() {
         }
         assert!(load_native(&replace_project_json(bytes, &damaged)).is_err());
     }
-    let mut dormant = project_json(include_bytes!(
-        "../../../fixtures/function_v4/smile-v57.zipzi"
-    ));
+    let seed = include_bytes!("../../../fixtures/function_v3/strands-v53.zipzi");
+    let mut dormant = project_json(seed);
     dormant["document"]["function_graph"]["functions"]["unused"] =
         original["document"]["function_graph"]["functions"]["eye-weight"].clone();
-    assert_eq!(
-        load_native(&replace_project_json(bytes, &dormant))
-            .unwrap_err()
-            .code,
-        "PROJECT_VERSION_REQUIRED"
-    );
+    let bytes = replace_project_json(seed, &dormant);
+    let loaded = load_native_with_resources(&bytes).unwrap();
+    support::verify_function_archive(&loaded.document, &loaded.resources);
+    dormant["document"]["function_graph"]["functions"]["unused"]["cells"][0]["value"] = json!(1.1);
+    assert!(load_native(&replace_project_json(seed, &dormant)).is_err());
 }

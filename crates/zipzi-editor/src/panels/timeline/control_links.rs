@@ -139,6 +139,7 @@ impl FunctionEditor {
         model: &DocumentState,
         at: &Address,
         frame: &ControlFrame,
+        axes: &HashMap<&str, &str>,
         cx: &Context<Self>,
     ) {
         let Some(program) = model.function_program() else {
@@ -164,29 +165,12 @@ impl FunctionEditor {
             let Some(producer) = root.calls.iter().find(|c| c.id == export.call_id) else {
                 continue;
             };
-            // A motion mapping reads its axis through a local time curve.
-            let input = producer.arguments.values().find_map(|arg| match arg {
-                Argument::Input(id) => Some(id.as_str()),
-                Argument::Output { call_id, .. } => root
-                    .calls
-                    .iter()
-                    .find(|c| c.id == *call_id)?
-                    .arguments
-                    .values()
-                    .find_map(Argument::input),
-                _ => None,
-            });
+            let input = axes.get(producer.id.as_str()).copied();
             let reads = input == Some(axis.as_str());
             let reads_weight = || match app.control.as_ref().map(|mix| &mix.weight) {
-                Some(Argument::Output { call_id, .. }) => root
-                    .calls
-                    .iter()
-                    .find(|c| c.id == *call_id)
-                    .is_some_and(|c| {
-                        c.arguments
-                            .values()
-                            .any(|arg| arg.input() == Some(axis.as_str()))
-                    }),
+                Some(Argument::Output { call_id, .. }) => {
+                    axes.get(call_id.as_str()).copied() == Some(axis.as_str())
+                }
                 Some(Argument::Input(id)) => id == axis,
                 _ => false,
             };
@@ -256,10 +240,26 @@ impl FunctionEditor {
                 leaf = child;
                 path.push(child);
             }
-            if reads
-                && valid
+            // Only directly forwarded coordinates can be edited on this axis.
+            // A second argument may reach the same call along a different path.
+            let curve_on_axis = match program.definition(&leaf.function_id) {
+                Some(FunctionDef::Curve(curve))
+                    if valid
+                        && reads
+                        && path
+                            .iter()
+                            .rev()
+                            .try_fold(curve.input_id.as_str(), |input, edge| {
+                                edge.arguments.get(input)?.input()
+                            })
+                            == Some(axis.as_str()) =>
+                {
+                    Some(curve)
+                }
+                _ => None,
+            };
+            if let Some(curve) = curve_on_axis
                 && (owner == CHARACTER_INSTANCE || model.function_catalog().contains_key(owner))
-                && let Some(FunctionDef::Curve(curve)) = program.definition(&leaf.function_id)
                 && let Some(port) = leaf
                     .arguments
                     .get(&curve.input_id)
@@ -318,7 +318,7 @@ impl FunctionEditor {
                     }),
                 );
             }
-            result = result.children(self.weight_sources(model, at, id, &p.name, item.after, cx));
+            result = result.children(self.weight_sources(model, at, id, &p.name, cx));
             let w = item.weight.unwrap_or(0.);
             let dynamic = app.control.as_ref().and_then(|mix| match &mix.weight {
                 Argument::Output { call_id, .. } => Some(call_id.clone()),
@@ -391,7 +391,7 @@ impl FunctionEditor {
             let direct = app
                 .control
                 .as_ref()
-                .is_some_and(|mix| matches!(mix.weight, Argument::Constant { .. }));
+                .is_none_or(|mix| matches!(mix.weight, Argument::Constant { .. }));
             let local = dynamic.as_ref().filter(|call| {
                 root.calls.iter().any(|c| {
                     c.id == **call
@@ -517,17 +517,8 @@ impl FunctionEditor {
             // A child's keys have the caller's coordinates only when every
             // argument on the path forwards the very same input. Never draw
             // a remapped source against the caller's ruler.
-            if valid
-                && reads
-                && let Some(FunctionDef::Curve(curve)) = program.definition(&leaf.function_id)
+            if let Some(curve) = curve_on_axis
                 && curve.signature.is_some()
-                && path
-                    .iter()
-                    .rev()
-                    .try_fold(curve.input_id.as_str(), |input, edge| {
-                        edge.arguments.get(input)?.input()
-                    })
-                    == Some(axis.as_str())
                 && drawn.insert(&leaf.function_id)
             {
                 let local = path.len() == 1 && program.caller_count(&leaf.function_id) == 1;

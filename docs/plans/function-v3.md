@@ -1,6 +1,6 @@
 # Function v3 · 将现有驱动、物理和约束迁入 Function
 
-2026-12-16 · 阶段 0–8 已完成 · 迁移基线 `6f1b74fd4`（v55） · 当前原生工程 v56
+2026-12-16 · 阶段 0–8 已完成 · 迁移基线 `6f1b74fd4` · 当前原生工程 v53
 
 **打开一份已经做好的角色，原有动作、表情、物理和约束照常工作。** 选中一缕头发，能看见谁在驱动它。修改源数据后，属性面板、Function Editor 和视口显示一致的结果。拖回两秒前再播放，头发应当沿同样的轨迹摆动。作者不需要重新接线，也不需要知道上一帧的粒子存在哪里。
 
@@ -8,11 +8,11 @@
 
 [迁移清单](#迁移清单) · [交付顺序](#交付顺序) · [数据归属](#数据归属) · [状态和时钟](#状态和时钟) · [各系统怎样迁移](#各系统怎样迁移) · [编辑器与 SDK](#编辑器与-sdk) · [工程升级和回退](#工程升级和回退) · [验收](#验收)
 
-**当前版本读入旧工程时保留原文件，保存时统一写 v56。** 需要保留 v55 原件时，使用「另存升级副本」。直接试用[双束工程](../../fixtures/function_v3/strands-v56.zipzi)可检查共用物理配置、独立的模拟状态和随激活时间变化的表情。[试用、交叉编辑和回退步骤](../../fixtures/function_v3/README.md)包含修订后的回退构建方法。
+**当前版本统一写 v53。** 历史工程首次保存时可另存副本。[双束工程](../../fixtures/function_v3/strands-v53.zipzi)可以检查共用物理配置、独立模拟状态和随激活时间变化的表情。见[试用与往返步骤](../../fixtures/function_v3/README.md)。
 
 ## 第一份可以试用的工程
 
-[v55 对照工程与操作步骤](../../fixtures/function_v3/README.md)已留存。发梢工程与[组合播放测试](../../crates/zipzi-animation/tests/motion_preview/common.rs)共用构造和调度代码。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
+[对照工程与操作步骤](../../fixtures/function_v3/README.md)已留存。发梢工程与[组合播放测试](../../crates/zipzi-animation/tests/motion_preview/common.rs)共用构造和调度代码。保留循环动作 Cache、表情 Add、物理、Pose 和事件。再绑定一个随 `ParamY` 摆动的可见发梢网格，在 Y 接近零的区间布置足够密的形态样本。这个样例没有角色参数联动，另用 Joy 检查联动与物理的衔接。
 
 ```text
 Cache [Composite] ─── ParamX ──┐
@@ -62,7 +62,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ### Joy 联动与物理
 
-阶段 0 已从 [Joy v55](../../fixtures/function_v2_5/joy-v55.zipzi) 另存一份[带物理的副本](../../fixtures/function_v3/joy-v55.zipzi)。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
+阶段 0 已从 [Joy](../../fixtures/function_v2_5/joy-v53.zipzi) 另存一份[带物理的副本](../../fixtures/function_v3/joy-v53.zipzi)。保留应用的逆依赖存储顺序。输入 Joy = 1、Smile = 0、EyeOpen = 1 时，先得到 Smile = 0.8，再得到 EyeOpen = 0.6。将 EyeOpen 输入改为 0.5，结果应为 0.3。核对[已有联动用例](../../crates/zipzi-project/tests/function_native/controls.rs)中的贡献路径、网格和两次重开。
 
 在副本中增加范围为 −1 到 1、默认值为 0 的 ParamY，将 [30 FPS 物理组](../../fixtures/animation_cpu/thirty.physics3.json)的输入改接 EyeOpen，输出接 ParamY。两边都从默认姿势启动，不激活动作。联动会话在 0.5 秒将 Joy 设为 1，1 秒恢复 0。无联动的对照会话在相同时刻直接将 EyeOpen 设为 0.6、1。逐步比较物理输入、粒子和 ParamY。重复绘制、稳定化和回拖后，EyeOpen 均只混合一次。
 
@@ -89,7 +89,7 @@ Add [Expression] ── +0.2 ─→ 混合后的 ParamX
 
 ## 交付顺序
 
-**先在 v55 工程上完成迁移，再开放需要 v56 的组合。** 下表每行可拆成多个提交。表中保留各阶段实施时的写入策略和验收目标，[阶段 8 的实测结果](#阶段-8-验收记录)单列在文末。
+**下表记录各阶段实施时的验证策略。** 表中临时版本仅指当时的构建。现行格式以[工程升级和回退](#工程升级和回退)为准。
 
 | 阶段 | 改动与用户可见成果 | 通过条件和退路 |
 | --- | --- | --- |
@@ -338,46 +338,22 @@ v56 的[贡献曲线](../../crates/zipzi-core/src/state/expression_source/curves
 
 ## 工程升级和回退
 
-沿用 ZIP 容器 v1。[当前原生文档版本](../../crates/zipzi-project/src/codec/mod.rs)为 **v56**。阶段 0–6 保持 v55 读写，阶段 7 试写 v56 副本，阶段 8 移除了 v55 生产写入分支。下文保留旧构建的交叉验证流程。v54 只作历史读取和升级对照，不能承载 v55 的角色联动与 Slider 实例。
+沿用 ZIP 容器 v1，所有 Function 阶段共用[原生文档 v53](function-v4.md#格式与回退)。分支前的历史工程按原规则解码，打开不改写原件、不产生历史、不标脏。首次覆盖提供升级提示、另存和取消。
 
-### 阶段 0–6 · 保证 v55 能来回编辑
+[收集](../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../crates/zipzi-core/src/state/function_data/restore.rs)保留独立定义、未使用项、别名、共享、角色应用次序和动态权重。沿用原有 ID，禁止按名称或浮点值合并定义。表情私有源和贡献根分别校验。Slider 要核对约束引用、根实例、`sample` 实参和完整应用列表。
 
-```text
-历史原件或 v55 原件 → 按原版本解码 → 迁入内存图 → 从现有面板编辑
-                                                     ↓
-v55 基线构建重开并再编辑 ← v55 副本 ← 检查可表达性、按 v55 布局投影
-          ↓
-新构建再打开 → 对比身份、共享、结果、资源和编辑能力
-```
-
-- 在[读取分派](../../crates/zipzi-project/src/codec/state_decode.rs)保留历史版本专用解码。先按原版规则校验并转换到 v55 语义，再调用同一套按领域迁入逻辑。打开不改写原件、不产生历史、不标脏。
-- 优先沿用条目、节点、应用、约束和键的原 ID。缺少图 ID 时按文档、宿主 ID、记录类型、原局部 ID 和角色确定性生成，进行冲突检查。旧布局没有身份的记录在首次迁入时按原位置分配，之后重排不重新编号。v55 无法保存的新身份不得作为跨次打开的公开引用。禁止按名称或浮点值合并定义。
-- 在[收集](../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../crates/zipzi-core/src/state/function_data/restore.rs)边界处理已迁字段。v55 写入时将新系统专用定义还原为原记录，过滤仅为迁移产生的内部节点。保留独立定义、未使用项、别名、共享、角色应用次序和动态权重连线。表情的贡献根与私有源实例分别校验归属。不给旧读者塞入未知枚举或隐藏的第二份图。
-- 沿用 [v55 编解码](../../crates/zipzi-project/src/codec/functions.rs)对 Slider 的专门处理。对照约束引用、根实例、`sample` 实参和完整应用列表。损坏的绑定继续拒绝。用 Joy 副本改共享键、用串联骨架改目标动作后交给基线构建，再由新构建重开，核对联动和约束轨迹。
-- 迁入一类数据之前，先证明该类所有允许的编辑都能逆向投影。若某项能力必须依赖新格式，推迟开放该项，保留原有编辑。运行时发现不可表示的修改时，在改动生效前指出路径和原因。
-
-### 阶段 7–8 · 用两份构建验证新格式
-
-阶段 7 已用 A（`dbf98c75b`）和 B（`3b6c7483d`）交叉验证。阶段 8 回退请使用带多组 Pose 链接修复的 A，[双束样例和复现步骤](../../fixtures/function_v3/README.md#v56-双束与回退演练)包含 A 的校验值。B 在 v56 副本上开放了物理配置复用、单组独立和表情贡献曲线。B 的普通工程保存仍写 v55，创建这些配置前需要升级副本。阶段 8 已在普通工程中开放相同操作。Local、Connected 和窗口测试覆盖曲线改键、独立、Undo 和重开。
-
-| 位置 | v56 落盘结构 |
+| 位置 | v53 落盘结构 |
 | --- | --- |
 | `function_graph`、`function_catalog` | 扩展专用定义、输入来源、应用规则和输出目标。可复用模板仍进目录，迁入的内部调用默认不占动作列表 |
 | `expressions`、`physics`、`pose` | 保存宿主身份、设置、来源元数据和根实例引用。移走已经由图持有的条目、组、节点和映射。表情的私有源实例单独保留 |
 | `scene.skeletal` | 骨架、皮肤和约束位置保留。各约束引用对应实例，求解配置只有一个保存位置 |
 | `model3_settings` 和编辑器设置 | 保留格式要求的注册信息和预览偏好。应用关系按唯一来源生成，临时输入、随机进度和求解缓存不落盘 |
 
-[v56 编解码](../../crates/zipzi-project/src/codec/functions/stages.rs)和[逐版副本测试](../../crates/zipzi-project/tests/function_native/v56.rs)已接通。编辑器文件菜单和 Python 的 `session.save_upgrade_copy(path)` 只接受新路径，成功后使用新副本，原件保持不变。
-
-1. **先发布可回退构建 A。** A 能完整读、验证、编辑和保存 v56，普通新建和旧工程默认保存 v55。提供显式“另存升级副本”。读到 v56 后继续写 v56，禁止降级覆盖。验证错误标版、损坏引用、重复身份、超预算和混入旧字段的文件均在发布文档前被拒绝。
-2. **再发布创作构建 B。** B 在 v56 副本上开放新组合。创建左右两束共用定义且历史独立的工程，保存后关闭。用 A 打开、改共享节点、保存。B 再打开，确认两边配置都更新，X 脉冲仍只影响左束。再验证独立右束、修改、撤销和保存。A 还必须能把未升级的 v55 继续存为 v55。
-3. **单独切换默认写入。** 版本矩阵和回退演练通过后才默认保存 v56。首次升级覆盖沿用提示、另存与取消。检查源文件指纹、资源和临时文件，原子替换。写入失败、文件被外部修改或用户取消时保留原件及未保存编辑。
-4. **最后清理。** 关闭旧生产写入路径前，保留 A、旧工程原件、原始运行轨迹和操作记录。v56 出问题回到 A，最多能读 v55 的旧程序使用未升级原件。清理范围限于重复持有或求值的代码，保留历史读入、外部格式转换和原有数值算法。
+[阶段编解码](../../crates/zipzi-project/src/codec/functions/stages.rs)和[往返测试](../../crates/zipzi-project/tests/function_native/stages.rs)共同验证每个样例的宿主与图。物理配置共享和表情曲线见[双束工程](../../fixtures/function_v3/README.md#双束工程与往返验证)。
 
 ### 版本与外部交换
 
-- 按[历史兼容用例](../../crates/zipzi-project/tests/native_compatibility.rs)和[原生 Function 往返](../../crates/zipzi-project/tests/function_native.rs)逐版覆盖 v22–39、v41–48、v53、v54、v55，阶段 7 起加入 v56。v25–37 带旧式骨骼附件的工程继续拒绝。v40、v49–52、未知版本和错误布局继续拒绝。
-- 每个支持版本都执行“打开 → 存当前格式 → 重开 → 再存 → 再重开”，同时检查资源、调用身份、结果和可编辑性。阶段 7 对旧输入分别跑默认 v55 和显式 v56 副本，阶段 8 对全部输入跑默认 v56。保留 [Blink v54](../../fixtures/function_v2/blink-v54.zipzi)、[Joy v55](../../fixtures/function_v2_5/joy-v55.zipzi) 和阶段 0 冻结的 Slider v55 原件，另测把角色联动错标为 v54、篡改 Slider 实参和把 v56 专用结构错标为 v55。
+- [历史兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)和[原生往返测试](../../crates/zipzi-project/tests/function_native.rs)覆盖历史版本和当前布局。每个工程保存并重开两次，核对资源、调用身份、结果和可编辑性。
 - 核对[导出预检](../../crates/zipzi-core/src/state/function_data/wiring.rs)和[发布入口](../../crates/zipzi-project/src/transfer.rs)。能无损投影回原格式的迁移内部调用不得阻断原有导出。无法表达的角色联动或嵌套调用仍需报告 `FUNCTION_EXPORT_UNSUPPORTED` 及具体路径，不能用允许损失选项绕过。
 - 分别验证现有的 exp3、physics3、pose3 和 Spine 交换范围。检查未解析目标、扩展、组顺序、节点下标与外部标识。对会展开共享的导出明确说明影响。不能还原结果时列出具体调用路径与目标，阻止有损写入。任何烘焙都需显式选择区间、采样率、误差并输出副本。
 - [Diamond 原件](spine-slider-constraint.md#spine-diamond-对照)按 JSON 和二进制分别核对，保留各自首帧序列差异。继续用受支持的小骨架验证导出再导入。Diamond 完整导出的 `SPINE_ATTACHMENT_SEQUENCE` 限制单列，不能借迁移删掉序列轨。

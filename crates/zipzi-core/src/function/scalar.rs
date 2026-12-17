@@ -63,14 +63,14 @@ fn interval(id: &str, ports: &str) -> Status {
     Status::error("INVALID_FUNCTION_RANGE", format!("{id}/{ports}"))
 }
 
-fn lerp(a: f32, b: f32, k: f32) -> f32 {
+fn lerp(a: f32, b: f32, k: f64) -> f32 {
     if k == 0. {
         a
     } else if k == 1. {
         b
     } else {
         // Avoid overflowing b-a for finite endpoints of opposite signs.
-        (f64::from(a) + (f64::from(b) - f64::from(a)) * f64::from(k)) as f32
+        (f64::from(a) + (f64::from(b) - f64::from(a)) * k) as f32
     }
 }
 
@@ -94,7 +94,7 @@ pub(super) fn sample(
         ScalarOp::Multiply { .. } => input(0) * input(1),
         ScalarOp::Min { .. } => input(0).min(input(1)),
         ScalarOp::Max { .. } => input(0).max(input(1)),
-        ScalarOp::Lerp { .. } => lerp(input(0), input(1), input(2)),
+        ScalarOp::Lerp { .. } => lerp(input(0), input(1), f64::from(input(2))),
         ScalarOp::Clamp { .. } => {
             let (lo, hi) = (input(1), input(2));
             if lo > hi {
@@ -108,7 +108,7 @@ pub(super) fn sample(
                 return Err(interval(id, "from/to"));
             }
             let k = ((f64::from(input(0)) - from) / (to - from)).clamp(0., 1.);
-            lerp(input(3), input(4), k as f32)
+            lerp(input(3), input(4), k)
         }
     };
     if !value.is_finite() {

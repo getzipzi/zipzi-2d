@@ -47,6 +47,36 @@ impl FunctionProgram {
         }
     }
 
+    /// Choose an input axis for each local call, following argument chains.
+    /// Prefer the selected axis whenever it reaches a call, otherwise return
+    /// the first available axis for navigating back from a driven property.
+    pub fn call_input_axes(&self, owner: &str, preferred: &str) -> HashMap<&str, &str> {
+        let mut axes = HashMap::new();
+        if let Some(FunctionDef::Composite(body)) = self.definition(owner) {
+            for &index in &self.schedules[owner].order {
+                let call = &body.calls[index];
+                for arg in call.arguments.values() {
+                    let axis = match arg {
+                        Argument::Input(id) => id.as_str(),
+                        Argument::Output { call_id, .. } => {
+                            let Some(&axis) = axes.get(call_id.as_str()) else {
+                                continue;
+                            };
+                            axis
+                        }
+                        Argument::Constant { .. } => continue,
+                    };
+                    if axis == preferred {
+                        axes.insert(call.id.as_str(), axis);
+                        break;
+                    }
+                    axes.entry(call.id.as_str()).or_insert(axis);
+                }
+            }
+        }
+        axes
+    }
+
     fn scalar_sources<'a>(
         &'a self,
         owner: &'a str,
@@ -254,9 +284,19 @@ impl FunctionProgram {
             .get(CHARACTER_INSTANCE)
             .and_then(|i| i.applications.iter().find(|a| a.id == id))
             .ok_or_else(|| Status::error("MISSING_CONTROL_APPLICATION", id))?;
-        let (Target::Control { input_id, .. }, Some(mix)) = (&app.target, &app.control) else {
+        let Target::Control { input_id, .. } = &app.target else {
             return Err(Status::error("INVALID_CONTROL_APPLICATION", id));
         };
+        // Calls that inherit a motion's targets omit the mix. Match the
+        // control pass until the author explicitly changes the weight.
+        let implicit = ControlMix {
+            blend: crate::document::ExpressionBlend::Overwrite,
+            weight: Argument::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        };
+        let mix = app.control.as_ref().unwrap_or(&implicit);
         let export = scope
             .outputs
             .iter()

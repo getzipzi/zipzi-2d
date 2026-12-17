@@ -176,9 +176,6 @@ impl FunctionEditor {
     ) -> Option<()> {
         let h = self.owner.upgrade()?;
         let model = h.read(cx).editor.document()?.skeletal_document();
-        if !model.callable_functions_enabled() {
-            return None;
-        }
         let axis = &view.context.axis;
         let Domain::Control(_) = axis.domain else {
             return None;
@@ -219,8 +216,9 @@ impl FunctionEditor {
         let graph = program.graph();
         let mut values = view.context.fixed.clone();
         values.insert(axis_id.clone(), view.cursor);
+        let axes = program.call_input_axes(CHARACTER_INSTANCE, &axis_id);
         if let Some(frame) = &view.controls {
-            self.control_link_rows(channels, &model, &address, frame, cx);
+            self.control_link_rows(channels, &model, &address, frame, &axes, cx);
         }
         for mapped in view.mapped_motions(&model) {
             self.mapping_rows(channels, &model, &address, mapped, cx);
@@ -236,13 +234,7 @@ impl FunctionEditor {
                 call.arguments[&p.id].input() == Some(&axis_id)
                     || p.id == axis_id && matches!(call.arguments[&p.id], Argument::Constant { .. })
             });
-            let mapped = body.inputs.iter().any(|p| {
-                let Some(FunctionDef::Composite(root)) = program.definition(CHARACTER_INSTANCE)
-                else {
-                    return false;
-                };
-                ports::mapping_curve(program, root, &call.arguments[&p.id], &axis_id).is_some()
-            });
+            let mapped = axes.get(call.id.as_str()).copied() == Some(axis_id.as_str());
             if port.is_none()
                 && !mapped
                 && !call
@@ -375,10 +367,11 @@ impl FunctionEditor {
             };
             let source = call.function_id.clone();
             let call_id = call.id.clone();
-            if template
-                .applications
-                .iter()
-                .any(|a| matches!(a.target, Target::Mesh { .. }))
+            if body.inputs.len() != 1
+                || template
+                    .applications
+                    .iter()
+                    .any(|a| matches!(a.target, Target::Mesh { .. }))
             {
                 channels.properties(&call.id, &template.name, label, header);
                 add_mapping_rows(channels, cx);

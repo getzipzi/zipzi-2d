@@ -211,8 +211,7 @@ fn v48_expression_track_ids_are_local_to_the_private_scene() {
     assert_ne!(definitions[0], definitions[1]);
     verify_function_archive(doc, &base.resources);
 
-    // Early v53 writers coalesced these exact local IDs. The old file should
-    // open, and editing one expression must not affect the other one.
+    // Sharing a private scene curve across expressions is a malformed graph.
     let bytes = upgrade(doc, &base.resources);
     let mut wire = project_json(&bytes);
     let graph = &mut wire["document"]["function_graph"];
@@ -226,7 +225,8 @@ fn v48_expression_track_ids_are_local_to_the_private_scene() {
             .to_owned();
         graph["functions"][root]["calls"][0]["function_id"] = json!(local);
     }
-    let recovered = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    assert!(load_native_with_resources(&replace_project_json(&bytes, &wire)).is_err());
+    let recovered = load_native_with_resources(&bytes).unwrap();
     let first = &doc.expression_order()[0];
     let second = &doc.expression_order()[1];
     let mut changed = recovered.document.expression(second).unwrap().clone();
@@ -328,7 +328,7 @@ fn deleting_every_key_only_unbinds_the_selected_track() {
 }
 
 #[test]
-fn delta_mix_defaults_to_minimum_and_multiply_requires_v59() {
+fn legacy_delta_mix_defaults_to_minimum_and_multiply_roundtrips() {
     use zipzi_core::BlendConstraintMix::{Minimum, Multiply};
     let source = load_native_with_resources(SHARED).unwrap();
     let doc = &source.document;
@@ -336,10 +336,8 @@ fn delta_mix_defaults_to_minimum_and_multiply_requires_v59() {
     let mut binding = doc.blend_binding(id).unwrap().clone();
     assert_eq!(binding.constraint_mix, Minimum);
     let old = upgrade(doc, &source.resources);
-    let mut old_wire = project_json(&old);
-    old_wire["format_version"] = json!(58);
     assert_eq!(
-        load_native(&replace_project_json(&old, &old_wire))
+        load_native(&old)
             .unwrap()
             .blend_binding(id)
             .unwrap()
@@ -349,21 +347,18 @@ fn delta_mix_defaults_to_minimum_and_multiply_requires_v59() {
     binding.constraint_mix = Multiply;
     let changed = prepare(doc, |b| b.replace_blend_binding(binding.clone()));
     let bytes = upgrade(&changed, &source.resources);
-    let reopened = load_native(&bytes).unwrap();
-    assert_eq!(reopened.blend_binding(id), Some(&binding));
+    let reopened = load_native_with_resources(&bytes).unwrap();
+    assert_eq!(reopened.document_version, CURRENT_DOCUMENT_VERSION);
+    assert_eq!(reopened.document.blend_binding(id), Some(&binding));
+    stages::check_copy(&reopened);
     let mut wire = project_json(&bytes);
-    // This document uses the v59 delta rule and no later optional fields.
-    wire["format_version"] = json!(59);
-    let v59 = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
-    assert_eq!(v59.document_version, 59);
-    assert_eq!(v59.document.blend_binding(id), Some(&binding));
-    v56::check_copy(&v59);
-    for v in 53..=58 {
-        wire["format_version"] = json!(v);
-        let error = load_native(&replace_project_json(&bytes, &wire)).unwrap_err();
-        // v53–55 reject the staged envelope before decoding the graph.
-        if v >= 56 {
-            assert_eq!(error.code, "PROJECT_VERSION_REQUIRED", "v{v}: {error:?}");
-        }
-    }
+    let calls = wire["document"]["function_graph"]["functions"]["character"]["calls"]
+        .as_array_mut()
+        .unwrap();
+    let binding = calls
+        .iter_mut()
+        .find(|c| c["weights"]["mix"] == "multiply")
+        .unwrap();
+    binding["weights"].as_object_mut().unwrap().remove("mix");
+    assert!(load_native(&replace_project_json(&bytes, &wire)).is_err());
 }

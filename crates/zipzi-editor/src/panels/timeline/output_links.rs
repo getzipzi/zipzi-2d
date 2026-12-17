@@ -246,9 +246,12 @@ impl FunctionEditor {
         let preview = doc
             .plan_functions(routes.iter().map(Route::edit).collect())
             .and_then(|plan| {
+                let changes = doc.planned_control_changes(&plan)?;
                 let mut rows = vec![];
                 for r in &routes {
-                    let (before, after) = doc.planned_control_values(&plan, &r.id)?;
+                    let &(before, after) = changes
+                        .get(&r.id)
+                        .ok_or_else(|| anyhow::anyhow!("Control contribution unavailable"))?;
                     rows.push(format!(
                         "{}   {} → {}",
                         r.label,

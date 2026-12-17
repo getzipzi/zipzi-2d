@@ -2,7 +2,7 @@
 //! corresponding input, never recursive calls into the character.
 use super::*;
 use crate::document::ExpressionBlend;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 #[path = "playback.rs"]
 mod playback;
 pub use playback::ControlWorkspace;
@@ -153,7 +153,7 @@ impl ControlPlan {
         let n = c.calls.len();
         let mut deps = vec![Vec::new(); n + apps.len()];
         let mut previous = HashMap::new();
-        let mut ports = vec![BTreeSet::new(); n];
+        let mut ports = vec![HashSet::new(); n];
         let mut pending = Vec::new();
         for (i, app) in apps.iter().enumerate() {
             let Target::Control {
@@ -225,18 +225,22 @@ impl ControlPlan {
                                 output_id,
                             ));
                         }
-                        ports[j].insert(output_id.clone());
+                        ports[j].insert(output_id.as_str());
                         deps[node].push(j);
                     }
                     _ => return Err(Status::error("INVALID_CONTROL_WEIGHT", &app.id)),
                 }
             }
         }
+        // Keep all sampleable exports for later consumers and the dynamic
+        // weights above. Unconnected calls must not activate sibling outputs
+        // on a producer that happens to participate in the control pass.
         for out in &c.outputs {
             if !schedule.requires_session(&out.id) {
-                ports[schedule.calls[&out.call_id]].insert(out.output_id.clone());
+                ports[schedule.calls[&out.call_id]].insert(out.output_id.as_str());
             }
         }
+        schedule.propagate_demand(c, &mut ports, None);
         for (i, call) in c.calls.iter().enumerate() {
             for arg in call.arguments.values() {
                 match arg {
@@ -245,13 +249,7 @@ impl ControlPlan {
                             deps[i].push(writer);
                         }
                     }
-                    Argument::Output { call_id, output_id } => {
-                        let j = schedule.calls[call_id];
-                        if !schedule.blocked_call(graph, schedules, &c.calls[j], output_id) {
-                            ports[j].insert(output_id.clone());
-                        }
-                        deps[i].push(j);
-                    }
+                    Argument::Output { call_id, .. } => deps[i].push(schedule.calls[call_id]),
                     _ => {}
                 }
             }
@@ -278,10 +276,9 @@ impl ControlPlan {
         let mut steps = Vec::new();
         while let Some(i) = ready.pop_front() {
             if i < n {
-                steps.push(Step::Call(
-                    i,
-                    std::mem::take(&mut ports[i]).into_iter().collect(),
-                ));
+                let mut requested: Vec<_> = ports[i].drain().map(str::to_owned).collect();
+                requested.sort_unstable();
+                steps.push(Step::Call(i, requested));
             } else if let Target::Control { input_id, .. } = &apps[i - n].target {
                 steps.push(Step::Apply(i - n, domains[input_id.as_str()]));
             }

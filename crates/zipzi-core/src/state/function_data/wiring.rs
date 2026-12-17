@@ -21,7 +21,6 @@ pub struct FunctionTemplate {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(in crate::state) struct FunctionWiring {
-    pub enabled: bool,
     pub roots: BTreeMap<String, RootWiring>,
     pub catalog: FunctionCatalog,
 }
@@ -63,7 +62,6 @@ fn combine<T: Clone>(direct: &mut Vec<T>, extra: &BTreeMap<usize, T>) {
 impl FunctionWiring {
     pub(super) fn split(data: &mut FunctionData) -> Result<Self, Status> {
         let mut result = Self {
-            enabled: true,
             catalog: std::mem::take(&mut data.catalog),
             ..Default::default()
         };
@@ -230,18 +228,6 @@ impl FunctionWiring {
 }
 
 impl DocumentState {
-    /// Both new documents and validated historical inputs are editable in
-    /// memory. The Session keeps the on-disk version until a successful save.
-    pub(in crate::state) fn callable_copy(mut self) -> Self {
-        if !self.content.function_wiring.enabled {
-            Arc::make_mut(&mut Arc::make_mut(&mut self.content).function_wiring).enabled = true;
-        }
-        self
-    }
-
-    pub fn callable_functions_enabled(&self) -> bool {
-        self.content.function_wiring.enabled
-    }
     pub fn function_catalog(&self) -> &FunctionCatalog {
         &self.content.function_wiring.catalog
     }
@@ -535,12 +521,6 @@ impl DocumentBuilder {
         edit: impl FnOnce(&mut FunctionGraph, &mut FunctionCatalog) -> Result<(), Status>,
     ) -> Result<(), Status> {
         self.write(|this| {
-            if !this.content.function_wiring.enabled {
-                return Err(Status::error(
-                    "PROJECT_VERSION_REQUIRED",
-                    "Save a v54 copy before creating calls",
-                ));
-            }
             let doc = this.preview()?;
             let mut data = doc.function_data()?;
             let mut before = data.clone();
@@ -768,11 +748,7 @@ impl DocumentState {
     }
 
     pub(in crate::state) fn check_function_writes(&self, prior: &Self) -> Result<(), Status> {
-        // An archive is admitted as a whole, including its locks. On edits
-        // compare both endpoints so removal and retargeting also check locks.
-        if !prior.callable_functions_enabled()
-            || !self.editor_state().objects.values().any(|f| f.locked)
-        {
+        if !self.editor_state().objects.values().any(|f| f.locked) {
             return Ok(());
         }
         let model = self.content.model();

@@ -697,7 +697,7 @@ fn current_writer_preserves_history_and_original_across_copy_and_replacement() {
     let io = io(dir.path());
     let upgrade = io.clone().for_upgrade_copy();
     let original = dir.path().join("original.zipzi");
-    let copy = dir.path().join("v57.zipzi");
+    let copy = dir.path().join("copy.zipzi");
     let texture = dir.path().join("mesh.png");
     png(&texture, 20);
     let mut s = session(&texture);

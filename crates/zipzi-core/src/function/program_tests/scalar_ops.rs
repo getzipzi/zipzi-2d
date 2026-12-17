@@ -195,6 +195,12 @@ fn arithmetic_checks_output_and_operand_domains() {
         (ScalarOp::Clamp { unit }, &[4., 0., 3.], 3.),
         (ScalarOp::Constant { unit, value: -5. }, &[], -5.),
         (ScalarOp::Lerp { unit }, &[-f32::MAX, f32::MAX, 0.5], 0.),
+        // An identity remap must keep a small rotation near the midpoint.
+        (
+            ScalarOp::Remap { input: unit, unit },
+            &[0.00001, -180., 180., -180., 180.],
+            0.00001,
+        ),
     ] {
         let mut graph = FunctionGraph::default();
         graph
@@ -356,8 +362,7 @@ fn one_occurrence_drives_two_controls_with_identical_retained_samples() {
     }
 }
 
-#[test]
-fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
+fn character_with_dynamic_eye_range() -> FunctionGraph {
     let mut graph = character();
     graph.functions.insert(
         "gain".into(),
@@ -384,7 +389,53 @@ fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
             output_id: "value".into(),
         },
     );
+    graph
+}
+
+#[test]
+fn dormant_reader_does_not_activate_an_unrequested_eye_branch() {
+    let mut graph = character_with_dynamic_eye_range();
+    graph
+        .instances
+        .get_mut(CHARACTER_INSTANCE)
+        .unwrap()
+        .applications
+        .remove(0);
+    graph.functions.insert(
+        "unused".into(),
+        FunctionDef::ScalarOp(ScalarOp::Max { unit: Unit::Ratio }),
+    );
+    let root = edit(&mut graph, CHARACTER_INSTANCE);
+    root.outputs.remove(0);
+    root.calls.push(op_call(
+        "unused",
+        &[
+            (
+                "a",
+                Argument::Output {
+                    call_id: "smile".into(),
+                    output_id: "ratio".into(),
+                },
+            ),
+            ("b", literal(Unit::Ratio, 0.)),
+        ],
+    ));
+    // At x=0 the eye range is invalid, but only the cheek is consumed.
     let program = compile(graph);
+    let mut detailed = x(0.);
+    let mut fast = detailed.clone();
+    let trace = program.apply_controls(&mut detailed).unwrap();
+    assert_eq!(trace.contributions.len(), 1);
+    assert_eq!(trace.contributions[0].parameter, "cheek");
+    ControlWorkspace::default()
+        .advance(&program, &mut fast, &mut None)
+        .unwrap();
+    assert_eq!(fast, detailed);
+}
+
+#[test]
+fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
+    let program = compile(character_with_dynamic_eye_range());
     let mut work = ControlWorkspace::default();
     let mut frame = None;
     work.advance(&program, &mut x(1.), &mut frame).unwrap();

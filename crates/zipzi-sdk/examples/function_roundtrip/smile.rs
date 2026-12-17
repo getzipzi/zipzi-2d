@@ -151,7 +151,7 @@ pub fn grid_id(index: u32) -> String {
     format!("58000000-0000-4000-8000-{index:012}")
 }
 
-/// Add a two-axis weight to the existing eye application in the v57 fixture.
+/// Add a two-axis weight to the existing eye application in the smile fixture.
 pub fn grid(c: &mut Commands) -> Result<(), Status> {
     use zipzi_core::BindingSample;
     let mut axes = Vec::new();

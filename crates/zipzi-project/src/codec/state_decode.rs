@@ -18,9 +18,12 @@ use super::{
 
 /// Decoded owned content plus stored image descriptors, before resource acquisition.
 pub(crate) struct DecodedState {
-    pub stages: Option<zipzi_core::function::FunctionGraph>,
     pub version: u64,
-    pub functions: Option<zipzi_core::state::FunctionData>,
+    /// Native documents always carry both the ordinary and stage graphs.
+    pub functions: Option<(
+        zipzi_core::state::FunctionData,
+        zipzi_core::function::FunctionGraph,
+    )>,
     pub model: OwnedDocument,
     pub images: Vec<zipzi_core::ImageAsset>,
     pub migration: Option<LegacyMigration>,
@@ -28,15 +31,7 @@ pub(crate) struct DecodedState {
 pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
     let version = super::decode::document_version(text)?;
     let decoded = match version {
-        super::STAGE_DOCUMENT_VERSION
-        | super::SCALAR_DOCUMENT_VERSION
-        | super::GRID_DOCUMENT_VERSION
-        | super::DELTA_MIX_DOCUMENT_VERSION
-        | super::CONSTRAINT_INPUT_DOCUMENT_VERSION
-        | super::AUTO_DRIVE_DOCUMENT_VERSION => super::functions::decode_staged(text),
-        super::FUNCTION_DOCUMENT_VERSION
-        | super::CALLABLE_DOCUMENT_VERSION
-        | super::CONTROL_DOCUMENT_VERSION => super::functions::decode(text),
+        super::CURRENT_DOCUMENT_VERSION => super::functions::decode(text),
         22 => super::legacy_layout::decode::<super::v22::V22Motion>(text),
         23..=38 => super::legacy_layout::decode::<MotionClip>(text),
         39 | 41..=42 => decode_wire(
@@ -52,13 +47,13 @@ pub(crate) fn decode_state(text: &str) -> Result<DecodedState, Status> {
             "Unsupported project document version",
         )),
     }?;
-    if version < super::AUTO_DRIVE_DOCUMENT_VERSION
+    if version <= super::LAST_LEGACY_DOCUMENT_VERSION
         && (decoded.model.editor_state.breath_preset.is_some()
             || decoded.model.editor_state.blink_timing.is_some())
     {
         return Err(Status::error(
             "PROJECT_VERSION_REQUIRED",
-            "Interactive presets require v61",
+            "Interactive presets require a Function document",
         ));
     }
     Ok(decoded)
@@ -729,7 +724,6 @@ pub(super) fn decode_wire<
         .map(|rig| legacy_skeleton::migrate(rig, &mut input))
         .transpose()?;
     Ok(DecodedState {
-        stages: None,
         version,
         functions: None,
         model: input,

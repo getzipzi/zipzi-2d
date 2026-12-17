@@ -441,7 +441,7 @@ pub struct CurveSignature {
     pub output: Unit,
 }
 
-/// String input references preserve the original v53 wire representation.
+/// Inputs reference local ports by ID.
 /// Output references never cross a composite boundary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -471,23 +471,6 @@ impl From<&str> for Argument {
     }
 }
 
-impl FunctionGraph {
-    pub fn needs_typed_arguments(&self) -> bool {
-        self.functions.values().any(|f| match f {
-            FunctionDef::Composite(c) => {
-                c.inputs
-                    .iter()
-                    .any(|p| matches!(p.domain, Domain::Degrees(_) | Domain::Weight))
-                    || c.calls
-                        .iter()
-                        .any(|call| call.arguments.values().any(|a| a.input().is_none()))
-            }
-            FunctionDef::Curve(c) => c.signature.is_some(),
-            _ => false,
-        })
-    }
-}
-
 /// Connections are local call IDs in the containing composite. The table
 /// produces sample weights and each constraint produces one scalar factor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -496,7 +479,6 @@ pub struct WeightLinks {
     /// An unassigned domain is allowed only for an empty delta.
     pub table: Option<String>,
     pub constraints: Vec<String>,
-    #[serde(default)]
     pub mix: crate::model::BlendConstraintMix,
 }
 
@@ -632,8 +614,8 @@ pub struct Instance {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Application {
-    /// Optional for compatibility with v54 motion and scene applications.
-    /// Only a character control application can carry a mix.
+    /// Only a character control application can carry a mix. When omitted,
+    /// the control is overwritten at full strength.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlMix>,
     pub id: String,

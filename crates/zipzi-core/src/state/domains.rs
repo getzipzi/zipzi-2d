@@ -35,36 +35,16 @@ pub struct OwnedDocument {
 }
 impl DocumentState {
     pub fn from_owned(input: OwnedDocument) -> Result<Self, Status> {
-        Self::build(input, None, false, false)
+        Self::build(input, None)
     }
 
     pub fn from_function_data(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
-        Self::build(scene, Some(data), false, false)
+        Self::build(scene, Some(data))
     }
 
-    pub fn from_callable_functions(
-        scene: OwnedDocument,
-        data: FunctionData,
-    ) -> Result<Self, Status> {
-        Self::build(scene, Some(data), true, false)
-    }
-
-    pub fn from_scalar_functions(scene: OwnedDocument, data: FunctionData) -> Result<Self, Status> {
-        Self::build(scene, Some(data), true, true)
-    }
-
-    fn build(
-        mut input: OwnedDocument,
-        functions: Option<FunctionData>,
-        callable: bool,
-        scalar_functions: bool,
-    ) -> Result<Self, Status> {
-        let mut builder = Self::empty(std::mem::take(&mut input.id), input.setup)?.builder();
+    fn build(mut input: OwnedDocument, functions: Option<FunctionData>) -> Result<Self, Status> {
+        let mut builder = Self::new(std::mem::take(&mut input.id), input.setup)?.builder();
         let spare = if let Some(data) = functions {
-            if !scalar_functions {
-                data.check_pre_scalar_format()?;
-            }
-            Arc::make_mut(&mut builder.content.function_wiring).enabled = callable;
             builder.admit_skeletal_records(std::mem::take(&mut input.skeletal))?;
             Some(data.install(&mut builder, &input)?)
         } else {
@@ -136,8 +116,7 @@ impl DocumentState {
             );
             builder.roots_touched.insert(RootDomain::Functions);
         }
-        let state = builder.freeze()?.state;
-        Ok(state.callable_copy())
+        Ok(builder.freeze_inner(FreezeMode::Load)?.state)
     }
     pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClip>> {
         Some(self.content.motions.get(id)?.view().clone())

@@ -226,20 +226,35 @@ fn evaluate_constraint(c: &BlendShapeConstraint, val: f32) -> f32 {
 fn combine_constraints(mix: crate::BlendConstraintMix, factors: impl Iterator<Item = f32>) -> f32 {
     match mix {
         crate::BlendConstraintMix::Minimum => factors.fold(1., f32::min),
-        // Interpolate before combining. A factor above one may compensate
-        // for a smaller one later in the chain. Zero also wins over overflow.
-        crate::BlendConstraintMix::Multiply => factors
-            .fold(
-                1f64,
-                |product, x| {
-                    if x == 0. {
-                        0.
-                    } else {
-                        product * f64::from(x)
-                    }
-                },
-            )
-            .clamp(0., 1.) as f32,
+        crate::BlendConstraintMix::Multiply => {
+            // Keep the product in [2^-256, 2^256) with exact power-of-two
+            // shifts. A later f32 factor can compensate even after a long
+            // run of large or small factors would have overflowed f64.
+            let high = 2f64.powi(256);
+            let scale = high * high;
+            let mut shifts = 0i64;
+            let mut product = 1f64;
+            for x in factors {
+                if x == 0. {
+                    return 0.;
+                }
+                product *= f64::from(x);
+                if product >= high {
+                    product /= scale;
+                    shifts += 1;
+                } else if product < high.recip() {
+                    product *= scale;
+                    shifts -= 1;
+                }
+            }
+            // Any remaining shift puts the result above one or below the
+            // smallest representable f32. Saturate only at this point.
+            match shifts {
+                1.. => 1.,
+                0 => product.min(1.) as f32,
+                _ => 0.,
+            }
+        }
     }
 }
 
@@ -637,6 +652,21 @@ mod selection_tests {
             assert_eq!(combine_constraints(mix, [raw, 2.].into_iter()), 1.);
             assert_eq!(combine_constraints(mix, std::iter::empty()), 1.);
             assert_eq!(combine_constraints(mix, [0., 2.].into_iter()), 0.);
+        }
+    }
+
+    #[test]
+    fn delta_product_allows_large_and_small_factors_to_cancel() {
+        let large = 2f32.powi(100);
+        let small = large.recip();
+        for (a, b) in [(large, small), (small, large)] {
+            let factors = std::iter::repeat_n(a, 12)
+                .chain(std::iter::repeat_n(b, 12))
+                .chain([0.5]);
+            assert_eq!(
+                combine_constraints(crate::BlendConstraintMix::Multiply, factors),
+                0.5
+            );
         }
     }
 

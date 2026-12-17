@@ -75,22 +75,6 @@ impl Root {
 }
 
 impl FunctionData {
-    pub(in crate::state) fn check_pre_scalar_format(&self) -> Result<(), Status> {
-        if self.catalog.values().any(|t| !t.output_names.is_empty())
-            || self
-                .function_graph
-                .functions
-                .values()
-                .any(|d| matches!(d, FunctionDef::ScalarOp(_)))
-        {
-            return Err(Status::error(
-                "PROJECT_VERSION_REQUIRED",
-                "Scalar operations and output labels require project version 57",
-            ));
-        }
-        Ok(())
-    }
-
     /// Host-owned leaves and bindings can only enter through the stage
     /// registrations. This includes dormant definitions and templates.
     pub(super) fn check_ordinary_functions(&self) -> Result<(), Status> {
@@ -248,19 +232,8 @@ impl FunctionData {
         builder: &mut DocumentBuilder,
         scene: &OwnedDocument,
     ) -> Result<BTreeMap<String, FunctionDef>, Status> {
-        if !builder.content.function_wiring.enabled
-            && (!self.catalog.is_empty() || self.function_graph.needs_typed_arguments())
-        {
-            return Err(Status::error(
-                "PROJECT_VERSION_REQUIRED",
-                "Typed calls require v54",
-            ));
-        }
         self.validate(scene, builder.content.rig())?;
-        if builder.content.function_wiring.enabled {
-            let wiring = FunctionWiring::split(&mut self)?;
-            builder.content.function_wiring = Arc::new(wiring);
-        }
+        builder.content.function_wiring = Arc::new(FunctionWiring::split(&mut self)?);
         self.install_character(builder)?;
         let mut definitions = BTreeMap::new();
         for id in std::mem::take(&mut self.motion_instances) {
@@ -464,7 +437,7 @@ impl FunctionData {
         let mut curves = MotionCurves::default();
         let mut timelines = MotionTimelines::default();
         let mut event_stream = None;
-        for mut call in std::mem::take(&mut root.calls) {
+        for call in std::mem::take(&mut root.calls) {
             let application = root.application(&call)?;
             if let Some(track) = props.curve_properties.remove(&application.id) {
                 if !timelines.uses.is_empty() || event_stream.is_some() {
@@ -472,16 +445,7 @@ impl FunctionData {
                 }
                 let definition = if let Some(curve) = definitions.get(&call.function_id) {
                     if private {
-                        // Early v53 upgrades coalesced equal private tracks by local
-                        // ID. Split just that legacy layout, retaining the first ID.
-                        let scoped = format!("curve/{id}/{}", call.id);
-                        if call.function_id != format!("curve/{}", call.id)
-                            || graph.functions.contains_key(&scoped)
-                            || definitions.contains_key(&scoped)
-                        {
-                            return Err(invalid(&call.function_id));
-                        }
-                        call.function_id = scoped;
+                        return Err(invalid(&call.function_id));
                     }
                     curve.clone()
                 } else {

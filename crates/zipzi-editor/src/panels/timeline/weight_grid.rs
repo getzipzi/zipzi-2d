@@ -22,7 +22,6 @@ fn id() -> String {
 pub(super) struct GridSetup {
     application: String,
     inputs: [String; 2],
-    before: f32,
 }
 
 impl GridSetup {
@@ -43,7 +42,6 @@ impl GridSetup {
         menu: PopupMenu,
         model: &DocumentState,
         application: &str,
-        before: f32,
         at: &Address,
         panel: WeakEntity<FunctionEditor>,
     ) -> PopupMenu {
@@ -57,7 +55,6 @@ impl GridSetup {
         let setup = Self {
             application: application.into(),
             inputs: [x.id.clone(), y.id.clone()],
-            before,
         };
         let at = at.clone();
         menu.item(
@@ -154,12 +151,12 @@ impl GridSetup {
             at,
             edits,
             |doc, plan| {
-                let (_, after) = doc.planned_control_values(plan, &self.application)?;
+                let (before, after) = doc.planned_control_values(plan, &self.application)?;
                 Ok(format!(
                     "{old} → 2 × 2   {} = {}    {} → {}",
                     t!("timeline.control_weight"),
                     axis::number(initial.into()),
-                    axis::number(self.before.into()),
+                    axis::number(before.into()),
                     axis::number(after.into())
                 ))
             },

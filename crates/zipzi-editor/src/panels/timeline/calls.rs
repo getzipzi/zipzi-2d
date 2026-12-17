@@ -657,7 +657,6 @@ impl FunctionEditor {
         let h = self.owner.upgrade()?;
         let e = &h.read(cx).editor;
         let model = e.call_curve_model()?;
-        let callable = model.callable_functions_enabled();
         let document = e.active_id()?;
         let enabled = self.can_edit(cx);
         let address = Address {
@@ -670,7 +669,7 @@ impl FunctionEditor {
         let choices = model
             .motion_order()
             .iter()
-            .filter(|id| callable && *id != &projection.clip_id)
+            .filter(|id| *id != &projection.clip_id)
             .filter_map(|id| {
                 let m = model.motion_source(id)?;
                 Some((
@@ -843,9 +842,7 @@ impl FunctionEditor {
         if has_context {
             channels.context = Some(bar.into_any_element());
         }
-        let templates = callable
-            .then(|| self.template_items(&model, &address))
-            .flatten();
+        let templates = self.template_items(&model, &address);
         let picker = cx.weak_entity();
         let source = address.clone();
         let catalog = projection.channels.clone();
@@ -1304,7 +1301,9 @@ impl FunctionEditor {
                     };
                 if lane.limit > 0. {
                     for (key, factor) in [("half", 0.5f32), ("double", 2.)] {
-                        let end = lane.limit / factor.max(1.);
+                        // Scale the incoming clock before the child's duration
+                        // clamp. Half speed needs two child durations of input.
+                        let end = (lane.limit / factor).min(f32::MAX);
                         m = offer(
                             m,
                             format!("time-{key}-{}", lane.call),

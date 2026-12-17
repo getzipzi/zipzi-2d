@@ -143,7 +143,7 @@ fn drag_capture_expires_when_axis_or_selection_changes() -> anyhow::Result<()> {
 #[test]
 fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<()> {
     use zipzi_core::function::FunctionEdit;
-    let (mut doc, dir) = open_fixture("blink-v54")?;
+    let (mut doc, dir) = open_fixture("blink-v53")?;
     let key = FunctionEdit::ArgumentKey {
         owner: format!("motion/{HAPPY}"),
         call: "blink".into(),
@@ -185,7 +185,7 @@ fn hosted_draft_changes_only_the_selected_sampling_position() -> anyhow::Result<
 #[test]
 fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> anyhow::Result<()> {
     use zipzi_core::skeleton::BoneChannel;
-    let (doc, _dir) = open_fixture("blink-v54")?;
+    let (doc, _dir) = open_fixture("blink-v53")?;
     let mut e = Editor::from_document(doc);
     e.set_workspace(LayoutTemplate::Animation)?;
     let doc = e.active_id().unwrap();
@@ -264,7 +264,7 @@ fn happy_enters_blink_at_local_time_and_returns_to_the_same_parent_view() -> any
 
 #[test]
 fn committing_a_mapped_key_refreshes_the_cached_modeling_scene() -> anyhow::Result<()> {
-    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let (mut doc, _dir) = open_fixture("blink-v53")?;
     let base = doc.skeletal_document();
     let eye = &base.parameter_order()[0];
     let smile = &base.parameter_order()[1];
@@ -325,7 +325,7 @@ fn shape_slice_overrides_geometry_and_writes_without_baking_the_link() -> anyhow
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
     )?;
     let mut doc = Document::open(&path)?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
@@ -405,7 +405,7 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2_5/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
     )?;
     let mut doc = Document::open(&path)?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
@@ -434,7 +434,7 @@ fn linked_eye_properties_and_keyform_actions_use_the_resolved_coordinate() -> an
 
 #[test]
 fn an_unlinked_repeat_axis_keeps_its_authored_upper_endpoint() -> anyhow::Result<()> {
-    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let (mut doc, _dir) = open_fixture("blink-v53")?;
     let mesh = ObjectRef::new(ObjectKind::Mesh, &doc.layers()[0].id);
     let axis = doc.create_parameter(NewParameter {
         repeat: true,
@@ -459,7 +459,7 @@ fn an_unlinked_repeat_axis_keeps_its_authored_upper_endpoint() -> anyhow::Result
 fn control_axis_writes_only_invertible_source_keys() -> anyhow::Result<()> {
     use zipzi_core::function::{CHARACTER_INSTANCE, FunctionEdit};
     for reverse in [false, true] {
-        let (mut doc, _dir) = open_fixture("blink-v54")?;
+        let (mut doc, _dir) = open_fixture("blink-v53")?;
         let model = doc.skeletal_document();
         let eye = model.parameter_order()[0].clone();
         doc.set_preview_parameter(&eye, 0.25)?;
@@ -546,7 +546,7 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
         CHARACTER_INSTANCE, ControlDomain, FunctionArgument, FunctionEdit, FunctionValue, Unit,
     };
     use zipzi_core::skeleton::BoneChannel;
-    let (mut doc, _dir) = open_fixture("blink-v54")?;
+    let (mut doc, _dir) = open_fixture("blink-v53")?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     let plan = doc.plan_functions(vec![
         FunctionEdit::Create {
@@ -621,7 +621,7 @@ fn motion_fields_use_the_character_function_pose() -> anyhow::Result<()> {
 #[test]
 fn function_tabs_preserve_fractional_keys_and_never_fall_back_to_setup() -> anyhow::Result<()> {
     use zipzi_core::{function::FunctionEdit, skeleton::BoneChannel};
-    let (doc, dir) = open_fixture("blink-v54")?;
+    let (doc, dir) = open_fixture("blink-v53")?;
     let mut e = Editor::from_document(doc);
     e.set_workspace(LayoutTemplate::Modeling)?;
     let id = e.active_id().unwrap();
@@ -778,7 +778,7 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
     use zipzi_core::function::{
         CHARACTER_INSTANCE, ControlDomain, FunctionArgument, FunctionEdit, FunctionValue, Unit,
     };
-    let (mut doc, dir) = open_fixture("blink-v54")?;
+    let (mut doc, dir) = open_fixture("blink-v53")?;
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     let plan = doc.plan_functions(vec![
         FunctionEdit::Create {
@@ -938,7 +938,7 @@ fn standalone_definition_and_character_occurrence_share_source_without_a_motion(
 #[test]
 fn function_drafts_expire_across_documents_even_after_restoring_the_same_tab() -> anyhow::Result<()>
 {
-    let (doc, dir) = open_fixture("blink-v54")?;
+    let (doc, dir) = open_fixture("blink-v53")?;
     let mut editor = Editor::from_document(doc);
     let first = editor.active_id().unwrap();
     editor.select_motion(
@@ -994,7 +994,7 @@ fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() ->
     use FunctionCurveEdit as Edit;
     use zipzi_contract::kernel_commands::MotionInterpolation;
     use zipzi_core::{document::MotionPoint, function::FunctionDef};
-    let (doc, dir) = open_fixture("blink-v54")?;
+    let (doc, dir) = open_fixture("blink-v53")?;
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
     editor.select_motion(
@@ -1089,7 +1089,7 @@ fn function_editor_call_intervals_use_the_parent_clock_and_keep_source_keys() ->
 
 #[test]
 fn function_editor_result_rejects_resource_edits_and_setup_is_explicit() -> anyhow::Result<()> {
-    let (doc, _dir) = open_fixture("blink-v54")?;
+    let (doc, _dir) = open_fixture("blink-v53")?;
     let mut editor = Editor::from_document(doc);
     let id = editor.active_id().unwrap();
     let physics = editor
@@ -1133,7 +1133,7 @@ fn function_editor_result_rejects_resource_edits_and_setup_is_explicit() -> anyh
 
 #[test]
 fn function_editor_parent_pose_overrides_only_one_call() -> anyhow::Result<()> {
-    let (doc, _dir) = open_fixture("blink-v54")?;
+    let (doc, _dir) = open_fixture("blink-v53")?;
     let model = doc.skeletal_document();
     let mut preview = zipzi_animation::MotionEditingPreview::new(&model);
     let local = zipzi_core::function::Arguments::from([("time".into(), 3.25 / 30.)]);
@@ -1199,7 +1199,7 @@ fn function_editor_remembers_camera_and_search_per_input_without_changing_sample
 
 #[test]
 fn caller_return_is_scoped_to_the_drilled_tab_and_restores_its_camera() -> anyhow::Result<()> {
-    let (doc, _dir) = open_fixture("blink-v54")?;
+    let (doc, _dir) = open_fixture("blink-v53")?;
     let mut e = Editor::from_document(doc);
     e.set_workspace(LayoutTemplate::Animation)?;
     let id = e.active_id().unwrap();

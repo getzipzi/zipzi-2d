@@ -21,7 +21,7 @@ use schedule::Schedule;
 pub use schedule::{MAX_CALL_DEPTH, MAX_EXPANDED_CALLS};
 pub use weights::BoundWeights;
 
-/// Migrated pose solvers share one order with the v55 motion-backed Slider.
+/// Pose solvers share one order with the motion-backed Slider.
 pub(crate) fn is_solver_call(kind: &crate::skeleton::ConstraintKind) -> bool {
     use crate::skeleton::ConstraintKind;
     !matches!(kind, ConstraintKind::Slider { .. })
@@ -371,7 +371,7 @@ fn routes<'a>(
     }
     // Resolve forwarded timeline units after bounding the graph, before
     // checking any sibling that consumes a scalar output.
-    let units = schedule::legacy_units(graph, &schedules)?;
+    let units = schedule::timeline_units(graph, &schedules)?;
     let mut routes = Routes::new();
     for (id, c) in order {
         link(

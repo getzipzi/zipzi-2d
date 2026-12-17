@@ -110,8 +110,8 @@ fn shared_constant() {
     }
 }
 
-const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v55.zipzi");
-const SMILE: &[u8] = include_bytes!("../../../fixtures/function_v4/smile-v57.zipzi");
+const JOY: &[u8] = include_bytes!("../../../fixtures/function_v3/joy-v53.zipzi");
+const SMILE: &[u8] = include_bytes!("../../../fixtures/function_v4/smile-v53.zipzi");
 
 #[test]
 fn joy() {

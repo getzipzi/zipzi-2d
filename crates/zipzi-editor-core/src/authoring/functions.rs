@@ -35,23 +35,44 @@ impl Document {
         )?)
     }
 
-    /// Evaluate the actual pending mapping with the same raw inputs as the canvas.
-    /// An isolated shape slice must not replace either side of a control mix.
+    /// Compare the published and proposed final parameters from the same raw
+    /// inputs. A contribution's "before" is only the previous mix in that pass.
+    /// Evaluate each snapshot once even when the draft rewires several outputs.
+    pub fn planned_control_changes(
+        &self,
+        plan: &EditPreview<FunctionTarget>,
+    ) -> Result<std::collections::HashMap<String, (f32, f32)>> {
+        let baseline = plan.baseline().document();
+        let candidate = plan.snapshot().snapshot.document();
+        let mut before: zipzi_core::function::Arguments = baseline
+            .parameter_order()
+            .iter()
+            .filter_map(|id| baseline.parameter(id))
+            .map(|p| (p.id.clone(), self.authoring_input_value(p)))
+            .collect();
+        let mut after = before.clone();
+        baseline.apply_character_controls(&mut before)?;
+        let frame = candidate.apply_character_controls(&mut after)?;
+        Ok(frame
+            .iter()
+            .flat_map(|f| &f.contributions)
+            .map(|c| {
+                (
+                    c.application.clone(),
+                    (before[&c.parameter], after[&c.parameter]),
+                )
+            })
+            .collect())
+    }
+
     pub fn planned_control_values(
         &self,
         plan: &EditPreview<FunctionTarget>,
         application: &str,
     ) -> Result<(f32, f32)> {
-        let model = plan.snapshot().snapshot.document();
-        let (_, frame) = self.authoring_parameters(model)?;
-        frame
-            .as_ref()
-            .and_then(|f| {
-                f.contributions
-                    .iter()
-                    .find(|c| c.application == application)
-            })
-            .map(|c| (c.before, c.after))
+        self.planned_control_changes(plan)?
+            .get(application)
+            .copied()
             .ok_or_else(|| anyhow::anyhow!("Control contribution unavailable"))
     }
 

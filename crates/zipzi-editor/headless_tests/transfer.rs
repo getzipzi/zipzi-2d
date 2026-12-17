@@ -452,66 +452,27 @@ fn function_upgrade_offers_a_copy_and_keeps_the_original_on_cancel(cx: &mut Test
 }
 
 #[gpui_kit::test]
-fn function_upgrade_from_v53_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        53,
-        include_bytes!("../../../fixtures/function_v2/shared-v53.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v54_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        54,
-        include_bytes!("../../../fixtures/function_v2/blink-v54.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v55_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        55,
-        include_bytes!("../../../fixtures/function_v3/hair-v55.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v56_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        56,
-        include_bytes!("../../../fixtures/function_v3/strands-v56.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v57_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        57,
-        include_bytes!("../../../fixtures/function_v4/smile-v57.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v58_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        58,
-        include_bytes!("../../../fixtures/function_v4/grid-v58.zipzi"),
-    );
-}
-
-#[gpui_kit::test]
-fn function_upgrade_from_v60_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
-    check_function_upgrade(
-        cx,
-        60,
-        include_bytes!("../../../fixtures/function_v4/slider-v60.zipzi"),
-    );
+fn function_fixtures_open_without_an_upgrade_prompt(cx: &mut TestAppContext) {
+    for bytes in [
+        include_bytes!("../../../fixtures/function_v2/shared-v53.zipzi").as_slice(),
+        include_bytes!("../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../fixtures/function_v2_5/joy-v53.zipzi"),
+        include_bytes!("../../../fixtures/function_v3/strands-v53.zipzi"),
+        include_bytes!("../../../fixtures/function_v4/grid-v53.zipzi"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("current.zipzi");
+        std::fs::write(&path, bytes).unwrap();
+        let h =
+            super::setup_with_document(cx, zipzi_editor_core::Document::open(&path).unwrap(), dir);
+        h.view.read_with(cx, |view, _| {
+            assert_eq!(
+                view.editor
+                    .pending_project_upgrade(view.editor.active_id().unwrap()),
+                None
+            );
+        });
+    }
 }
 
 fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {

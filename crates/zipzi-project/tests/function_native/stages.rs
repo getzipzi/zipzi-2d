@@ -1,27 +1,23 @@
 use super::*;
 
 pub(super) fn check_copy(old: &zipzi_project::LoadedProject) {
-    check_version(
-        old,
-        upgrade(&old.document, &old.resources),
-        CURRENT_DOCUMENT_VERSION,
-    );
+    check_roundtrip(old, upgrade(&old.document, &old.resources));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgrade.zipzi");
     ProjectIo::new(dir.path(), ResourceStore::default())
         .for_upgrade_copy()
         .save(&old.document, &old.resources, &path, None, || true)
         .unwrap();
-    check_version(old, std::fs::read(path).unwrap(), CURRENT_DOCUMENT_VERSION);
+    check_roundtrip(old, std::fs::read(path).unwrap());
 }
 
-fn check_version(old: &zipzi_project::LoadedProject, mut bytes: Vec<u8>, version: u64) {
+fn check_roundtrip(old: &zipzi_project::LoadedProject, mut bytes: Vec<u8>) {
     let expected = old.document.function_snapshot().unwrap();
     for _ in 0..2 {
         let wire = project_json(&bytes);
-        assert_eq!(wire["format_version"], version);
+        assert_eq!(wire["format_version"], CURRENT_DOCUMENT_VERSION);
         let copy = load_native_with_resources(&bytes).unwrap();
-        assert_eq!(copy.document_version, version);
+        assert_eq!(copy.document_version, CURRENT_DOCUMENT_VERSION);
         assert_eq!(
             copy.document.function_snapshot().unwrap().graph(),
             expected.graph()
@@ -48,29 +44,32 @@ fn check_version(old: &zipzi_project::LoadedProject, mut bytes: Vec<u8>, version
 }
 
 #[test]
-fn staged_archive_retains_all_function_generations() {
+fn all_function_fixtures_share_one_format_and_preserve_stage_bindings() {
     for source in [
-        v53::SINGLE,
-        v53::SHARED,
-        v53::CAT,
-        v53::FACE,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/hair-v55.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/slider-v55.zipzi"),
-        include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/grid-v58.zipzi"),
-        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
+        samples::SINGLE,
+        samples::SHARED,
+        samples::CAT,
+        samples::FACE,
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/hair-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/slider-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
     ] {
-        check_copy(&load_native_with_resources(source).unwrap());
+        let loaded = load_native_with_resources(source).unwrap();
+        assert_eq!(loaded.document_version, CURRENT_DOCUMENT_VERSION);
+        check_copy(&loaded);
     }
 }
 
 #[test]
 fn stage_storage_has_one_owner_and_rejects_tampering() {
     let old = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v3/hair-v55.zipzi"
+        "../../../../fixtures/function_v3/hair-v53.zipzi"
     ))
     .unwrap();
     let mut doc = old.document.clone();
@@ -115,7 +114,7 @@ fn stage_storage_has_one_owner_and_rejects_tampering() {
         let mut bad = wire.clone();
         let doc = &mut bad["document"];
         match change {
-            0 => bad["format_version"] = json!(55),
+            0 => doc["model3_settings"] = d["model3_settings"]["registration"].clone(),
             1 => doc["physics"]["data"] = json!({}),
             2 => doc["expressions"][0]["entries"] = json!([]),
             3 => {
@@ -143,7 +142,7 @@ fn stage_storage_has_one_owner_and_rejects_tampering() {
 fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
     use std::sync::Arc;
     let old = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v3/hair-v55.zipzi"
+        "../../../../fixtures/function_v3/hair-v53.zipzi"
     ))
     .unwrap();
     let base = zipzi_project::import_physics3(
@@ -221,9 +220,9 @@ fn shared_rig_roundtrip_and_legacy_edits_keep_local_ports() {
 }
 
 #[test]
-fn rollback_copy_and_current_writer_keep_stage_bindings_and_block_lossy_publication() {
+fn copy_preserves_stage_bindings_and_blocks_lossy_publication() {
     use zipzi_project::{TransferFormat, TransferSnapshot};
-    let source = include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi");
+    let source = include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi");
     let loaded = load_native_with_resources(source).unwrap();
     check_copy(&loaded);
     let dir = tempfile::tempdir().unwrap();
@@ -252,20 +251,13 @@ fn rollback_copy_and_current_writer_keep_stage_bindings_and_block_lossy_publicat
             assert!(error.message.contains(right));
         }
     }
-    let mut wire = project_json(source);
-    wire["format_version"] = json!(55);
-    assert!(load_native(&replace_project_json(source, &wire)).is_err());
-    let joy = include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi");
-    let mut wire = project_json(joy);
-    wire["format_version"] = json!(54);
-    assert!(load_native(&replace_project_json(joy, &wire)).is_err());
 }
 
 #[test]
 fn standalone_encoders_cannot_flatten_stages_even_when_loss_is_allowed() {
     use zipzi_cmo3::{Can3Options, Cmo3Error, DiagnosticSeverity, LossPolicy};
     let doc = load_native(include_bytes!(
-        "../../../../fixtures/function_v3/strands-v56.zipzi"
+        "../../../../fixtures/function_v3/strands-v53.zipzi"
     ))
     .unwrap();
     let blocked = |report: &zipzi_cmo3::Cmo3Report, id: &str| {
@@ -312,7 +304,7 @@ fn standalone_encoders_cannot_flatten_stages_even_when_loss_is_allowed() {
 fn ordinary_drafts_cannot_publish_stage_definitions_or_shadow_registered_sources() {
     use zipzi_core::function::*;
     let doc = load_native(include_bytes!(
-        "../../../../fixtures/function_v3/strands-v56.zipzi"
+        "../../../../fixtures/function_v3/strands-v53.zipzi"
     ))
     .unwrap();
     let root = &doc.physics_binding().unwrap().instance_id;

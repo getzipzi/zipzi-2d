@@ -1,5 +1,4 @@
-//! Reproducible reader-first checkpoint. Build once before the default-version
-//! switch and keep a copy of the executable outside Cargo's rebuild path.
+//! Edit a project, save to a new path, then reopen and compare graph and host data.
 //! function_roundtrip input.zipzi new-output.zipzi [upgrade|share|detach|edit-shared|edit-blink|edit-joy|edit-narrow|smile|grid|center|dynamic|edit-add|edit-physics|edit-pose|edit-slider]
 #[path = "function_roundtrip/smile.rs"]
 mod smile;

@@ -69,48 +69,39 @@ case-alias, lock and replacement tests always execute.
 ## Native project container
 
 `ProjectIo` opens native ZIP container v1 with document identifier
-`zipzi-project` and document versions 22 through 39, 41 through 48, and 53 through 61.
-The v25–37 exception for legacy skeletal attachments still applies.
-Opening a historical document leaves the file unchanged. Save and Save As
-atomically write v61. Scalar operations and named outputs are available
-immediately in memory. Save Upgrade Copy requires an unused path and
-preserves the original. Use the original file with
-older builds. The v53–v56 readers reject scalar operations even in unused
-definitions. Versions before v58 also reject scalar grids. A grid owns its
-axes, sample identities and cell values. It retains its output unit across saves.
+`zipzi-project` and document versions 22 through 39, 41 through 48, and 53.
+The v25–37 exception for legacy skeletal attachments still applies. Opening
+a historical file leaves it unchanged and allows immediate editing. Save
+and Save As atomically write v53. `ProjectIo::for_upgrade_copy` requires an
+unused path so the original remains available to older builds.
 
-v59 adds per-binding multiplication of interpolated BlendShape constraints.
-Missing mix fields retain the historical minimum. v60 allows character outputs
-to drive supported constraint channels below their animation tracks. v61 stores
-optional breath presets and automatic blink timings.
+Function v1 through v4 share one native format. The [v53 codec](src/codec/functions.rs)
+reads the complete layout, including the required `function_catalog` and
+stage registrations. Intermediate development layouts have no reader.
+The legacy reader stops at v48. The [v48 writer](tests/support/v48/encode.rs)
+only constructs test inputs.
 
-The [v53–v61 codec](src/codec/functions.rs) stores definitions and instances in
-`function_graph`. The character exposes controls as inputs. Motion instances
-connect clocks to curves and timelines. The scene holds static geometry,
-materials, rig and constraints. The library preserves unused definitions
-and references shared by multiple calls. In v54 a call argument can be a
-parent input, a typed constant, or the output of another local call.
-The required `function_catalog` holds names and output targets for reusable
-composites. v53 keeps its input-only wire contract. The legacy reader has a fixed upper
-bound of v48. The [v48 writer](tests/support/v48/encode.rs) only builds test
-inputs for migration tests.
+The `function_graph` stores definitions and instances. The character exposes
+controls as inputs. Motion instances connect clocks to curves and timelines.
+Call arguments reference parent inputs, typed constants or local outputs.
+The catalog stores reusable composite names, output labels and suggested
+targets. Unused definitions, shared references and scalar grids survive
+a round trip.
 
-In v55 a character application can contribute to a public control. Its
-optional `control` field carries a blend mode and a typed weight argument.
-A Slider constraint references its own instance. Its root calls the motion
-definition and lists the applications used at that position in solver order.
-The reader verifies the complete binding before projecting the motion ID
-for rig authoring. Derived values and evaluation order are never serialized.
+Character control applications default to a full-strength overwrite. Their
+optional `control` field carries an explicit blend and weight. Delta bindings
+store the constraint mix, with historical inputs converted to Minimum.
+A Slider owns an instance whose root calls the motion definition. The reader
+verifies the binding before projecting the motion ID for rig authoring.
+Animation tracks take precedence over character constraint inputs.
 
-The [v56 stage codec](src/codec/functions/stages.rs) stores expression
+The [stage codec](src/codec/functions/stages.rs) stores expression
 contributions, physics rigs, Pose groups, effect and preview mappings, and
-skeletal solvers in the function graph. Registrations refer to stage roots.
-Shared rigs keep local driver, node and output identities. Activations,
-particles and solver history live in playback sessions. The reader checks
-that the recovered bindings reproduce the stored graph before publication.
-`ProjectIo::for_upgrade_copy` requires a new destination. See the
-[upgrade and rollback exercise](../../fixtures/function_v3/README.md)
-for the two reader-compatible builds.
+skeletal solvers in the graph. Registrations refer to stage roots. Shared
+rigs keep local driver, node and output identities. The reader verifies
+that the recovered bindings reproduce the stored graph. Breath presets and
+blink timing persist, while activations, particles and solver history live
+in playback sessions.
 
 Opening v22 converts its four
 motion segment kinds in memory, preserving key IDs, explicit Bezier controls,
@@ -120,7 +111,7 @@ channel interval and derive the nine playback samples from those controls.
 Existing sampled curves retain their ordered points through save and reopen.
 The v22–v38 reader handles grouped Mesh `properties` and `animation_assets`.
 The v39–v48 reader handles the flattened layouts, including typed BlendShape
-`keyforms`. The v61 writer stores these samples in the corresponding functions.
+`keyforms`. The v53 writer stores these samples in the corresponding functions.
 
 Document v44 persists independent sibling order for the Part, Deformer and Bone trees.
 Part and Deformer order can include Bones interleaved with scene objects.

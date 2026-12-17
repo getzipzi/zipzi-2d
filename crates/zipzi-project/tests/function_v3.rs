@@ -1,4 +1,4 @@
-//! Compare public observations of frozen v55 projects with independent recordings.
+//! Compare public observations of frozen Function projects with independent recordings.
 #[path = "../../../fixtures/function_v3/cache.rs"]
 mod cache;
 #[path = "function_v3/record.rs"]
@@ -210,7 +210,7 @@ fn matches(actual: &Value, expected: &Value) -> bool {
                     .all(|(k, v)| b.get(k).is_some_and(|e| matches(v, e)))
         }
         (Value::Number(a), Value::Number(b)) if a.is_f64() && b.is_f64() => {
-            // v55 was recorded on Apple Silicon. Compare at the original
+            // The baseline was recorded on Apple Silicon. Compare at the original
             // solver precision, allowing for platform math libraries elsewhere.
             let a = a.as_f64().unwrap() as f32;
             let b = b.as_f64().unwrap() as f32;
@@ -223,10 +223,13 @@ fn matches(actual: &Value, expected: &Value) -> bool {
 }
 
 #[test]
-fn recorded_v55_trajectories_and_two_reopens() {
+fn recorded_function_trajectories_and_two_reopens() {
     for name in ["hair", "joy", "slider"] {
-        let loaded = load_native_with_resources(&fixture(&format!("{name}-v55.zipzi"))).unwrap();
-        assert_eq!(loaded.document_version, 55);
+        let loaded = load_native_with_resources(&fixture(&format!("{name}-v53.zipzi"))).unwrap();
+        assert_eq!(
+            loaded.document_version,
+            zipzi_project::codec::CURRENT_DOCUMENT_VERSION
+        );
         support::verify_function_archive(&loaded.document, &loaded.resources);
         let bytes = native_bytes_with_resources(&loaded.document, &loaded.resources);
         let saved = load_native_with_resources(&bytes).unwrap();
@@ -252,7 +255,7 @@ fn recorded_v55_trajectories_and_two_reopens() {
 fn expression_applications_keep_order_identity_units_and_implicit_add() {
     use zipzi_core::document::ExpressionBlend;
     use zipzi_core::function::{SourceStatus, Stage, Target, Unit};
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let base = &loaded.document;
     let binding = base.expression_binding(ADD).unwrap();
     assert_eq!(binding.phase, Stage::Expression);
@@ -321,7 +324,7 @@ fn expression_applications_keep_order_identity_units_and_implicit_add() {
 
 #[test]
 fn state_reads_are_scoped_to_the_session_and_do_not_advance_physics() {
-    let doc = load_native_with_resources(&fixture("hair-v55.zipzi"))
+    let doc = load_native_with_resources(&fixture("hair-v53.zipzi"))
         .unwrap()
         .document;
     let mut combined = Schedule::reference().preview(&doc);
@@ -397,7 +400,7 @@ fn state_reads_are_scoped_to_the_session_and_do_not_advance_physics() {
 #[test]
 fn physics_calls_consume_the_workspace_at_each_substep_and_require_history() {
     use zipzi_core::function::{Driver, FunctionDef, Stage, Target};
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let base = &loaded.document;
     let owner = &base.physics().as_ref().unwrap().id;
     let multi = zipzi_project::import_physics3(
@@ -503,7 +506,7 @@ fn physics_calls_consume_the_workspace_at_each_substep_and_require_history() {
 #[test]
 fn breath_is_a_pure_time_sample_and_an_opt_in_interactive_write() {
     use zipzi_core::function::SourceKind;
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let base = &loaded.document;
     assert_eq!(base.breath_binding(), None);
     let mut settings = base.editor_state().clone();
@@ -551,7 +554,7 @@ fn mouse_mapping_preserves_axis_direction_range_and_release_even_after_seek() {
         document::{CursorPreviewAxis, CursorPreviewBinding},
         function::SourceKind,
     };
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let base = &loaded.document;
     let binding = CursorPreviewBinding {
         axis: CursorPreviewAxis::RightX,
@@ -594,7 +597,7 @@ fn mouse_mapping_preserves_axis_direction_range_and_release_even_after_seek() {
 #[test]
 fn automatic_blink_replays_seed_overrides_and_motion_pauses() {
     use zipzi_core::function::SourceKind;
-    let base = load_native_with_resources(&fixture("hair-v55.zipzi"))
+    let base = load_native_with_resources(&fixture("hair-v53.zipzi"))
         .unwrap()
         .document;
     let settings = zipzi_project::model3::import_settings(
@@ -656,7 +659,7 @@ fn near(actual: f32, expected: f32) {
 
 #[test]
 fn schedule_sensitivity_and_fractional_seek() {
-    let base = load_native_with_resources(&fixture("hair-v55.zipzi"))
+    let base = load_native_with_resources(&fixture("hair-v53.zipzi"))
         .unwrap()
         .document;
     for (doc, x, y, end) in [
@@ -721,7 +724,7 @@ fn schedule_sensitivity_and_fractional_seek() {
 #[test]
 fn playback_costs() {
     use std::time::Instant;
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let doc = &loaded.document;
     let mut samples = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for _ in 0..9 {
@@ -764,7 +767,7 @@ fn playback_costs() {
 #[test]
 fn upstream_writers_are_separate_from_replayed_contributions() {
     use zipzi_core::function::{SourceKind as K, SourceStatus};
-    let doc = load_native_with_resources(&fixture("hair-v55.zipzi"))
+    let doc = load_native_with_resources(&fixture("hair-v53.zipzi"))
         .unwrap()
         .document;
     let mesh = &doc.mesh_order()[0];
@@ -847,7 +850,7 @@ fn ordinary_motion_and_control_paths_resolve_without_a_permanent_program() {
         sources.iter().map(|s| s.kind).collect::<Vec<_>>(),
         [K::Motion, K::Expression]
     );
-    let doc = load_native_with_resources(&fixture("joy-v55.zipzi"))
+    let doc = load_native_with_resources(&fixture("joy-v53.zipzi"))
         .unwrap()
         .document;
     let mut preview = MotionPreview::new(&doc);
@@ -876,7 +879,7 @@ fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
     use zipzi_core::function::{
         Curve, CurveSignature, Domain, Driver, FunctionDef, Input, SourceKind, Unit,
     };
-    let loaded = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let base = loaded.document.clone();
     let mut graph = base.native_stage_graph().unwrap();
     let root = &base.expression_binding(ADD).unwrap().instance_id;
@@ -993,7 +996,7 @@ fn expression_clocks_are_per_activation_and_sampling_does_not_queue_or_fade() {
 fn stage_edits_preserve_clipboard_links_locks_and_preview_clocks() {
     use zipzi_core::document::{PhysicsPatch, PhysicsProperty, PhysicsRigPatch};
     use zipzi_core::state::PasteDestination;
-    let loaded = load_native_with_resources(&fixture("strands-v56.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("strands-v53.zipzi")).unwrap();
     let doc = &loaded.document;
     let mut preview = zipzi_animation::MotionEditingPreview::new(doc);
     let frame = preview
@@ -1080,7 +1083,7 @@ fn stage_edits_preserve_clipboard_links_locks_and_preview_clocks() {
 #[test]
 fn expression_commands_copy_the_draft_curve_and_use_document_order() {
     use zipzi_core::document::ExpressionEdit;
-    let loaded = load_native_with_resources(&fixture("strands-v56.zipzi")).unwrap();
+    let loaded = load_native_with_resources(&fixture("strands-v53.zipzi")).unwrap();
     let doc = &loaded.document;
     let entry = &doc.expression(ADD).unwrap().entries[0].id;
     let duplicate = "00000000-0000-4000-8000-000000000e90";
@@ -1237,7 +1240,8 @@ fn configured_breath_uses_one_explicit_clock_and_stays_opt_in_after_reopen() {
     }
     assert_eq!(MotionPreview::new(doc).seek(0.).unwrap().parameters[Y], 0.);
     let mut damaged = support::project_json(&bytes);
-    damaged["format_version"] = json!(60);
+    damaged["document"]["editor_state"]["preferences"]["breath_preset"] =
+        json!(configured.editor_state().breath_preset);
     assert!(load_native_with_resources(&support::replace_project_json(&bytes, &damaged)).is_err());
     let mut editor = doc.editor_state().clone();
     editor.breath_preset.as_mut().unwrap().period = 0.;
@@ -1251,7 +1255,7 @@ fn configured_breath_uses_one_explicit_clock_and_stays_opt_in_after_reopen() {
 #[test]
 fn configured_automatic_blink_preserves_seed_manual_release_and_pause_on_seek() {
     use zipzi_core::function::AutoEyeBlinkDef;
-    let base = load_native_with_resources(&fixture("hair-v55.zipzi")).unwrap();
+    let base = load_native_with_resources(&fixture("hair-v53.zipzi")).unwrap();
     let model = zipzi_project::model3::import_settings(
         &base.document,
         &json!({"Groups":[{"Target":"Parameter","Name":"EyeBlink","Ids":["ParamX"]}]}),
@@ -1294,6 +1298,6 @@ fn configured_automatic_blink_preserves_seed_manual_release_and_pause_on_seek() 
     editor.blink_timing.as_mut().unwrap().opening = 0.;
     assert!(doc.builder().replace_editor_state(editor).is_err());
     let mut damaged = support::project_json(&bytes);
-    damaged["format_version"] = json!(60);
+    damaged["document"]["editor_state"]["preferences"]["blink_timing"]["opening"] = json!(0.);
     assert!(load_native_with_resources(&support::replace_project_json(&bytes, &damaged)).is_err());
 }

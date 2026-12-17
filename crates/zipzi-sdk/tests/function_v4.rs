@@ -7,17 +7,12 @@ use smile::{CHEEK, RESPONSE, USE};
 
 fn joy(io: &ProjectIo, dir: &Path) -> AuthoringSession {
     let input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/joy-v55.zipzi");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v3/joy-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(io, &input, || true).unwrap();
-    assert!(session.upgrade_pending());
+    assert!(!session.upgrade_pending());
     prepared(&session, smile::create).unwrap();
     session
-        .save_as(
-            &io.clone().for_upgrade_copy(),
-            &dir.join("smile.zipzi"),
-            None,
-            || true,
-        )
+        .save_as(io, &dir.join("smile.zipzi"), None, || true)
         .unwrap();
     session
 }
@@ -453,7 +448,7 @@ fn scalar_grid_insertion_preserves_addresses_across_both_strides_and_undo() {
     let dir = tempfile::tempdir().unwrap();
     let io = io(dir.path());
     let input =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/smile-v57.zipzi");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/function_v4/smile-v53.zipzi");
     let (mut session, _) = AuthoringSession::open(&io, &input, || true).unwrap();
     let (_, change) = prepared(&session, smile::grid).unwrap();
     session.publish(change).unwrap();

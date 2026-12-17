@@ -110,7 +110,7 @@ fn pure_calls_preserve_every_v53_motion_key_and_subframe() {
 }
 
 #[test]
-fn v53_never_accepts_a_typed_argument() {
+fn motion_call_rejects_an_argument_with_the_wrong_unit() {
     let mut wire = project_json(CAT);
     let functions = wire["document"]["function_graph"]["functions"]
         .as_object_mut()
@@ -118,11 +118,6 @@ fn v53_never_accepts_a_typed_argument() {
     let call = &mut functions
         .get_mut("motion/30000000-0000-4000-8000-000000000099")
         .unwrap()["calls"][0];
-    call["arguments"]["t"] = json!({"unit":"seconds","value":0.25});
-    assert_eq!(
-        load_native(&replace_project_json(CAT, &wire))
-            .unwrap_err()
-            .code,
-        "INVALID_PROJECT"
-    );
+    call["arguments"]["t"] = json!({"unit":"weight","value":0.25});
+    assert!(load_native(&replace_project_json(CAT, &wire)).is_err());
 }

@@ -1,6 +1,6 @@
 # Function v2.5 · Joy 驱动小猫
 
-[joy-v55.zipzi](joy-v55.zipzi) 从 [blink-v54.zipzi](../function_v2/blink-v54.zipzi) 的副本制作，保留 Happy、Idle 和共用的 Blink。新增 Joy 输入和两个具名组合函数。先保存读取 Smile 的调用，再保存写入 Smile 的调用，用来检查依赖顺序。
+[joy-v53.zipzi](joy-v53.zipzi) 从 [blink-v53.zipzi](../function_v2/blink-v53.zipzi) 的副本制作，保留 Happy、Idle 和共用的 Blink。新增 Joy 输入和两个具名组合函数。先保存读取 Smile 的调用，再保存写入 Smile 的调用，用来检查依赖顺序。
 
 ## 在建模里试用
 
@@ -18,13 +18,13 @@
 | 1 | 0 | 0.5 | 0.8 | 0.3 |
 | 1 | 0.4 | 1 | 1 | 0.5 |
 
-## 验证存储与回退
+## 验证保存与重开
 
-从仓库根目录运行。示例只写新文件。保留 v54 原件供旧构建打开。
+从仓库根目录运行。示例只写新文件。输入和输出均使用 v53。
 
 ```sh
 work=$(mktemp -d)
-cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v2_5/joy-v55.zipzi "$work/edited.zipzi" edit-joy
+cargo run --locked -p zipzi-sdk --example function_roundtrip -- fixtures/function_v2_5/joy-v53.zipzi "$work/edited.zipzi" edit-joy
 cargo run --locked -p zipzi-sdk --example function_roundtrip -- "$work/edited.zipzi" "$work/reopened.zipzi"
 ```
 

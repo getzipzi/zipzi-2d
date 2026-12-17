@@ -181,14 +181,14 @@ fn calibrate(name: &str, input: &[u8], expected_error: Option<&str>) {
 fn shared_stages_fit_the_decode_and_freeze_budgets() {
     use std::io::{Cursor, Read};
 
-    let fixture = include_bytes!("../../../../../fixtures/function_v3/strands-v56.zipzi");
+    let fixture = include_bytes!("../../../../../fixtures/function_v3/strands-v53.zipzi");
     let mut zip = zip::ZipArchive::new(Cursor::new(fixture)).unwrap();
     let mut bytes = Vec::new();
     zip.by_name("project.json")
         .unwrap()
         .read_to_end(&mut bytes)
         .unwrap();
-    calibrate("v56_shared_stages", &bytes, None);
+    calibrate("shared_stages", &bytes, None);
 }
 
 #[test]
@@ -482,7 +482,15 @@ fn typed_motion_estimate_keeps_opaque_fields_at_the_generic_rate() {
 
     // The typed legacy layout only applies to accepted versions. Files with a
     // newer header cannot claim its discount by embedding legacy track arrays.
-    for version in [40, 49, 50, 51, 52, 53, 54, 55, 56] {
+    for version in [
+        40,
+        49,
+        50,
+        51,
+        52,
+        crate::codec::CURRENT_DOCUMENT_VERSION,
+        crate::codec::CURRENT_DOCUMENT_VERSION + 1,
+    ] {
         let mut unknown_layout = document.clone();
         unknown_layout["format_version"] = version.into();
         assert_eq!(estimate(&unknown_layout), initial_generic, "v{version}");

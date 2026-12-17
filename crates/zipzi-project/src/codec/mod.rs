@@ -1,16 +1,9 @@
 /// Highest version that stores the original binding and motion records.
 /// Advancing the writer must not widen the legacy decoder's accepted range.
 pub(crate) const LAST_LEGACY_DOCUMENT_VERSION: u64 = 48;
-pub const FUNCTION_DOCUMENT_VERSION: u64 = 53;
-pub const CALLABLE_DOCUMENT_VERSION: u64 = 54;
-pub const CONTROL_DOCUMENT_VERSION: u64 = 55;
-pub const STAGE_DOCUMENT_VERSION: u64 = 56;
-pub const SCALAR_DOCUMENT_VERSION: u64 = 57;
-pub const GRID_DOCUMENT_VERSION: u64 = 58;
-pub const DELTA_MIX_DOCUMENT_VERSION: u64 = 59;
-pub const CONSTRAINT_INPUT_DOCUMENT_VERSION: u64 = 60;
-pub const AUTO_DRIVE_DOCUMENT_VERSION: u64 = 61;
-pub const CURRENT_DOCUMENT_VERSION: u64 = AUTO_DRIVE_DOCUMENT_VERSION;
+/// The entire Function feature uses a single native layout. Versions 49–52
+/// were used by unrelated experiments and remain unsupported.
+pub const CURRENT_DOCUMENT_VERSION: u64 = 53;
 
 mod decode;
 mod functions;

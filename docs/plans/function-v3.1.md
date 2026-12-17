@@ -1,6 +1,6 @@
 # Function v3.1 · 输出依赖与播放求值
 
-2026-12-16 · [审查与实测](#审查与实测) · 基于 [Function v3](function-v3.md) 阶段 8 · 沿用 v3 的工程格式和播放顺序
+2026-12-16 · [审查与实测](#审查与实测) · 基于 [Function v3](function-v3.md) 阶段 8 · 共用原生工程 v53，沿用 v3 的播放顺序
 
 **选中一个输出，能提前知道给定输入能否直接采样。播放时只做这一帧需要的计算，打开来源面板仍能解释屏幕上这一帧。** 先修复会话判断，再减少普通播放为构造查询结果付出的成本。两项工作分别验收，性能改动可以单独撤回。
 
@@ -85,11 +85,11 @@ Constant(Control, 0.8) ───────────────────
 | 用同一个 ParamY 做角色联动的输入 | 可以读到联动执行时的 ParamY。本步物理随后产生的新值不会触发第二次联动。面板应把读写位置标清，不能仅因参数同名就判环 |
 | 让前面的 Slider 写后面的 Time 或 Mix | 可以。只在后者执行时消费一次，反序时不补算，不带到下一帧 |
 | 用 Slider 中的动作回写角色参数 | 沿用 [Slider 绑定](../../crates/zipzi-core/src/function/slider.rs)。混合动作仅消费支持的骨架输出，只有角色联动输出时保留 `UNSUPPORTED_SLIDER_TARGET` 诊断 |
-| 在任意 Composite 嵌套求解器并保存 | 本期不开放。[v56 阶段读取器](../../crates/zipzi-project/src/codec/functions/stages.rs)要求阶段根组合直接调用叶节点，普通组合沿用已支持的嵌套规则 |
+| 在任意 Composite 嵌套求解器并保存 | 本期不开放。[阶段读取器](../../crates/zipzi-project/src/codec/functions/stages.rs)要求阶段根组合直接调用叶节点，普通组合沿用已支持的嵌套规则 |
 
 若以后确需“本步物理后的 Y 再驱动参数 Z”，另案评估一个显式的物理后联动位置。先定义它读帧末插值还是子步结果、能写哪些目标、哪些后续调用可见、回拖如何复现。直接重跑原 `ControlPlan` 会重复叠加已有 Add 和 Multiply。v3.1 不增加第二次联动、隐式上一帧反馈或全局重排。
 
-**保留每个字段的唯一写入处。** [已发布的源记录](../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../fixtures/function_v3/strands-v56.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
+**保留每个字段的唯一写入处。** [已发布的源记录](../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../fixtures/function_v3/strands-v53.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
 
 ## 播放成本
 
@@ -108,7 +108,7 @@ Constant(Control, 0.8) ───────────────────
 
 **常量实验。** `Constant(Control, 0.8)` 被同一组合中的 `out_0` 到 `out_n−1` 调用，各导出一个同名输出。无输入，预建请求列表，每种请求先预热一次，再统计一次 `sample_outputs`。这个接口返回拥有完整路径的样本，数字包含结果装配。额外记录申请字节数和耗时，单取一个输出时分配次数相同也可能分配了更大的数组。
 
-**Joy 实验。** 使用[带物理的 Joy](../../fixtures/function_v3/joy-v55.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
+**Joy 实验。** 使用[带物理的 Joy](../../fixtures/function_v3/joy-v53.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
 
 1. A 保留两条联动，在 0.5 秒输入 Joy = 1。
 2. B 在同一个 Builder 中移除 `apply-NarrowEyes` 和 `apply-HappyFace`，冻结后在 0.5 秒同时输入 Joy = 1、Smile = 0.8、EyeOpen = 0.6。
@@ -161,12 +161,12 @@ cargo test --locked -p zipzi-core --lib function::program_tests::
 cargo test --locked -p zipzi-core --test skeletal_rig ik_calls_bind_the_chain_once
 
 # 联动、阶段、回放与工程往返
-cargo test --locked -p zipzi-project --test function_native -- controls:: v56::
+cargo test --locked -p zipzi-project --test function_native -- controls:: stages::
 cargo test --locked -p zipzi-project --test function_v3
 cargo test --locked -p zipzi-animation --test motion_preview -- seek_cache:: continuous_playback::
 cargo test --locked -p zipzi-spine --test slider
 cargo test --release --locked -p zipzi-project --test function_costs -- --nocapture --test-threads=1
-cargo test --release --locked -p zipzi-project --test function_v3 -- playback_costs recorded_v55 --nocapture --test-threads=1
+cargo test --release --locked -p zipzi-project --test function_v3 -- playback_costs recorded_function --nocapture --test-threads=1
 
 # 查询和编辑入口
 ./tools/test-editor.sh fast function_v2::

@@ -1,6 +1,6 @@
 # Function v2.5 · 只用 Call 表达嵌套
 
-2026-12-16 · 已实现 · 原生工程 v55 · 对照基线 `2d2a58e4`（v54）
+2026-12-16 · 已实现 · 原生工程 v53 · 对照基线 `2d2a58e4`
 
 **作者做一次眨眼，就能让动作、表情和骨骼运动分别控制这次眨眼。** 在动作里编辑“哪一帧眨眼”，在角色里编辑“笑到什么程度眼睛会眯起来”，从任一处进入 Blink 都能找到同一份眼皮曲线。作者可以只让左眼响应，也可以让所有读取 EyeOpen 的对象一起响应。
 
@@ -10,15 +10,15 @@
 
 ## 直接试用
 
-打开 [Joy 小猫 v55](../../fixtures/function_v2_5/joy-v55.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
+打开 [Joy 小猫 v55](../../fixtures/function_v2_5/joy-v53.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
 
-要自己接一条线，用 [Blink v54](../../fixtures/function_v2/blink-v54.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../fixtures/function_v2_5/README.md)。
+要自己接一条线，用 [Blink v54](../../fixtures/function_v2/blink-v53.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../fixtures/function_v2_5/README.md)。
 
 现有面板承载本次功能。[Function Editor 的布局和重写顺序](function-v2.6.md)单独讨论。
 
 ## 先在小猫身上看出区别
 
-使用[小猫眨眼工程](../../fixtures/function_v2/blink-v54.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
+使用[小猫眨眼工程](../../fixtures/function_v2/blink-v53.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
 
 | 作者的选择 | Smile = 0.5 时两个指定网格的输入 | 其余四个网格的输入 | 角色 EyeOpen 的有效值 |
 | --- | ---: | ---: | ---: |
@@ -163,7 +163,7 @@ Character [Composite]                             角色实例上的应用
 ### Slider 的存储与执行
 
 - **v54 基线。** [Slider 求解器](../../crates/zipzi-core/src/skeleton/constraints/slider.rs)能采样包含子调用的动作。前一约束改骨骼、后一约束读取该骨骼也有[顺序测试](../../crates/zipzi-spine/tests/slider.rs#L119)。该版本会拒绝目标动作的 `Channel::Constraint`。主动作已有的 Slider 轨继续保留。
-- **保存位置。** 原约束 ID 保留顺序、皮肤激活和可被打键的 Time、Mix 等宿主属性。v55 中约束引用 `slider/<约束 ID>` 实例，其根组合的 `sample` 调用引用动作定义。[编译与还原](../../crates/zipzi-core/src/function/slider.rs)共用同一套生成规则。几个约束可以共享动作定义，分别持有输入和应用。读取时从该调用还原骨架编辑入口使用的动作 ID，逐项核对实参、输出和目标。不能无损还原的结构会报错。原生模型无需 `FunctionDef::Slider`。
+- **保存位置。** 原约束 ID 保留顺序、皮肤激活和可被打键的 Time、Mix 等宿主属性。约束引用 `slider/<约束 ID>` 实例，其根组合的 `sample` 调用引用动作定义。[编译与还原](../../crates/zipzi-core/src/function/slider.rs)共用同一套生成规则。几个约束可以共享动作定义，分别持有输入和应用。读取时从该调用还原骨架编辑入口使用的动作 ID，逐项核对实参、输出和目标。不能无损还原的结构会报错。原生模型无需 `FunctionDef::Slider`。
 - **输入与输出。** 手动模式读取当前位置的 Time，骨骼模式在该位置读取局部或世界属性并按原映射换算。沿用宿主输入绑定，保留负时间、零时长、Loop、Additive 和缩放符号规则。骨骼模式按原规则重算时间。支持骨骼标量、槽颜色、附件序列，以及写入另一个 Slider 的 Time、Mix。写入只在本轮求解中有效，目标按序读取，已执行的目标不回跑。对于 Blink 这类同时输出角色参数和骨架轨的动作，菜单标注“仅骨架输出”。Slider 只消费骨架轨，EyeOpen 仍由角色控制。若需要进一步筛选骨架轨，可在组合动作里通过 `AddCall.outputs` 选择。目标事件静默，不启动第二个播放器或重新求解骨架。
 - **兼容性。** 导入时由原约束和轨道恢复同一份调用。外部格式的目标身份、映射和混合有无损表示时才写出。不能表达的路径列出调用、通道及原因。保留原数据，不自动烘焙或静默删轨。
 
@@ -202,11 +202,9 @@ SDK 与编辑器读取同一个候选版本。具体交互、示例、接口清�
 
 ### 工程升级和回退
 
-v2.5 使用原生文档 v55。角色 Control 输出和 Slider 调用都需要新契约。打开 v54 及更早的工程沿用升级提示，取消原件不变，可以另存为新副本。
+角色 Control 输出和 Slider 调用与其他 Function 能力共用[原生文档 v53](function-v4.md#格式与回退)。打开分支前的历史工程不改原件、不标脏、不增加历史。首次覆盖提供另存副本和取消。
 
-- **版本边界。** 默认写入 v55。后续 v3 如需增加不兼容字段，另行升版。回退到 v54 构建时使用保留的原件，不降版写入 v55 工程。
-- **保留旧工程。** 沿用[历史分派](../../crates/zipzi-project/src/codec/state_decode.rs)。覆盖 v22–39、v41–48、v53、v54，保留 v25–37 带旧式骨骼附件记录的例外。v40、v49–52、未知版本与损坏布局继续拒绝。每个受支持版本执行打开、存为当前格式、重开、再存、再重开。只打开不改原件，不标脏，不增加历史。
-- **回退可验证。** 旧工程由基线构建保留可编辑原件。新格式用两个能理解完整契约的独立构建交叉改键、保存、重开与重放。检查源键、端口、调用路径、顺序、共享与独立关系。发布前模拟写入失败、目标被删除、无效引用与循环。失败时原文件、正式快照、Undo 和已展示画面均不变。
+回归时修改源键，检查端口、调用路径、顺序、共享与独立关系。模拟写入失败、目标被删除、无效引用与循环。失败时原文件、正式快照、Undo 和已展示画面均不变。
 
 ## 验收清单
 
@@ -218,6 +216,6 @@ v2.5 使用原生文档 v55。角色 Control 输出和 Slider 调用都需要新
 | 播放与建模 | Joy 保持 1，Smile 初值为 0，眼睛全开时反复求值保持 0.6。重绘、查询、回拖、切换动作不重复混合。物理读取本次联动值。原工程没有新应用时与基线一致 |
 | Slider | 在[已有约束测试](../../crates/zipzi-spine/tests/slider.rs)上增加两个独立约束的 Time、Mix 串联、反序、关闭及骨骼来源。用 [Diamond 两种输入](../../crates/zipzi-project/tests/function_native/slider.rs)检查矩阵、颜色、序列、事件和两次重开 |
 | 编辑器与历史 | 从真实入口连续移动两次，候选、画面和关联控件一起更新。分别验证开始、释放、取消、一次 Undo、过期候选及无关投影重建计数。沿用 [UI 性能要求](../references/ui-performance.md)和[小猫窗口验收](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs) |
-| 保存与外部交换 | 在[历史兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)和[原生调用往返测试](../../crates/zipzi-project/tests/function_native/v54.rs)中交叉验证新旧工程。外部格式无法表示的接线必须能定位，禁止丢失后仍报告成功 |
+| 保存与外部交换 | 在[历史兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)和[原生调用往返测试](../../crates/zipzi-project/tests/function_native/calls.rs)中交叉验证新旧工程。外部格式无法表示的接线必须能定位，禁止丢失后仍报告成功 |
 
 **交付判断。** 作者可以从任一眼部网格找到驱动它的公开参数，再进入实际调用的函数改键。换成时间或骨骼来源后，同一份函数依然能被复用。整个过程只需要理解输入、调用和结果去向。

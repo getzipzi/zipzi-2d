@@ -1441,7 +1441,7 @@ class Lifecycle(ObservationCases):
     def test_nested_functions_read_draft_edit_undo_and_reopen(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v2/blink-v54.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function_v2/blink-v53.zipzi') as job:
                 job.wait(timeout=15)
             catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
             names = {r['name']: r['definition'] for r in catalog}
@@ -1489,7 +1489,7 @@ class Lifecycle(ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'hair.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/hair-v55.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function_v3/hair-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             mesh = '00000000-0000-4000-8000-000000000002'
@@ -1642,7 +1642,7 @@ class Lifecycle(ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'strands.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/strands-v56.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function_v3/strands-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             root = v.QueryFunctionDefinition(definition='physics/00000000-0000-4000-8000-000000000e05')
@@ -1709,7 +1709,7 @@ class Lifecycle(ObservationCases):
     def test_scalar_functions_upgrade_in_memory_and_keep_two_typed_outputs(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v3/joy-v55.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function_v3/joy-v53.zipzi') as job:
                 job.wait(timeout=15)
             domain = v.ControlDomain(minimum=0., maximum=1., default_value=0.,
                                      decimal_places=3, repeat=False)
@@ -1785,7 +1785,7 @@ class Lifecycle(ObservationCases):
 
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v4/grid-v58.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function_v4/grid-v53.zipzi') as job:
                 job.wait(timeout=15)
             table = v.QueryFunctionDefinition(definition='eye-weight')
             before = session.query(table).value['body']
@@ -1817,11 +1817,10 @@ class Lifecycle(ObservationCases):
             session = runtime.sessions.create()
             path = Path(folder) / "hair.zipzi"
             output = Path(folder) / "upgraded.zipzi"
-            shutil.copyfile(ROOT / "fixtures/function_v3/hair-v55.zipzi", path)
+            shutil.copyfile(ROOT / "fixtures/function_v3/hair-v53.zipzi", path)
             original = path.read_bytes()
             with session.open(path) as job:
                 job.wait(timeout=15)
-            # Editing a v55 source can use the new operations before the first save.
             expr = 'expression/00000000-0000-4000-8000-000000000e06'
             entry = session.query(v.QueryFunctionDefinition(
                 definition=expr)).value['body']['calls'][0]['id']
@@ -1852,7 +1851,7 @@ class Lifecycle(ObservationCases):
             import json
             from zipfile import ZipFile
             with ZipFile(output) as archive:
-                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 61)
+                self.assertEqual(json.loads(archive.read("project.json"))["format_version"], 53)
             self.assertEqual(path.read_bytes(), original)
 
     def test_slider_step_source_and_consumption(self):
@@ -1862,7 +1861,7 @@ class Lifecycle(ObservationCases):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
             path = Path(folder) / 'slider.zipzi'
-            shutil.copyfile(ROOT / 'fixtures/function_v3/slider-v55.zipzi', path)
+            shutil.copyfile(ROOT / 'fixtures/function_v3/slider-v53.zipzi', path)
             with session.open(path) as job:
                 job.wait(timeout=15)
             roots = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value['records']
@@ -1888,7 +1887,7 @@ class Lifecycle(ObservationCases):
     def test_character_contributions_and_pure_call_samples_are_distinct(self):
         with self.factory() as runtime, tempfile.TemporaryDirectory() as folder:
             session = runtime.sessions.create()
-            with session.open(ROOT / 'fixtures/function_v2_5/joy-v55.zipzi') as job:
+            with session.open(ROOT / 'fixtures/function_v2_5/joy-v53.zipzi') as job:
                 job.wait(timeout=15)
             root = session.query(v.QueryFunctionDefinition(definition='character')).value['body']
             ids = {p['name']: p['id'] for p in root['inputs']}

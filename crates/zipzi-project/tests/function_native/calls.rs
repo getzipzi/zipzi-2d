@@ -117,10 +117,9 @@ fn add_calls(base: &DocumentState) -> DocumentState {
 }
 
 #[test]
-fn upgrade_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
-    let base = load_native_with_resources(v53::CAT).unwrap();
+fn roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
+    let base = load_native_with_resources(samples::CAT).unwrap();
     assert_eq!(base.document_version, 53);
-    assert!(base.document.callable_functions_enabled());
     let fresh = base.document;
     let mut doc = add_calls(&fresh);
     let mut resources = base.resources;
@@ -180,39 +179,10 @@ fn upgrade_roundtrip_preserves_middle_calls_source_edits_and_ordinary_tools() {
 }
 
 #[test]
-fn default_writer_upgrades_v53_without_changing_the_graph() {
-    for bytes in [v53::SINGLE, v53::SHARED, v53::CAT, v53::FACE] {
-        let base = load_native_with_resources(bytes).unwrap();
-        let mut doc = base.document.clone();
-        let mut resources = base.resources.clone();
-        for _ in 0..2 {
-            let encoded = native_bytes_with_resources(&doc, &resources);
-            let next = load_native_with_resources(&encoded).unwrap();
-            assert_eq!(next.document_version, CURRENT_DOCUMENT_VERSION);
-            resources = next.resources;
-            doc = next.document;
-            assert!(doc.callable_functions_enabled());
-            assert_eq!(
-                doc.function_data().unwrap(),
-                base.document.function_data().unwrap()
-            );
-        }
-        assert_eq!(
-            project_json(&native_bytes_with_resources(
-                &base.document,
-                &base.resources
-            ))["format_version"],
-            CURRENT_DOCUMENT_VERSION
-        );
-    }
-}
-
-#[test]
-fn version_relabeling_and_corrupt_wires_do_not_reach_a_document() {
-    let bytes = include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi");
+fn missing_catalog_and_corrupt_wires_do_not_reach_a_document() {
+    let bytes = include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi");
     let mut wire = project_json(bytes);
     let before = wire.clone();
-    wire["format_version"] = json!(53);
     wire["document"]
         .as_object_mut()
         .unwrap()
@@ -223,16 +193,10 @@ fn version_relabeling_and_corrupt_wires_do_not_reach_a_document() {
             .code,
         "INVALID_PROJECT"
     );
-    let mut wire = before.clone();
+    let mut wire = before;
     wire["document"]["function_graph"]["functions"]
         .as_object_mut()
         .unwrap()
         .remove(&format!("pace/{HAPPY}"));
-    assert!(load_native(&replace_project_json(bytes, &wire)).is_err());
-    let mut wire = before;
-    wire["document"]
-        .as_object_mut()
-        .unwrap()
-        .remove("function_catalog");
     assert!(load_native(&replace_project_json(bytes, &wire)).is_err());
 }

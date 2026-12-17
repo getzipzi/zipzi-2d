@@ -6,7 +6,7 @@ fn open() -> anyhow::Result<(Editor, tempfile::TempDir, ObjectRef)> {
     let path = dir.path().join("hair.zipzi");
     std::fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/function_v3/hair-v55.zipzi"),
+            .join("../../fixtures/function_v3/hair-v53.zipzi"),
         &path,
     )?;
     let doc = Document::open(&path)?;

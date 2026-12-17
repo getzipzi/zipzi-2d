@@ -50,7 +50,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
     let root = scratch.path();
     let mut h = Harness::with_size(1520., 1060.)?;
     crate::i18n::activate(Some("zh-CN"));
-    let original = open(&mut h, root, "hair-v55.zipzi", layout)?;
+    let original = open(&mut h, root, "hair-v53.zipzi", layout)?;
     let doc = original.skeletal_document();
     let add = doc.expression_order()[0].clone();
     let entry = doc.expression(&add).unwrap().entries[0].id.clone();
@@ -231,7 +231,7 @@ pub(super) fn run(directory: &Path, layout: &str) -> anyhow::Result<()> {
     std::sync::Arc::make_mut(&mut physics.data.settings[0]).enabled = false;
     assert_eq!(reopened.physics_definition().as_deref(), Some(&physics));
 
-    let slider = open(&mut h, root, "slider-v55.zipzi", layout)?;
+    let slider = open(&mut h, root, "slider-v53.zipzi", layout)?;
     let face = slider.skeletal_document().skeletal_constraint_order()[0].clone();
     h.cx.update_window(h.window, |_, w, cx| {
         h.view.update(cx, |v, cx| {

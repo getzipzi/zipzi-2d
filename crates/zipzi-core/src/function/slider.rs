@@ -1,6 +1,6 @@
 //! A constraint owns the position in the solver. Its instance owns one
 //! ordinary call. The legacy target used by the rig editor is a projection
-//! of that call, never a second reference in a v55 document.
+//! of that call, never a second reference in the document.
 use super::*;
 use crate::skeleton::{ConstraintKind, RigConstraint};
 

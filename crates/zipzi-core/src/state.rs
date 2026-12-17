@@ -196,11 +196,6 @@ document_reads! {
 
 impl DocumentState {
     pub fn new(id: impl Into<String>, setup: ModelSetup) -> Result<Self, Status> {
-        Ok(Self::empty(id, setup)?.callable_copy())
-    }
-
-    // Archive admission validates the input version before enabling edits.
-    fn empty(id: impl Into<String>, setup: ModelSetup) -> Result<Self, Status> {
         let id = id.into();
         if !valid_uuid(&id) {
             return Err(Status::error(
@@ -383,6 +378,12 @@ pub struct FrozenDocument {
     pub writes: WriteSet,
 }
 
+enum FreezeMode {
+    Load,
+    Preview,
+    Edit,
+}
+
 impl DocumentBuilder {
     fn new(base: DocumentState) -> Self {
         Self {
@@ -561,10 +562,10 @@ impl DocumentBuilder {
     /// Net writes compare only touched records; validation checks the whole graph.
     /// No transaction, saved baseline or legacy Document is needed to freeze.
     pub fn freeze(self) -> Result<FrozenDocument, Status> {
-        self.freeze_inner(true)
+        self.freeze_inner(FreezeMode::Edit)
     }
 
-    fn freeze_inner(mut self, estimate_cost: bool) -> Result<FrozenDocument, Status> {
+    fn freeze_inner(mut self, mode: FreezeMode) -> Result<FrozenDocument, Status> {
         #[cfg(feature = "bench-instrumentation")]
         crate::benchmark::count("core.freeze_candidate", 1);
         self.validate_candidate()?;
@@ -597,7 +598,7 @@ impl DocumentBuilder {
         {
             self.content.parameter_runtime_ids = self.base.content.parameter_runtime_ids.clone();
         }
-        if estimate_cost {
+        if !matches!(mode, FreezeMode::Preview) {
             writes.estimated_bytes = cost::estimate(&self.base.content, &self.content, &writes);
         }
         // Slider solvers hold immutable programs. Even a scoped timeline edit
@@ -691,9 +692,7 @@ impl DocumentBuilder {
                 content: Arc::new(self.content),
             }
         };
-        if state.content.function_wiring.enabled
-            && (writes.root_changed(RootDomain::Functions) || !writes.records().is_empty())
-        {
+        if writes.root_changed(RootDomain::Functions) || !writes.records().is_empty() {
             state.check_deleted_callees(&self.base, &writes)?;
             if state.update_numeric_motion(&self.base, &writes).is_none() {
                 state.prepare_functions()?;
@@ -710,7 +709,11 @@ impl DocumentBuilder {
                 state.frame_input_id = state.content_id;
                 writes.animation_inputs_changed = true;
             }
-            state.check_function_writes(&self.base)?;
+            // Loading restores the locks together with the graph. Edits and
+            // their previews must respect locks at both endpoints.
+            if !matches!(mode, FreezeMode::Load) {
+                state.check_function_writes(&self.base)?;
+            }
         }
         state.check_stage_names()?;
         if slider_changed {
@@ -865,7 +868,7 @@ impl DocumentBuilder {
     /// Validate a read-only candidate without consuming the working builder.
     /// Shared roots remain immutable; only touched normalization records detach.
     pub fn preview(&self) -> Result<DocumentState, Status> {
-        Ok(self.clone().freeze_inner(false)?.state)
+        Ok(self.clone().freeze_inner(FreezeMode::Preview)?.state)
     }
 }
 

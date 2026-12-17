@@ -36,7 +36,6 @@ impl FunctionEditor {
         at: &Address,
         id: &str,
         target: &str,
-        current: f32,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let binding = model.function_program()?.weight_binding(id).ok()?;
@@ -72,11 +71,11 @@ impl FunctionEditor {
                                         at.clone(),
                                         edits.clone(),
                                         |doc, plan| {
-                                            let (_, after) =
+                                            let (before, after) =
                                                 doc.planned_control_values(plan, &id)?;
                                             Ok(format!(
                                                 "{summary}    {} → {}",
-                                                axis::number(current.into()),
+                                                axis::number(before.into()),
                                                 axis::number(after.into())
                                             ))
                                         },
@@ -87,14 +86,7 @@ impl FunctionEditor {
                         )
                     };
                 let mut menu = compact::menu(menu);
-                menu = super::weight_grid::GridSetup::start(
-                    menu,
-                    &model,
-                    &id,
-                    current,
-                    &at,
-                    panel.clone(),
-                );
+                menu = super::weight_grid::GridSetup::start(menu, &model, &id, &at, panel.clone());
                 menu = super::weight_grid::edit_table(menu, &model, &binding.current, &at, &host);
                 if let Some(original) = &binding.before_mapping {
                     menu = offer(

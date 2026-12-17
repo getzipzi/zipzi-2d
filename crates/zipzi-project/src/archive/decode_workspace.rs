@@ -393,17 +393,9 @@ pub(super) fn document_decode_workspace(
         Some(39 | 41..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION) => {
             !grouped_assets && !function_graph
         }
-        Some(
-            crate::codec::FUNCTION_DOCUMENT_VERSION
-            | crate::codec::CALLABLE_DOCUMENT_VERSION
-            | crate::codec::CONTROL_DOCUMENT_VERSION
-            | crate::codec::STAGE_DOCUMENT_VERSION
-            | crate::codec::SCALAR_DOCUMENT_VERSION
-            | crate::codec::GRID_DOCUMENT_VERSION
-            | crate::codec::DELTA_MIX_DOCUMENT_VERSION
-            | crate::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION
-            | crate::codec::AUTO_DRIVE_DOCUMENT_VERSION,
-        ) => !grouped_assets && !flat_motions && function_graph,
+        Some(crate::codec::CURRENT_DOCUMENT_VERSION) => {
+            !grouped_assets && !flat_motions && function_graph
+        }
         _ => false,
     };
     Ok(if typed_motions && workspace != usize::MAX {
@@ -411,15 +403,7 @@ pub(super) fn document_decode_workspace(
             version,
             Some(
                 43..=crate::codec::LAST_LEGACY_DOCUMENT_VERSION
-                    | crate::codec::FUNCTION_DOCUMENT_VERSION
-                    | crate::codec::CALLABLE_DOCUMENT_VERSION
-                    | crate::codec::CONTROL_DOCUMENT_VERSION
-                    | crate::codec::STAGE_DOCUMENT_VERSION
-                    | crate::codec::SCALAR_DOCUMENT_VERSION
-                    | crate::codec::GRID_DOCUMENT_VERSION
-                    | crate::codec::DELTA_MIX_DOCUMENT_VERSION
-                    | crate::codec::CONSTRAINT_INPUT_DOCUMENT_VERSION
-                    | crate::codec::AUTO_DRIVE_DOCUMENT_VERSION
+                    | crate::codec::CURRENT_DOCUMENT_VERSION
             )
         ) {
             skeletal_savings

@@ -7,7 +7,7 @@ use zipzi_editor_core::{
 
 pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v2/blink-v54.zipzi");
+        .join("../../fixtures/function_v2/blink-v53.zipzi");
     let document = Document::open(&file)?;
     let eye_id = document.skeletal_document().parameter_order()[0].clone();
     let eye = TimelineChannelId::Parameter(eye_id.clone());
@@ -221,7 +221,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
         );
     })?;
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/function_v2_5/joy-v55.zipzi");
+        .join("../../fixtures/function_v2_5/joy-v53.zipzi");
     let document = Document::open(&file)?;
     let joy = document.skeletal_document().parameter_order()[2].clone();
     h.cx.update_window(h.window, |_, w, cx| {
@@ -229,7 +229,7 @@ pub(super) fn run(directory: &std::path::Path) -> anyhow::Result<()> {
             let editor = Editor::from_document(document);
             v.replace_editor(editor, cx);
             v.show_panel(zipzi_editor_core::PanelKind::Parameters, w, cx);
-            v.set_status_message("joy-v55.zipzi", cx);
+            v.set_status_message("joy-v53.zipzi", cx);
             v.run_command(CommandId::FitView, w, cx);
             v.redraw(cx);
         });

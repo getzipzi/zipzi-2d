@@ -1,4 +1,4 @@
-//! One-shot v55 recorder. Never update the oracle during regression tests.
+//! One-shot fixture recorder. Never update the oracle during regression tests.
 use super::*;
 use std::io::Write;
 use zipzi_core::{
@@ -115,7 +115,7 @@ fn hair() -> (DocumentState, ResourceView) {
 
 fn joy() -> (DocumentState, ResourceView) {
     let loaded = load_native_with_resources(include_bytes!(
-        "../../../../fixtures/function_v2_5/joy-v55.zipzi"
+        "../../../../fixtures/function_v2_5/joy-v53.zipzi"
     ))
     .unwrap();
     let doc = prepare(&loaded.document, |b| {
@@ -159,15 +159,18 @@ fn slider() -> (DocumentState, ResourceView) {
 }
 
 #[test]
-#[ignore = "generate once with the pinned v55 sources in a new directory"]
-fn record_v55() {
-    assert_eq!(zipzi_project::codec::CURRENT_DOCUMENT_VERSION, 55);
-    let dir = std::path::PathBuf::from(std::env::var_os("ZIPZI_RECORD_V55").unwrap());
+#[ignore = "generate independent recordings only in a new directory"]
+fn record_function_fixtures() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ZIPZI_RECORD_FUNCTION").unwrap());
     std::fs::create_dir(&dir).unwrap();
     for (name, (doc, resources)) in [("hair", hair()), ("joy", joy()), ("slider", slider())] {
         let bytes = native_bytes_with_resources(&doc, &resources);
         let loaded = load_native_with_resources(&bytes).unwrap();
-        std::fs::write(dir.join(format!("{name}-v55.zipzi")), bytes).unwrap();
+        std::fs::write(
+            dir.join(format!("{name}-v{}.zipzi", loaded.document_version)),
+            bytes,
+        )
+        .unwrap();
         for (case, rows) in scenarios(name, &loaded.document) {
             let mut out = std::fs::File::create_new(dir.join(format!("{case}.jsonl"))).unwrap();
             for row in rows {

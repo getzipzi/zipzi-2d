@@ -114,9 +114,6 @@ impl FunctionEditor {
                 .selected(linked)
                 .dropdown_menu(move |menu, _, _| {
                     let mut menu = compact::menu(menu).scrollable(true);
-                    let Some(program) = model.function_program() else {
-                        return menu;
-                    };
                     let current = current(&model, &target, ch);
                     let setup = t!("timeline.constraint_setup").into_owned();
                     let old = current
@@ -162,7 +159,7 @@ impl FunctionEditor {
                         if let FunctionValue::Output { call, .. } = source
                             && let Some(local) = model.function_calls(ROOT).find(|c| c.id == *call)
                             && let Some(FunctionDef::Curve(curve)) =
-                                program.definition(&local.function_id)
+                                model.function_definition(&local.function_id)
                             && local.arguments.get(&curve.input_id).and_then(|a| a.input())
                                 == Some(at.view.axis.id.as_str())
                         {
@@ -253,6 +250,11 @@ impl FunctionEditor {
                             }),
                         );
                     }
+                    // An ordinary imported rig has no compiled calls yet.
+                    // Only listing existing outputs needs the program.
+                    let Some(program) = model.function_program() else {
+                        return menu;
+                    };
                     for c in model.function_calls(ROOT) {
                         for (output, u) in program.sampleable_scalar_outputs(ROOT, &c.id) {
                             if u != unit {

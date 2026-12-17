@@ -1,6 +1,6 @@
 # Function v2 · 在同一条 Timeline 编辑函数和嵌套调用
 
-2026-12-15 · 代码基线 `8f6d235a` · 原生文档 v54 · [实现和验证记录](#实现和验证记录)
+2026-12-15 · 代码基线 `8f6d235a` · 原生文档 v53 · [实现和验证记录](#实现和验证记录)
 
 **做一次眨眼，让每个动作自己决定什么时候眨、眨多快。** 动画师在主动作里调节奏，进入眨眼函数改眼皮运动，沿着眼睛开合参数编辑形态。三个地方都用现有 Timeline，始终能看见横轴是什么、改动保存在哪里、还会影响谁。
 
@@ -10,7 +10,7 @@
 
 ## 直接试用
 
-打开 [小猫眨眼工程](../../fixtures/function_v2/blink-v54.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
+打开 [小猫眨眼工程](../../fixtures/function_v2/blink-v53.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
 
 - **只改第二次眨眼**。停在第 48 帧，选中「Blink / 采样帧」行，按 `K`，把目标帧改成 5。小猫半闭眼，Idle 和第一次眨眼保持原样。撤销后再试下一项。
 - **改两处共用的姿势**。双击调用行进入 Blink。上方列出引用来源，「父级输出」可查看当前采样在父级对应的数值。修改 Lid 第 10 帧旋转后返回，Idle 和 Happy 共用新值。示例里的 Lid 是独立的验收骨，画面中的眼睛由 EyeOpen 驱动。
@@ -46,7 +46,7 @@ from zipzi import values as v
 
 with zipzi.local() as runtime:
     session = runtime.sessions.create()
-    with session.open(Path("fixtures/function_v2/blink-v54.zipzi").resolve()) as job:
+    with session.open(Path("fixtures/function_v2/blink-v53.zipzi").resolve()) as job:
         job.wait(timeout=15)
     catalog = session.query(v.QueryFunctionCatalog(offset=0, limit=64)).value
     happy = next(r["definition"] for r in catalog["records"] if r["name"] == "Happy")
@@ -267,7 +267,7 @@ Happy(time)
 | 0　固定基线 | 保留 [v1 对照工程](../../fixtures/function_v1/README.md)。另用当前版本冻结 v53 单独曲线、共享曲线、小猫和二维转脸样本及预期结果 | 在当前参数面板、画布和 Timeline 复现关键操作。记录真实 ID、历史、保存结果和连续拖动的工作量 |
 | 1　统一视图 | 先用新视图上下文承载现有动作 Timeline，再从参数面板打开已有 Mesh 网格的切片。复用 [SDK 绑定命令](../../crates/zipzi-sdk/src/authoring/commands/bindings.rs) | 原动作编辑保持可用。用 v53 完成 X/Y 换轴、改值、补点、撤销、重开。切换视图不改数据 |
 | 2　打通调用 | Contract 和 Core 支持三种实参、多输出、嵌套、校验与定位。先从独立样例编译和求值，再用同一模型读取既有数据 | 跑通 `Performance → Happy → Blink`、同帧不同实参、常量、反向和错误图。既有工程逐帧结果一致 |
-| 3　接入文档和读写 | 在现有 DocumentState、Draft 和历史中接入通用定义及调用。先支持读新格式、保存已升级工程，再允许对副本试写 | 正式 Project、SDK、Runtime 与 Editor 均可重开和编辑嵌套样例。固定一份能读写新格式、仍默认保存 v53 的回退构建 |
+| 3　接入文档和读写 | 在现有 DocumentState、Draft 和历史中接入通用定义及调用。先支持读新格式、保存已升级工程，再允许对副本试写 | 正式 Project、SDK、Runtime 与 Editor 均可重开和编辑嵌套样例。核对单层与嵌套调用使用相同格式 |
 | 4　交付嵌套编辑 | 在试用副本上开放新建控制域函数、添加调用、实参打键、进入源函数、按路径独立、提取联动与返回。同步接入 Python Local 和 Connected | 从空动作做出慢眨和双眨。两次保存重开、一次撤销恢复共享。真实控件连续拖动通过。回退构建能继续编辑该工程 |
 | 5　切换格式 | 单独切换默认保存版本和普通工程中的创建入口。稳定后另行清理过渡写入逻辑 | 支持版本矩阵、原有工具、真实宿主和跨版本回退全部通过。新增能力可从常规工程进入 |
 | 6　接入 Spine | 将手动、骨骼驱动和原生参数映射接入调用求值。按约束顺序集成，分别接通 JSON 和二进制 | 先用小骨架验证写入范围和顺序，再验收 Diamond 原件。原生调用、Slider 播放兼容和外部导出分别报告 |
@@ -282,11 +282,10 @@ Happy(time)
 
 ### 工程升级和回退
 
-沿用 ZIP 容器 v1，[当前原生文档版本](../../crates/zipzi-project/src/codec/mod.rs)为 **v54**。新增 `function_catalog` 保存独立组合的名称和应用模板。定义仍在 `function_graph.functions`，每个调用只保存局部身份、目标定义和实参。v53 的字符串实参继续表示上层输入，新版还支持带单位的数值和同层输出引用。
+沿用 ZIP 容器 v1，所有 Function 阶段共用[原生文档 v53](function-v4.md#格式与回退)。必填的 `function_catalog` 保存组合名称和应用模板。定义放在 `function_graph.functions`，实参可取父级输入、带单位的常量或局部调用输出。
 
-- **打开旧工程。** [历史分派](../../crates/zipzi-project/src/codec/state_decode.rs)继续支持 v22–39、v41–48 及 v53，保留 v25–37 含旧式骨骼附件的拒绝规则。v40、v49–52 和未知布局继续拒绝。v53 的字符串实参转换为 `Input`，端口类型按已有函数体和目标恢复。保留参数、动作、轨道、键别名、轴、样本、应用顺序、未调用定义和既有共享关系。相同数值不能推断共享。打开不改原件，不产生历史。
-- **保存新能力。** `0e1c0e67` 先接入 v54 读写，默认保存仍为 v53。`682312fa` 单独切换默认版本，当前写入器只写 v54。打开旧文件不会改写原件，首次覆盖沿用升级提示、另存和取消。沿用指纹校验与原子发布。
-- **实际演练回退。** 新构建创建共享的嵌套眨眼，回退构建打开、改一个源键并保存，再用新构建重开，核对两条调用的结果与独立节奏。另证回退构建仍能把未升级的 v53 存为 v53。仅支持 v53 的旧程序使用未升级副本。
+- **打开与保存。** 只对分支前受支持的工程提供升级。首次覆盖沿用提示、另存和取消。旧构建使用保留的原件。
+- **嵌套验证。** 创建共享眨眼，修改源键并重开，核对两条调用的结果与独立节奏。
 - **外部导出。** 显示不能表达的调用路径、目标和损失。能保留数值但会展开共享时给出诊断。无法保留求值结果时阻止直接导出。若提供烘焙，明确选择动作、区间、采样率与允许误差，输出副本，保留原生定义。
 
 ## 交付验收
@@ -311,9 +310,9 @@ Happy(time)
 | 0 | `4029dbba` | [四份 v53 样本](../../fixtures/function_v2/README.md)保留原始身份、插值和共享关系 |
 | 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
 | 2 | `7f509e23`、`2b4a275f` | [纯采样](../../crates/zipzi-core/src/function/program_tests.rs)覆盖三层调用、同帧多个实参、反向、常量、类型、循环和预算 |
-| 3 | `0e1c0e67` | [原生往返](../../crates/zipzi-project/tests/function_native/v54.rs)覆盖新旧格式与坏引用。[回退演练](../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
+| 3 | `0e1c0e67` | [原生往返](../../crates/zipzi-project/tests/function_native/calls.rs)覆盖新旧格式与坏引用。[嵌套调用样例](../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
 | 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../crates/zipzi-sdk/tests/function_v2.rs)验证来源、锁、复制、撤销与保存。[Python](../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
-| 5 | `682312fa` | [版本矩阵](../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../crates/zipzi-project/tests/function_native/v53.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
+| 5 | `682312fa` | [版本矩阵](../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../crates/zipzi-project/tests/function_native/samples.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
 | 6 | `ac88ab4c`、`17ce1cc2` | [Slider 小骨架](../../crates/zipzi-spine/tests/slider.rs)覆盖手动和骨骼时间、约束顺序、源键刷新、负缩放、Mix、皮肤和失败回滚。[属性面板](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)验证创建、连续拖动、取消和撤销 |
 
 后续在 `860bc0cf` 复用数值源的编译结果，`d4b36481` 让[属性面板](../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)读取调用值并保护来源，`55740864` 补上父级输出和独立键编辑。`ab726f82` 的 Metal 测试检查了闭眼、睁眼、半闭眼、返回及撤销。
@@ -324,4 +323,4 @@ Happy(time)
 - **预览与写入**。进入已注册动作时画布显示源姿势，父级输出面板显示按当前路径重采样的数值。父动作里仅由调用驱动的数值字段显示采样结果，禁止在该位置误建普通轨道。独立分支保留为组合定义，可从原调用行编辑已存在的数值键。对普通动作现有数值轨的非结构性修改可复用调用顺序，只替换变化的数值源。改变端口、拓扑、共享关系或时间域会重新校验图。
 - **Spine 播放**。按[本地固定运行时探针](spine-slider-constraint.md#spine-diamond-对照)复算 Diamond 4.3.75-beta 原件。[生产导入测试](../../crates/zipzi-project/tests/function_native/slider.rs)对两份原件各核对 6 个时刻，包含倒序采样、动作切换和两次原生保存重开。骨骼矩阵分量、槽透明度与 Mix 的绝对误差不超过 0.0001，序列索引、纹理和 UV 对应正确。首帧 JSON 取 6，二进制取 0。此处验证的是求值后提交给渲染器的数据，未做 GPU 像素对比。
 - **目标轨与导出**。Slider 支持骨骼数值、槽颜色和附件序列。目标事件静默，其他未支持的目标写入在绑定阶段报错。手动骨骼小例已导出为 Spine JSON 并重新导入。Diamond 完整导出仍受 `SPINE_ATTACHMENT_SEQUENCE` 限制。无法表达嵌套调用的扁平格式会报告路径并拒绝导出，未提供自动烘焙。
-- **回退范围**。`0e1c0e67` 的回退验证覆盖嵌套眨眼和旧工程。后来增加的 Slider 约束需要包含阶段 6 的构建。只读写 v53 的旧编辑器请使用升级前副本。
+- **回退范围**。使用未升级的原件，分支中间构建仅用于复查历史提交。

@@ -121,8 +121,8 @@ pub(super) fn target_unit(t: &Target) -> Option<Unit> {
     }
 }
 
-/// V53 skeletal scalar units were carried by the owning application.
-pub(super) fn legacy_units<'a>(
+/// A skeletal timeline gets its scalar unit from the application target.
+pub(super) fn timeline_units<'a>(
     graph: &'a FunctionGraph,
     schedules: &HashMap<String, Schedule>,
 ) -> Result<HashMap<&'a str, Unit>, Status> {

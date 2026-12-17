@@ -1,4 +1,4 @@
-//! V56 registrations retain only host metadata and ordered stage references.
+//! Stage registrations retain only host metadata and ordered stage references.
 //! The reader consumes each root once. Rebuilding and comparing the full typed
 //! graph before publication also checks ports, arguments, exports and order.
 use super::*;

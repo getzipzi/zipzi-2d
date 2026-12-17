@@ -650,10 +650,7 @@ impl Render for FunctionEditor {
                 t!("timeline.channel_none")
             } else if editor.edit_target() == EditTarget::Definition {
                 t!("timeline.definition_empty")
-            } else if editor
-                .document()
-                .is_some_and(|doc| doc.skeletal_document().callable_functions_enabled())
-            {
+            } else if editor.document().is_some() {
                 t!("timeline.axis_start")
             } else {
                 t!("timeline.axis_empty")

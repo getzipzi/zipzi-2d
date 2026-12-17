@@ -3,7 +3,7 @@ use super::*;
 use zipzi_animation::{MotionEditingPreview, MotionPreview};
 use zipzi_core::{document::ExpressionBlend as Blend, function::*, DrawableFrame, PreviewValues};
 
-const CAT: &[u8] = include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi");
+const CAT: &[u8] = include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi");
 const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
 const BLINK: &str = "54000000-0000-4000-8000-000000000003";
 fn scalar(call: &str, axis: &str, unit: Unit, coordinate: f32, value: f32) -> FunctionEdit {
@@ -113,9 +113,6 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
             assert_eq!(f.drawables, expected.drawables);
         }
         let bytes = upgrade(&doc, &resources);
-        let mut wrong = project_json(&bytes);
-        wrong["format_version"] = json!(54);
-        assert!(load_native(&replace_project_json(&bytes, &wrong)).is_err());
         let saved = load_native_with_resources(&bytes).unwrap();
         assert_eq!(saved.document_version, CURRENT_DOCUMENT_VERSION);
         assert_eq!(
@@ -137,6 +134,31 @@ fn character_from_nested_blink_drives_every_grid_and_survives_two_saves() {
         .function_applications(CHARACTER_INSTANCE)
         .find(|a| matches!(a.target, Target::Control { .. }))
         .unwrap();
+    // A nested motion's default target has no explicit mix. The inspector
+    // must be able to edit its implicit full-strength overwrite.
+    assert!(app.control.is_none());
+    let binding = doc
+        .function_snapshot()
+        .unwrap()
+        .weight_binding(&app.id)
+        .unwrap();
+    assert_eq!(
+        binding.current,
+        FunctionValue::Constant {
+            unit: Unit::Weight,
+            value: 1.
+        }
+    );
+    let reduced = prepare(&doc, |b| {
+        b.edit_function(binding.connect(FunctionValue::Constant {
+            unit: Unit::Weight,
+            value: 0.5,
+        }))
+    });
+    assert_eq!(
+        frame(&reduced, PreviewValues::from([(smile.clone(), 1.)])).parameters[0].value,
+        0.5
+    );
     let restored = prepare(&doc, |b| {
         b.edit_function(FunctionEdit::RemoveControl { id: app.id.clone() })
     });
@@ -221,8 +243,34 @@ fn ordered_mixes_dynamic_weight_no_feedback_or_double_application() {
     assert_eq!(frame(&doc, values).parameters[0].value, 0.2);
 }
 
-const JOY: &[u8] = include_bytes!("../../../../fixtures/function_v2_5/joy-v55.zipzi");
+const JOY: &[u8] = include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi");
 const JOY_ID: &str = "55000000-0000-4000-8000-000000000001";
+
+#[test]
+fn loading_restores_locked_links_and_subsequent_edits_respect_the_lock() {
+    let loaded = load_native_with_resources(JOY).unwrap();
+    let mut editor = loaded.document.editor_state().clone();
+    let eye = loaded.document.parameter_by_runtime_id("EyeOpen").unwrap();
+    editor.objects.entry(eye.id.clone()).or_default().locked = true;
+    let locked = prepare(&loaded.document, |b| b.set_editor_state(editor));
+    let bytes = native_bytes_with_resources(&locked, &loaded.resources);
+    let reopened = load_native(&bytes).unwrap();
+    assert_eq!(
+        reopened.function_data().unwrap(),
+        locked.function_data().unwrap()
+    );
+    let mut draft = reopened.builder();
+    let result = draft.edit_function(FunctionEdit::RemoveControl {
+        id: "apply-NarrowEyes".into(),
+    });
+    assert_eq!(
+        result
+            .and_then(|_| draft.freeze().map(|_| ()))
+            .unwrap_err()
+            .code,
+        "OBJECT_LOCKED"
+    );
+}
 
 #[test]
 fn joy_chain_is_topological_and_new_eye_binding_automatically_follows() {

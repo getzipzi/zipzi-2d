@@ -196,7 +196,7 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -521,7 +521,7 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
     let path = dir.path().join("scrub.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -622,7 +622,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
     let path = dir.path().join("controls.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -748,7 +748,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
     let path = dir.path().join("mapping.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -898,7 +898,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
     let path = dir.path().join("empty.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1014,7 +1014,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
     let path = dir.path().join("drive.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1157,7 +1157,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
     let path = dir.path().join("link.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1196,6 +1196,28 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
             .application
             .clone();
         assert!(w.try_find(format!("control-result-{app}")).is_some());
+        w.find(format!("control-weight-{app}-false"));
+        w.click(format!("weight-source-{app}"), cx);
+        w.render_frame(cx);
+        w.click(format!("weight-half-{app}"), cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |_, cx| {
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (2, 0));
+        let controls = doc.parameter_timeline().unwrap().controls.unwrap();
+        let row = &controls.contributions[0];
+        assert_eq!((row.before, row.weight, row.after), (1., Some(0.5), 0.75));
+        h.view.update(cx, |v, _| {
+            assert_eq!(
+                v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value,
+                0.75
+            );
+            v.editor.execute(EditorCommand::Undo).unwrap();
+        });
         h.view.update(cx, |v, _| {
             assert_eq!(
                 v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value,
@@ -1226,7 +1248,7 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2_5/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2_5/joy-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -1343,7 +1365,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let h = super::super::setup_function_document(cx, Document::open(&path).unwrap(), dir);
@@ -1549,7 +1571,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
     let path = dir.path().join("definition.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -1847,7 +1869,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
     let path = dir.path().join("scrub.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2104,7 +2126,7 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
     let path = dir.path().join("ruler.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2260,7 +2282,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     let path = dir.path().join("demo.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v2/blink-v54.zipzi"),
+        include_bytes!("../../../../fixtures/function_v2/blink-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2365,7 +2387,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
     let path = dir.path().join("strands.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/strands-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2528,7 +2550,7 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2604,7 +2626,7 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -2731,7 +2753,7 @@ fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
     let path = dir.path().join("joy.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v3/joy-v55.zipzi"),
+        include_bytes!("../../../../fixtures/function_v3/joy-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -2930,7 +2952,7 @@ fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3047,7 +3069,7 @@ fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3087,6 +3109,29 @@ fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
         ])
         .unwrap();
     doc.execute_function(&plan).unwrap();
+    // A rewire preview compares both published and proposed effective values.
+    // The incoming eye value (0.5) is distinct from both of them.
+    doc.set_preview_parameter(&id("Joy"), 1.).unwrap();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let replacement = doc
+        .plan_function(FunctionEdit::ApplyControl {
+            id: "apply-NarrowEyes".into(),
+            call: "use-SmileResponse".into(),
+            output: "eyeRatio".into(),
+            parameter: eye.clone(),
+            blend: ExpressionBlend::Multiply,
+            weight: FunctionValue::Constant {
+                unit: Unit::Weight,
+                value: 1.,
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        doc.planned_control_values(&replacement, "apply-NarrowEyes")
+            .unwrap(),
+        (0.3, 0.4)
+    );
+    drop(replacement);
     let prior = doc.skeletal_document().function_data().unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
     h.in_window(cx, |w, cx| {
@@ -3179,7 +3224,7 @@ fn smile_strength(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3349,6 +3394,93 @@ fn property_driver_review_retimes_blink_without_replacing_the_pace_curve(cx: &mu
 }
 
 #[gpui_kit::test]
+fn half_speed_uses_the_whole_parent_clock_before_clamping_to_the_child(cx: &mut TestAppContext) {
+    let h = happy_at_48(cx);
+    for action in ["time-source-blink-0", "time-half-blink"] {
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("function-menu-blink", cx);
+            w.render_frame(cx);
+            w.click(action, cx);
+            w.render_frame(cx);
+            w.click("output-apply", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+    }
+    h.view.read_with(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (2, 0));
+        let state = doc.skeletal_document();
+        let program = state.function_program().unwrap();
+        let owner = "motion/30000000-0000-4000-8000-000000000099";
+        for (parent, child) in [(8., 4.), (16., 8.), (20., 10.), (48., 10.)] {
+            let args = program
+                .arguments_at(
+                    owner,
+                    &[("time".into(), parent / 30.)].into(),
+                    &["blink".into()],
+                )
+                .unwrap();
+            assert!(
+                (args["time"] * 30. - child).abs() < 1e-5,
+                "{parent}: {args:?}"
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn secondary_input_through_two_mappings_shows_both_control_results(cx: &mut TestAppContext) {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionValue, Unit};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let joy = doc
+        .skeletal_document()
+        .parameter_by_runtime_id("Joy")
+        .unwrap()
+        .id
+        .clone();
+    for unit in [Unit::Control, Unit::Weight] {
+        let state = doc.skeletal_document();
+        let binding = state
+            .function_program()
+            .unwrap()
+            .argument_binding(CHARACTER_INSTANCE, "use-SmileResponse", "strength")
+            .unwrap();
+        let source = if unit == Unit::Control {
+            FunctionValue::Input { input: joy.clone() }
+        } else {
+            binding.current.clone()
+        };
+        let plan = doc
+            .plan_functions(binding.remap(source, unit, [0., 1.], [0., 1.]))
+            .unwrap();
+        doc.execute_function(&plan).unwrap();
+    }
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{joy}"), cx);
+        w.render_frame(cx);
+        w.find("assign-outputs-use-SmileResponse");
+        w.find("control-result-apply-NarrowEyes");
+        w.find("control-result-apply-Cheek");
+    });
+}
+
+#[gpui_kit::test]
 fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
     cx: &mut TestAppContext,
 ) {
@@ -3356,7 +3488,7 @@ fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3415,7 +3547,7 @@ fn weight_grid_view(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     let path = dir.path().join("grid.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/grid-v58.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/grid-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3617,13 +3749,59 @@ fn delta_mix_controls_one_binding_of_a_shared_table(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn constraint_input_can_be_the_first_call_on_an_imported_rig(cx: &mut TestAppContext) {
+    use zipzi_core::skeleton::ConstraintChannel;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/spine_compat/dating/timed-tracks.json");
+    let (mut doc, _) = Document::import_spine(&path).unwrap();
+    let axis = doc.create_parameter(Default::default()).unwrap();
+    let model = doc.skeletal_document();
+    assert!(model.function_program().is_none());
+    let spring = &model.skeletal_constraint_order()[0];
+    let h = super::super::setup_function_document(cx, doc, tempfile::tempdir().unwrap());
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{axis}"), cx);
+        w.render_frame(cx);
+        w.click(format!("constraint-source-{spring}-Wind"), cx);
+        w.render_frame(cx);
+        w.click(format!("constraint-map-{spring}-Wind"), cx);
+        w.render_frame(cx);
+        w.click("output-apply", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.view.update(cx, |v, _| {
+        let state = v.editor.document().unwrap().skeletal_document();
+        let values = zipzi_core::evaluation::sample_constraint_inputs(&state, |_| Some(0.25), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(values[spring][&ConstraintChannel::Wind], 0.25);
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert!(
+            v.editor
+                .document()
+                .unwrap()
+                .skeletal_document()
+                .function_program()
+                .is_none()
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn constraint_input_inspector_maps_slider_keys_and_restores_setup(cx: &mut TestAppContext) {
     use zipzi_core::skeleton::ConstraintChannel as C;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slider.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
     )
     .unwrap();
     let mut doc = Document::open(&path).unwrap();
@@ -3707,7 +3885,7 @@ fn auto_drive_period_amplitude_target_and_undo(cx: &mut TestAppContext) {
     let path = dir.path().join("slider.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/slider-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();
@@ -3774,7 +3952,7 @@ fn flow_wiring(animation_layout: bool, cx: &mut TestAppContext) {
     let path = dir.path().join("smile.zipzi");
     std::fs::write(
         &path,
-        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/smile-v53.zipzi"),
     )
     .unwrap();
     let doc = Document::open(&path).unwrap();

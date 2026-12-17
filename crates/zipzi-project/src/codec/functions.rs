@@ -1,6 +1,6 @@
 //! Function-native document. The ZIP container, resources and publication path
 //! remain shared. This decoder has no dependency on legacy track/binding layouts.
-use super::{DecodedState, FUNCTION_DOCUMENT_VERSION};
+use super::DecodedState;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 use zipzi_core::{
@@ -21,12 +21,12 @@ use zipzi_core::{
 mod stages;
 
 #[derive(Serialize, Deserialize)]
-struct Project<D = Document> {
+struct Project {
     #[serde(flatten, skip_serializing)]
     extra: BTreeMap<String, serde::de::IgnoredAny>,
     format: String,
     format_version: u64,
-    document: D,
+    document: stages::Staged,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,8 +45,7 @@ struct Document<
     assets: Vec<ImageAsset>,
     scene: Scene<S>,
     function_graph: FunctionGraph,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    function_catalog: Option<zipzi_core::state::function_data::FunctionCatalog>,
+    function_catalog: zipzi_core::state::function_data::FunctionCatalog,
     character_instance: String,
     motion_instances: Vec<String>,
     motion_properties: BTreeMap<String, MotionProperties>,
@@ -123,7 +122,7 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         assets,
         scene,
         function_graph: data.function_graph,
-        function_catalog: Some(data.catalog),
+        function_catalog: data.catalog,
         character_instance: data.character_instance,
         motion_instances: data.motion_instances,
         motion_properties: data.motion_properties,
@@ -139,18 +138,11 @@ pub(crate) fn encode(state: &DocumentState, assets: Vec<ImageAsset>) -> Result<V
         model3_settings: state.model3_settings().clone(),
         package_attachments: state.package_attachments().clone(),
     };
-    serialize(
-        stages::encode(document, state)?,
-        super::CURRENT_DOCUMENT_VERSION,
-    )
-}
-
-fn serialize<D: Serialize>(document: D, version: u64) -> Result<Vec<u8>, Status> {
     let mut bytes = serde_json::to_vec(&Project {
         extra: Default::default(),
         format: "zipzi-project".into(),
-        format_version: version,
-        document,
+        format_version: super::CURRENT_DOCUMENT_VERSION,
+        document: stages::encode(document, state)?,
     })
     .map_err(invalid)?;
     bytes.push(b'\n');
@@ -160,101 +152,12 @@ fn serialize<D: Serialize>(document: D, version: u64) -> Result<Vec<u8>, Status>
 /// The common header parser checked syntax, duplicate keys, format and version.
 pub(super) fn decode(text: &str) -> Result<DecodedState, Status> {
     let root = serde_json::from_str::<Project>(text).map_err(invalid)?;
-    admit(root, None)
-}
-
-pub(super) fn decode_staged(text: &str) -> Result<DecodedState, Status> {
-    let root = serde_json::from_str::<Project<stages::Staged>>(text).map_err(invalid)?;
-    let (document, stages) = stages::decode(root.document)?;
-    admit(
-        Project {
-            extra: root.extra,
-            format: root.format,
-            format_version: root.format_version,
-            document,
-        },
-        Some(stages),
-    )
-}
-
-fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, Status> {
-    let mut doc = root.document;
-    if root.format_version < super::CONSTRAINT_INPUT_DOCUMENT_VERSION
-        && doc
-            .function_graph
-            .instances
-            .get(&doc.character_instance)
-            .is_some_and(|actor| {
-                actor
-                    .applications
-                    .iter()
-                    .any(|a| zipzi_core::function::constraint_input(a).is_some())
-            })
-    {
-        return Err(Status::error(
-            "PROJECT_VERSION_REQUIRED",
-            "Character constraint inputs require v60",
-        ));
-    }
-    if root.format_version < super::DELTA_MIX_DOCUMENT_VERSION
-        && doc.function_graph.functions.values().any(|def| match def {
-            zipzi_core::function::FunctionDef::Composite(body) => body.calls.iter().any(|c| {
-                c.weights
-                    .as_ref()
-                    .is_some_and(|links| links.mix != zipzi_core::BlendConstraintMix::Minimum)
-            }),
-            _ => false,
-        })
-    {
-        return Err(Status::error(
-            "PROJECT_VERSION_REQUIRED",
-            "Multiplying delta constraints requires v59",
-        ));
-    }
-    if root.format_version < super::GRID_DOCUMENT_VERSION
-        && doc
-            .function_graph
-            .functions
-            .values()
-            .any(|def| matches!(def, zipzi_core::function::FunctionDef::ScalarGrid(_)))
-    {
-        return Err(Status::error(
-            "PROJECT_VERSION_REQUIRED",
-            "Scalar grids require v58",
-        ));
-    }
-    if root.format_version >= super::CONTROL_DOCUMENT_VERSION {
-        zipzi_core::function::restore_slider_calls(
-            &mut doc.function_graph,
-            &doc.motion_instances,
-            &mut doc.scene.skeletal.skeletal_constraints,
-        )?;
-    }
-    if root.format_version >= super::CALLABLE_DOCUMENT_VERSION && doc.function_catalog.is_none() {
-        return Err(Status::error("INVALID_PROJECT", "Missing function catalog"));
-    }
-    if root.format_version < super::CONTROL_DOCUMENT_VERSION
-        && doc.function_graph.instances.iter().any(|(id, instance)| {
-            instance.applications.iter().any(|a| {
-                a.control.is_some()
-                    || (id == &doc.character_instance
-                        && matches!(a.target, zipzi_core::function::Target::Control { .. }))
-            })
-        })
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Character applications require v55",
-        ));
-    }
-    if root.format_version == FUNCTION_DOCUMENT_VERSION
-        && (doc.function_graph.needs_typed_arguments() || doc.function_catalog.is_some())
-    {
-        return Err(Status::error(
-            "INVALID_PROJECT",
-            "Typed arguments in document v53",
-        ));
-    }
+    let (mut doc, stages) = stages::decode(root.document)?;
+    zipzi_core::function::restore_slider_calls(
+        &mut doc.function_graph,
+        &doc.motion_instances,
+        &mut doc.scene.skeletal.skeletal_constraints,
+    )?;
     if doc.extra.keys().any(|field| {
         matches!(
             field.as_str(),
@@ -288,7 +191,7 @@ fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, S
     }
     let functions = FunctionData {
         function_graph: doc.function_graph,
-        catalog: doc.function_catalog.unwrap_or_default(),
+        catalog: doc.function_catalog,
         character_instance: doc.character_instance,
         motion_instances: doc.motion_instances,
         motion_properties: doc.motion_properties,
@@ -318,11 +221,10 @@ fn admit(root: Project, stages: Option<FunctionGraph>) -> Result<DecodedState, S
         ..Default::default()
     };
     Ok(DecodedState {
-        stages,
         model,
         images: doc.assets,
         migration: None,
-        functions: Some(functions),
+        functions: Some((functions, stages)),
         version: root.format_version,
     })
 }

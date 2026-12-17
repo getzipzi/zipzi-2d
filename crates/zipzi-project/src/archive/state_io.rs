@@ -27,22 +27,12 @@ pub struct ProjectLoadStats {
     pub peak_working_bytes: u64,
 }
 impl crate::codec::DecodedState {
-    // Admission tests measure this same path, including the v56 graph check.
+    // Admission tests measure this same path, including the stage graph check.
     pub(super) fn freeze(self) -> Result<(DocumentState, Vec<crate::ResourceDiagnostic>)> {
         let document = match self.functions {
-            Some(data) if self.version >= crate::codec::SCALAR_DOCUMENT_VERSION => {
-                DocumentState::from_scalar_functions(self.model, data)?
-            }
-            Some(data) if self.version >= crate::codec::CALLABLE_DOCUMENT_VERSION => {
-                DocumentState::from_callable_functions(self.model, data)?
-            }
-            Some(data) => DocumentState::from_function_data(self.model, data)?,
+            Some((data, stages)) => DocumentState::from_function_data(self.model, data)?
+                .restore_native_stages(&stages)?,
             None => DocumentState::from_owned(self.model)?,
-        };
-        let document = if let Some(stages) = self.stages {
-            document.restore_native_stages(&stages)?
-        } else {
-            document
         };
         let mut diagnostics = Vec::new();
         if let Some(migration) = self.migration {

@@ -1,6 +1,6 @@
 # Function v2.6 · 统一工作区与 Function Editor
 
-2026-12-16 · 第 5 阶段已完成，桌面端统一入口 · 基于 [Function v2.5](function-v2.5.md) 与原生工程 v55
+2026-12-16 · 第 5 阶段已完成，桌面端统一入口 · 基于 [Function v2.5](function-v2.5.md) 与原生工程 v53
 
 **在同一张画布上做角色、调形态、做动作。每次动手前，用户都能看出这次修改会保存在哪里。** Modeling 和 Animation 只切换面板布局。两个布局共用 Viewport、Parameter Panel、Inspector 和 Function Editor。用户可以一直停在自己习惯的布局里。
 
@@ -20,11 +20,11 @@
 uv run --locked python tools/dev.py editor run
 ```
 
-- 打开 [blink-v54.zipzi](../../fixtures/function_v2/blink-v54.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
+- 打开 [blink-v53.zipzi](../../fixtures/function_v2/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
 - 在 Happy 中打开“曲线”，拖动菱形键，或用采样值旁的插值按钮选择 Bézier，直接拖动圆形手柄。横向时间按 Happy 的帧率换算，纵向采样值按 Blink 的帧率换算。按住 Shift 在同一行的空白处拖动可框选多个键，支持移动、复制、粘贴和删除。粘贴使用当前精确位置，范围越界或键重叠时整次拒绝。
-- 打开 [face-v53.zipzi](../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v55.zipzi](../../fixtures/function_v2_5/joy-v55.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
+- 打开 [face-v53.zipzi](../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v53.zipzi](../../fixtures/function_v2_5/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
 - 首次打开每套布局时，若缺少新配置，就从相应的 `layout-modeling.json` 或 `layout-animation.json` 导入分栏、面板状态和通道列宽。编辑器校验布局后分别保存到 `layout-function-modeling.json` 和 `layout-function-animation.json`，保留原文件。单份配置损坏时，仅该布局恢复当前模板的默认值。
-- 当前版本已移除旧编辑入口和启动开关。原布局文件可供旧版编辑器读取。工程数据沿用 v55，标签、试摆位置和编辑目标只在文档会话内有效。
+- 当前版本已移除旧编辑入口和启动开关。原布局文件可供旧版编辑器读取。工程数据沿用 v53，标签、试摆位置和编辑目标只在文档会话内有效。
 
 已接入动作、参数轴、无注册函数、结果预览和固定姿势刷权重。实参菜单提供常量、当前函数输入和单位相容的其他调用输出。接线检查和提交使用同一份草稿。无注册函数可以独立调整输入和源键，独立预览使用模板声明的骨骼输出，从角色调用进入时保留父级输入和角色应用顺序。
 
@@ -194,7 +194,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 ### 只改第二次眨眼，再改共享源
 
-使用 [Blink v54](../../fixtures/function_v2/blink-v54.zipzi) 和[样例生成测试](../../crates/zipzi-sdk/tests/function_v2.rs#L140)。Happy 的两次眨眼来自同一个 Call。
+使用 [Blink v53](../../fixtures/function_v2/blink-v53.zipzi) 和[样例生成测试](../../crates/zipzi-sdk/tests/function_v2.rs#L140)。Happy 的两次眨眼来自同一个 Call。
 
 1. 在 Happy 第 48 帧单击 `Blink 采样帧`，把 10 改成 5。EyeOpen 应为 0.5，Lid 为 9°。Happy 第 30 帧与 Idle 第 20 帧仍是 0 和 18°。没有打开 Blink 标签。
 2. 将同一映射值改为 3.25，双击名称。Blink 落在 3.25 帧，两条线性通道分别为 0.675 和 5.85°。这里只是插值位置。给 EyeOpen 按 K，新增的键只在 Blink 的 3.25 帧，撤销一次只移除这个键。
@@ -204,7 +204,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 ### 无动作工程与参数联动
 
 - [二维转脸 v53](../../fixtures/function_v2/face-v53.zipzi)。在任一布局双击 AngleX，固定 AngleY = +15，移到 X = +15。Nose 不透明度为 0.75。K 提示两轴各增一点，9 个形态变为 16 个。取消仍为 9 个。重新操作，在同一次确认中把交点改为 0.25。换到 Y 轴仍是 0.25，撤销一次恢复 9 个形态和 0.75。
-- [Joy 小猫 v55](../../fixtures/function_v2_5/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
+- [Joy 小猫 v53](../../fixtures/function_v2_5/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
 - **无动作注册的函数**。另建一份只接受控制输入的组合，从函数库和 Call 各打开一次。独立打开可填实参并改源键，通过调用打开可看角色结果，两条路径都不要求 `clip_id`、FPS 或可播放对象。
 
 ## 实现改动
@@ -236,7 +236,7 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 首次迁移分别读取[两份旧布局](../../crates/zipzi-editor/src/docking/layout.rs) `layout-modeling.json` 和 `layout-animation.json`。旧的两种 Viewport 映射到统一视口，`AnimationTimeline` 映射到 Function Editor。保留分栏、标签顺序、面板尺寸、隐藏状态和通道列宽。新配置另存并校验，保留旧配置供回退。某一布局损坏时仅回退该布局的默认值，不能重置另一份布局或授权 Setup 写入。
 
-本轮沿用[当前 v55 工程格式](../../crates/zipzi-project/src/codec/mod.rs#L7)。停靠信息属于本地设置，活动标签、调用来源、编辑位置和预览状态属于文档会话。不向 `.zipzi` 新增 UI 状态或复制可写曲线。保存工程副本后，用现有读取器重开，核对定义、调用关系、源键身份、混合顺序、资源与求值结果。
+本轮沿用[当前 v53 工程格式](../../crates/zipzi-project/src/codec/mod.rs#L7)。停靠信息属于本地设置，活动标签、调用来源、编辑位置和预览状态属于文档会话。不向 `.zipzi` 新增 UI 状态或复制可写曲线。保存工程副本后，用现有读取器重开，核对定义、调用关系、源键身份、混合顺序、资源与求值结果。
 
 ## 分阶段迁移
 
