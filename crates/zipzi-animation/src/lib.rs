@@ -39,6 +39,7 @@ pub use motion_preview::{
     MotionSnapshot, PreviewGeometryTimings,
 };
 mod clip_selection;
+pub use clip_selection::ClipFilter;
 mod motion_editing_preview;
 pub use motion_editing_preview::MotionEditingPreview;
 

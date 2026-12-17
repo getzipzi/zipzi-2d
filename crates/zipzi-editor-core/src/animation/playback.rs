@@ -114,6 +114,7 @@ impl Editor {
         }
         animation.edit_time = local;
         session.animation.timeline.binding_generation += 1;
+        animation.clip_preview = None;
         animation.preview_mode = mode;
         animation.head_located = true;
         animation.time = time;
@@ -783,6 +784,7 @@ impl Editor {
             "Finish the current gesture"
         );
         let s = self.active_session_mut().unwrap();
+        s.animation.playback.clip_preview = None;
         s.document.tabs.toggle_parent();
         s.animation.playback.rebuild();
         Ok(())
@@ -859,6 +861,16 @@ impl Editor {
         };
         let object_states = session.document.object_state_index();
         let request = AnimationRequest {
+            clip_filter: animation
+                .clip_preview
+                .as_ref()
+                .filter(|p| {
+                    !p.bypassed
+                        && function.is_none()
+                        && !animation.physics_preview.manual
+                        && animation.preview_mode == AnimationPreviewMode::Editing
+                })
+                .map(|p| p.filter.clone()),
             function,
             editing_expression: (animation.expressions_enabled
                 && animation.preview_mode == AnimationPreviewMode::Editing)

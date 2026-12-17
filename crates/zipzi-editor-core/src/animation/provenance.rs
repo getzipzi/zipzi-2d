@@ -105,6 +105,7 @@ pub struct FunctionPreview {
 
 #[derive(Clone)]
 pub struct AnimationRequest {
+    pub clip_filter: Option<Arc<zipzi_animation::ClipFilter>>,
     pub function: Option<FunctionPreview>,
     pub editing_expression: Option<String>,
     pub capture_pose: bool,
@@ -155,6 +156,8 @@ impl AnimationRequest {
             && self.capture_pose == other.capture_pose
             && self.capture_meshes == other.capture_meshes
             && self.motion == other.motion
+            && self.clip_filter.as_ref().map(|f| f.selection())
+                == other.clip_filter.as_ref().map(|f| f.selection())
             && self.function == other.function
             && self.editing_expression == other.editing_expression
             && self.expressions == other.expressions

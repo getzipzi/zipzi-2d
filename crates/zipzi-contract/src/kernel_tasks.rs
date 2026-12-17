@@ -11,21 +11,21 @@ pub struct ParameterActivation {
 }
 
 /// Choose direct tracks or independent nested writes on the editing baseline.
-#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
 #[serde(deny_unknown_fields)]
 pub struct ClipSelection {
     pub mode: ClipSelectionMode,
     pub items: Vec<ClipSelectionItem>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, ApiShape)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ApiShape)]
 #[serde(rename_all = "snake_case")]
 pub enum ClipSelectionMode {
     Only,
     Exclude,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, ApiShape)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ApiShape)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClipSelectionItem {
     Track { track: String },

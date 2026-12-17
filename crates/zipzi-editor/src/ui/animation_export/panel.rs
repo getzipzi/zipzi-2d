@@ -196,6 +196,24 @@ impl ExportDialog {
                 ),
                 cx,
             ))
+            .when(
+                self.owner.upgrade().is_some_and(|owner| {
+                    owner.read(cx).editor.animation().is_some_and(|a| {
+                        a.clip_selection().is_some()
+                            && a.motion
+                                .as_ref()
+                                .is_some_and(|m| m.clip_id == self.motions[self.selected].id)
+                    })
+                }),
+                |panel| {
+                    panel.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t!("render_export.clip_preview")),
+                    )
+                },
+            )
             .child(row("render_export.format", format, cx))
             .child(row("render_export.size", size, cx))
             .when(self.size_mode == SizeMode::Custom, |el| {

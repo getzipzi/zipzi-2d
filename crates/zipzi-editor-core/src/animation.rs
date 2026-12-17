@@ -1,4 +1,5 @@
 //! Detached playback descriptions and frame provenance. No authoring edits.
+mod clip_preview;
 mod evaluation;
 mod fields;
 mod playback;
@@ -98,6 +99,7 @@ impl PlaybackMode {
 }
 
 pub struct AnimationSession {
+    pub(crate) clip_preview: Option<clip_preview::ClipPreview>,
     pub physics_preview: crate::PhysicsPreviewSettings,
     pub(crate) mode: PlaybackMode,
     pub selection: AnimationSelection,

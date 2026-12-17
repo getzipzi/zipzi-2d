@@ -7,6 +7,7 @@ use super::*;
 use anyhow::{Result, ensure};
 use zipzi_animation::sample_motion_curve;
 use zipzi_animation::{CompiledCurve, MotionEditingPreview};
+use zipzi_contract::kernel_tasks::ClipSelectionItem;
 use zipzi_core::document::MotionTrackView;
 use zipzi_core::document::{
     MOTION_EFFECT_GROUPS, MotionClip, MotionEvent, supported_model_motion_channel,
@@ -323,6 +324,7 @@ pub struct TimelineProjection {
     pub tracks: TimelineTrackMap,
     pub events: zipzi_core::SharedVec<MotionEvent>,
     pub rows: Arc<Vec<TimelineRow>>,
+    preview_items: Arc<HashMap<TimelineRowId, Arc<[ClipSelectionItem]>>>,
     call_fields: Option<Arc<call_fields::CallFields>>,
     bone_preview: Option<Arc<TimelineBonePreview>>,
     object_summaries: Arc<HashMap<usize, [Arc<[TimelineSummary]>; 2]>>,
@@ -437,6 +439,7 @@ impl TimelineProjection {
             tracks: TimelineTrackMap::default(),
             events: clip.events.clone(),
             rows: Arc::new(vec![]),
+            preview_items: Arc::default(),
             call_fields: None,
             bone_preview: TimelineBonePreview::new(model, clip).map(Arc::new),
             object_summaries: Arc::default(),
@@ -446,7 +449,11 @@ impl TimelineProjection {
         let mut bone_tracks = HashMap::new();
         let mut mesh_deforms = HashMap::new();
         let mut skeletal_rows = Vec::new();
+        let mut selectable = HashSet::new();
         for track in clip.all_tracks() {
+            if zipzi_animation::ClipFilter::supports_track(track) {
+                selectable.insert(track.id());
+            }
             match track {
                 MotionTrackView::Curve(curve) => tracks_by_channel
                     .entry(TimelineChannelId::from_target(&curve.target))
@@ -567,7 +574,7 @@ impl TimelineProjection {
         }
         result.append_mesh_deforms(model, clip, &mesh_deforms);
         result.bind_call_fields(model);
-        result.build_authored_rows(&view.object_index());
+        result.build_authored_rows(&view.object_index(), &selectable);
         if !result.events.is_empty() {
             Arc::make_mut(&mut result.rows).push(TimelineRow::group(
                 TimelineRowId::Events,
@@ -600,7 +607,12 @@ impl TimelineProjection {
         result
     }
 
-    fn build_authored_rows(&mut self, index: &crate::ObjectIndex) {
+    /// Group membership stays independent of search, folding and curve view.
+    pub fn preview_items(&self, row: &TimelineRowId) -> Option<&Arc<[ClipSelectionItem]>> {
+        self.preview_items.get(row)
+    }
+
+    fn build_authored_rows(&mut self, index: &crate::ObjectIndex, selectable: &HashSet<&str>) {
         let mut groups: Vec<(TimelineRowId, String, Vec<TimelineChannelId>)> = Vec::new();
         let mut positions = HashMap::new();
         for channel in self
@@ -636,12 +648,41 @@ impl TimelineProjection {
             });
             groups[position].2.push(channel.id.clone());
         }
+        let mut preview = HashMap::new();
         for (id, label, channels) in groups {
-            Arc::make_mut(&mut self.rows).push(TimelineRow::group(id, label, 0));
+            let mut group = Vec::new();
+            let mut complete = true;
+            Arc::make_mut(&mut self.rows).push(TimelineRow::group(id.clone(), label, 0));
             for channel in channels {
+                let tracks = &self.channel(&channel).unwrap().tracks;
+                let mut items = vec![];
+                for track in tracks {
+                    if selectable.contains(track.as_str()) {
+                        let item = ClipSelectionItem::Track {
+                            track: track.clone(),
+                        };
+                        if tracks.len() > 1 {
+                            preview.insert(
+                                TimelineRowId::Track(track.clone()),
+                                Arc::from([item.clone()]),
+                            );
+                        }
+                        items.push(item);
+                    }
+                }
+                if items.len() == tracks.len() {
+                    group.extend_from_slice(&items);
+                    preview.insert(TimelineRowId::Channel(channel.clone()), Arc::from(items));
+                } else {
+                    complete = false;
+                }
                 self.append_channel(&channel, 1);
             }
+            if complete && !group.is_empty() {
+                preview.insert(id, Arc::from(group));
+            }
         }
+        self.preview_items = Arc::new(preview);
     }
 
     fn push_channel(&mut self, channel: TimelineChannel) {

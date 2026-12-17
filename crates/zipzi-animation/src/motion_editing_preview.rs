@@ -18,7 +18,7 @@ use zipzi_core::{
 
 pub struct MotionEditingPreview {
     document: Arc<DocumentState>,
-    selected: Option<Arc<crate::clip_selection::SelectedClip>>,
+    selected: Option<Arc<crate::ClipFilter>>,
     trace: Option<crate::FunctionTrace>,
     curves: BTreeMap<String, (MotionTrack, CompiledCurve)>,
     #[cfg(test)]
@@ -83,11 +83,14 @@ impl MotionEditingPreview {
     ) -> Result<Self, zipzi_core::Status> {
         let mut preview = Self::new(document);
         if let Some(selection) = selection {
-            preview.selected = Some(Arc::new(crate::clip_selection::SelectedClip::new(
-                document, id, selection,
-            )?));
+            preview.selected = Some(Arc::new(crate::ClipFilter::new(document, id, selection)?));
         }
         Ok(preview)
+    }
+
+    /// The filter is independent of the playhead and live curve revisions.
+    pub fn set_clip_filter(&mut self, filter: Option<Arc<crate::ClipFilter>>) {
+        self.selected = filter;
     }
 
     pub fn control_frame(&self) -> Option<&zipzi_core::function::ControlFrame> {
@@ -161,17 +164,7 @@ impl MotionEditingPreview {
             (0, seconds.min(clip.duration))
         };
         let time = local.min(clip.duration);
-        if let Some(selected) = self.selected.clone() {
-            if selected.clip.id != id {
-                return Err(AnimationError::MissingMotion(id.into()));
-            }
-            let samples = selected
-                .samples(&document, time)
-                .map_err(|s| AnimationError::Evaluation(s.message))?;
-            self.sample_editing(Some(&selected.clip), time, Some(Arc::new(samples)), None)?;
-        } else {
-            self.sample_clip(Some(clip), time)?;
-        }
+        self.sample_clip(Some(clip), time)?;
         let position = &mut self.snapshot.motion_positions[0];
         position.local_time = local;
         position.period = period;
@@ -278,6 +271,20 @@ impl MotionEditingPreview {
             return Err(AnimationError::InvalidTime);
         }
         let document = &self.document;
+        let overrides = if let Some(filter) = &self.selected {
+            if clip.is_none_or(|c| c.id != filter.id) || overrides.is_some() {
+                return Err(AnimationError::Evaluation(
+                    "Clip filter does not match preview context".into(),
+                ));
+            }
+            Some(Arc::new(
+                filter
+                    .samples(document, time)
+                    .map_err(|s| AnimationError::Evaluation(s.message))?,
+            ))
+        } else {
+            overrides
+        };
         self.template_locals = None;
         if let Some(motion) = clip.filter(|motion| {
             motion.skeletal.is_some() || crate::skeletal::has_rig_calls(document, &motion.id)
@@ -320,6 +327,7 @@ impl MotionEditingPreview {
             }
         }
         if let Some(rig) = self.skeletal.as_mut() {
+            rig.filter.clone_from(&self.selected);
             rig.editing_samples.clone_from(&overrides);
         }
         self.sample_controls(clip, time, true, overrides.as_deref(), expression)
@@ -380,6 +388,7 @@ impl MotionEditingPreview {
                 clip,
                 time,
                 overrides,
+                self.selected.as_deref(),
                 |track| {
                     sample_motion_curve(&self.curves[&track.id].1, time, clip.restricted_beziers)
                 },

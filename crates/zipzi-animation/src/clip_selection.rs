@@ -1,28 +1,58 @@
-//! Compile a read-only overlay once per Clip request. Direct channels are
-//! projected on the clip, nested writes are selected at the root exports.
-use std::{collections::HashSet, sync::Arc};
+//! Select direct writes by stable ID and nested writes at the root exports.
+//! Keep curve data in the source clip so live candidates can reuse this plan.
+use std::collections::HashSet;
 use zipzi_contract::kernel_tasks::{ClipSelection, ClipSelectionItem, ClipSelectionMode};
 use zipzi_core::{
-    document::{MotionClip, MotionTrackTarget, MotionTrackView},
+    document::{MotionTrackTarget, MotionTrackView},
     function::{Arguments, FunctionDef, Samples, Target, TimelineTarget},
     skeleton::Channel,
     state::DocumentState,
     Status,
 };
 
-pub(crate) struct SelectedClip {
-    pub clip: MotionClip,
+/// Validated selection for a motion in one model. Rebuild after structural edits.
+#[derive(Debug)]
+pub struct ClipFilter {
+    pub(crate) id: String,
+    selection: ClipSelection,
+    tracks: HashSet<String>,
     outputs: Vec<String>,
-    pub excluded: HashSet<String>,
+    pub(crate) excluded: HashSet<String>,
 }
 
 fn invalid(message: impl Into<String>) -> Status {
     Status::error("INVALID_SAMPLE_INPUT", message.into())
 }
 
-impl SelectedClip {
+impl ClipFilter {
+    pub fn selection(&self) -> &ClipSelection {
+        &self.selection
+    }
+
+    pub fn selects(&self, item: &ClipSelectionItem) -> bool {
+        match item {
+            ClipSelectionItem::Track { track } => self.tracks.contains(track),
+            ClipSelectionItem::Call { .. } => self.selection.items.contains(item),
+        }
+    }
+
+    pub fn includes_track(&self, id: &str) -> bool {
+        self.tracks.contains(id) == (self.selection.mode == ClipSelectionMode::Only)
+    }
+
+    pub fn supports_track(t: MotionTrackView<'_>) -> bool {
+        match t {
+            MotionTrackView::Curve(c) => {
+                matches!(c.target, MotionTrackTarget::Parameter { .. })
+            }
+            MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
+            MotionTrackView::Attachment(_) => true,
+            _ => false,
+        }
+    }
+
     pub fn new(doc: &DocumentState, id: &str, selection: &ClipSelection) -> Result<Self, Status> {
-        let mut clip = doc.motion(id).ok_or_else(|| invalid(id))?.clone();
+        let clip = doc.motion(id).ok_or_else(|| invalid(id))?;
         let only = matches!(selection.mode, ClipSelectionMode::Only);
         let mut tracks = HashSet::new();
         let mut paths = Vec::new();
@@ -41,18 +71,12 @@ impl SelectedClip {
         if paths.windows(2).any(|p| p[1].starts_with(p[0])) {
             return Err(invalid("Select a call or its descendant only once"));
         }
+        let selected_tracks = tracks.iter().map(|s| (*s).to_owned()).collect();
         let mut excluded = HashSet::new();
         let mut available = Vec::new();
         for t in clip.all_tracks() {
             let selected = tracks.remove(t.id());
-            let supported = match t {
-                MotionTrackView::Curve(c) => {
-                    matches!(c.target, MotionTrackTarget::Parameter { .. })
-                }
-                MotionTrackView::Scalar(s) => matches!(s.channel, Channel::Bone(_)),
-                MotionTrackView::Attachment(_) => true,
-                _ => false,
-            };
+            let supported = Self::supports_track(t);
             if !supported && (selected || only) {
                 return Err(invalid(format!("Unsupported clip channel {}", t.id())));
             }
@@ -67,12 +91,6 @@ impl SelectedClip {
             return Err(invalid(format!(
                 "Unknown tracks {tracks:?}. Choose from {available:?}"
             )));
-        }
-        clip.tracks.retain(|t| !excluded.contains(&t.id));
-        if let Some(rig) = &mut clip.skeletal {
-            let data = Arc::make_mut(&mut rig.channels);
-            data.scalars.retain(|t| !excluded.contains(&t.id));
-            data.attachments.retain(|t| !excluded.contains(&t.id));
         }
         let mut outputs = Vec::new();
         let mut matched = HashSet::new();
@@ -147,17 +165,19 @@ impl SelectedClip {
             )));
         }
         Ok(Self {
-            clip,
+            id: id.to_owned(),
+            tracks: selected_tracks,
+            selection: selection.clone(),
             outputs,
             excluded,
         })
     }
 
-    pub fn samples(&self, doc: &DocumentState, time: f32) -> Result<Samples, Status> {
+    pub(crate) fn samples(&self, doc: &DocumentState, time: f32) -> Result<Samples, Status> {
         if self.outputs.is_empty() {
             return Ok(Samples::default());
         }
-        let id = &self.clip.id;
+        let id = &self.id;
         let source = doc.motion_source(id).ok_or_else(|| invalid(id))?;
         let inputs = Arguments::from([(source.time.id.clone(), time)]);
         doc.function_program()

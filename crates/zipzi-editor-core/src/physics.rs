@@ -202,6 +202,7 @@ impl AnimationSession {
         self.physics_preview.inputs.clear();
         self.physics_preview.baseline.clear();
         self.physics_preview.stabilized = false;
+        self.clip_preview = None;
         self.physics_preview.manual = manual;
         self.rebuild();
         self.playing = manual;

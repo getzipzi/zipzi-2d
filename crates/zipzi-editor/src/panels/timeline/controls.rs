@@ -511,7 +511,16 @@ impl FunctionEditor {
                     })),
             );
         }
+        let mut muted = false;
+        if let Some(items) = projection.preview_items(&row.id)
+            && let Some((buttons, excluded)) =
+                self.clip_buttons(format!("{id:?}"), &name, items.clone(), cx)
+        {
+            element = element.child(buttons);
+            muted = excluded;
+        }
         let label = div()
+            .when(muted, |label| label.opacity(0.45))
             .min_w_0()
             .overflow_hidden()
             .text_ellipsis()

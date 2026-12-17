@@ -18,6 +18,14 @@ Use **… → Layout** to switch, save or restore layouts. Layout is shared by t
 
 [Workbench implementation and acceptance](../../docs/archive/plans/function-editor-ui.md) · [Function v4 port and property semantics](../../docs/archive/plans/function-v4.md)
 
+## Solo and mute in a motion
+
+In the local motion view, click **S** to preview only selected tracks or **M** to exclude them. Click more rows to combine them, or click a selected row again to remove it. Switching between S and M starts a new selection. Group buttons affect the entire group, including rows hidden by search or folding. A call button affects that occurrence only.
+
+Dimmed rows remain editable. A soloed parameter may depend on a separate weight track. Include both to see the combined motion. The controls cover parameter tracks, bone scalar tracks, slot attachments and independent motion calls. Solo requires every channel in the motion to support isolation.
+
+Click the **S · count** or **M · count** badge beside search to compare with the full motion at the same time. Click **Full** to return or **×** to clear. Switching motions or opening the result clears the selection. These controls leave history, saved projects, exports and SDK requests unchanged.
+
 ## Animation interval curves
 
 Select starting keys in the Dope Sheet or Curves view, or click a segment. Open the menu beside the curve toggle to edit the interval to the next key. Available modes include Linear, Auto Smooth, Bezier, Step and Inverse Step. Bezier presets marked `≈` are approximations. Choose **Tidy** to restore straight thirds.

@@ -278,6 +278,7 @@ impl AnimationEvaluator {
                 anyhow::bail!(zipzi_animation::AnimationError::SeekCancelled);
             }
             let preview = self.editing.as_mut().unwrap();
+            preview.set_clip_filter(request.clip_filter.clone());
             let clip = request
                 .motion
                 .as_ref()

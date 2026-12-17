@@ -264,7 +264,12 @@ impl Editor {
         };
         if let Some(skeletal) = &clip.skeletal {
             for track in &skeletal.channels.attachments {
-                if track.slot == slot_id {
+                if track.slot == slot_id
+                    && self
+                        .animation()?
+                        .clip_filter()
+                        .is_none_or(|filter| filter.includes_track(&track.id))
+                {
                     if let Some(key) = track.key_at(time) {
                         return Some(key.placeholder_id.clone());
                     }

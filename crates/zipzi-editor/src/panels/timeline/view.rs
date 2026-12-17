@@ -601,6 +601,7 @@ impl Render for FunctionEditor {
                     .flex_shrink_0()
                     .min_w_0()
                     .on_prepaint(move |bounds, _, _| column.set(bounds))
+                    .children(self.clip_preview_status(cx))
                     .child(
                         crate::panels::toolbar::PanelToolbarSearch::new(&self.search)
                             .id("timeline-search")

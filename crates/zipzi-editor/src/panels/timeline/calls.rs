@@ -1269,15 +1269,32 @@ impl FunctionEditor {
             )
         });
         let menu = self.wiring_menu(model, &lane, enabled, cx);
+        let buttons = self.target(cx).and_then(|target| {
+            self.clip_buttons(
+                format!("call-{id}"),
+                &lane.name,
+                Arc::from([zipzi_contract::kernel_tasks::ClipSelectionItem::Call {
+                    instance: target.clip,
+                    path: vec![id.clone()],
+                }]),
+                cx,
+            )
+        });
+        let muted = buttons.as_ref().is_some_and(|(_, muted)| *muted);
         let left = div()
             .flex()
             .items_center()
             .size_full()
             .px_1()
             .min_w_0()
-            .child(name)
+            .children(buttons.map(|(buttons, _)| buttons))
+            .child(
+                name.min_w(compact::rem(34.))
+                    .when(muted, |label| label.opacity(0.45)),
+            )
+            .child(enter)
             .when(
-                self.item_column_width() >= compact::scaled(240., cx),
+                self.item_column_width() >= compact::scaled(300., cx),
                 |row| {
                     row.child(
                         div()
@@ -1290,7 +1307,6 @@ impl FunctionEditor {
             )
             .child(sample)
             .child(edit)
-            .child(enter)
             .children(tools)
             .child(menu);
         let plot = || {
@@ -1334,6 +1350,7 @@ impl FunctionEditor {
         channels.track(
             &lane.name,
             left.id(SharedString::from(format!("function-lane-{id}")))
+                .overflow_x_scroll()
                 .test_support()
                 .when(active, |d| {
                     d.bg(cx.theme().primary.opacity(0.12))

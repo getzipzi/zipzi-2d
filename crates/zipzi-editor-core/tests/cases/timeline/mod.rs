@@ -1,5 +1,6 @@
 mod bone_authoring;
 mod candidates_gestures;
+mod clip_preview;
 mod clips_keys;
 mod commands;
 mod common;

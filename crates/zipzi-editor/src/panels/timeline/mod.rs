@@ -32,6 +32,7 @@ use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;
 mod auto_drive;
 mod channels;
+mod clip_preview;
 mod constraint_inputs;
 pub(crate) use constraint_inputs::channel_name as constraint_channel_name;
 mod delta_links;

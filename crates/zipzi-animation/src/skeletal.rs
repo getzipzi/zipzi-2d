@@ -69,6 +69,7 @@ pub fn sample_rigid_mesh_channels(
 pub struct SkeletalClip {
     document: DocumentState,
     motion_id: String,
+    pub(crate) filter: Option<std::sync::Arc<crate::ClipFilter>>,
     pub(crate) editing_samples: Option<std::sync::Arc<zipzi_core::function::Samples>>,
     channels: std::sync::Arc<SkeletalChannels>,
     source_events: zipzi_core::SharedVec<MotionEvent>,
@@ -307,6 +308,7 @@ impl SkeletalClip {
             physics,
             document: document.clone(),
             motion_id: motion.id.clone(),
+            filter: None,
             editing_samples: None,
             channels: clip,
             call_targets,
@@ -501,7 +503,12 @@ impl SkeletalClip {
                 }
             };
         for (t, &index) in data.scalars.iter().zip(&self.targets) {
-            if time < t.curve.initial.time {
+            if time < t.curve.initial.time
+                || self
+                    .filter
+                    .as_ref()
+                    .is_some_and(|f| !f.includes_track(&t.id))
+            {
                 continue;
             }
             let v = sample_scalar_curve(&t.curve, time, t.curve.initial.value);
@@ -531,6 +538,7 @@ impl SkeletalClip {
         let mut slots: Vec<_> = data
             .attachments
             .iter()
+            .filter(|t| self.filter.as_ref().is_none_or(|f| f.includes_track(&t.id)))
             .filter_map(|t| {
                 let key = t.key_at(time)?;
                 Some(SlotSelection {

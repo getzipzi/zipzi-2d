@@ -41,6 +41,7 @@ pub(crate) fn apply_motion_tracks(
     clip: &MotionClip,
     time: f32,
     overrides: Option<&zipzi_core::function::Samples>,
+    filter: Option<&crate::ClipFilter>,
     sample: impl Fn(&MotionTrack) -> f32,
     motion_weight: f32,
     track_weight: impl Fn(&MotionTrack) -> f32,
@@ -51,6 +52,11 @@ pub(crate) fn apply_motion_tracks(
     // must be available before any parameter is applied.
     let calls = motion_calls(document, &clip.id, time, overrides)
         .map_err(|s| crate::AnimationError::Evaluation(s.message))?;
+    let tracks = || {
+        clip.tracks
+            .iter()
+            .filter(|t| filter.is_none_or(|f| f.includes_track(&t.id)))
+    };
     let called = || {
         calls
             .iter()
@@ -81,7 +87,7 @@ pub(crate) fn apply_motion_tracks(
             }
         }
     };
-    for track in &clip.tracks {
+    for track in tracks() {
         if let MotionTrackTarget::Model { runtime_id } = &track.target {
             model(&track.id, runtime_id, sample(track));
         }
@@ -156,7 +162,7 @@ pub(crate) fn apply_motion_tracks(
             );
         }
     };
-    for track in &clip.tracks {
+    for track in tracks() {
         if let Some(issue) = crate::diagnostics::motion_issue(document, clip, track) {
             snapshot.diagnostics.push(issue);
         }
@@ -214,7 +220,7 @@ pub(crate) fn apply_motion_tracks(
         for (group, effect) in groups.into_iter().zip(effects) {
             if let (Some(group), Some(value)) = (group, effect) {
                 for (row, id) in group.members() {
-                    let keyed = clip.tracks.iter().any(|track| {
+                    let keyed = tracks().any(|track| {
                         matches!(&track.target, MotionTrackTarget::Parameter { parameter_id } if parameter_id == id)
                     }) || called().any(|(target, _)| matches!(target, Target::Control { input_id, .. } if input_id == id));
                     if !keyed {
@@ -240,7 +246,7 @@ pub(crate) fn apply_motion_tracks(
                 }
             }
         }
-        for track in &clip.tracks {
+        for track in tracks() {
             if let MotionTrackTarget::PartOpacity { part_id } = &track.target {
                 apply_part_opacity(
                     document,

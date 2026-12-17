@@ -228,6 +228,24 @@ fn excluding_a_parameter_keeps_other_channels_and_rejects_invalid_paths() {
     let sample = selected.sample_elapsed(&clip.id, 0.5).unwrap();
     assert_eq!(sample.parameters[&id(2)], 0.);
     assert_eq!(sample.model_opacity, 0.5);
+    let mut candidate = clip.clone();
+    candidate
+        .tracks
+        .iter_mut()
+        .find(|t| t.id == track.id)
+        .unwrap()
+        .initial
+        .value = 0.9;
+    let local = selected.sample_clip(Some(&candidate), 0.).unwrap();
+    assert_eq!(local.parameters[&id(2)], 0.);
+    selected.set_clip_filter(None);
+    assert_eq!(
+        selected
+            .sample_clip(Some(&candidate), 0.)
+            .unwrap()
+            .parameters[&id(2)],
+        0.9
+    );
     assert!(preview(vec![item.clone(), item]).is_err());
     assert!(preview(vec![Item::Track {
         track: "missing".into()
