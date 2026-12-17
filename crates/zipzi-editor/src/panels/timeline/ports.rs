@@ -205,9 +205,10 @@ impl FunctionEditor {
         let FunctionDef::Composite(body) = program.definition(&address.view.definition)? else {
             return None;
         };
-        let FunctionDef::Composite(child) = program.definition(&edge.function_id)? else {
+        let child = program.definition(&edge.function_id)?;
+        if !matches!(child, FunctionDef::Composite(_) | FunctionDef::ScalarOp(_)) {
             return None;
-        };
+        }
         let mut values = address.view.fixed.clone();
         values.insert(address.view.axis.id.clone(), address.at);
         let args = program
@@ -218,39 +219,45 @@ impl FunctionEditor {
             )
             .ok()?;
         let mut row = div().flex().gap_1().items_center().flex_shrink_0();
-        for port in &child.inputs {
-            let unit = port.domain.unit();
-            // Enumerate compatible outputs only when this port is opened.
+        for (id, unit) in program.scalar_inputs(&edge.function_id) {
+            let declaration = match child {
+                FunctionDef::Composite(c) => c.inputs.iter().find(|p| p.id == id),
+                _ => None,
+            };
             let catalog = model.clone();
             let at = address.clone();
             let call = edge.id.clone();
             let host = self.owner.clone();
-            let port_id = port.id.clone();
-            let name = port.name.clone();
-            let value = args[&port.id];
-            let scale = scale(port.domain);
-            let (lo, hi) = super::definition::bounds(port.domain);
+            let port_id = id.to_owned();
+            let name = declaration.map_or_else(|| port_id.clone(), |p| p.name.clone());
+            let value = args[id];
+            let scale = declaration.map_or(1., |p| scale(p.domain));
+            let (lo, hi) = declaration.map_or_else(
+                || super::scalar::bounds(unit),
+                |p| super::definition::bounds(p.domain),
+            );
             let numeric = Field::Number(value * scale, lo * scale, hi * scale);
             let reading = axis::number((value * scale).into());
-            let label = match edge.arguments[&port.id]
-                .input()
-                .and_then(|id| body.inputs.iter().find(|input| input.id == id))
-            {
-                Some(input) if input.name != port.name => {
-                    format!("{} → {}  {reading}", input.name, port.name)
+            let source = match &edge.arguments[id] {
+                Argument::Input(id) => body
+                    .inputs
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map(|p| p.name.clone()),
+                Argument::Output { call_id, output_id } if declaration.is_none() => {
+                    Some(format!("{call_id}.{output_id}"))
                 }
-                _ => format!("{} = {reading}", port.name),
+                _ => None,
             };
-            let producer = mapping_curve(
-                program,
-                body,
-                &edge.arguments[&port.id],
-                &address.view.axis.id,
-            )
-            .filter(|(_, shared)| !shared)
-            .map(|(source, _)| source.function_id.clone());
-            let connected = matches!(edge.arguments[&port.id], Argument::Output { .. });
-            let keyable = !connected || producer.is_some();
+            let label = match source {
+                Some(source) if source != name => format!("{source} → {name}  {reading}"),
+                _ => format!("{name} = {reading}"),
+            };
+            let producer = mapping_curve(program, body, &edge.arguments[id], &address.view.axis.id)
+                .filter(|(_, shared)| !shared)
+                .map(|(source, _)| source.function_id.clone());
+            let connected = matches!(edge.arguments[id], Argument::Output { .. });
+            let keyable = declaration.is_some() && (!connected || producer.is_some());
             let id = SharedString::from(format!("function-port-{call}-{port_id}"));
             row = row.child(
                 compact::button(Button::new(id))

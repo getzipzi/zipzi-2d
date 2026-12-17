@@ -2923,3 +2923,94 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
         });
     });
 }
+
+#[gpui_kit::test]
+fn scalar_definition_adds_inputs_and_operators_without_losing_the_slice(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        w.simulate_next_frame(cx);
+        w.click("function-open", cx);
+        w.render_frame(cx);
+        w.click("open-definition-SmileResponse", cx);
+        w.render_frame(cx);
+        w.click("definition-axis-strength", cx);
+        w.render_frame(cx);
+        w.click("definition-add-input", cx);
+        w.render_frame(cx);
+        w.click("input-type-Weight", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-name", cx);
+        w.press("cmd-a", cx);
+        w.input("Detail", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        let current = editor.definition_view().unwrap();
+        assert_eq!(current.axis.as_deref(), Some("strength"));
+        assert_eq!(current.inputs.len(), 3);
+        assert_eq!(current.inputs[2].name, "Detail");
+        let parameter = current.inputs[2].id.clone();
+        let model = h.document(cx).skeletal_document();
+        let call = model
+            .function_calls("character")
+            .find(|c| c.id == "use-SmileResponse")
+            .unwrap();
+        assert!(matches!(
+            call.arguments[&parameter],
+            zipzi_core::function::Argument::Constant { value: 0.5, .. }
+        ));
+        w.click("definition-add-operation", cx);
+        w.render_frame(cx);
+        w.within("popup-menu").hover(0usize, cx);
+        w.render_frame(cx);
+        w.click("operation-Control-0", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.click("function-name", cx);
+        w.press("cmd-a", cx);
+        w.input("Lift", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let editor = &h.view.read(cx).editor;
+        assert!(
+            editor
+                .definition_samples(false)
+                .unwrap()
+                .iter()
+                .any(|(id, _)| id == "Lift")
+        );
+        h.view.update(cx, |v, cx| {
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            v.editor.execute(EditorCommand::Undo).unwrap();
+            assert_eq!(v.editor.definition_view().unwrap().inputs.len(), 2);
+            assert_eq!(
+                v.editor.definition_view().unwrap().axis.as_deref(),
+                Some("strength")
+            );
+            v.editor.execute(EditorCommand::Redo).unwrap();
+            assert_eq!(v.editor.definition_view().unwrap().inputs.len(), 3);
+            v.redraw(cx);
+        });
+    });
+}

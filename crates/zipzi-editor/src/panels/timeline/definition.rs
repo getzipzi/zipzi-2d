@@ -116,6 +116,9 @@ impl FunctionEditor {
                     );
             }
             channels.tool(bar.children(self.template_menu(&model, address, true)));
+            if model.scalar_functions_enabled() {
+                channels.tool(self.scalar_tools(&model, address));
+            }
         }
         let samples = match editor.definition_samples(false) {
             Ok(samples) => samples,
@@ -152,6 +155,41 @@ impl FunctionEditor {
                             })
                 })
                 .unwrap_or_else(|| edge.id.clone());
+            if let FunctionDef::ScalarOp(op) = def
+                && let Some(at) = &address
+            {
+                let export = body.outputs.iter().find(|e| e.call_id == edge.id);
+                let label = export
+                    .map(|e| {
+                        model
+                            .function_catalog()
+                            .get(&view.definition)
+                            .and_then(|t| t.output_names.get(&e.id))
+                            .unwrap_or(&e.id)
+                    })
+                    .unwrap_or(&edge.id);
+                let reading = export
+                    .and_then(|e| samples.iter().find(|(id, _)| id == &e.id))
+                    .and_then(|(_, s)| s.scalar())
+                    .map(|v| axis::number(v.into()))
+                    .unwrap_or_else(|| "—".into());
+                let title = format!(
+                    "{label} · {} · {}  {reading}",
+                    super::scalar::label(*op),
+                    super::scalar::unit_name(op.unit())
+                );
+                let row = grid_row(30.)
+                    .gap_1()
+                    .child(self.scalar_output_menu(
+                        at,
+                        &edge.id,
+                        export.map(|e| e.id.clone()),
+                        label,
+                    ))
+                    .children(self.port_controls(&model, at, edge, true));
+                channels.properties(&edge.id, &title, title.clone(), row);
+                continue;
+            }
             let mut row = grid_row(26.);
             let id = edge.id.clone();
             let owner = self.owner.clone();

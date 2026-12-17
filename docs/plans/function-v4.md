@@ -409,3 +409,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ### 4.0 · 4b 候选连接
 
 构建 B 为 `419161e19`。查询 `FunctionConnections(owner, call, port, offset, limit)` 读取指定发布版本或 Draft 的现有实参，按声明次序返回输入及局部数值输出。每页 1 至 32 个，返回单位、会话要求和试接错误。仅对当前页生成短生命周期的编辑候选。单位不同时先用合法端点试接 Remap，确认不会成环或越权后才建议映射。查询不提交历史。SDK 已覆盖局部环、参数写入环和分页，Python Local 和 Connected 已核对 Draft 查询。该查询用于显式选源，未放入逐帧绘制。
+
+### 4.0 · 4c 工作台输入和运算
+
+升级副本的定义页可追加输入、按输出单位创建运算，在检查器中编辑实参、改导出标签、设为内部结果或再次导出。追加输入按现有调用逐一写入常量。Weight 初值为 0.5，其余为 0，初始范围在界面中采用预设；任意范围和全签名替换可用 SDK。打开的定义页按稳定 ID 保留原有输入值、横轴和路径。通过真实菜单增加 Weight 和 Control Lerp，再 Undo 两次、Redo 一次。工作台 UI 性能组 27 项通过。

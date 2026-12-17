@@ -160,15 +160,7 @@ impl Editor {
             let values = arguments.unwrap_or_else(|| {
                 body.inputs
                     .iter()
-                    .map(|i| {
-                        (
-                            i.id.clone(),
-                            match i.domain {
-                                Domain::Control(d) | Domain::Degrees(d) => d.default_value,
-                                Domain::Seconds { .. } | Domain::Weight => 0.,
-                            },
-                        )
-                    })
+                    .map(|i| (i.id.clone(), initial_value(i.domain)))
                     .collect()
             });
             program.sample(definition, &values)?;
@@ -341,5 +333,78 @@ impl Editor {
             coordinate: view.values[axis],
             value,
         })
+    }
+}
+
+impl FunctionTabs {
+    /// A declaration edit can change the signature while the tab is in use.
+    /// Preserve coordinates by port ID, including across Undo and Redo.
+    pub(crate) fn refresh_definition_inputs(&mut self, model: &zipzi_core::state::DocumentState) {
+        let Some(program) = model.function_program() else {
+            return;
+        };
+        for tab in &mut self.entries {
+            let Source::Definition(view) = &mut tab.source else {
+                continue;
+            };
+            let Some(FunctionDef::Composite(body)) = program.definition(&view.definition) else {
+                continue;
+            };
+            if body.inputs == view.inputs {
+                continue;
+            }
+            if program.definition_at(&view.root, &view.path).ok() != Some(view.definition.as_str())
+            {
+                continue;
+            }
+            let occurrence = if view.path.is_empty() {
+                None
+            } else {
+                program
+                    .arguments_at(&view.root, &view.parent_values, &view.path)
+                    .ok()
+            };
+            view.values = body
+                .inputs
+                .iter()
+                .map(|p| {
+                    let value = view
+                        .values
+                        .get(&p.id)
+                        .copied()
+                        .filter(|&v| {
+                            p.domain.contains(v)
+                                && view.inputs.iter().any(|old| {
+                                    old.id == p.id && old.domain.unit() == p.domain.unit()
+                                })
+                        })
+                        .or_else(|| {
+                            occurrence
+                                .as_ref()?
+                                .get(&p.id)
+                                .copied()
+                                .filter(|&v| p.domain.contains(v))
+                        })
+                        .unwrap_or_else(|| initial_value(p.domain));
+                    (p.id.clone(), value)
+                })
+                .collect();
+            if !view
+                .axis
+                .as_ref()
+                .is_some_and(|id| view.values.contains_key(id))
+            {
+                view.axis = body.inputs.first().map(|p| p.id.clone());
+            }
+            view.inputs.clone_from(&body.inputs);
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
+
+fn initial_value(domain: Domain) -> f32 {
+    match domain {
+        Domain::Control(d) | Domain::Degrees(d) => d.default_value,
+        Domain::Seconds { .. } | Domain::Weight => 0.,
     }
 }

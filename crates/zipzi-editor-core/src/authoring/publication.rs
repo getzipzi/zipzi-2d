@@ -56,6 +56,9 @@ impl Document {
             return;
         }
         let writes = &receipt.writes;
+        if writes.root_changed(RootDomain::Functions) {
+            self.tabs.refresh_definition_inputs(&after);
+        }
         if writes.only_editor_state_changed() {
             self.invalidate_editor_state_projection();
             self.session.acknowledge_receipts();

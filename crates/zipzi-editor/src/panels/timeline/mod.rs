@@ -23,6 +23,7 @@ mod mapped;
 mod parameter_axis;
 mod playback_speed;
 mod ports;
+mod scalar;
 mod values;
 use lifecycle::Target;
 pub(crate) use lifecycle::TimelineOperation;

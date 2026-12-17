@@ -141,3 +141,58 @@ impl Document {
         )?)
     }
 }
+
+impl Document {
+    /// Add one required input, materializing its starting value in every
+    /// caller (including definitions that have no live instance).
+    pub fn plan_function_input(
+        &self,
+        owner: &str,
+        input: zipzi_core::function::Input,
+        initial: f32,
+    ) -> Result<EditPreview<FunctionTarget>> {
+        use zipzi_core::function::{FunctionArgument, FunctionDef, FunctionValue};
+        ensure!(input.domain.contains(initial), "Value outside input domain");
+        let model = self.skeletal_document();
+        let program = model
+            .function_program()
+            .ok_or_else(|| anyhow::anyhow!("Missing program"))?;
+        let Some(FunctionDef::Composite(body)) = program.definition(owner) else {
+            anyhow::bail!("Missing function")
+        };
+        let mut inputs = body.inputs.clone();
+        inputs.push(input.clone());
+        let mut edits = vec![FunctionEdit::EditInputs {
+            owner: owner.into(),
+            inputs,
+        }];
+        for (caller, def) in &program.graph().functions {
+            let FunctionDef::Composite(scope) = def else {
+                continue;
+            };
+            for call in scope.calls.iter().filter(|c| c.function_id == owner) {
+                let mut arguments = call
+                    .arguments
+                    .iter()
+                    .map(|(port, source)| FunctionArgument {
+                        port: port.clone(),
+                        value: source.into(),
+                    })
+                    .collect::<Vec<_>>();
+                arguments.push(FunctionArgument {
+                    port: input.id.clone(),
+                    value: FunctionValue::Constant {
+                        unit: input.domain.unit(),
+                        value: initial,
+                    },
+                });
+                edits.push(FunctionEdit::SetArguments {
+                    owner: caller.clone(),
+                    call: call.id.clone(),
+                    arguments,
+                });
+            }
+        }
+        self.plan_functions(edits)
+    }
+}
