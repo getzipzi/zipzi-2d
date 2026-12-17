@@ -60,6 +60,8 @@ fn staged_archive_retains_all_function_generations() {
         include_bytes!("../../../../fixtures/function_v3/slider-v55.zipzi"),
         include_bytes!("../../../../fixtures/function_v3/strands-v56.zipzi"),
         include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/grid-v58.zipzi"),
+        include_bytes!("../../../../fixtures/function_v4/slider-v60.zipzi"),
     ] {
         check_copy(&load_native_with_resources(source).unwrap());
     }

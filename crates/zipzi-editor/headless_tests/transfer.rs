@@ -505,6 +505,15 @@ fn function_upgrade_from_v58_keeps_the_original_on_cancel(cx: &mut TestAppContex
     );
 }
 
+#[gpui_kit::test]
+fn function_upgrade_from_v60_keeps_the_original_on_cancel(cx: &mut TestAppContext) {
+    check_function_upgrade(
+        cx,
+        60,
+        include_bytes!("../../../fixtures/function_v4/slider-v60.zipzi"),
+    );
+}
+
 fn check_function_upgrade(cx: &mut TestAppContext, version: u64, bytes: &[u8]) {
     use std::fs;
     use zipzi_editor_core::Document;

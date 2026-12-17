@@ -352,6 +352,12 @@ fn delta_mix_defaults_to_minimum_and_multiply_requires_v59() {
     let reopened = load_native(&bytes).unwrap();
     assert_eq!(reopened.blend_binding(id), Some(&binding));
     let mut wire = project_json(&bytes);
+    // This document uses the v59 delta rule and no later optional fields.
+    wire["format_version"] = json!(59);
+    let v59 = load_native_with_resources(&replace_project_json(&bytes, &wire)).unwrap();
+    assert_eq!(v59.document_version, 59);
+    assert_eq!(v59.document.blend_binding(id), Some(&binding));
+    v56::check_copy(&v59);
     for v in 53..=58 {
         wire["format_version"] = json!(v);
         let error = load_native(&replace_project_json(&bytes, &wire)).unwrap_err();
