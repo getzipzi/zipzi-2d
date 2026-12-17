@@ -10,15 +10,15 @@
 
 ## 直接试用
 
-打开 [Joy 小猫 v55](../../fixtures/function_v2_5/joy-v53.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
+打开 [Joy 小猫 v55](../../../fixtures/function_v2_5/joy-v53.zipzi)，在建模的参数面板里将 Joy 从 0 拖到 1。Smile 的输入保持 0，右侧箭头显示联动结果 0.8。EyeOpen 的输入保持 1，结果是 0.6。双击 Smile 名称，下方显示它收到的加法贡献和它对 EyeOpen 的乘法贡献。改乘数键会修改共享源，改权重只影响这次应用。取消和撤销可以分别验证预览与正式写入。
 
-要自己接一条线，用 [Blink v54](../../fixtures/function_v2/blink-v53.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../fixtures/function_v2_5/README.md)。
+要自己接一条线，用 [Blink v54](../../../fixtures/function_v2/blink-v53.zipzi) 的副本。双击 Smile，选择“参数联动”里的 EyeOpen 反向映射，或从“映射到动作”中选择 `Blink → EyeOpen`。前者创建局部曲线，后者调用已有动作。选择单独的 Blink 项只驱动 Lid。两种接法可以分别撤销。完整步骤和取值见[样例说明](../../../fixtures/function_v2_5/README.md)。
 
 现有面板承载本次功能。[Function Editor 的布局和重写顺序](function-v2.6.md)单独讨论。
 
 ## 先在小猫身上看出区别
 
-使用[小猫眨眼工程](../../fixtures/function_v2/blink-v53.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
+使用[小猫眨眼工程](../../../fixtures/function_v2/blink-v53.zipzi)的副本。保留原来的 Smile、EyeOpen、六个读取 EyeOpen 的网格，以及 Happy、Idle 共用的 Blink。先把 EyeOpen 设为 1，拖动 Smile。
 
 | 作者的选择 | Smile = 0.5 时两个指定网格的输入 | 其余四个网格的输入 | 角色 EyeOpen 的有效值 |
 | --- | ---: | ---: | ---: |
@@ -29,7 +29,7 @@
 
 ### v54 基线的实测边界
 
-在上述基线上用本地 Python SDK 打开临时副本，每次成功修改后撤销。通过 `FunctionEditExtractMeshes` 提取前两个网格，用 `FunctionEditArgumentKey` 设置两端线性键，再用 `QueryFunctionSamples` 读取轴实参。下表记录命令结果与采样值，v55 的原生画面验收见[小猫窗口测试](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。
+在上述基线上用本地 Python SDK 打开临时副本，每次成功修改后撤销。通过 `FunctionEditExtractMeshes` 提取前两个网格，用 `FunctionEditArgumentKey` 设置两端线性键，再用 `QueryFunctionSamples` 读取轴实参。下表记录命令结果与采样值，v55 的原生画面验收见[小猫窗口测试](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。
 
 | 接法 | Smile 依次取 0、0.5、1 时的结果 |
 | --- | --- |
@@ -38,11 +38,11 @@
 | 同一 Blink 的 Lid 旋转输出应用到骨骼 | 0°、9°、18° |
 | 同一 Blink 的开合输出应用到角色 EyeOpen | 提交时返回 `UNSUPPORTED_CHARACTER_OUTPUT` |
 
-[动作播放](../../crates/zipzi-animation/src/motion_tracks.rs)已经能应用 `Target::Control`。v54 的[角色接线校验](../../crates/zipzi-core/src/state/function_data/wiring.rs)只允许额外调用输出写网格和骨骼标量。[函数采样](../../crates/zipzi-core/src/function/program.rs)按传入的一组实参求值。仅放宽校验，即使写入成功，已经取完实参的网格也看不到新值。
+[动作播放](../../../crates/zipzi-animation/src/motion_tracks.rs)已经能应用 `Target::Control`。v54 的[角色接线校验](../../../crates/zipzi-core/src/state/function_data/wiring.rs)只允许额外调用输出写网格和骨骼标量。[函数采样](../../../crates/zipzi-core/src/function/program.rs)按传入的一组实参求值。仅放宽校验，即使写入成功，已经取完实参的网格也看不到新值。
 
 ## 一套调用关系
 
-以下是[现有类型](../../crates/zipzi-contract/src/function.rs)里与嵌套有关的部分。图中的名字用于阅读，工程中的引用均用稳定 ID。
+以下是[现有类型](../../../crates/zipzi-contract/src/function.rs)里与嵌套有关的部分。图中的名字用于阅读，工程中的引用均用稳定 ID。
 
 ```text
 FunctionGraph
@@ -108,7 +108,7 @@ Character [Composite]                             角色实例上的应用
 
 图中两个组合经各自的 Export 暴露结果。HappyFace 和 NarrowEyes 是 Character 内的同级调用。**调用路径回答“进哪份函数改键”，参数依赖回答“改完会影响谁”。** 两个问题可以沿同一份工程数据查询。把 NarrowEyes 提取出来供另一个角色使用时，函数内部只知道自己的 amount。
 
-取 `delta = 0.8 × Joy`、`gain = 1 − 0.5 × Smile`，三个参数范围都为 0 到 1，应用权重均为 1。[原生测试](../../crates/zipzi-project/tests/function_native/controls.rs)将两条应用按依赖的反序写入，再验证下表和第七个网格。
+取 `delta = 0.8 × Joy`、`gain = 1 − 0.5 × Smile`，三个参数范围都为 0 到 1，应用权重均为 1。[原生测试](../../../crates/zipzi-project/tests/function_native/controls.rs)将两条应用按依赖的反序写入，再验证下表和第七个网格。
 
 | Joy | 进入时的 Smile | 应用后的 Smile | 动作给出的 EyeOpen | 六个原网格收到的 EyeOpen |
 | ---: | ---: | ---: | ---: | ---: |
@@ -120,7 +120,7 @@ Character [Composite]                             角色实例上的应用
 
 ### Application 需要补什么
 
-角色 Parameter 仍由一份 [Input 与 Driver](../../crates/zipzi-core/src/state/character_input.rs) 声明。沿用 `Target::Control { instance_id, input_id }`。新增的是**角色输出的混合规则**，以及执行这条应用时读取哪一份值的约定。沿用现有 Driver 接入控件和时钟，不增加用户需要创建的驱动器对象。
+角色 Parameter 仍由一份 [Input 与 Driver](../../../crates/zipzi-core/src/state/character_input.rs) 声明。沿用 `Target::Control { instance_id, input_id }`。新增的是**角色输出的混合规则**，以及执行这条应用时读取哪一份值的约定。沿用现有 Driver 接入控件和时钟，不增加用户需要创建的驱动器对象。
 
 对原生角色控制值应用，令 `v` 为本次应用前的值，`x` 为输出，`w` 为 0 到 1 的权重，默认 1。模式和权重保存在 `Application.control`。缺省沿用全权重 Overwrite。权重沿用 Argument 的常量或输出引用，用根组合的 Call ID 和输出 ID 定位 Weight 值，参与相同的依赖检查。这样就不必为了保存权重给根实例再造一个可写目标。
 
@@ -130,12 +130,12 @@ Character [Composite]                             角色实例上的应用
 | Add | Control | `v + x × w` |
 | Multiply | Ratio | `v × (1 + (x − 1) × w)` |
 
-每次有效应用后沿用目标域的[归一化规则](../../crates/zipzi-core/src/evaluation/parameters.rs)。未激活的输出、未激活的权重或零权重跳过。非有限值拒绝发布。参数进入和离开每一步的值可供检查，工程只保存声明和制作数据。原 Motion 的淡化、既有表情队列和 Spine 的骨骼混合继续按各自的规则运行。
+每次有效应用后沿用目标域的[归一化规则](../../../crates/zipzi-core/src/evaluation/parameters.rs)。未激活的输出、未激活的权重或零权重跳过。非有限值拒绝发布。参数进入和离开每一步的值可供检查，工程只保存声明和制作数据。原 Motion 的淡化、既有表情队列和 Spine 的骨骼混合继续按各自的规则运行。
 
 ### 求值和顺序
 
 1. **编译依赖。** 从写入角色 Control 的 Application 反查 Export、Call、实参和权重。读取 A 才能写 B，就建立 A 到 B 的依赖。按依赖安排目标的求值，同一目标的多条应用沿用 `Instance.applications` 的相对顺序。编译结果可重建，不另存一张参数关系表。面板排序和名称变化不影响结果。
-2. **得到入口值。** 建模预览从默认值和手动输入开始。播放时接在[现有动作、表情和呼吸之后，角色物理之前](../../crates/zipzi-animation/src/motion_preview.rs)。由此物理能读取联动后的 Smile。没有新应用的工程保持原路径。
+2. **得到入口值。** 建模预览从默认值和手动输入开始。播放时接在[现有动作、表情和呼吸之后，角色物理之前](../../../crates/zipzi-animation/src/motion_preview.rs)。由此物理能读取联动后的 Smile。没有新应用的工程保持原路径。
 3. **依次计算。** 先完成 Smile 的所有应用，再把所得值传给 NarrowEyes。混合公式只读目标的当前累积值。输出、权重或实参若显式索取本轮尚未得到的目标终值，报告完整依赖路径。例如 `Smile → EyeOpen → Smile` 在提交时失败。普通 Add 读取累积值合法。组合递归和局部实参环继续由现有编译器拒绝。
 4. **向下游交付。** 物理及后续宿主步骤可继续更新工作参数。网格、骨骼、命中、SDK 和画布使用同一次求值在各自位置产生的结果。播放快照交给几何求值时标明参数已处理，避免再次乘以 0.6。单独从建模输入启动时走同一个参数求值入口。
 5. **区分采样和应用。** 直接采样函数定义仍只返回给定实参下的输出。查询角色实例可查看入口值、逐条贡献、最后结果和路径。纯采样不修改角色、推进播放器或发送事件。每次拖动从当次输入重新求值，上一帧的 0.6 不会累乘成 0.36。
@@ -162,8 +162,8 @@ Character [Composite]                             角色实例上的应用
 
 ### Slider 的存储与执行
 
-- **v54 基线。** [Slider 求解器](../../crates/zipzi-core/src/skeleton/constraints/slider.rs)能采样包含子调用的动作。前一约束改骨骼、后一约束读取该骨骼也有[顺序测试](../../crates/zipzi-spine/tests/slider.rs#L119)。该版本会拒绝目标动作的 `Channel::Constraint`。主动作已有的 Slider 轨继续保留。
-- **保存位置。** 原约束 ID 保留顺序、皮肤激活和可被打键的 Time、Mix 等宿主属性。约束引用 `slider/<约束 ID>` 实例，其根组合的 `sample` 调用引用动作定义。[编译与还原](../../crates/zipzi-core/src/function/slider.rs)共用同一套生成规则。几个约束可以共享动作定义，分别持有输入和应用。读取时从该调用还原骨架编辑入口使用的动作 ID，逐项核对实参、输出和目标。不能无损还原的结构会报错。原生模型无需 `FunctionDef::Slider`。
+- **v54 基线。** [Slider 求解器](../../../crates/zipzi-core/src/skeleton/constraints/slider.rs)能采样包含子调用的动作。前一约束改骨骼、后一约束读取该骨骼也有[顺序测试](../../../crates/zipzi-spine/tests/slider.rs#L119)。该版本会拒绝目标动作的 `Channel::Constraint`。主动作已有的 Slider 轨继续保留。
+- **保存位置。** 原约束 ID 保留顺序、皮肤激活和可被打键的 Time、Mix 等宿主属性。约束引用 `slider/<约束 ID>` 实例，其根组合的 `sample` 调用引用动作定义。[编译与还原](../../../crates/zipzi-core/src/function/slider.rs)共用同一套生成规则。几个约束可以共享动作定义，分别持有输入和应用。读取时从该调用还原骨架编辑入口使用的动作 ID，逐项核对实参、输出和目标。不能无损还原的结构会报错。原生模型无需 `FunctionDef::Slider`。
 - **输入与输出。** 手动模式读取当前位置的 Time，骨骼模式在该位置读取局部或世界属性并按原映射换算。沿用宿主输入绑定，保留负时间、零时长、Loop、Additive 和缩放符号规则。骨骼模式按原规则重算时间。支持骨骼标量、槽颜色、附件序列，以及写入另一个 Slider 的 Time、Mix。写入只在本轮求解中有效，目标按序读取，已执行的目标不回跑。对于 Blink 这类同时输出角色参数和骨架轨的动作，菜单标注“仅骨架输出”。Slider 只消费骨架轨，EyeOpen 仍由角色控制。若需要进一步筛选骨架轨，可在组合动作里通过 `AddCall.outputs` 选择。目标事件静默，不启动第二个播放器或重新求解骨架。
 - **兼容性。** 导入时由原约束和轨道恢复同一份调用。外部格式的目标身份、映射和混合有无损表示时才写出。不能表达的路径列出调用、通道及原因。保留原数据，不自动烘焙或静默删轨。
 
@@ -171,11 +171,11 @@ Character [Composite]                             角色实例上的应用
 
 ## 给 Function Editor 的接口
 
-[角色联动求值](../../crates/zipzi-core/src/function/controls.rs)只编排参与联动的调用和应用。单个调用的其他输出可以在几何阶段复用。SDK 有三个入口。
+[角色联动求值](../../../crates/zipzi-core/src/function/controls.rs)只编排参与联动的调用和应用。单个调用的其他输出可以在几何阶段复用。SDK 有三个入口。
 
 - `QueryFunctionDefinition` 返回函数体、应用和调用位置。路径包含 Slider 的 `sample` 调用。
 - `QueryFunctionSamples` 纯采样，实参由调用者给定。`QueryFunctionControls` 接收角色输入和想看的导出 ID，返回 `entry`、`contributions`、`parameters` 和 `outputs`。贡献含源调用路径、混合方式、权重及其来源、前值、后值。未指定的参数取默认值，空输出列表只查询联动，不启动播放或物理。
-- `ScalarKey` 编辑标量曲线，`ExportOutput` 转发子调用输出，`ApplyControl` 建立或修改应用，`MoveControl` 调整同一目标上的先后顺序，`RemoveControl` 解除应用并保留源。使用 [Python Draft 测试](../../crates/zipzi-python/tests/test_kernel.py)可以复现共享源改键、撤销及重开。
+- `ScalarKey` 编辑标量曲线，`ExportOutput` 转发子调用输出，`ApplyControl` 建立或修改应用，`MoveControl` 调整同一目标上的先后顺序，`RemoveControl` 解除应用并保留源。使用 [Python Draft 测试](../../../crates/zipzi-python/tests/test_kernel.py)可以复现共享源改键、撤销及重开。
 
 SDK 与编辑器读取同一个候选版本。具体交互、示例、接口清单和 Timeline 的替换顺序移至 [Function v2.6 · Function Editor](function-v2.6.md)。
 
@@ -196,9 +196,9 @@ SDK 与编辑器读取同一个候选版本。具体交互、示例、接口清�
 
 ### 实现落点
 
-1. **契约与编辑。** 扩展 [FunctionEdit](../../crates/zipzi-contract/src/function/edit.rs) 和[命令实现](../../crates/zipzi-core/src/state/function_data/edit.rs)，允许显式选择导出、应用目标、模式、权重和顺序。沿用现有 AddCall、SetArgument 和 ArgumentKey。创建普通标量映射不应要求先指定骨骼或创建一段动作。删除定义、端口或调用前列出受影响的引用，包含模板、隐藏调用和权重。
-2. **编译和执行。** [FunctionPlan](../../crates/zipzi-core/src/function.rs) 校验类型和读写依赖，[FunctionProgram](../../crates/zipzi-core/src/function/program.rs) 提供按输出采样和实参追踪。由角色实例执行有序应用。同步更新[建模](../../crates/zipzi-core/src/evaluation/evaluator.rs)与[播放](../../crates/zipzi-animation/src/motion_preview.rs)入口，验证直接绑定和嵌套网格读到同一版工作参数。旧的批量取样接口仍可用于独立定义。
-3. **持久化。** 验证[分离与合并](../../crates/zipzi-core/src/state/function_data/wiring.rs)、[收集](../../crates/zipzi-core/src/state/function_data/collect.rs)、[恢复](../../crates/zipzi-core/src/state/function_data/restore.rs)及[工程编解码](../../crates/zipzi-project/src/codec/functions.rs)均保留局部调用、无外部目标的中间结果、权重来源和 Application 顺序。原约束与新调用转换时保留宿主 ID、原目标轨和所有资源身份。
+1. **契约与编辑。** 扩展 [FunctionEdit](../../../crates/zipzi-contract/src/function/edit.rs) 和[命令实现](../../../crates/zipzi-core/src/state/function_data/edit.rs)，允许显式选择导出、应用目标、模式、权重和顺序。沿用现有 AddCall、SetArgument 和 ArgumentKey。创建普通标量映射不应要求先指定骨骼或创建一段动作。删除定义、端口或调用前列出受影响的引用，包含模板、隐藏调用和权重。
+2. **编译和执行。** [FunctionPlan](../../../crates/zipzi-core/src/function.rs) 校验类型和读写依赖，[FunctionProgram](../../../crates/zipzi-core/src/function/program.rs) 提供按输出采样和实参追踪。由角色实例执行有序应用。同步更新[建模](../../../crates/zipzi-core/src/evaluation/evaluator.rs)与[播放](../../../crates/zipzi-animation/src/motion_preview.rs)入口，验证直接绑定和嵌套网格读到同一版工作参数。旧的批量取样接口仍可用于独立定义。
+3. **持久化。** 验证[分离与合并](../../../crates/zipzi-core/src/state/function_data/wiring.rs)、[收集](../../../crates/zipzi-core/src/state/function_data/collect.rs)、[恢复](../../../crates/zipzi-core/src/state/function_data/restore.rs)及[工程编解码](../../../crates/zipzi-project/src/codec/functions.rs)均保留局部调用、无外部目标的中间结果、权重来源和 Application 顺序。原约束与新调用转换时保留宿主 ID、原目标轨和所有资源身份。
 
 ### 工程升级和回退
 
@@ -214,8 +214,8 @@ SDK 与编辑器读取同一个候选版本。具体交互、示例、接口清�
 | 混合与顺序 | 取初值 0.4，先 Add 0.2 再 Multiply 0.5 得 0.3，反序得 0.4。单独对 0.4 以半权重乘 0.5 得 0.3。覆盖 Repeat、首键前无贡献和不合法单位 |
 | 调用与循环 | 同帧 Blink 的两个调用分别取 0 和 10 帧，得到开合 1 和 0。检查同一结果多处读取、共享源改键、独立复制、权重成环、定义递归及错误路径 |
 | 播放与建模 | Joy 保持 1，Smile 初值为 0，眼睛全开时反复求值保持 0.6。重绘、查询、回拖、切换动作不重复混合。物理读取本次联动值。原工程没有新应用时与基线一致 |
-| Slider | 在[已有约束测试](../../crates/zipzi-spine/tests/slider.rs)上增加两个独立约束的 Time、Mix 串联、反序、关闭及骨骼来源。用 [Diamond 两种输入](../../crates/zipzi-project/tests/function_native/slider.rs)检查矩阵、颜色、序列、事件和两次重开 |
-| 编辑器与历史 | 从真实入口连续移动两次，候选、画面和关联控件一起更新。分别验证开始、释放、取消、一次 Undo、过期候选及无关投影重建计数。沿用 [UI 性能要求](../references/ui-performance.md)和[小猫窗口验收](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs) |
-| 保存与外部交换 | 在[历史兼容测试](../../crates/zipzi-project/tests/native_compatibility.rs)和[原生调用往返测试](../../crates/zipzi-project/tests/function_native/calls.rs)中交叉验证新旧工程。外部格式无法表示的接线必须能定位，禁止丢失后仍报告成功 |
+| Slider | 在[已有约束测试](../../../crates/zipzi-spine/tests/slider.rs)上增加两个独立约束的 Time、Mix 串联、反序、关闭及骨骼来源。用 [Diamond 两种输入](../../../crates/zipzi-project/tests/function_native/slider.rs)检查矩阵、颜色、序列、事件和两次重开 |
+| 编辑器与历史 | 从真实入口连续移动两次，候选、画面和关联控件一起更新。分别验证开始、释放、取消、一次 Undo、过期候选及无关投影重建计数。沿用 [UI 性能要求](../../references/ui-performance.md)和[小猫窗口验收](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs) |
+| 保存与外部交换 | 在[历史兼容测试](../../../crates/zipzi-project/tests/native_compatibility.rs)和[原生调用往返测试](../../../crates/zipzi-project/tests/function_native/calls.rs)中交叉验证新旧工程。外部格式无法表示的接线必须能定位，禁止丢失后仍报告成功 |
 
 **交付判断。** 作者可以从任一眼部网格找到驱动它的公开参数，再进入实际调用的函数改键。换成时间或骨骼来源后，同一份函数依然能被复用。整个过程只需要理解输入、调用和结果去向。

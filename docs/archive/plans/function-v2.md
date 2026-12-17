@@ -10,17 +10,17 @@
 
 ## 直接试用
 
-打开 [小猫眨眼工程](../../fixtures/function_v2/blink-v53.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
+打开 [小猫眨眼工程](../../../fixtures/function_v2/blink-v53.zipzi) 的副本。在动画工作区选择 Happy，切到编辑预览，拖动到第 30、40、48 帧，观察闭眼、睁眼、再闭眼。
 
 - **只改第二次眨眼**。停在第 48 帧，选中「Blink / 采样帧」行，按 `K`，把目标帧改成 5。小猫半闭眼，Idle 和第一次眨眼保持原样。撤销后再试下一项。
 - **改两处共用的姿势**。双击调用行进入 Blink。上方列出引用来源，「父级输出」可查看当前采样在父级对应的数值。修改 Lid 第 10 帧旋转后返回，Idle 和 Happy 共用新值。示例里的 Lid 是独立的验收骨，画面中的眼睛由 EyeOpen 驱动。
 - **只改当前分支**。例如回到 Happy 第 30 帧，通过调用行末尾菜单选择「仅此处独立并编辑」。确认后只沿选中路径复制。选中独立行可再次编辑该路径的独立键。撤销创建独立分支的那一步会恢复共享。
-- **按参数编辑**。打开 [二维转脸工程](../../fixtures/function_v2/face-v53.zipzi) 的副本，在建模工作区双击参数名。选网格行，沿一个输入轴移动，其他输入保留当前值。按 `K` 检查补点数量并改不透明度。切到另一个轴后仍可编辑同一个位置。在参数轴上按住 Shift 选多个网格，还可把联动提取为函数。
-- **试用 Slider**。从 [Diamond 导出目录](../../third_party/spine-runtimes/examples/diamond/export/) 导入 `diamond-pro.json` 或 `diamond-pro.skel`，保留相邻图集和纹理，播放 `idle-rotating`。在约束面板可以改目标动作和映射。在有骨骼动作的工程中，从「添加约束 → 滑块」选择目标动作可新建手动 Slider。选中一根骨骼时，菜单还提供用它的局部旋转驱动的选项，初始映射为一圈对应目标动作时长，属性面板可以修改。新建时 Mix 为 0，调高后才会影响姿势。
+- **按参数编辑**。打开 [二维转脸工程](../../../fixtures/function_v2/face-v53.zipzi) 的副本，在建模工作区双击参数名。选网格行，沿一个输入轴移动，其他输入保留当前值。按 `K` 检查补点数量并改不透明度。切到另一个轴后仍可编辑同一个位置。在参数轴上按住 Shift 选多个网格，还可把联动提取为函数。
+- **试用 Slider**。从 [Diamond 导出目录](../../../third_party/spine-runtimes/examples/diamond/export/) 导入 `diamond-pro.json` 或 `diamond-pro.skel`，保留相邻图集和纹理，播放 `idle-rotating`。在约束面板可以改目标动作和映射。在有骨骼动作的工程中，从「添加约束 → 滑块」选择目标动作可新建手动 Slider。选中一根骨骼时，菜单还提供用它的局部旋转驱动的选项，初始映射为一圈对应目标动作时长，属性面板可以修改。新建时 Mix 为 0，调高后才会影响姿势。
 
 ### 复现眨眼截图
 
-在支持 Metal 的 macOS 上，从仓库根目录运行[原生窗口测试](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。它在编辑预览下读取已提交给画布的参数，双击进入源动作再返回，用 `K` 改第二次眨眼并撤销。原件保持不变。
+在支持 Metal 的 macOS 上，从仓库根目录运行[原生窗口测试](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)。它在编辑预览下读取已提交给画布的参数，双击进入源动作再返回，用 `K` 改第二次眨眼并撤销。原件保持不变。
 
 ```sh
 env -u ZIPZI_DEV_SESSION_DIR ZIPZI_SCREENSHOT_SCENE=function-v2 \
@@ -60,7 +60,7 @@ with zipzi.local() as runtime:
                 print(frame, sample["path"], value["unit"], value["value"])
 ```
 
-三个时刻的开合值依次为 0、1、0，眼皮旋转为 18°、0°、18°。要核对采样帧写入，可参考[跨宿主用例](../../crates/zipzi-python/tests/test_kernel.py#L1440)。它在 Draft 中修改采样帧，检查撤销、重做和重新打开后的源定义。
+三个时刻的开合值依次为 0、1、0，眼皮旋转为 18°、0°、18°。要核对采样帧写入，可参考[跨宿主用例](../../../crates/zipzi-python/tests/test_kernel.py#L1440)。它在 Draft 中修改采样帧，检查撤销、重做和重新打开后的源定义。
 
 ## 做一次眨眼
 
@@ -187,7 +187,7 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 
 ### 一条编辑命令如何找到源
 
-原有 [TimelineProjection](../../crates/zipzi-editor-core/src/timeline/projection.rs#L311) 以动作 ID、时长和 FPS 为入口，[TimelineKeyRef](../../crates/zipzi-editor-core/src/timeline/mod.rs#L159) 依赖动作、轨道、键三个 ID。v2 保留现有 [Timeline 面板](../../crates/zipzi-editor/src/panels/timeline/mod.rs)，让投影显式携带编辑上下文。下列字段说明需要表达的信息，对应 [FunctionView](../../crates/zipzi-editor-core/src/timeline/function_view.rs) 和[调用路径](../../crates/zipzi-editor-core/src/timeline/calls.rs)。
+原有 [TimelineProjection](../../../crates/zipzi-editor-core/src/timeline/projection.rs#L311) 以动作 ID、时长和 FPS 为入口，[TimelineKeyRef](../../../crates/zipzi-editor-core/src/timeline/mod.rs#L159) 依赖动作、轨道、键三个 ID。v2 保留现有 [Timeline 面板](../../../crates/zipzi-editor/src/panels/timeline/mod.rs)，让投影显式携带编辑上下文。下列字段说明需要表达的信息，对应 [FunctionView](../../../crates/zipzi-editor-core/src/timeline/function_view.rs) 和[调用路径](../../../crates/zipzi-editor-core/src/timeline/calls.rs)。
 
 ```text
 视图    根实例或独立定义 + 调用路径 + 当前定义 + 横轴端口 + 其他输入的固定值
@@ -199,7 +199,7 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 
 同一个源键可以显示在两条路径里。按源地址去重写入，按路径计算预览与影响范围。一次操作试图给同一地址写两个值时拒绝整笔提交。联动输入、属性面板、画布和 `K` 使用同一个定位结果。过期、锁定、换轴、删除源键或路径失效时取消候选，不能退回到同名轨道或附近的点。
 
-连续拖动复用一个候选，更新所有受影响的输出、曲线和控件。无变化、取消和失败不增加历史。完成后一次发布。沿用 [EditorCore 的编辑入口](../../crates/zipzi-editor-core/src/timeline/editing.rs) 和 [UI 性能验收](../references/ui-performance.md)，在真实输入路径检查无关行重建次数和整窗通知次数。
+连续拖动复用一个候选，更新所有受影响的输出、曲线和控件。无变化、取消和失败不增加历史。完成后一次发布。沿用 [EditorCore 的编辑入口](../../../crates/zipzi-editor-core/src/timeline/editing.rs) 和 [UI 性能验收](../../references/ui-performance.md)，在真实输入路径检查无关行重建次数和整窗通知次数。
 
 ## 调用如何保存和求值
 
@@ -207,10 +207,10 @@ Timeline 顶部依次显示调用路径、当前横轴、固定输入和预览�
 
 | v1 现状 | v2 要验证的变化 |
 | --- | --- |
-| [Call.arguments](../../crates/zipzi-contract/src/function.rs#L287) 将被调端口映射到上层输入 ID，差分权重有专用连接 | 输入、常量、同一组合内其他调用的输出，都能成为有类型的实参 |
-| [编译器](../../crates/zipzi-core/src/function.rs#L313) 能沿嵌套组合转发输入，[已有用例](../../crates/zipzi-project/tests/function_v1.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
-| [正式工程收集](../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../crates/zipzi-core/src/state/function_data/restore.rs)按角色、动作、私有表情分别组织记录 | 完整保留中间调用、多输出和未使用定义。嵌套图经过正式打开、编辑、撤销和重开仍能定位原源键 |
-| [动作曲线](../../crates/zipzi-core/src/state/motion_curves.rs)可以共享定义，每条轨道保留自己的键身份 | 旧共享含义保持不变。新增「调用函数」独立拥有实参和输出连线。转换已有轨道需显式操作 |
+| [Call.arguments](../../../crates/zipzi-contract/src/function.rs#L287) 将被调端口映射到上层输入 ID，差分权重有专用连接 | 输入、常量、同一组合内其他调用的输出，都能成为有类型的实参 |
+| [编译器](../../../crates/zipzi-core/src/function.rs#L313) 能沿嵌套组合转发输入，[已有用例](../../../crates/zipzi-project/tests/function_v1.rs)验证过局部图 | 两个调用可用不同的实参采样同一定义。调用结果能继续传给下一个调用 |
+| [正式工程收集](../../../crates/zipzi-core/src/state/function_data/collect.rs)和[恢复](../../../crates/zipzi-core/src/state/function_data/restore.rs)按角色、动作、私有表情分别组织记录 | 完整保留中间调用、多输出和未使用定义。嵌套图经过正式打开、编辑、撤销和重开仍能定位原源键 |
+| [动作曲线](../../../crates/zipzi-core/src/state/motion_curves.rs)可以共享定义，每条轨道保留自己的键身份 | 旧共享含义保持不变。新增「调用函数」独立拥有实参和输出连线。转换已有轨道需显式操作 |
 
 ### 调用的最小契约
 
@@ -256,7 +256,7 @@ Happy(time)
 
 **函数嵌套与约束执行分开。** 纯函数内部允许继续调用函数。导入的 Slider 轮到它时，只取这一步需要的目标通道，更新相关骨骼和后代，供后续约束读取。不能为了求一个目标动作而重新执行整套骨架约束。依赖尚未产生的姿势、或需要回写本轮已消费输入的原生连接，应定位冲突并拒绝。
 
-[JSON](../../crates/zipzi-spine/src/constraints.rs) 和 [4.3 二进制](../../crates/zipzi-spine/src/binary/v43.rs) 都在导入时解析动作引用。[Slider 求解器](../../crates/zipzi-core/src/skeleton/constraints/slider.rs) 将引用绑定到同一个 FunctionProgram，在轮到它的求解步骤里计算目标时间，按输出逐项写入。主动作持有时钟与事件游标。负时间保留手动和骨骼两种来源的余数差异，零源时长选取有限的 0 秒。骨骼驱动在完成循环取余后才把时间转为单精度。
+[JSON](../../../crates/zipzi-spine/src/constraints.rs) 和 [4.3 二进制](../../../crates/zipzi-spine/src/binary/v43.rs) 都在导入时解析动作引用。[Slider 求解器](../../../crates/zipzi-core/src/skeleton/constraints/slider.rs) 将引用绑定到同一个 FunctionProgram，在轮到它的求解步骤里计算目标时间，按输出逐项写入。主动作持有时钟与事件游标。负时间保留手动和骨骼两种来源的余数差异，零源时长选取有限的 0 秒。骨骼驱动在完成循环取余后才把时间转为单精度。
 
 ## 分阶段迁移
 
@@ -264,8 +264,8 @@ Happy(time)
 
 | 阶段 | 要交付的内容 | 进入下一阶段前的证据 |
 | --- | --- | --- |
-| 0　固定基线 | 保留 [v1 对照工程](../../fixtures/function_v1/README.md)。另用当前版本冻结 v53 单独曲线、共享曲线、小猫和二维转脸样本及预期结果 | 在当前参数面板、画布和 Timeline 复现关键操作。记录真实 ID、历史、保存结果和连续拖动的工作量 |
-| 1　统一视图 | 先用新视图上下文承载现有动作 Timeline，再从参数面板打开已有 Mesh 网格的切片。复用 [SDK 绑定命令](../../crates/zipzi-sdk/src/authoring/commands/bindings.rs) | 原动作编辑保持可用。用 v53 完成 X/Y 换轴、改值、补点、撤销、重开。切换视图不改数据 |
+| 0　固定基线 | 保留 [v1 对照工程](../../../fixtures/function_v1/README.md)。另用当前版本冻结 v53 单独曲线、共享曲线、小猫和二维转脸样本及预期结果 | 在当前参数面板、画布和 Timeline 复现关键操作。记录真实 ID、历史、保存结果和连续拖动的工作量 |
+| 1　统一视图 | 先用新视图上下文承载现有动作 Timeline，再从参数面板打开已有 Mesh 网格的切片。复用 [SDK 绑定命令](../../../crates/zipzi-sdk/src/authoring/commands/bindings.rs) | 原动作编辑保持可用。用 v53 完成 X/Y 换轴、改值、补点、撤销、重开。切换视图不改数据 |
 | 2　打通调用 | Contract 和 Core 支持三种实参、多输出、嵌套、校验与定位。先从独立样例编译和求值，再用同一模型读取既有数据 | 跑通 `Performance → Happy → Blink`、同帧不同实参、常量、反向和错误图。既有工程逐帧结果一致 |
 | 3　接入文档和读写 | 在现有 DocumentState、Draft 和历史中接入通用定义及调用。先支持读新格式、保存已升级工程，再允许对副本试写 | 正式 Project、SDK、Runtime 与 Editor 均可重开和编辑嵌套样例。核对单层与嵌套调用使用相同格式 |
 | 4　交付嵌套编辑 | 在试用副本上开放新建控制域函数、添加调用、实参打键、进入源函数、按路径独立、提取联动与返回。同步接入 Python Local 和 Connected | 从空动作做出慢眨和双眨。两次保存重开、一次撤销恢复共享。真实控件连续拖动通过。回退构建能继续编辑该工程 |
@@ -276,7 +276,7 @@ Happy(time)
 
 沿用 [v1 的迁移经验](function-v1.md#上次哪里断了)。继续由同一份文档快照服务 Editor、Runtime 和 SDK。每批先把读取者接到统一查询，再转移可写记录。普通轨道和绑定仍能从原接口读取。无法表示嵌套调用的旧编辑命令要明确指向源函数或报告冲突，禁止整段替换后丢失其他调用。
 
-在核心存储中，以稳定定义 ID 解析共享源，组合拥有局部调用和导出。逐项迁移时，已迁入的定义由新记录独占写入权，旧视图按需派生。未迁入的数据仍通过原记录编辑。[整图收集](../../crates/zipzi-core/src/state/function_data/collect.rs)用于保存和校验，避免每次拖动都重建整图。运行时只为变更的依赖更新编译结果。
+在核心存储中，以稳定定义 ID 解析共享源，组合拥有局部调用和导出。逐项迁移时，已迁入的定义由新记录独占写入权，旧视图按需派生。未迁入的数据仍通过原记录编辑。[整图收集](../../../crates/zipzi-core/src/state/function_data/collect.rs)用于保存和校验，避免每次拖动都重建整图。运行时只为变更的依赖更新编译结果。
 
 每个阶段保留正常测试入口，复查建网、形态编辑、Glue、权重、动作库、时间轴、复制粘贴、删除、导出和保存。现有工具在普通工程和带调用工程中都应拿到同一个可用文档。共享形态遇到拓扑变化时，先检查全部使用处。无法保持兼容时提供独立当前分支或取消，禁止部分改写。
 
@@ -307,20 +307,20 @@ Happy(time)
 
 | 阶段 | 实现检查点 | 验证入口和结果 |
 | --- | --- | --- |
-| 0 | `4029dbba` | [四份 v53 样本](../../fixtures/function_v2/README.md)保留原始身份、插值和共享关系 |
-| 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
-| 2 | `7f509e23`、`2b4a275f` | [纯采样](../../crates/zipzi-core/src/function/program_tests.rs)覆盖三层调用、同帧多个实参、反向、常量、类型、循环和预算 |
-| 3 | `0e1c0e67` | [原生往返](../../crates/zipzi-project/tests/function_native/calls.rs)覆盖新旧格式与坏引用。[嵌套调用样例](../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
-| 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../crates/zipzi-sdk/tests/function_v2.rs)验证来源、锁、复制、撤销与保存。[Python](../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
-| 5 | `682312fa` | [版本矩阵](../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../crates/zipzi-project/tests/function_native/samples.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
-| 6 | `ac88ab4c`、`17ce1cc2` | [Slider 小骨架](../../crates/zipzi-spine/tests/slider.rs)覆盖手动和骨骼时间、约束顺序、源键刷新、负缩放、Mix、皮肤和失败回滚。[属性面板](../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)验证创建、连续拖动、取消和撤销 |
+| 0 | `4029dbba` | [四份 v53 样本](../../../fixtures/function_v2/README.md)保留原始身份、插值和共享关系 |
+| 1 | `4be0ab5c`、`53fa399a` | [参数切片](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs)覆盖 3×3 扩到 4×4、撤销、换轴和过期视图 |
+| 2 | `7f509e23`、`2b4a275f` | [纯采样](../../../crates/zipzi-core/src/function/program_tests.rs)覆盖三层调用、同帧多个实参、反向、常量、类型、循环和预算 |
+| 3 | `0e1c0e67` | [原生往返](../../../crates/zipzi-project/tests/function_native/calls.rs)覆盖新旧格式与坏引用。[嵌套调用样例](../../../fixtures/function_v2/README.md)已用独立构建实测，旧构建保留 v53，也能把眨眼 v54 的 18° 改为 24°，新构建重新读取两条调用 |
+| 4 | `cd5a61cc` 至 `132575b2` | [真实控件](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)从空动作创建慢眨和双眨，进入源函数、提取网格和编辑映射。[SDK](../../../crates/zipzi-sdk/tests/function_v2.rs)验证来源、锁、复制、撤销与保存。[Python](../../../crates/zipzi-python/tests/test_kernel.py)通过 Local 和 Connected 读取、修改、撤销和重开 |
+| 5 | `682312fa` | [版本矩阵](../../../crates/zipzi-project/tests/native_compatibility.rs)与 [v53 样本](../../../crates/zipzi-project/tests/function_native/samples.rs)执行打开、保存和两次重开。实际 Editor 宿主运行已安装 Python 客户端 |
+| 6 | `ac88ab4c`、`17ce1cc2` | [Slider 小骨架](../../../crates/zipzi-spine/tests/slider.rs)覆盖手动和骨骼时间、约束顺序、源键刷新、负缩放、Mix、皮肤和失败回滚。[属性面板](../../../crates/zipzi-editor/headless_tests/ui_performance/constraint_workflow.rs)验证创建、连续拖动、取消和撤销 |
 
-后续在 `860bc0cf` 复用数值源的编译结果，`d4b36481` 让[属性面板](../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)读取调用值并保护来源，`55740864` 补上父级输出和独立键编辑。`ab726f82` 的 Metal 测试检查了闭眼、睁眼、半闭眼、返回及撤销。
+后续在 `860bc0cf` 复用数值源的编译结果，`d4b36481` 让[属性面板](../../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)读取调用值并保护来源，`55740864` 补上父级输出和独立键编辑。`ab726f82` 的 Metal 测试检查了闭眼、睁眼、半闭眼、返回及撤销。
 
 ### 已验证的边界
 
-- **原生编辑**。时间调用行能跟随、固定、打键和引用同单位输出。参数视图支持 Mesh 网格、控制域旋转和映射到骨骼动作。映射键只在可唯一反求且未裁剪的线性映射上开放回写。其他映射可以进入源动作编辑。参数是角色的公开输入，调用不要求额外创建中转参数。可用 [SDK](../../crates/zipzi-sdk/src/authoring/commands.rs) 组合更多有类型的端口。编辑器按目标和输入类型提供菜单，未提供任意节点的自由连线画布。
+- **原生编辑**。时间调用行能跟随、固定、打键和引用同单位输出。参数视图支持 Mesh 网格、控制域旋转和映射到骨骼动作。映射键只在可唯一反求且未裁剪的线性映射上开放回写。其他映射可以进入源动作编辑。参数是角色的公开输入，调用不要求额外创建中转参数。可用 [SDK](../../../crates/zipzi-sdk/src/authoring/commands.rs) 组合更多有类型的端口。编辑器按目标和输入类型提供菜单，未提供任意节点的自由连线画布。
 - **预览与写入**。进入已注册动作时画布显示源姿势，父级输出面板显示按当前路径重采样的数值。父动作里仅由调用驱动的数值字段显示采样结果，禁止在该位置误建普通轨道。独立分支保留为组合定义，可从原调用行编辑已存在的数值键。对普通动作现有数值轨的非结构性修改可复用调用顺序，只替换变化的数值源。改变端口、拓扑、共享关系或时间域会重新校验图。
-- **Spine 播放**。按[本地固定运行时探针](spine-slider-constraint.md#spine-diamond-对照)复算 Diamond 4.3.75-beta 原件。[生产导入测试](../../crates/zipzi-project/tests/function_native/slider.rs)对两份原件各核对 6 个时刻，包含倒序采样、动作切换和两次原生保存重开。骨骼矩阵分量、槽透明度与 Mix 的绝对误差不超过 0.0001，序列索引、纹理和 UV 对应正确。首帧 JSON 取 6，二进制取 0。此处验证的是求值后提交给渲染器的数据，未做 GPU 像素对比。
+- **Spine 播放**。按[本地固定运行时探针](spine-slider-constraint.md#spine-diamond-对照)复算 Diamond 4.3.75-beta 原件。[生产导入测试](../../../crates/zipzi-project/tests/function_native/slider.rs)对两份原件各核对 6 个时刻，包含倒序采样、动作切换和两次原生保存重开。骨骼矩阵分量、槽透明度与 Mix 的绝对误差不超过 0.0001，序列索引、纹理和 UV 对应正确。首帧 JSON 取 6，二进制取 0。此处验证的是求值后提交给渲染器的数据，未做 GPU 像素对比。
 - **目标轨与导出**。Slider 支持骨骼数值、槽颜色和附件序列。目标事件静默，其他未支持的目标写入在绑定阶段报错。手动骨骼小例已导出为 Spine JSON 并重新导入。Diamond 完整导出仍受 `SPINE_ATTACHMENT_SEQUENCE` 限制。无法表达嵌套调用的扁平格式会报告路径并拒绝导出，未提供自动烘焙。
 - **回退范围**。使用未升级的原件，分支中间构建仅用于复查历史提交。

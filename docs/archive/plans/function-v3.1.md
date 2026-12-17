@@ -26,7 +26,7 @@ Constant(Control, 0.8) ───────────────────
 | `plain` | `false` | `Scalar(Control, 0.8)` | 保持，可单独采样 |
 | `plain` 和 `product` | 分别查询 | 整次失败 | 明确指出受限输出，不能返回半份成功结果 |
 
-[链接过程](../../crates/zipzi-core/src/function.rs)中的 `Route.source_id` 沿 Export 找到提供结果的叶节点。`product` 的叶节点是纯数值映射。[编译器](../../crates/zipzi-core/src/function/program.rs)据此填充 `session_outputs`，没有计入 `Argument::Output` 指向的发生器。实际 `eval` 会反向收集实参，`invoke` 到达发生器时才拒绝。两处即使共享同一个叶节点分类函数，仍会漏掉这条边。
+[链接过程](../../../crates/zipzi-core/src/function.rs)中的 `Route.source_id` 沿 Export 找到提供结果的叶节点。`product` 的叶节点是纯数值映射。[编译器](../../../crates/zipzi-core/src/function/program.rs)据此填充 `session_outputs`，没有计入 `Argument::Output` 指向的发生器。实际 `eval` 会反向收集实参，`invoke` 到达发生器时才拒绝。两处即使共享同一个叶节点分类函数，仍会漏掉这条边。
 
 **先把[文末用例](#首个回归用例)加入 Core 测试。** 复现 `product` 的误判后，让编译器沿实参边传递执行要求。保留 `output_path` 的转发语义，调用者仍可用它找到映射本身。诊断另行指出限制来自哪个实参。
 
@@ -59,23 +59,23 @@ Constant(Control, 0.8) ───────────────────
 
 ### 编译和诊断
 
-1. **统一描述叶节点。** 在 Core 内按定义和端口给出结果种类、标量单位、所需上下文与历史。覆盖全部变体，细分 `RigSolverDef.solver` 和 `Timeline`。让 [output_unit](../../crates/zipzi-core/src/function/schedule.rs)、`scalar_outputs`、预检和执行时的防御检查共用分类。单位相容仅说明数值类型匹配。
+1. **统一描述叶节点。** 在 Core 内按定义和端口给出结果种类、标量单位、所需上下文与历史。覆盖全部变体，细分 `RigSolverDef.solver` 和 `Timeline`。让 [output_unit](../../../crates/zipzi-core/src/function/schedule.rs)、`scalar_outputs`、预检和执行时的防御检查共用分类。单位相容仅说明数值类型匹配。
 2. **沿两层拓扑顺序传播。** 沿用 `routes` 的子定义优先顺序和每个组合的 `Schedule.order`。先取被调定义**指定输出**的要求，再合并本次调用从兄弟调用读取的各个输出要求。局部输入和常量本身不引入会话。最后把结果映射到外层 Export。未导出的中间调用也要参与。同一定义在两处调用时，分别代入各自的实参。
 3. **以实际求值范围为准。** v3 的 `invoke` 在进入子组合前求齐这次调用的实参。v3.1 保留该规则，避免静态分析跳过运行时仍要读取的边。只选子组合的一个输出时，不合并该组合其他输出独有的内部调用。增加一对测试区分“另一导出内部用到发生器”和“本次调用的一个实参来自发生器”。若日后按形参裁剪，分析和执行必须一起调整。
-4. **应用另算。** [ControlPlan](../../crates/zipzi-core/src/function/controls.rs)检查贡献源、动态权重和实际保留给后续消费者的端口。`ControlMix.weight` 的依赖属于应用，不能改变原始贡献输出的纯采样结论。保留同目标应用顺序及 `CONTROL_CYCLE`。检查一个 Call 同时供联动和几何读取时的端口集合，避免顺带执行无关求解器。
+4. **应用另算。** [ControlPlan](../../../crates/zipzi-core/src/function/controls.rs)检查贡献源、动态权重和实际保留给后续消费者的端口。`ControlMix.weight` 的依赖属于应用，不能改变原始贡献输出的纯采样结论。保留同目标应用顺序及 `CONTROL_CYCLE`。检查一个 Call 同时供联动和几何读取时的端口集合，避免顺带执行无关求解器。
 5. **按需展开诊断。** 编译结果保留指向直接依赖的索引。出错时沿索引还原根、导出、调用、形参、来源端口及所缺上下文。多处受限时按请求顺序和稳定的端口次序选取路径。保持 `FUNCTION_SESSION_REQUIRED`，不覆盖已有的缺失端口、单位、循环和预算错误。沿用 `MAX_CALL_DEPTH` 和 `MAX_EXPANDED_CALLS`，不为共享子图预建所有路径。
 
 举例来说，`root/product → product.effect ← blink.value` 的诊断可以写成“product 的 effect 输入来自自动眨眼，需要播放会话才能取值。”在确实能查看已呈现结果的入口，再提供前往结果预览的操作。
 
 ### 查询与编辑
 
-- [Runtime](../../crates/zipzi-runtime/src/query/functions.rs) 沿用 `FunctionDefinition.session_outputs`。对同一冻结版本的合法请求，逐个比对该列表与 [FunctionSamples](../../crates/zipzi-runtime/src/query.rs)。`FunctionSamples` 的空输出列表代表全部输出，`FunctionControls` 的空列表只求联动。两者保持各自语义。
+- [Runtime](../../../crates/zipzi-runtime/src/query/functions.rs) 沿用 `FunctionDefinition.session_outputs`。对同一冻结版本的合法请求，逐个比对该列表与 [FunctionSamples](../../../crates/zipzi-runtime/src/query.rs)。`FunctionSamples` 的空输出列表代表全部输出，`FunctionControls` 的空列表只求联动。两者保持各自语义。
 - `arguments_at` 只为指定路径及解析实参所需的调用取值，`sample_in_context` 还要考虑预览覆盖的路径。分别测试未导出的调用、未激活的父调用和单处覆盖。不得为检查实参隐式创建会话。`sample_instance` 和联动后的取样沿用实际请求的端口。
 - 编辑器列出可接输出时，按当前用途检查单位、执行位置和目标。Draft 提交用同一规则复核，失败不产生历史。底层能分析、编辑器能创建、文件能往返是三个独立的验收项。仅能手构造的图留在 Core 测试里，SDK 与编辑器使用可发布的样例。
 
 ## 组合与执行位置
 
-以 [MotionPreview](../../crates/zipzi-animation/src/motion_preview.rs) 和[骨架约束序列](../../crates/zipzi-core/src/skeleton/constraints.rs)为准。`StageBinding` 标出宿主位置，枚举的声明次序没有调度含义。角色联动在表情和呼吸之后、角色物理之前执行一次。界面需要区分“联动读到的值”和“物理后的值”，即使它们共用一个参数 ID。
+以 [MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和[骨架约束序列](../../../crates/zipzi-core/src/skeleton/constraints.rs)为准。`StageBinding` 标出宿主位置，枚举的声明次序没有调度含义。角色联动在表情和呼吸之后、角色物理之前执行一次。界面需要区分“联动读到的值”和“物理后的值”，即使它们共用一个参数 ID。
 
 | 作者想做的事 | v3.1 的行为 |
 | --- | --- |
@@ -84,12 +84,12 @@ Constant(Control, 0.8) ───────────────────
 | 用本步物理后的 ParamY 驱动发梢形态 | 可以。形态读取物理后的参数。若它复用已参与联动的同一次调用，沿用那次调用的采样结果 |
 | 用同一个 ParamY 做角色联动的输入 | 可以读到联动执行时的 ParamY。本步物理随后产生的新值不会触发第二次联动。面板应把读写位置标清，不能仅因参数同名就判环 |
 | 让前面的 Slider 写后面的 Time 或 Mix | 可以。只在后者执行时消费一次，反序时不补算，不带到下一帧 |
-| 用 Slider 中的动作回写角色参数 | 沿用 [Slider 绑定](../../crates/zipzi-core/src/function/slider.rs)。混合动作仅消费支持的骨架输出，只有角色联动输出时保留 `UNSUPPORTED_SLIDER_TARGET` 诊断 |
-| 在任意 Composite 嵌套求解器并保存 | 本期不开放。[阶段读取器](../../crates/zipzi-project/src/codec/functions/stages.rs)要求阶段根组合直接调用叶节点，普通组合沿用已支持的嵌套规则 |
+| 用 Slider 中的动作回写角色参数 | 沿用 [Slider 绑定](../../../crates/zipzi-core/src/function/slider.rs)。混合动作仅消费支持的骨架输出，只有角色联动输出时保留 `UNSUPPORTED_SLIDER_TARGET` 诊断 |
+| 在任意 Composite 嵌套求解器并保存 | 本期不开放。[阶段读取器](../../../crates/zipzi-project/src/codec/functions/stages.rs)要求阶段根组合直接调用叶节点，普通组合沿用已支持的嵌套规则 |
 
 若以后确需“本步物理后的 Y 再驱动参数 Z”，另案评估一个显式的物理后联动位置。先定义它读帧末插值还是子步结果、能写哪些目标、哪些后续调用可见、回拖如何复现。直接重跑原 `ControlPlan` 会重复叠加已有 Add 和 Multiply。v3.1 不增加第二次联动、隐式上一帧反馈或全局重排。
 
-**保留每个字段的唯一写入处。** [已发布的源记录](../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../fixtures/function_v3/strands-v53.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
+**保留每个字段的唯一写入处。** [已发布的源记录](../../../crates/zipzi-core/src/state/functions.rs)可按需生成领域视图，[完整图快照](../../../crates/zipzi-core/src/state/function_data/wiring.rs)可按需收集。用[双束工程](../../../fixtures/function_v3/strands-v53.zipzi)验证旧入口改表情首值保留后续段，改共享配置影响两束，改本地输出只影响一束，独立后可分别编辑。重开后保留所有链接。沿用 v3 的导出预检，禁止默默展开共享或把动态贡献写成常量。
 
 ## 播放成本
 
@@ -108,23 +108,23 @@ Constant(Control, 0.8) ───────────────────
 
 **常量实验。** `Constant(Control, 0.8)` 被同一组合中的 `out_0` 到 `out_n−1` 调用，各导出一个同名输出。无输入，预建请求列表，每种请求先预热一次，再统计一次 `sample_outputs`。这个接口返回拥有完整路径的样本，数字包含结果装配。额外记录申请字节数和耗时，单取一个输出时分配次数相同也可能分配了更大的数组。
 
-**Joy 实验。** 使用[带物理的 Joy](../../fixtures/function_v3/joy-v53.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
+**Joy 实验。** 使用[带物理的 Joy](../../../fixtures/function_v3/joy-v53.zipzi)，按运行时名查参数 ID。从同一份冻结文档建立两个会话，无动作和表情。
 
 1. A 保留两条联动，在 0.5 秒输入 Joy = 1。
 2. B 在同一个 Builder 中移除 `apply-NarrowEyes` 和 `apply-HappyFace`，冻结后在 0.5 秒同时输入 Joy = 1、Smile = 0.8、EyeOpen = 0.6。
-3. 各执行 120 次 `advance(1.0 / 60.0)`，每次只统计 `advance` 内的分配。每步在计数窗口外比较整个参数表和 `physics_snapshot()`。两组实测逐步一致。此实验不在 1 秒恢复 Joy，也不调用绘制，和[已录制的轨迹测试](../../crates/zipzi-project/tests/function_v3.rs)分开保留。
+3. 各执行 120 次 `advance(1.0 / 60.0)`，每次只统计 `advance` 内的分配。每步在计数窗口外比较整个参数表和 `physics_snapshot()`。两组实测逐步一致。此实验不在 1 秒恢复 Joy，也不调用绘制，和[已录制的轨迹测试](../../../crates/zipzi-project/tests/function_v3.rs)分开保留。
 
 ### 建立可回归的基线
 
-把常量实验放入 Core 的独立测试目标或复用[工作区分配测试](../../crates/zipzi-core/tests/evaluation_workspace_tests.rs)的计数方式。Joy 实验放在能加载真实工程的 Project 测试目标内。限定测量线程和窗口，计数器只进测试构建。正式对照以 v3 收尾提交复测为准，保留提交、平台、编译配置、采样次数和原始数据。
+把常量实验放入 Core 的独立测试目标或复用[工作区分配测试](../../../crates/zipzi-core/tests/evaluation_workspace_tests.rs)的计数方式。Joy 实验放在能加载真实工程的 Project 测试目标内。限定测量线程和窗口，计数器只进测试构建。正式对照以 v3 收尾提交复测为准，保留提交、平台、编译配置、采样次数和原始数据。
 
 - **比较同一种输出。** A 与 B 的差值用来定位联动成本。评估优化收益要比较改动前后的 A，另测 B，防止无联动工程付出新开销。分别记录普通推进、完整采样、来源查询和包含 `evaluate_drawables` 的播放。
-- **时间与分配分开测。** Release 计时关闭分配计数，固定机器、输入、步长、缓存预算和预热次数。单列首次编译、首帧、稳态每步中位数及 P95、冷暖 seek、检查点字节与淘汰。复用 `playback_costs` 的发梢对照，再加入 Joy 和多层共享调用。必要时按[界面性能参考](../references/ui-performance.md)测真实窗口。
+- **时间与分配分开测。** Release 计时关闭分配计数，固定机器、输入、步长、缓存预算和预热次数。单列首次编译、首帧、稳态每步中位数及 P95、冷暖 seek、检查点字节与淘汰。复用 `playback_costs` 的发梢对照，再加入 Joy 和多层共享调用。必要时按[界面性能参考](../../references/ui-performance.md)测真实窗口。
 - **通过条件。** 逐步数值和参与次数先通过。普通 Joy 稳态的分配次数与申请字节均低于同机基线，未查询时不构造完整来源路径。用固定端口和预热工作区比较 1、10、100 条活跃联动，确认数值循环不再按调用次数分配字符串和映射。单列发布结果、缓存持有和查询返回值的成本。对照出现可重复的时间或内存退化时先定位原因，不把本机的 91 或某一帧耗时写成跨平台阈值。
 
 ## 求值工作区
 
-[现有 eval 和 invoke](../../crates/zipzi-core/src/function/program.rs)每次构造局部参数表、需求集合、结果表，再复制路径和实参。[ControlFrame](../../crates/zipzi-core/src/function/controls.rs)还保留预先算出的样本及贡献。播放层已有可选的 [FunctionTrace](../../crates/zipzi-animation/src/function_trace.rs)，关掉它仍然会构造上述数据。
+[现有 eval 和 invoke](../../../crates/zipzi-core/src/function/program.rs)每次构造局部参数表、需求集合、结果表，再复制路径和实参。[ControlFrame](../../../crates/zipzi-core/src/function/controls.rs)还保留预先算出的样本及贡献。播放层已有可选的 [FunctionTrace](../../../crates/zipzi-animation/src/function_trace.rs)，关掉它仍然会构造上述数据。
 
 ```text
 冻结定义与接线
@@ -138,8 +138,8 @@ FunctionProgram   端口索引、依赖、单位、采样器、稳定 ID 对照
 
 1. **先编译角色联动。** 在 `ControlPlan` 的 Call、Apply 步骤中预解析生产者、端口、输入域、权重及目标位置。边界仍可按稳定 ID 接收和返回参数。保留 `Inactive`、单位、时间、形态坐标和实际采样位置。特别核对稀疏曲线，首键前的纯采样值与应用是否生效有不同规则。
 2. **复用临时内存。** 每个求值者持有可复用的槽位和需求标记。不同嵌套调用使用各自的局部范围，同一调用的多个消费者只求一次。按需扩容，清理未写槽，验证大图切小图、失败后重试和不同输出集合交替请求。共享 `FunctionProgram` 只读，不在其上放所有视口争用的可变缓冲。
-3. **保留本步结果。** 同一次调用同时输出参数和骨骼时，先确定的坐标与结果必须留给[骨骼](../../crates/zipzi-core/src/evaluation/bones.rs)和[画面求值](../../crates/zipzi-core/src/evaluation/evaluator.rs)。读取不得再次应用联动。发布帧和检查点持有不可变结果，下一步不能覆盖仍被读取的槽位。更新 `estimated_bytes`，验证小预算淘汰和无缓存回放。
-4. **按需恢复详细信息。** 保留 `apply_controls` 等现有详细查询的行为。普通播放用紧凑结果，确需贡献的调用方显式请求。检查 [Runtime 的入口参数还原](../../crates/zipzi-runtime/src/query.rs)、[参数面板](../../crates/zipzi-editor/src/panels/parameters/sync.rs)和[时间线来源](../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)，不能把空贡献列表当作优化。解释已呈现帧时使用对应冻结数据或隔离回放，不能用当前游标或物理后的参数倒推旧输入。
+3. **保留本步结果。** 同一次调用同时输出参数和骨骼时，先确定的坐标与结果必须留给[骨骼](../../../crates/zipzi-core/src/evaluation/bones.rs)和[画面求值](../../../crates/zipzi-core/src/evaluation/evaluator.rs)。读取不得再次应用联动。发布帧和检查点持有不可变结果，下一步不能覆盖仍被读取的槽位。更新 `estimated_bytes`，验证小预算淘汰和无缓存回放。
+4. **按需恢复详细信息。** 保留 `apply_controls` 等现有详细查询的行为。普通播放用紧凑结果，确需贡献的调用方显式请求。检查 [Runtime 的入口参数还原](../../../crates/zipzi-runtime/src/query.rs)、[参数面板](../../../crates/zipzi-editor/src/panels/parameters/sync.rs)和[时间线来源](../../../crates/zipzi-editor-core/src/timeline/projection/call_fields.rs)，不能把空贡献列表当作优化。解释已呈现帧时使用对应冻结数据或隔离回放，不能用当前游标或物理后的参数倒推旧输入。
 5. **区分布局与结果的有效期。** `with_numeric_edits` 可继续复用未变的调度和槽位布局，旧结果仍须被新程序以 `STALE_CONTROL_FRAME` 拒绝。变更端口、单位、接线、应用顺序或求解要求时重新编译受影响的计划。验证取消、撤销、跨 Draft 及两个并发会话互不污染。
 
 ## 验收与回退
@@ -149,11 +149,11 @@ FunctionProgram   端口索引、依赖、单位、采样器、稳定 ID 对照
 | 依赖传播 | 最小反例增加两层转发、未导出的发生器、同一定义两次调用各接常量和发生器。两次调用的要求不同。交换存储顺序后结果与错误原因不变 |
 | 纯采样与宿主 | 同一组合独立导出曲线和弹簧，单取曲线成功。IK 需要当前姿势，弹簧还需历史。自动眨眼与手工 Blink 分开。查定义、实参或来源均不推进播放 |
 | 角色联动 | Joy = 1 后 Smile = 0.8、EyeOpen = 0.6。对照 Add、Multiply、Overwrite、动态权重、零权重、Repeat、首键和循环。贡献路径、权重路径、写前写后值、应用次序均保留 |
-| 播放与缓存 | 复跑 [v3 录制轨迹](../../fixtures/function_v3/README.md)、物理子步、Slider 正反序和双束。对比普通推进与同输入同初值同步长的隔离追踪。冷暖回拖一致，重复绘制无额外积分，取消不替换已呈现帧 |
-| SDK 与编辑器 | [Python Local 和 Connected](../../crates/zipzi-python/tests/test_kernel.py)分别核对已发布版本和 Draft 的定义、采样、贡献。Joy 滑杆连续两次移动，候选、画布和控件一起更新。映射改键分别验证取消、提交、一次 Undo，检查无整窗通知或无关投影重建 |
+| 播放与缓存 | 复跑 [v3 录制轨迹](../../../fixtures/function_v3/README.md)、物理子步、Slider 正反序和双束。对比普通推进与同输入同初值同步长的隔离追踪。冷暖回拖一致，重复绘制无额外积分，取消不替换已呈现帧 |
+| SDK 与编辑器 | [Python Local 和 Connected](../../../crates/zipzi-python/tests/test_kernel.py)分别核对已发布版本和 Draft 的定义、采样、贡献。Joy 滑杆连续两次移动，候选、画布和控件一起更新。映射改键分别验证取消、提交、一次 Undo，检查无整窗通知或无关投影重建 |
 | 存储与恢复 | 旧工程升级和 v3 工程保存后各重开两次，核对调用 ID、共享关系、曲线、Pose 链接和约束次序。对照旧面板与 SDK 交替编辑。缓存、索引、工作区和来源记录均不入工程或 Undo |
 
-**从改动涉及的最小测试开始。** 分配对照见 [function_costs.rs](../../crates/zipzi-project/tests/function_costs.rs) 和[实测记录](#审查与实测)。`playback_costs` 只覆盖发梢，不能替代 Joy 实验。
+**从改动涉及的最小测试开始。** 分配对照见 [function_costs.rs](../../../crates/zipzi-project/tests/function_costs.rs) 和[实测记录](#审查与实测)。`playback_costs` 只覆盖发梢，不能替代 Joy 实验。
 
 ```sh
 # 输出分析、宿主上下文
@@ -179,7 +179,7 @@ cargo test --release --locked -p zipzi-project --test function_v3 -- playback_co
 
 ## 首个回归用例
 
-最小用例及其变体已加入 [program_tests.rs](../../crates/zipzi-core/src/function/program_tests.rs)。已在阶段 7b 的 Core 构建上单独编译运行，前面的采样和独立输出检查均通过，最后一项 `product` 断言失败。用 `cargo test --locked -p zipzi-core --lib session_requirement_follows_sibling_output` 单独复跑。
+最小用例及其变体已加入 [program_tests.rs](../../../crates/zipzi-core/src/function/program_tests.rs)。已在阶段 7b 的 Core 构建上单独编译运行，前面的采样和独立输出检查均通过，最后一项 `product` 断言失败。用 `cargo test --locked -p zipzi-core --lib session_requirement_follows_sibling_output` 单独复跑。
 
 ```rust
 #[test]
@@ -238,10 +238,10 @@ fn session_requirement_follows_sibling_output() {
 
 审查范围为 `645266b28` 至 `71cec8b66`，含首尾两次提交。修复前在 `71cec8b66` 复现了间接依赖误判。修复后的工作区沿用 v56，未新增序列化字段或播放阶段。
 
-- [执行要求](../../crates/zipzi-core/src/function/requirements.rs) 按调用及所选端口传递。错误会指出 `product.effect ← blink.value`，`output_path` 仍指向映射。独立导出可以单取，动态权重只限制应用。自由定义不得冒用已注册阶段或在普通图中夹带宿主专用节点。
-- [普通播放](../../crates/zipzi-core/src/function/playback.rs) 只在角色联动上复用数值工作区。每个预览持有临时值，检查点持有不可变结果。首键前、未激活的嵌套调用、权重、重复域和同一次调用的骨骼输出均与详细采样对照。展开实参超过 `MAX_EXPANDED_CALLS` 时回到详细求值。
+- [执行要求](../../../crates/zipzi-core/src/function/requirements.rs) 按调用及所选端口传递。错误会指出 `product.effect ← blink.value`，`output_path` 仍指向映射。独立导出可以单取，动态权重只限制应用。自由定义不得冒用已注册阶段或在普通图中夹带宿主专用节点。
+- [普通播放](../../../crates/zipzi-core/src/function/playback.rs) 只在角色联动上复用数值工作区。每个预览持有临时值，检查点持有不可变结果。首键前、未激活的嵌套调用、权重、重复域和同一次调用的骨骼输出均与详细采样对照。展开实参超过 `MAX_EXPANDED_CALLS` 时回到详细求值。
 - 动态表情的复制和草稿投影保留后续关键帧。部件透明度轨道按播放使用的实际参数建立来源索引，仍支持按部件定位。独立 CAN3、CMO3 和 Spine 导出对各自会丢失的联动、曲线或共享物理配置报告阻断原因。
-- [Joy 对照](../../crates/zipzi-project/tests/function_costs.rs) 逐步比较 120 帧的参数和物理快照。另测小缓存淘汰、关闭缓存、回拖取消、重复绘制及隔离追踪。历史轨迹与升级测试保留现有夹具，未重录基准。
+- [Joy 对照](../../../crates/zipzi-project/tests/function_costs.rs) 逐步比较 120 帧的参数和物理快照。另测小缓存淘汰、关闭缓存、回拖取消、重复绘制及隔离追踪。历史轨迹与升级测试保留现有夹具，未重录基准。
 
 ### Release 对照
 

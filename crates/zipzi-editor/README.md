@@ -98,7 +98,7 @@ runs are more expensive than focused tests.
 
 ## Function Editor
 
-The [Workbench](../../docs/plans/function-editor-ui.md) opens at the bottom of
+The [Workbench](../../docs/archive/plans/function-editor-ui.md) opens at the bottom of
 the editor. The title bar shows **Setup** and the current editing target.
 Click the target to resume it. The global preview control switches a motion
 between editing and a read-only result. The viewport header groups display

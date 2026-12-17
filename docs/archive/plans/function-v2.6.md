@@ -20,9 +20,9 @@
 uv run --locked python tools/dev.py editor run
 ```
 
-- 打开 [blink-v53.zipzi](../../fixtures/function_v2/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
+- 打开 [blink-v53.zipzi](../../../fixtures/function_v2/blink-v53.zipzi)，从视口顶部 ƒ 旁的下拉菜单选 Happy，定位第 48 帧。单击 Blink 采样帧的数值，在对话框里输入 3.25。双击行名进入 Blink，单击 Happy 标签恢复第 48 帧。在 Blink 的调用上下文菜单里选“在父级姿势中预览”，可以保留 Happy 第 48 帧的其余姿势，单独移动 Blink 的游标。切回 Happy 仍是第 48 帧。
 - 在 Happy 中打开“曲线”，拖动菱形键，或用采样值旁的插值按钮选择 Bézier，直接拖动圆形手柄。横向时间按 Happy 的帧率换算，纵向采样值按 Blink 的帧率换算。按住 Shift 在同一行的空白处拖动可框选多个键，支持移动、复制、粘贴和删除。粘贴使用当前精确位置，范围越界或键重叠时整次拒绝。
-- 打开 [face-v53.zipzi](../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v53.zipzi](../../fixtures/function_v2_5/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
+- 打开 [face-v53.zipzi](../../../fixtures/function_v2/face-v53.zipzi) 或 [joy-v53.zipzi](../../../fixtures/function_v2_5/joy-v53.zipzi)，双击参数名打开 Character。移动滑杆改变输入，选中形态后再 K。选择有联动的参数可在 Inspector 里查看驱动来源与影响范围。
 - 两套内置布局分别使用 `layout-function-modeling.json` 和 `layout-function-animation.json`，缺失时使用所选模板的默认布局。
 - 工程数据沿用 v53，标签、试摆位置和编辑目标只在文档会话内有效。
 
@@ -33,8 +33,8 @@ uv run --locked python tools/dev.py editor run
 ### 迁移进度
 
 - Modeling 和 Animation 共用视口实现、Function Editor 和写入规则。停靠位置和镜头按布局保留，画面和编辑目标跟随文档。
-- 已覆盖动作调用与共享源、参数轴和网格、无注册定义、跨文档切换与后台存盘、面板关闭、撤销、视口动作编辑与固定姿势刷权重。原生截图验收使用 Blink 和 Joy，命令见 [Editor 验证入口](../../crates/zipzi-editor/README.md#function-editor)。
-- [连续操作验收](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)覆盖 Idle 第 30 帧收起面板、换布局、误落笔、显式进入 Setup、取消与重画，核对权重、两段动作的源键、保存重开与撤销。
+- 已覆盖动作调用与共享源、参数轴和网格、无注册定义、跨文档切换与后台存盘、面板关闭、撤销、视口动作编辑与固定姿势刷权重。原生截图验收使用 Blink 和 Joy，命令见 [Editor 验证入口](../../../crates/zipzi-editor/README.md#function-editor)。
+- [连续操作验收](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs)覆盖 Idle 第 30 帧收起面板、换布局、误落笔、显式进入 Setup、取消与重画，核对权重、两段动作的源键、保存重开与撤销。
 
 ## 一次完整操作
 
@@ -114,11 +114,11 @@ uv run --locked python tools/dev.py editor run
 
 首版沿用可写动作字段改值即写键的习惯，在相关控件上标明“自动打键”。一次拖动结束只提交一次。单独按 K 可在当前插值位置插键，已有键沿用原 ID，相同值重复打键不制造历史。删除用明确的删除命令或已有的切换键按钮。网格扩容、接线和共享定义的规则见下文。
 
-**在动作姿势上刷权重**是合并视口后最容易误写的场景。保留[已有能力](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs#L2400)。从暂停的可编辑动作显式选择“进入 Setup，在当前姿势调权重”，固定该帧作参照，顶部显示“Setup · 蒙皮权重”，旁边注明参考动作和帧。笔刷只改基础权重。点回原函数后重新求值，原动作键不变。完整结果预览仍只读。
+**在动作姿势上刷权重**是合并视口后最容易误写的场景。保留[已有能力](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs#L2400)。从暂停的可编辑动作显式选择“进入 Setup，在当前姿势调权重”，固定该帧作参照，顶部显示“Setup · 蒙皮权重”，旁边注明参考动作和帧。笔刷只改基础权重。点回原函数后重新求值，原动作键不变。完整结果预览仍只读。
 
 ### Parameter Panel 与 Function Editor
 
-[Parameter](../../crates/zipzi-core/src/state/character_input.rs) 是角色公开的输入，底层已有 Input 和 Driver。双击参数打开 Character 中读取该输入的内容，用它作横轴。一个参数可以驱动多个通道，一个形态也可以依赖多个参数，无需为每根滑杆创建函数资产。
+[Parameter](../../../crates/zipzi-core/src/state/character_input.rs) 是角色公开的输入，底层已有 Input 和 Driver。双击参数打开 Character 中读取该输入的内容，用它作横轴。一个参数可以驱动多个通道，一个形态也可以依赖多个参数，无需为每根滑杆创建函数资产。
 
 | 操作 | 在哪里生效 |
 | --- | --- |
@@ -173,7 +173,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 1. 吸附按视图记忆。开关不移动当前游标或已有键。调用求值、精确数值输入、跳到已有键、插值和播放都不经过整帧舍入。K 使用当前真实坐标，不二次吸附。
 2. 父轴与子轴分别换算。Happy 第 48 帧传入 Blink 的 3.25 帧，在两个端口均为 30 FPS 时，映射键的横坐标是 `48 / 30` 秒，纵值是 `3.25 / 30` 秒。父级开着吸附也不能把纵值改成 3。显示精度不回写数据。
-3. [Frame Step 和阶梯插值](../../crates/zipzi-editor/README.md#animation-interval-curves)属于曲线自身的求值规则。保留导入的非整帧键、真实事件时间和离散通道语义。受控输入沿用自己的上下限和端点规则。
+3. [Frame Step 和阶梯插值](../../../crates/zipzi-editor/README.md#animation-interval-curves)属于曲线自身的求值规则。保留导入的非整帧键、真实事件时间和离散通道语义。受控输入沿用自己的上下限和端点规则。
 
 ### 通道与命令
 
@@ -183,7 +183,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 | 常量实参、已接线的实参 | 常量可直接改值，转曲线时选横轴和初值。接线可定位来源或显式改接。K 不断线，校验失败保留原连接 |
 | 多维网格 | 区分已有样本与插值位置。补点前显示新增坐标、形态数量变化和影响范围，按原曲面补齐，整次操作一次撤销 |
 | 实例的目标、混合方式、顺序和权重 | 在调用者的应用上修改，显示本次应用前后值。权重有来源时可定位到源。独立打开定义时不伪造实例 |
-| 事件、附件、绘制顺序、网格变形 | 沿用[各自的键类型](../../crates/zipzi-contract/src/function/timeline.rs)、顶点身份和专用工具 |
+| 事件、附件、绘制顺序、网格变形 | 沿用[各自的键类型](../../../crates/zipzi-contract/src/function/timeline.rs)、顶点身份和专用工具 |
 | 结果、分组、未解析引用 | 允许查看和追踪，显示不可写原因。缺少必要输入时列出缺项 |
 
 添加调用、选实参、接输出、提取、共享、独立和调整应用顺序沿用 [v2.5 的调用模型](function-v2.5.md#一套调用关系)。这些操作放在选中行或 Inspector 的上下文命令中。多选、剪贴板和批量编辑先检查类型、锁、范围、重叠和源身份。同一源键只改一次，有冲突时在提交前指出具体行。
@@ -194,7 +194,7 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 ### 只改第二次眨眼，再改共享源
 
-使用 [Blink v53](../../fixtures/function_v2/blink-v53.zipzi) 和[样例生成测试](../../crates/zipzi-sdk/tests/function_v2.rs#L140)。Happy 的两次眨眼来自同一个 Call。
+使用 [Blink v53](../../../fixtures/function_v2/blink-v53.zipzi) 和[样例生成测试](../../../crates/zipzi-sdk/tests/function_v2.rs#L140)。Happy 的两次眨眼来自同一个 Call。
 
 1. 在 Happy 第 48 帧单击 `Blink 采样帧`，把 10 改成 5。EyeOpen 应为 0.5，Lid 为 9°。Happy 第 30 帧与 Idle 第 20 帧仍是 0 和 18°。没有打开 Blink 标签。
 2. 将同一映射值改为 3.25，双击名称。Blink 落在 3.25 帧，两条线性通道分别为 0.675 和 5.85°。这里只是插值位置。给 EyeOpen 按 K，新增的键只在 Blink 的 3.25 帧，撤销一次只移除这个键。
@@ -203,8 +203,8 @@ Lid · 旋转           9.00°    ◆                   │                   �
 
 ### 无动作工程与参数联动
 
-- [二维转脸 v53](../../fixtures/function_v2/face-v53.zipzi)。在任一布局双击 AngleX，固定 AngleY = +15，移到 X = +15。Nose 不透明度为 0.75。K 提示两轴各增一点，9 个形态变为 16 个。取消仍为 9 个。重新操作，在同一次确认中把交点改为 0.25。换到 Y 轴仍是 0.25，撤销一次恢复 9 个形态和 0.75。
-- [Joy 小猫 v53](../../fixtures/function_v2_5/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
+- [二维转脸 v53](../../../fixtures/function_v2/face-v53.zipzi)。在任一布局双击 AngleX，固定 AngleY = +15，移到 X = +15。Nose 不透明度为 0.75。K 提示两轴各增一点，9 个形态变为 16 个。取消仍为 9 个。重新操作，在同一次确认中把交点改为 0.25。换到 Y 轴仍是 0.25，撤销一次恢复 9 个形态和 0.75。
+- [Joy 小猫 v53](../../../fixtures/function_v2_5/README.md)。Joy = 1、Smile 输入为 0、EyeOpen 输入为 0.5。应能读出 Smile 结果 0.8、NarrowEyes 乘数 0.6、EyeOpen 结果 0.3。对 EyeOpen 绑定网格补形态键应落在 0.3，入口仍为 0.5。改应用权重只影响本次应用，改共享源键前能查到全部使用处。
 - **无动作注册的函数**。另建一份只接受控制输入的组合，从函数库和 Call 各打开一次。独立打开可填实参并改源键，通过调用打开可看角色结果，两条路径都不要求 `clip_id`、FPS 或可播放对象。
 
 ## 实现改动
@@ -217,26 +217,26 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 | 迁移前的耦合 | 迁移落点 |
 | --- | --- |
-| [原工作区分类](../../crates/zipzi-editor-core/src/layout.rs) 已表达布局，但 [set_workspace](../../crates/zipzi-editor-core/src/workspace.rs#L225) 仍同步修改 [EditingContext](../../crates/zipzi-editor-core/src/editing_context.rs) | 拆开设置布局与选择编辑目标。工具、属性、菜单、快捷键按目标和操作能力判断。替换旧枚举前，先让新旧入口调用同一个写入判断 |
-| [面板目录](../../crates/zipzi-editor-core/src/panels.rs) 已允许 Parameters 和 AnimationTimeline 出现在两个布局。[打开参数轴](../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs#L24)却会切到 Modeling，[进入映射动作](../../crates/zipzi-editor/src/panels/timeline/mapped.rs#L115)又切到 Animation | 由“打开函数”命令激活标签。移除进入、返回时的布局切换。[参数拖动](../../crates/zipzi-editor/src/panels/parameters/drag.rs#L270)、数字框、二维 Pad 和 [Inspector](../../crates/zipzi-editor/src/properties.rs) 共用目标解析 |
-| [Timeline](../../crates/zipzi-editor/src/panels/timeline/view.rs#L177) 按工作区分支。[TimelineProjection](../../crates/zipzi-editor-core/src/timeline/projection.rs#L312) 仍要求动作信息，[进入子函数](../../crates/zipzi-editor-core/src/timeline/calls.rs#L122) 依赖注册动作 | 扩展 [FunctionView](../../crates/zipzi-editor-core/src/timeline/function_view.rs)，按定义、输入与可选调用路径生成通道。时间范围、FPS、循环和事件由支持它们的视图提供。按 Call ID 进入无注册子函数，保留无横轴视图 |
-| [时间读数](../../crates/zipzi-editor/src/panels/timeline/transport.rs#L19)取整，[动作字段](../../crates/zipzi-editor-core/src/animation/fields.rs#L409)会在写入时再次调用[时间吸附](../../crates/zipzi-editor-core/src/timeline/mod.rs#L556) | 统一标尺、数值框、命中、拖键与 K 的坐标换算。仅在需要吸附的手势入口执行一次。测试导入键、不同 FPS、负值和 Repeat 上端点 |
-| [视口注册](../../crates/zipzi-editor-core/src/viewport/identity.rs) 按工作区找主视口，[播放与画面校验](../../crates/zipzi-editor-core/src/animation/provenance.rs) 也依赖 Animation | 统一 [Viewport 输入](../../crates/zipzi-editor/src/viewports/input.rs)、工具、拾取、叠加层和镜头控制。由文档目标与视口绑定选择画面，保留视口 ID、绑定代次和各自的平移、缩放、隔离状态。切标签不重新 Fit |
+| [原工作区分类](../../../crates/zipzi-editor-core/src/layout.rs) 已表达布局，但 [set_workspace](../../../crates/zipzi-editor-core/src/workspace.rs#L225) 仍同步修改 [EditingContext](../../../crates/zipzi-editor-core/src/editing_context.rs) | 拆开设置布局与选择编辑目标。工具、属性、菜单、快捷键按目标和操作能力判断。替换旧枚举前，先让新旧入口调用同一个写入判断 |
+| [面板目录](../../../crates/zipzi-editor-core/src/panels.rs) 已允许 Parameters 和 AnimationTimeline 出现在两个布局。[打开参数轴](../../../crates/zipzi-editor/src/panels/timeline/parameter_axis.rs#L24)却会切到 Modeling，[进入映射动作](../../../crates/zipzi-editor/src/panels/timeline/mapped.rs#L115)又切到 Animation | 由“打开函数”命令激活标签。移除进入、返回时的布局切换。[参数拖动](../../../crates/zipzi-editor/src/panels/parameters/drag.rs#L270)、数字框、二维 Pad 和 [Inspector](../../../crates/zipzi-editor/src/properties.rs) 共用目标解析 |
+| [Timeline](../../../crates/zipzi-editor/src/panels/timeline/view.rs#L177) 按工作区分支。[TimelineProjection](../../../crates/zipzi-editor-core/src/timeline/projection.rs#L312) 仍要求动作信息，[进入子函数](../../../crates/zipzi-editor-core/src/timeline/calls.rs#L122) 依赖注册动作 | 扩展 [FunctionView](../../../crates/zipzi-editor-core/src/timeline/function_view.rs)，按定义、输入与可选调用路径生成通道。时间范围、FPS、循环和事件由支持它们的视图提供。按 Call ID 进入无注册子函数，保留无横轴视图 |
+| [时间读数](../../../crates/zipzi-editor/src/panels/timeline/transport.rs#L19)取整，[动作字段](../../../crates/zipzi-editor-core/src/animation/fields.rs#L409)会在写入时再次调用[时间吸附](../../../crates/zipzi-editor-core/src/timeline/mod.rs#L556) | 统一标尺、数值框、命中、拖键与 K 的坐标换算。仅在需要吸附的手势入口执行一次。测试导入键、不同 FPS、负值和 Repeat 上端点 |
+| [视口注册](../../../crates/zipzi-editor-core/src/viewport/identity.rs) 按工作区找主视口，[播放与画面校验](../../../crates/zipzi-editor-core/src/animation/provenance.rs) 也依赖 Animation | 统一 [Viewport 输入](../../../crates/zipzi-editor/src/viewports/input.rs)、工具、拾取、叠加层和镜头控制。由文档目标与视口绑定选择画面，保留视口 ID、绑定代次和各自的平移、缩放、隔离状态。切标签不重新 Fit |
 
 ### 预览、手势和历史
 
 - 复用 [v2.5 接口](function-v2.5.md#给-function-editor-的接口)。`QueryFunctionDefinition` 查定义与使用位置，`QueryFunctionSamples` 独立采样，`QueryFunctionControls` 对照角色入口、贡献和结果。来源查看区分当前生效的路径和全部引用。纯采样不启动播放器。
 - 编辑时可以用父上下文查看候选结果。完整播放由根实例的播放会话推进。停留、换标签、显示第二个视口、查来源或刷新面板都不重复触发事件或推进物理。Setup、函数和播放结果保留各自的求值路径，统一视口不用先重写求解器。
-- 每个手势复用一个 Runtime Draft 或已有的纯预览。开始时捕获[编辑上下文](../../crates/zipzi-editor-core/src/workspace/lifecycle.rs)、[面板绑定](../../crates/zipzi-editor-core/src/timeline/identity.rs)或视口绑定、坐标、源地址与手势序号。移动时只更新候选和相关控件。画面、操作柄与命中数据来自同一已呈现版本。释放按最终位置提交一次。Escape 取消，纯导航和试摆不入历史。
-- 切文档、切目标、进入只读预览、关闭手势所属面板或外部发布使捕获失效时，取消未完成的拖动并释放捕获。数字框先按原绑定完成校验，不能把失焦提交送到新目标。迟到的移动、取消或旧画面不得覆盖后续操作。Undo / Redo 由 [Runtime 的同一份文档历史](../../crates/zipzi-editor-core/README.md#runtime-ownership)处理，恢复原写入位置的数据，不重定向到当前标签。
+- 每个手势复用一个 Runtime Draft 或已有的纯预览。开始时捕获[编辑上下文](../../../crates/zipzi-editor-core/src/workspace/lifecycle.rs)、[面板绑定](../../../crates/zipzi-editor-core/src/timeline/identity.rs)或视口绑定、坐标、源地址与手势序号。移动时只更新候选和相关控件。画面、操作柄与命中数据来自同一已呈现版本。释放按最终位置提交一次。Escape 取消，纯导航和试摆不入历史。
+- 切文档、切目标、进入只读预览、关闭手势所属面板或外部发布使捕获失效时，取消未完成的拖动并释放捕获。数字框先按原绑定完成校验，不能把失焦提交送到新目标。迟到的移动、取消或旧画面不得覆盖后续操作。Undo / Redo 由 [Runtime 的同一份文档历史](../../../crates/zipzi-editor-core/README.md#runtime-ownership)处理，恢复原写入位置的数据，不重定向到当前标签。
 
 ### 布局和工程兼容
 
 保留 Modeling、Animation 两个布局入口，也保留现有 Live2D、Spine 布局模板的差异。允许两个布局打开同一组面板。保留同一面板实例的宽度、显隐与停靠偏好。重复放置的视口共用文档目标，各自保留视图状态。
 
-[布局配置](../../crates/zipzi-editor/src/docking/layout.rs)分别记录分栏、标签顺序、面板尺寸、隐藏状态和通道列宽。某一布局损坏时仅回退该布局的默认值，不能重置另一份布局或授权 Setup 写入。
+[布局配置](../../../crates/zipzi-editor/src/docking/layout.rs)分别记录分栏、标签顺序、面板尺寸、隐藏状态和通道列宽。某一布局损坏时仅回退该布局的默认值，不能重置另一份布局或授权 Setup 写入。
 
-本轮沿用[当前 v53 工程格式](../../crates/zipzi-project/src/codec/mod.rs#L7)。停靠信息属于本地设置，活动标签、调用来源、编辑位置和预览状态属于文档会话。不向 `.zipzi` 新增 UI 状态或复制可写曲线。保存工程副本后，用现有读取器重开，核对定义、调用关系、源键身份、混合顺序、资源与求值结果。
+本轮沿用[当前 v53 工程格式](../../../crates/zipzi-project/src/codec/mod.rs#L7)。停靠信息属于本地设置，活动标签、调用来源、编辑位置和预览状态属于文档会话。不向 `.zipzi` 新增 UI 状态或复制可写曲线。保存工程副本后，用现有读取器重开，核对定义、调用关系、源键身份、混合顺序、资源与求值结果。
 
 ## 分阶段迁移
 
@@ -257,12 +257,12 @@ EditorCore 为每份文档维护编辑状态、活动标签和预览状态。一
 
 | 检查范围 | 从现有用例开始 |
 | --- | --- |
-| 文档状态、写入与回调所有权 | [工作区](../../crates/zipzi-editor-core/tests/cases/workspaces.rs)、[视口捕获](../../crates/zipzi-editor-core/tests/cases/viewport_targets.rs)、[函数调用和多维网格](../../crates/zipzi-editor-core/tests/cases/function_v2.rs)、[Timeline](../../crates/zipzi-editor-core/tests/cases/timeline/mod.rs) |
-| 真实面板与输入 | [布局恢复](../../crates/zipzi-editor/headless_tests/workspaces.rs)、[参数与函数操作](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)、[蒙皮笔刷](../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) |
-| 原生窗口与保存 | [小猫窗口](../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)、[角色联动存储](../../crates/zipzi-project/tests/function_native/controls.rs)、[Blink 与转脸样例](../../fixtures/function_v2/README.md) |
+| 文档状态、写入与回调所有权 | [工作区](../../../crates/zipzi-editor-core/tests/cases/workspaces.rs)、[视口捕获](../../../crates/zipzi-editor-core/tests/cases/viewport_targets.rs)、[函数调用和多维网格](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs)、[Timeline](../../../crates/zipzi-editor-core/tests/cases/timeline/mod.rs) |
+| 真实面板与输入 | [布局恢复](../../../crates/zipzi-editor/headless_tests/workspaces.rs)、[参数与函数操作](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs)、[蒙皮笔刷](../../../crates/zipzi-editor/headless_tests/ui_performance/bone_weights.rs) |
+| 原生窗口与保存 | [小猫窗口](../../../crates/zipzi-editor/acceptance/screenshots/function_scene.rs)、[角色联动存储](../../../crates/zipzi-project/tests/function_native/controls.rs)、[Blink 与转脸样例](../../../fixtures/function_v2/README.md) |
 
 每阶段先跑对应过滤项，例如 `./tools/test-editor.sh fast function_v2::`、`./tools/test-editor.sh fast workspaces::`、`./tools/test-editor.sh ui headless_tests::ui_performance::function`。旧用例中绑定“两种视口类型”或“切布局必切编辑状态”的断言单列为预期变化，替换成新行为断言。保留原有镜头、工具、保存和手势隔离检查。
 
-新增连续输入都从真实控件触发，分开检查开始、连续两次移动、释放、取消及文档编辑后的 Undo。确认候选、已呈现画面和关联控件同步更新，无关列表和投影不重建，不通知整个窗口。补测窄窗口、长通道列表、同名调用、多文档和延迟到达的旧结果。按 [UI 性能参考](../references/ui-performance.md)决定何时做原生帧对照。
+新增连续输入都从真实控件触发，分开检查开始、连续两次移动、释放、取消及文档编辑后的 Undo。确认候选、已呈现画面和关联控件同步更新，无关列表和投影不重建，不通知整个窗口。补测窄窗口、长通道列表、同名调用、多文档和延迟到达的旧结果。按 [UI 性能参考](../../references/ui-performance.md)决定何时做原生帧对照。
 
 最终验收时，在 Idle 第 30 帧收起 Function Editor，切换到 Modeling 布局，再选蒙皮笔刷。顶部仍显示 Idle 第 30 帧。尝试落笔时只能看到进入 Setup 的提示，权重、动作键和撤销记录均不变。主动进入 Setup 后重新落笔，才产生一笔可以撤销的权重修改。

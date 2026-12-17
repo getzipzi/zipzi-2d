@@ -120,7 +120,7 @@
 
 **形态编辑时，点在 0.50、游标显示 0.50、提交坐标也必须是 0.50。** 参数输入、联动结果和形态坐标分别命名，严禁从最终结果反推并写回输入。
 
-以 [Joy 小猫](../../fixtures/function_v2_5/README.md) 为例。Joy 为 1、Smile 输入为 0 时，HappyFace 加入 0.80，NarrowEyes 的乘数为 0.60。EyeOpen 输入 0.50，联动结果就是 0.30。
+以 [Joy 小猫](../../../fixtures/function_v2_5/README.md) 为例。Joy 为 1、Smile 输入为 0 时，HappyFace 加入 0.80，NarrowEyes 的乘数为 0.60。EyeOpen 输入 0.50，联动结果就是 0.30。
 
 | 操作位置 | 数值含义 | 画布与写入规则 |
 | --- | --- | --- |
@@ -130,7 +130,7 @@
 
 进入有上游联动的形态轴时默认「编辑形态」，在原有坐标槽标出模式。没有上游差异的轴保留单游标。参数面板将当前隔离轴的输入显示为只读，提供「切回联动」入口，避免两处同名滑杆含义不同。离开隔离时恢复原输入及联动，保留已提交的形态修改。只查看、拖动游标或切换模式不改变源键、权重和联动关系。
 
-**实现需要扩展编辑预览。** 现有 [ParameterTimeline](../../crates/zipzi-editor-core/src/timeline/function_view.rs) 的 `input_cursor` 是输入，`cursor` 是求值后的位置，`cell()` 用后者生成坐标。独立编辑要在编辑会话里显式指定所选轴的形态采样坐标，统一供网格预览、视口命中、变形工具、关键点高亮和写入计划使用。其他维度固定在进入时可见的切片，允许显式换切片。不得修改工程接线、全局停用其他驱动或重复执行联动。无法得到一致预览与写入地址时，只开放查看和定位来源。
+**实现需要扩展编辑预览。** 现有 [ParameterTimeline](../../../crates/zipzi-editor-core/src/timeline/function_view.rs) 的 `input_cursor` 是输入，`cursor` 是求值后的位置，`cell()` 用后者生成坐标。独立编辑要在编辑会话里显式指定所选轴的形态采样坐标，统一供网格预览、视口命中、变形工具、关键点高亮和写入计划使用。其他维度固定在进入时可见的切片，允许显式换切片。不得修改工程接线、全局停用其他驱动或重复执行联动。无法得到一致预览与写入地址时，只开放查看和定位来源。
 
 - **已有交点**直接选中进入编辑，不重复插入，不弹不透明度框。普通单轴新点按当前插值创建。不透明度留在形态属性，原功能继续可达。
 - **多维扩容**列出完整坐标、需要新增的轴样本及格点数量，例如 3×3 → 4×4，新增 7 个。仅确认结构变化。确认前复核版本、选区与切片，取消不改模型，提交和撤销各一次。
@@ -152,7 +152,7 @@
 
 只有可更换来源的字段才显示「设置驱动」入口，放在字段菜单中，与普通打键的菱形区分。菜单按当前目标提供常量、兼容输入、映射曲线或复用来源。切换前展示将替换的来源，无法往返保存的组合不开放。
 
-**展示能力遵循真实目标。** [角色联动](../../crates/zipzi-contract/src/function.rs) 的 `Application.control` 支持覆盖、加法、乘法和权重。切换模式时检查输出单位与范围，不能把比例直接解释为偏移。多个调用写同一参数时，逐步显示前值、贡献和后值，按实际执行顺序排列。普通动作参数轨先于嵌套输出，后者按应用顺序写入，全权重时后写覆盖前写。骨骼、表情、物理和约束沿用各自规则。没有独立混合能力的 Motion 引用不显示虚构的模式、权重或输出开关。
+**展示能力遵循真实目标。** [角色联动](../../../crates/zipzi-contract/src/function.rs) 的 `Application.control` 支持覆盖、加法、乘法和权重。切换模式时检查输出单位与范围，不能把比例直接解释为偏移。多个调用写同一参数时，逐步显示前值、贡献和后值，按实际执行顺序排列。普通动作参数轨先于嵌套输出，后者按应用顺序写入，全权重时后写覆盖前写。骨骼、表情、物理和约束沿用各自规则。没有独立混合能力的 Motion 引用不显示虚构的模式、权重或输出开关。
 
 ### 同一关系，两种观察范围
 
@@ -186,28 +186,28 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 
 ### 首批开发记录
 
-从 [时间导航测试](../../crates/zipzi-editor/headless_tests/timeline_navigation.rs) 新增播控稳定性用例开始。复用 [原生采样测试](../../crates/zipzi-editor-core/tests/cases/function_v2.rs) 和 [拖动预览测试](../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 的工程。先测当前实现，再改 [transport.rs](../../crates/zipzi-editor/src/panels/timeline/transport.rs)、[view.rs](../../crates/zipzi-editor/src/panels/timeline/view.rs) 和 [controls.rs](../../crates/zipzi-editor/src/panels/timeline/controls.rs)。在此提交中不改 Dock 树、参数语义和执行器。下一提交接 [calls.rs](../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[tabs.rs](../../crates/zipzi-editor/src/panels/timeline/tabs.rs) 与 [数值输入](../../crates/zipzi-editor/src/ui/slide_number_input.rs)，让内联采样复用现有映射编辑与历史。
+从 [时间导航测试](../../../crates/zipzi-editor/headless_tests/timeline_navigation.rs) 新增播控稳定性用例开始。复用 [原生采样测试](../../../crates/zipzi-editor-core/tests/cases/function_v2.rs) 和 [拖动预览测试](../../../crates/zipzi-editor/headless_tests/ui_performance/function.rs) 的工程。先测当前实现，再改 [transport.rs](../../../crates/zipzi-editor/src/panels/timeline/transport.rs)、[view.rs](../../../crates/zipzi-editor/src/panels/timeline/view.rs) 和 [controls.rs](../../../crates/zipzi-editor/src/panels/timeline/controls.rs)。在此提交中不改 Dock 树、参数语义和执行器。下一提交接 [calls.rs](../../../crates/zipzi-editor/src/panels/timeline/calls.rs)、[tabs.rs](../../../crates/zipzi-editor/src/panels/timeline/tabs.rs) 与 [数值输入](../../../crates/zipzi-editor/src/ui/slide_number_input.rs)，让内联采样复用现有映射编辑与历史。
 
 ### 实现边界
 
-- **编辑目标归 EditorCore。** 扩展 [文档标签与权限](../../crates/zipzi-editor-core/src/timeline/tabs.rs)、[来源跳转与返回](../../crates/zipzi-editor-core/src/timeline/tabs/sources.rs) 和 [工作台投影](../../crates/zipzi-editor-core/src/timeline/editor.rs)。当前已有动作、角色、定义三类通道及来源返回能力。表情需要独立目标和条目投影，避免借用动作时钟。GPUI 只消费同一份可写性判断。
-- **交互沿用已有事务。** 优先复用 [函数编辑](../../crates/zipzi-editor-core/src/authoring/functions.rs)、[曲线编辑](../../crates/zipzi-editor-core/src/authoring/function_curve.rs)、[格点编辑](../../crates/zipzi-editor-core/src/authoring/grid_cell.rs) 与 [表情编辑](../../crates/zipzi-editor-core/src/authoring/expression.rs)。开始和提交都验证文档、目标与来源路径。兼容性判断沿用 v3.1 的单位、会话和阶段限制。
-- **先接通替代入口。** 从 [参数调用](../../crates/zipzi-editor/src/panels/timeline/control_functions.rs)、[联动](../../crates/zipzi-editor/src/panels/timeline/control_links.rs)、[端口](../../crates/zipzi-editor/src/panels/timeline/ports.rs) 迁往 [属性](../../crates/zipzi-editor/src/panels/properties/functions.rs)。保留 [关系面板](../../crates/zipzi-editor/src/panels/document_panel/relations.rs) 的对象引用语义，与执行追踪分别标明来源。同步调整 [表情轨](../../crates/zipzi-editor/src/panels/timeline/expressions.rs)、[属性写入检查](../../crates/zipzi-editor/src/properties/editing.rs) 和来源导航，不只移除界面的第 0 帧判断。
-- **布局与性能。** 沿用 [布局恢复](../../crates/zipzi-editor/src/docking/layout.rs) 和 [UI 性能约定](../references/ui-performance.md)。树、关系和轨道按可见范围展示。播放只更新变动读数和绘制层。拖动不重建无关投影，展开来源不重置播放。中、英、日文同步交付，图标提供提示和可访问名称。
+- **编辑目标归 EditorCore。** 扩展 [文档标签与权限](../../../crates/zipzi-editor-core/src/timeline/tabs.rs)、[来源跳转与返回](../../../crates/zipzi-editor-core/src/timeline/tabs/sources.rs) 和 [工作台投影](../../../crates/zipzi-editor-core/src/timeline/editor.rs)。当前已有动作、角色、定义三类通道及来源返回能力。表情需要独立目标和条目投影，避免借用动作时钟。GPUI 只消费同一份可写性判断。
+- **交互沿用已有事务。** 优先复用 [函数编辑](../../../crates/zipzi-editor-core/src/authoring/functions.rs)、[曲线编辑](../../../crates/zipzi-editor-core/src/authoring/function_curve.rs)、[格点编辑](../../../crates/zipzi-editor-core/src/authoring/grid_cell.rs) 与 [表情编辑](../../../crates/zipzi-editor-core/src/authoring/expression.rs)。开始和提交都验证文档、目标与来源路径。兼容性判断沿用 v3.1 的单位、会话和阶段限制。
+- **先接通替代入口。** 从 [参数调用](../../../crates/zipzi-editor/src/panels/timeline/control_functions.rs)、[联动](../../../crates/zipzi-editor/src/panels/timeline/control_links.rs)、[端口](../../../crates/zipzi-editor/src/panels/timeline/ports.rs) 迁往 [属性](../../../crates/zipzi-editor/src/panels/properties/functions.rs)。保留 [关系面板](../../../crates/zipzi-editor/src/panels/document_panel/relations.rs) 的对象引用语义，与执行追踪分别标明来源。同步调整 [表情轨](../../../crates/zipzi-editor/src/panels/timeline/expressions.rs)、[属性写入检查](../../../crates/zipzi-editor/src/properties/editing.rs) 和来源导航，不只移除界面的第 0 帧判断。
+- **布局与性能。** 沿用 [布局恢复](../../../crates/zipzi-editor/src/docking/layout.rs) 和 [UI 性能约定](../../references/ui-performance.md)。树、关系和轨道按可见范围展示。播放只更新变动读数和绘制层。拖动不重建无关投影，展开来源不重置播放。中、英、日文同步交付，图标提供提示和可访问名称。
 
 ## 验收
 
 | 编号 | 原生操作 | 通过条件 |
 | --- | --- | --- |
 | A　播放稳定 | 在同一面板宽度下连续播放，跨 9→10、99→100、子帧、循环和播放／暂停，切换帧与秒后分别重测 | 同档位下播放按钮中心、读数槽左右边界和右侧按钮横向漂移不超过 0.5 逻辑像素。读数实际变化，悬浮提示跟随，轨道缓存不因时钟重建。另测长动作、缩放、窄栏与上下文条 |
-| B　父子动作 | [Blink 工程](../../fixtures/function_v2/blink-v53.zipzi) 中 Happy 48 帧，将本地采样 10 改成 5。进入 Blink、移到 2、回采样点、返回 | 第 48 帧 Lid 由 18° 变为 9°。回到 5 再回 Happy 48。仅该处映射键变化，Blink 源、Happy 第 30 帧和 Idle 第 20 帧取样不变。拖动取消不写，提交一次可撤销。独立副本改动不影响另一引用 |
+| B　父子动作 | [Blink 工程](../../../fixtures/function_v2/blink-v53.zipzi) 中 Happy 48 帧，将本地采样 10 改成 5。进入 Blink、移到 2、回采样点、返回 | 第 48 帧 Lid 由 18° 变为 9°。回到 5 再回 Happy 48。仅该处映射键变化，Blink 源、Happy 第 30 帧和 Idle 第 20 帧取样不变。拖动取消不写，提交一次可撤销。独立副本改动不影响另一引用 |
 | C　边界 | 在动作中点选参数、切换布局、进入基础装配、恢复动作，进入只读结果后尝试文本、快捷键、拖动与右键写入 | 选中、打开、返回各自行为明确。结果预览零写入。旧布局、隐藏面板、列宽、命名副本、快捷键与两种预设可恢复。切文档后旧回调无效 |
-| D　坐标 | [Joy 工程](../../fixtures/function_v3/joy-v53.zipzi) 设 Joy=1、Smile 输入=0、EyeOpen 输入=0.50。对比联动预览和编辑形态 | 联动结果 0.30，形态页手动定位 0.50 后写入位置严格为 0.50。退出回到 0.30。将 NarrowEyes 本次应用权重调至 0.50 时结果为 0.40，撤销恢复。不得烘焙结果 |
-| E　形态与联动 | [二维转脸](../../fixtures/function_v2/face-v53.zipzi) 已有交点与双轴增点分别按 K。再检查 EyeOpen 与 Joy 两个标签 | 已有格点无弹窗、无重复点。3×3 → 4×4 显示新增 7 点，可取消或一步撤销。EyeOpen 下不出现 HappyFace 属性行，直接依赖的曲线与形态轨仍可达 |
-| F　发梢与表情 | [发梢工程](../../fixtures/function_v3/hair-v53.zipzi) 在 Cache 第一轮 30 帧查 Add，将 +0.20 改成 +0.40 后返回。另测 [双束工程](../../fixtures/function_v3/strands-v53.zipzi) | 物理前 X 从 0.70 变成 0.90，撤销恢复，动作键未改。返回恢复发梢选区与同帧结果，旁路不进历史。双束保留激活曲线和独立求解历史 |
+| D　坐标 | [Joy 工程](../../../fixtures/function_v3/joy-v53.zipzi) 设 Joy=1、Smile 输入=0、EyeOpen 输入=0.50。对比联动预览和编辑形态 | 联动结果 0.30，形态页手动定位 0.50 后写入位置严格为 0.50。退出回到 0.30。将 NarrowEyes 本次应用权重调至 0.50 时结果为 0.40，撤销恢复。不得烘焙结果 |
+| E　形态与联动 | [二维转脸](../../../fixtures/function_v2/face-v53.zipzi) 已有交点与双轴增点分别按 K。再检查 EyeOpen 与 Joy 两个标签 | 已有格点无弹窗、无重复点。3×3 → 4×4 显示新增 7 点，可取消或一步撤销。EyeOpen 下不出现 HappyFace 属性行，直接依赖的曲线与形态轨仍可达 |
+| F　发梢与表情 | [发梢工程](../../../fixtures/function_v3/hair-v53.zipzi) 在 Cache 第一轮 30 帧查 Add，将 +0.20 改成 +0.40 后返回。另测 [双束工程](../../../fixtures/function_v3/strands-v53.zipzi) | 物理前 X 从 0.70 变成 0.90，撤销恢复，动作键未改。返回恢复发梢选区与同帧结果，旁路不进历史。双束保留激活曲线和独立求解历史 |
 | G　来源与连接 | 在 Happy、Joy、EyeOpen、发梢间切换，点不同节点进源并返回。测试共享、跨阶段同名参数、切文档和过期帧 | 每张图跟随明确范围。节点定位到正确调用和阶段，已失效的记录不可写。展开与关闭检查器不会多算一次物理，普通播放不生成完整追踪 |
 
-以真实面板可用宽度覆盖 320、480、780、1024 逻辑像素及实际折叠边界，另测 1440×900 桌面、640×480 小窗口和非默认 UI 缩放。原型中 9→10 帧播放按钮移动约 3.6 像素，只作为复现线索。原生发梢数值以[现有工程对照](../../fixtures/function_v3/README.md)为准。
+以真实面板可用宽度覆盖 320、480、780、1024 逻辑像素及实际折叠边界，另测 1440×900 桌面、640×480 小窗口和非默认 UI 缩放。原型中 9→10 帧播放按钮移动约 3.6 像素，只作为复现线索。原生发梢数值以[现有工程对照](../../../fixtures/function_v3/README.md)为准。
 
 ### 分批验证命令
 
@@ -223,7 +223,7 @@ Joy 1.00 → HappyFace +0.80 → [Smile 0.00 → 0.80] → NarrowEyes ×0.60 →
 ./tools/test-editor.sh fast expression_authoring::
 ```
 
-保留 [Function Editor 截图入口](../../crates/zipzi-editor/README.md#function-editor) 和 [v3 窗口验收](../../fixtures/function_v3/README.md#回归与录制)。在临时副本完成保存、重开与撤销对照，不能覆盖原夹具。每批记录原生截图、已跑用例和未覆盖项。回退按批次撤回界面与会话改动，不要求用户重置布局或降级工程。
+保留 [Function Editor 截图入口](../../../crates/zipzi-editor/README.md#function-editor) 和 [v3 窗口验收](../../../fixtures/function_v3/README.md#回归与录制)。在临时副本完成保存、重开与撤销对照，不能覆盖原夹具。每批记录原生截图、已跑用例和未覆盖项。回退按批次撤回界面与会话改动，不要求用户重置布局或降级工程。
 
 **另案处理。** Motion 引用的独立混合模式、权重曲线、片段区间、通道遮罩，以及 Flow 拉线、自动插映射和自由节点排版，均不进入本轮。以后先明确可写目标、求值和文件往返，再增加对应控件。
 

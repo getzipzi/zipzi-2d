@@ -1,5 +1,5 @@
 //! Official 4.3.75 beta originals. Pin the JSON and binary observations separately.
-//! See docs/plans/spine-slider-constraint.md for the independent runtime probe.
+//! See docs/archive/plans/spine-slider-constraint.md for the independent runtime probe.
 use super::*;
 use zipzi_animation::skeletal::SkeletalClip;
 use zipzi_core::{

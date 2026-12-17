@@ -242,14 +242,14 @@
 | 复制整轨 | 右键时间轴的轨道行复制，再右键动作登记项选择目标 Clip。按原时间和插值追加，保留原生骨骼轨类型。超时、目标通道冲突或贝塞尔模式不兼容时取消。时间轴快捷键继续使用独立的关键帧和事件剪贴板。 |
 | 分别粘贴到每个目标 | 选中多个同类容器并右键其中之一，明确选择分发命令。预览显示目标数与总创建数。每个目标独立重建内部引用，整批共用一次确认、提交和撤销。直接粘贴仍只创建一批。 |
 
-回归入口为 `./tools/test-editor.sh fast clipboard` 和 `./tools/test-editor.sh ui -- clipboard shortcut_paste scene_creation sorting:: animation_authoring business_authoring physics_group_actions physics_resource_commits`。测试覆盖[建模与元数据](../../crates/zipzi-editor-core/tests/cases/object_clipboard.rs)、[动画资源](../../crates/zipzi-editor-core/tests/cases/animation/clipboard.rs)、[时间轴](../../crates/zipzi-editor-core/tests/cases/timeline/playback_clipboard.rs)、[建模菜单交互](../../crates/zipzi-editor/headless_tests/scene_creation.rs)和[动画面板交互](../../crates/zipzi-editor/headless_tests/animation_clipboard.rs)。
+回归入口为 `./tools/test-editor.sh fast clipboard` 和 `./tools/test-editor.sh ui -- clipboard shortcut_paste scene_creation sorting:: animation_authoring business_authoring physics_group_actions physics_resource_commits`。测试覆盖[建模与元数据](../../../crates/zipzi-editor-core/tests/cases/object_clipboard.rs)、[动画资源](../../../crates/zipzi-editor-core/tests/cases/animation/clipboard.rs)、[时间轴](../../../crates/zipzi-editor-core/tests/cases/timeline/playback_clipboard.rs)、[建模菜单交互](../../../crates/zipzi-editor/headless_tests/scene_creation.rs)和[动画面板交互](../../../crates/zipzi-editor/headless_tests/animation_clipboard.rs)。
 
 ## 实现前的行为与方案的差异
 
 以下保留实现前的对照记录，基线为仓库版本 `6b4e3367`。当前行为见上方实施进度。
 
-- [对象选区](../../crates/zipzi-editor-core/src/document.rs#L828-L856)已按首次出现顺序去重，末项决定主选。方案把这条规则沿用到粘贴、撤销和重做。[完整对象类型](../../crates/zipzi-editor-core/src/objects/types.rs#L5-L55)
-- [场景复制](../../crates/zipzi-core/src/model_validation/organization/copy.rs)已区分所选对象和变形子树。[组织复制](../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs#L124-L153)当前会拒绝部件与部件外网格同时作为独立根。把它们作为同一批复制，以及在源对象删除后按快照粘贴，均属于本方案的建议行为。
-- [复制骨链](../../crates/zipzi-core/src/state/bone_subtrees.rs#L34-L110)已包含骨骼后代并维护皮肤激活。普通复制只带明确选中的骨，保留「复制骨链」作为选择整链的专用操作。
-- [动作库](../../crates/zipzi-editor-core/src/authoring/animation_management.rs)已有新建引用和复制内容两种操作。当前新增引用默认继承动作的淡入淡出。本方案建议复制已有登记项时也保留该项的覆盖设置。
-- [时间轴命令](../../crates/zipzi-editor-core/src/commands/timeline.rs)与[关键帧剪贴板](../../crates/zipzi-editor-core/src/timeline/clipboard.rs)已支持同一 Clip 内的曲线键复制、单轨重定向及多轨回原轨。事件与键共用时间偏移属于建议行为。
+- [对象选区](../../../crates/zipzi-editor-core/src/document.rs#L828-L856)已按首次出现顺序去重，末项决定主选。方案把这条规则沿用到粘贴、撤销和重做。[完整对象类型](../../../crates/zipzi-editor-core/src/objects/types.rs#L5-L55)
+- [场景复制](../../../crates/zipzi-core/src/model_validation/organization/copy.rs)已区分所选对象和变形子树。[组织复制](../../../crates/zipzi-core/src/model_validation/organization/lifecycle.rs#L124-L153)当前会拒绝部件与部件外网格同时作为独立根。把它们作为同一批复制，以及在源对象删除后按快照粘贴，均属于本方案的建议行为。
+- [复制骨链](../../../crates/zipzi-core/src/state/bone_subtrees.rs#L34-L110)已包含骨骼后代并维护皮肤激活。普通复制只带明确选中的骨，保留「复制骨链」作为选择整链的专用操作。
+- [动作库](../../../crates/zipzi-editor-core/src/authoring/animation_management.rs)已有新建引用和复制内容两种操作。当前新增引用默认继承动作的淡入淡出。本方案建议复制已有登记项时也保留该项的覆盖设置。
+- [时间轴命令](../../../crates/zipzi-editor-core/src/commands/timeline.rs)与[关键帧剪贴板](../../../crates/zipzi-editor-core/src/timeline/clipboard.rs)已支持同一 Clip 内的曲线键复制、单轨重定向及多轨回原轨。事件与键共用时间偏移属于建议行为。

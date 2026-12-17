@@ -10,7 +10,7 @@
 
 ## 首个工程
 
-从[带物理的 Joy 小猫](../../fixtures/function_v3/joy-v53.zipzi)另存副本。原工程已有 `HappyFace` 给 Smile 加上 `0.8 × Joy`，`NarrowEyes` 根据生效的 Smile 输出 `1 − 0.5 × Smile`，乘到 EyeOpen。两条应用在文件里按依赖的反序排列，物理会接着读取 EyeOpen。这份工程能同时检查计算顺序、复用和下游影响。
+从[带物理的 Joy 小猫](../../../fixtures/function_v3/joy-v53.zipzi)另存副本。原工程已有 `HappyFace` 给 Smile 加上 `0.8 × Joy`，`NarrowEyes` 根据生效的 Smile 输出 `1 − 0.5 × Smile`，乘到 EyeOpen。两条应用在文件里按依赖的反序排列，物理会接着读取 EyeOpen。这份工程能同时检查计算顺序、复用和下游影响。
 
 ### 作者要完成的操作
 
@@ -57,7 +57,7 @@ SmileResponse(smile, strength)
 
 ### 从 19 种定义到 13 类计算
 
-以下是内部归类目标。先统一端口说明、校验和求值实现，保留 [现有类型标签](../../crates/zipzi-contract/src/function.rs)和专用编辑入口。顶层枚举的数量不作为发布条件。
+以下是内部归类目标。先统一端口说明、校验和求值实现，保留 [现有类型标签](../../../crates/zipzi-contract/src/function.rs)和专用编辑入口。顶层枚举的数量不作为发布条件。
 
 | 现有定义 | 建议归类 | 共用的能力与必须保留的差异 |
 | --- | --- | --- |
@@ -79,14 +79,14 @@ SmileResponse(smile, strength)
 
 | 当前事实 | v4 的决定 |
 | --- | --- |
-| [Create](../../crates/zipzi-core/src/state/function_data/edit.rs) 只能新建一个 Control 或 Degrees 输入，Composite 本身已有输入列表 | 增加多输入的创建与修改命令。旧命令继续创建名为 x 的单轴函数 |
-| [通用调用](../../crates/zipzi-core/src/state/function_data/edit.rs) 从组合和模板取得默认目标，[普通定义校验](../../crates/zipzi-core/src/state/function_data/restore.rs) 拒绝阶段专用定义，包括 Constant 和 Mapping | 增加创建纯运算的入口，允许无目标的中间结果。阶段注册保持独占，禁止通过放开整张白名单引入物理或伪造宿主 |
-| [SampleValue](../../crates/zipzi-core/src/function/program.rs) 直接提供标量，Shape 和非标量 Timeline 还要由目标解释 | 先开放标量。大型输出逐类补齐布局、消费方和生命周期后再开放接线 |
-| [阶段读取器](../../crates/zipzi-project/src/codec/functions/stages.rs) 根据宿主重建特定结构，[局部连接](function-editor-ui.md#来源与连接)目前只读 | 第一批只扩展普通组合。属性和工作台先共用同一组命令，后续开放可保存的阶段输入和图形接线 |
+| [Create](../../../crates/zipzi-core/src/state/function_data/edit.rs) 只能新建一个 Control 或 Degrees 输入，Composite 本身已有输入列表 | 增加多输入的创建与修改命令。旧命令继续创建名为 x 的单轴函数 |
+| [通用调用](../../../crates/zipzi-core/src/state/function_data/edit.rs) 从组合和模板取得默认目标，[普通定义校验](../../../crates/zipzi-core/src/state/function_data/restore.rs) 拒绝阶段专用定义，包括 Constant 和 Mapping | 增加创建纯运算的入口，允许无目标的中间结果。阶段注册保持独占，禁止通过放开整张白名单引入物理或伪造宿主 |
+| [SampleValue](../../../crates/zipzi-core/src/function/program.rs) 直接提供标量，Shape 和非标量 Timeline 还要由目标解释 | 先开放标量。大型输出逐类补齐布局、消费方和生命周期后再开放接线 |
+| [阶段读取器](../../../crates/zipzi-project/src/codec/functions/stages.rs) 根据宿主重建特定结构，[局部连接](function-editor-ui.md#来源与连接)目前只读 | 第一批只扩展普通组合。属性和工作台先共用同一组命令，后续开放可保存的阶段输入和图形接线 |
 
 ## 端口与接线
 
-沿用 [FunctionGraph](../../crates/zipzi-contract/src/function.rs)。定义持有计算及其源数据，Call 决定本次实参，Export 暴露输出，实例用 Driver 接入宿主，用 Application 指定实际目标。StageBinding 关联执行位置，宿主的注册顺序决定先后。查询索引、执行计划和工作台视图从冻结文档派生。
+沿用 [FunctionGraph](../../../crates/zipzi-contract/src/function.rs)。定义持有计算及其源数据，Call 决定本次实参，Export 暴露输出，实例用 Driver 接入宿主，用 Application 指定实际目标。StageBinding 关联执行位置，宿主的注册顺序决定先后。查询索引、执行计划和工作台视图从冻结文档派生。
 
 ### 传值、导出和应用
 
@@ -137,15 +137,15 @@ SmileResponse(smile, strength)
 
 ### 编译与求值
 
-1. 在[现有链接器](../../crates/zipzi-core/src/function.rs)中解析被调定义、端口、实参及目标。分别检查定义递归和同一组合内的依赖环。沿用 [Schedule](../../crates/zipzi-core/src/function/schedule.rs) 的深度与展开预算，未被调用的库定义也要校验。
-2. 按[指定输出和本次实参](../../crates/zipzi-core/src/function/requirements.rs)传播要求。记录需要的宿主、读取位置、跨步历史和可写目标。保留 `requires_session` 作为简化查询。动态权重是否可取归应用检查，独立的贡献值仍可单独采样。
-3. 在 [ControlPlan](../../crates/zipzi-core/src/function/controls.rs) 中把 Call 和 Apply 一起排序。先完成同一参数的有序贡献，再让下游读取。实参与权重形成的环都要报告。旧的 Add、Multiply、Overwrite、归一化及稀疏首键行为保持一致。
+1. 在[现有链接器](../../../crates/zipzi-core/src/function.rs)中解析被调定义、端口、实参及目标。分别检查定义递归和同一组合内的依赖环。沿用 [Schedule](../../../crates/zipzi-core/src/function/schedule.rs) 的深度与展开预算，未被调用的库定义也要校验。
+2. 按[指定输出和本次实参](../../../crates/zipzi-core/src/function/requirements.rs)传播要求。记录需要的宿主、读取位置、跨步历史和可写目标。保留 `requires_session` 作为简化查询。动态权重是否可取归应用检查，独立的贡献值仍可单独采样。
+3. 在 [ControlPlan](../../../crates/zipzi-core/src/function/controls.rs) 中把 Call 和 Apply 一起排序。先完成同一参数的有序贡献，再让下游读取。实参与权重形成的环都要报告。旧的 Add、Multiply、Overwrite、归一化及稀疏首键行为保持一致。
 4. 同一个求值位置、同一逻辑步中的同一次调用只求一次，多个使用者共用结果。使用同一定义的两个 Call 分别代入实参。已参与角色联动的调用结果随 ControlFrame 保留，骨骼和形态读取时不重跑联动。需要在物理后重新采样的作者应创建另一处调用。
-5. [普通播放工作区](../../crates/zipzi-core/src/function/playback.rs)和详细采样都执行新增运算。按签名顺序预解析操作数，不能按映射表遍历顺序猜测 Lerp 的 a、b、k。数值修改可以复用布局，旧帧仍按 `STALE_CONTROL_FRAME` 拒绝。端口、单位、连接和应用次序变化时重建受影响计划。
+5. [普通播放工作区](../../../crates/zipzi-core/src/function/playback.rs)和详细采样都执行新增运算。按签名顺序预解析操作数，不能按映射表遍历顺序猜测 Lerp 的 a、b、k。数值修改可以复用布局，旧帧仍按 `STALE_CONTROL_FRAME` 拒绝。端口、单位、连接和应用次序变化时重建受影响计划。
 
 ### 在哪里读，在哪里写
 
-沿用 [MotionPreview](../../crates/zipzi-animation/src/motion_preview.rs) 和[骨架约束列表](../../crates/zipzi-core/src/skeleton/rig.rs)的执行位置。箭头表示值可见的先后，实际物理子步、骨架推进和绘制各自沿用宿主时钟。
+沿用 [MotionPreview](../../../crates/zipzi-animation/src/motion_preview.rs) 和[骨架约束列表](../../../crates/zipzi-core/src/skeleton/rig.rs)的执行位置。箭头表示值可见的先后，实际物理子步、骨架推进和绘制各自沿用宿主时钟。
 
 ```text
 交互输入、动作与效果 → 表情 → 已启用的呼吸 → 角色联动一次 → 角色物理
@@ -170,7 +170,7 @@ SmileResponse(smile, strength)
 
 - 纯函数的时间是显式实参。同样的 Seconds 可以来自动作局部时间、表情本次激活时间、会话时钟或固定值。检查器显示实际来源和 FPS。拖动子函数采样轴不启动播放器。
 - 状态归求值会话。按宿主实例、调用路径及适用的激活身份区分使用处。共享物理配置的两个组仍独立积分。一处调用分发到多个目标只推进一次。检查点保留不可变结果，回拖恢复后按原输入重放。取消不能替换已呈现帧。
-- 静态来源列出所有潜在写入者。给定输入的采样返回原始输出。追踪本帧使用[已呈现请求](../../crates/zipzi-editor-core/src/animation/provenance.rs)或隔离回放，逐步展示实参、端口、权重、读写位置、写前与写后值。图中选中一条线能定位对应调用。重复查看属性、绘制和查源都不推进状态。
+- 静态来源列出所有潜在写入者。给定输入的采样返回原始输出。追踪本帧使用[已呈现请求](../../../crates/zipzi-editor-core/src/animation/provenance.rs)或隔离回放，逐步展示实参、端口、权重、读写位置、写前与写后值。图中选中一条线能定位对应调用。重复查看属性、绘制和查源都不推进状态。
 
 ## 工作台与属性
 
@@ -218,16 +218,16 @@ EyeOpen                           输入 0.50     生效 0.40
 
 | 步骤 | 实现落点 | 完成条件 |
 | --- | --- | --- |
-| 0 固定对照 | [Joy 联动](../../crates/zipzi-project/tests/function_native/controls.rs)、[回放](../../crates/zipzi-project/tests/function_v3.rs)、[成本](../../crates/zipzi-project/tests/function_costs.rs) | 保存基线提交、平台、输入、采样值和分配记录。现有夹具保持原样 |
-| 1 纯采样 | [Contract](../../crates/zipzi-contract/src/function.rs)、[Program](../../crates/zipzi-core/src/function/program.rs)、[执行要求](../../crates/zipzi-core/src/function/requirements.rs) | 在内存构造两个不同签名的 Lerp。单取、全取、交换存储顺序、混入未激活源及错误单位都有用例 |
-| 2 接入角色 | [联动](../../crates/zipzi-core/src/function/controls.rs)、[工作区](../../crates/zipzi-core/src/function/playback.rs)、[编辑](../../crates/zipzi-core/src/state/function_data/edit.rs) | 同一次调用两处应用。完整求值与普通推进逐步一致。先在测试 Draft 验证，生产入口随可保存版本开放 |
-| 3 工程往返 | [图的收集与恢复](../../crates/zipzi-core/src/state/function_data/wiring.rs)、[原生编码](../../crates/zipzi-project/src/codec/functions.rs) | 拒绝非法自由定义。试写新版本副本、重开、再编辑、再重开，保留原件用于回退 |
-| 4 SDK 与编辑器 | [编辑契约](../../crates/zipzi-contract/src/function/edit.rs)、[查询](../../crates/zipzi-runtime/src/query/functions.rs)、[编辑计划](../../crates/zipzi-editor-core/src/authoring/functions.rs)、[工作台](../../crates/zipzi-editor/README.md#function-editor) | 从真实入口建立笑容。SDK 与 UI 交替编辑，预览、取消、提交、Undo、Redo、锁和返回路径通过 |
+| 0 固定对照 | [Joy 联动](../../../crates/zipzi-project/tests/function_native/controls.rs)、[回放](../../../crates/zipzi-project/tests/function_v3.rs)、[成本](../../../crates/zipzi-project/tests/function_costs.rs) | 保存基线提交、平台、输入、采样值和分配记录。现有夹具保持原样 |
+| 1 纯采样 | [Contract](../../../crates/zipzi-contract/src/function.rs)、[Program](../../../crates/zipzi-core/src/function/program.rs)、[执行要求](../../../crates/zipzi-core/src/function/requirements.rs) | 在内存构造两个不同签名的 Lerp。单取、全取、交换存储顺序、混入未激活源及错误单位都有用例 |
+| 2 接入角色 | [联动](../../../crates/zipzi-core/src/function/controls.rs)、[工作区](../../../crates/zipzi-core/src/function/playback.rs)、[编辑](../../../crates/zipzi-core/src/state/function_data/edit.rs) | 同一次调用两处应用。完整求值与普通推进逐步一致。先在测试 Draft 验证，生产入口随可保存版本开放 |
+| 3 工程往返 | [图的收集与恢复](../../../crates/zipzi-core/src/state/function_data/wiring.rs)、[原生编码](../../../crates/zipzi-project/src/codec/functions.rs) | 拒绝非法自由定义。试写新版本副本、重开、再编辑、再重开，保留原件用于回退 |
+| 4 SDK 与编辑器 | [编辑契约](../../../crates/zipzi-contract/src/function/edit.rs)、[查询](../../../crates/zipzi-runtime/src/query/functions.rs)、[编辑计划](../../../crates/zipzi-editor-core/src/authoring/functions.rs)、[工作台](../../../crates/zipzi-editor/README.md#function-editor) | 从真实入口建立笑容。SDK 与 UI 交替编辑，预览、取消、提交、Undo、Redo、锁和返回路径通过 |
 | 5 发布 | 同一构建完成旧工程升级、新工程默认保存、外部导出预检 | 通过[格式与回退](#格式与回退)和[验收](#验收)，公布已开放的端口、测量环境和剩余限制 |
 
 ### 命令与查询
 
-下表列出首批接口。[编辑契约](../../crates/zipzi-contract/src/function/edit.rs)还包含格点编辑、约束输入和纯组合提取。复用现有 Draft、冻结、WriteSet、历史和 SDK 发布流程。端口候选、编辑预览、提交、载入采用同一组语义检查。
+下表列出首批接口。[编辑契约](../../../crates/zipzi-contract/src/function/edit.rs)还包含格点编辑、约束输入和纯组合提取。复用现有 Draft、冻结、WriteSet、历史和 SDK 发布流程。端口候选、编辑预览、提交、载入采用同一组语义检查。
 
 | 操作 | 建议接口与语义 |
 | --- | --- |
@@ -235,7 +235,7 @@ EyeOpen                           输入 0.50     生效 0.40
 | 添加运算 | 增加 `AddScalarOp`，指定所属组合、定义与调用 ID、操作种类、已确定的单位及实参。在所属组合创建一次局部调用，默认输出名为 `value` |
 | 接线与应用 | 沿用 `AddCall`、`SetArgument`、`ExportOutput`、`ApplyControl`、`MoveControl`、`RemoveControl`。增加导出改名、替换和删除操作，共享输出只改选中应用 |
 | 查询候选 | 增加 `FunctionConnections`，提交作用域、目标端口和当前编辑版本。返回可见来源、单位、执行要求、建议映射与不可接原因。按需分页 |
-| 核对结果 | [FunctionDefinition、FunctionSamples、FunctionControls、FunctionSources](../../crates/zipzi-runtime/src/query.rs) 保留原语义。定义查询补端口描述。采样空输出仍指全部，联动空输出仍只算联动 |
+| 核对结果 | [FunctionDefinition、FunctionSamples、FunctionControls、FunctionSources](../../../crates/zipzi-runtime/src/query.rs) 保留原语义。定义查询补端口描述。采样空输出仍指全部，联动空输出仍只算联动 |
 
 每次改线复核稳定 ID、受影响使用处和写锁。任何一处失败都不发布半张图。Python Local、Connected 和 Editor 宿主使用同一契约生成类型，通过宿主能力协商决定是否展示新操作。旧客户端遇到无法表示的定义需明确报告版本要求，不能丢弃未知字段后回写。
 
@@ -243,33 +243,33 @@ EyeOpen                           输入 0.50     生效 0.40
 
 **属性的求值规则随目标声明。** 每个开放字段明确读写地址、单位、合法域、读取阶段、混合方式、现有键与解除后的行为。参数联动继续有序叠加。单一实参只选一个来源，替换前列出旧连线。解除时可选恢复明确的基础值或重接已有曲线，不能把最后显示值自动烘焙回源。给 Motion 的本地采样时间改线，不自动获得整个 Motion 的混合、片段或遮罩能力。
 
-**Grid 先统一选择，再扩展输出。** 复用[格点校验](../../crates/zipzi-core/src/evaluation/function_grid.rs)和[采样选择](../../crates/zipzi-core/src/evaluation/selection.rs)，保留首个有效轴变化最快、未分配轴不参与寻址、无有效轴沿用基础值和按样本 ID 定位的规则。Mesh 校验顶点身份和顺序。标量 Grid 声明单位，首批支持 Control、Ratio 和 Weight，限制在有效采样范围内才参与应用。新增轴点时预先显示扩容数量，按原函数插值填入新增格点，撤销恢复原样本和 ID。
+**Grid 先统一选择，再扩展输出。** 复用[格点校验](../../../crates/zipzi-core/src/evaluation/function_grid.rs)和[采样选择](../../../crates/zipzi-core/src/evaluation/selection.rs)，保留首个有效轴变化最快、未分配轴不参与寻址、无有效轴沿用基础值和按样本 ID 定位的规则。Mesh 校验顶点身份和顺序。标量 Grid 声明单位，首批支持 Control、Ratio 和 Weight，限制在有效采样范围内才参与应用。新增轴点时预先显示扩容数量，按原函数插值填入新增格点，撤销恢复原样本和 ID。
 
-**差分只在兼容域上组合。** 先保留 [WeightLinks](../../crates/zipzi-core/src/function/weights.rs)。通用连接能检查整个采样域、样本顺序、中性点和空域后，再允许复用选择结果。选中中性点不产生增量。两个约束系数 0.8、0.6，旧行为是 `min(1, 0.8, 0.6) = 0.6`，显式选择相乘后为 0.48。保留[原始非负系数](../../crates/zipzi-core/src/model_validation/blendshapes.rs)的插值精度，不能先把大于 1 的样本截成 1。新增相乘模式按连接顺序相乘后限幅到 0 至 1。允许同布局的增量缩放、相加和应用到完整形态，拒绝跨拓扑叠加。
+**差分只在兼容域上组合。** 先保留 [WeightLinks](../../../crates/zipzi-core/src/function/weights.rs)。通用连接能检查整个采样域、样本顺序、中性点和空域后，再允许复用选择结果。选中中性点不产生增量。两个约束系数 0.8、0.6，旧行为是 `min(1, 0.8, 0.6) = 0.6`，显式选择相乘后为 0.48。保留[原始非负系数](../../../crates/zipzi-core/src/model_validation/blendshapes.rs)的插值精度，不能先把大于 1 的样本截成 1。新增相乘模式按连接顺序相乘后限幅到 0 至 1。允许同布局的增量缩放、相加和应用到完整形态，拒绝跨拓扑叠加。
 
 ### 4.4 至 4.6 的具体边界
 
-**约束按位置读取。** 在[约束求解入口](../../crates/zipzi-core/src/skeleton/constraints.rs)读取当前输入。首批新驱动作为该通道的基础来源，现有动画通道优先，前置 Slider 已经写入的待消费值仍按原规则生效。新驱动未激活时沿用原 Setup。接入前显示当前会遮盖它的轨道。禁用、皮肤不激活、Mix 为零和 PhysicsReset 均沿用原求解器规则。
+**约束按位置读取。** 在[约束求解入口](../../../crates/zipzi-core/src/skeleton/constraints.rs)读取当前输入。首批新驱动作为该通道的基础来源，现有动画通道优先，前置 Slider 已经写入的待消费值仍按原规则生效。新驱动未激活时沿用原 Setup。接入前显示当前会遮盖它的轨道。禁用、皮肤不激活、Mix 为零和 PhysicsReset 均沿用原求解器规则。
 
 | 约束 | 开放方向 | 必须保留 |
 | --- | --- | --- |
-| Slider | 手动 Time 接 Seconds，Mix 接 Weight。骨骼模式先读取指定分量，再映射到秒 | [支持的目标](../../crates/zipzi-core/src/skeleton/constraints/slider.rs)、循环、叠加和有序串联。子采样不触发事件或第二次解骨架 |
+| Slider | 手动 Time 接 Seconds，Mix 接 Weight。骨骼模式先读取指定分量，再映射到秒 | [支持的目标](../../../crates/zipzi-core/src/skeleton/constraints/slider.rs)、循环、叠加和有序串联。子采样不触发事件或第二次解骨架 |
 | IK | 先开放 Mix，再按骨链长度开放 Softness 等合法通道 | 当前目标骨、单骨或双骨、弯曲方向和拉伸规则。位置端口须先定义空间转换 |
 | Transform | 允许在指定源分量与受控分量之间使用纯映射 | 局部或世界空间、继承、镜像、分量混合和子骨更新由骨架宿主负责 |
 | Path | 按位置和间距模式分别声明距离或比例，开放对应通道 | 当前槽位激活的附件、变形后的路径和切线采样 |
 | 骨骼物理 | 从 Wind 开始，逐项开放 Inertia、Strength、Damping、Mass、Gravity、Mix | 正质量、非负阻尼、固定步长和弹簧历史。角色粒子物理另走自己的子步与组间顺序 |
 
-新端口逐项核对[约束通道](../../crates/zipzi-contract/src/skeleton/constraints.rs)的真实含义。旧轨道里用 Control 表示的字段仍按旧解释读取，不能按字段名推断为 Weight 或 Distance。激活目标、皮肤和路径附件继续使用专用引用，首批不做数值驱动。
+新端口逐项核对[约束通道](../../../crates/zipzi-contract/src/skeleton/constraints.rs)的真实含义。旧轨道里用 Control 表示的字段仍按旧解释读取，不能按字段名推断为 Weight 或 Distance。激活目标、皮肤和路径附件继续使用专用引用，首批不做数值驱动。
 
-**自动驱动保留原预设。** [Breath](../../crates/zipzi-contract/src/function.rs) 可用显式时间的周期函数表达，默认周期 3.2345 秒、中心与振幅均为 0.25、相位 0。新增预设允许调这些值，周期必须为正。旧工程沿用原算法的运算顺序，呼吸仍在表情后、联动前叠加。显式替换默认呼吸时撤下同一目标的旧贡献，防止双写。普通预览不因打开函数自动启用交互。鼠标映射保留采集、覆盖和释放。动作 EyeBlink 与 LipSync 可共用乘加运算，成员、淡化和激活规则保留在宿主。
+**自动驱动保留原预设。** [Breath](../../../crates/zipzi-contract/src/function.rs) 可用显式时间的周期函数表达，默认周期 3.2345 秒、中心与振幅均为 0.25、相位 0。新增预设允许调这些值，周期必须为正。旧工程沿用原算法的运算顺序，呼吸仍在表情后、联动前叠加。显式替换默认呼吸时撤下同一目标的旧贡献，防止双写。普通预览不因打开函数自动启用交互。鼠标映射保留采集、覆盖和释放。动作 EyeBlink 与 LipSync 可共用乘加运算，成员、淡化和激活规则保留在宿主。
 
-[自动眨眼](../../crates/zipzi-animation/src/eye_blink.rs)保留随机等待和三段眼睛动作，允许把等待上限与各段时长保存为配置。相同种子和时间表下，动作暂停、手动覆盖、释放和回拖应重现原结果。手工 Blink 继续支持任意时间采样。自动眨眼不借用它的播放器。
+[自动眨眼](../../../crates/zipzi-animation/src/eye_blink.rs)保留随机等待和三段眼睛动作，允许把等待上限与各段时长保存为配置。相同种子和时间表下，动作暂停、手动覆盖、释放和回拖应重现原结果。手工 Blink 继续支持任意时间采样。自动眨眼不借用它的播放器。
 
 **连接视图最后开放写入。** 从已有局部连接提供键盘选来源和拖线两种等价入口。跨层时显示待新增的端口和影响到的调用。第一批提取只覆盖纯组合，保留数值输入、稳定的外部端口和原使用处。全局关系仍用于查找引用。跨工程打包、自由脚本和无限画布排版另案处理。
 
 ## 格式与回退
 
-**Function v1–v4 统一写入 [v53](../../crates/zipzi-project/src/codec/mod.rs)。** 纯运算、导出显示名、标量格点、差分约束相乘、角色约束输入、呼吸预设和眨眼配置都使用这一版本。v49–52 留给早期实验。开发期间的临时布局不提供迁移，包括只含基础调用的早期 v53。目录与阶段注册均为必填。
+**Function v1–v4 统一写入 [v53](../../../crates/zipzi-project/src/codec/mod.rs)。** 纯运算、导出显示名、标量格点、差分约束相乘、角色约束输入、呼吸预设和眨眼配置都使用这一版本。v49–52 留给早期实验。开发期间的临时布局不提供迁移，包括只含基础调用的早期 v53。目录与阶段注册均为必填。
 
 ### v53 记录
 
@@ -302,7 +302,7 @@ EyeOpen                           输入 0.50     生效 0.40
 
 ### 升级与回退演练
 
-1. **冻结原件。** 按[现有版本分派](../../crates/zipzi-project/src/codec/state_decode.rs)覆盖 v22–39、v41–48 和当前 v53。v25–37 含旧骨架附件记录的工程继续拒绝。v40、v49–52 和未知版本继续拒绝。打开历史工程只在内存升级。
+1. **冻结原件。** 按[现有版本分派](../../../crates/zipzi-project/src/codec/state_decode.rs)覆盖 v22–39、v41–48 和当前 v53。v25–37 含旧骨架附件记录的工程继续拒绝。v40、v49–52 和未知版本继续拒绝。打开历史工程只在内存升级。
 2. **升级副本。** 首次覆盖旧工程时提示升级。取消、文件冲突或发布失败都应保持原件不变。另存升级副本要求目标路径未占用。原件继续供旧构建使用。
 3. **往返编辑。** 创建笑容，修改共享曲线，再把力度改为动态来源。每次保存后重开两次，比较原键和样本 ID、两处应用、顺序、资源及逐步结果。
 4. **格式边界。** 普通保存、另存和升级副本都写入 v53。旧版本拒绝新记录。使用同一版本验证格点、差分、约束输入和交互配置，禁止靠删除调用、展开共享或固化动态值来降级。
@@ -321,9 +321,9 @@ EyeOpen                           输入 0.50     生效 0.40
 | 连续输入 | 通过真实控件覆盖按下、连续移动至少两次、松开、Esc 和一次 Undo。检查候选、画布、目标值与来源一起刷新，无关轨道不重建，不通知整个编辑器 |
 | 运行时 | 详细求值与普通推进逐步比较。检查两个会话、冷暖回拖、取消、重复绘制、小预算淘汰和关闭缓存。状态、工作区和追踪数据不进入文件或 Undo |
 | 工程与 SDK | 每个支持版本打开、按新当前格式保存并再次打开。损坏布局和越权阶段记录拒绝发布。Local、Connected、真实 Editor 宿主均核对已发布版本与 Draft |
-| 既有工程 | [Joy、发梢、双束和 Slider](../../fixtures/function_v3/README.md) 的旧轨迹与共享关系保持。追加笑容对照，不能用重录历史预期值掩盖回归 |
+| 既有工程 | [Joy、发梢、双束和 Slider](../../../fixtures/function_v3/README.md) 的旧轨迹与共享关系保持。追加笑容对照，不能用重录历史预期值掩盖回归 |
 
-**性能对照。** 以 [v3.1 的测量方法](function-v3.1.md#审查与实测)在同机比较旧 Joy、笑容、无联动输入和 1、10、100 次共享调用。分别测编译、首帧、稳态、带绘制推进、来源查询、冷暖回拖。记录分配次数和字节、中位数、P95、检查点占用和回退到详细采样的原因。保留原稳态零分配用例，新纯运算的普通推进不按调用次数分配字符串或映射。查源成本单列。UI 检查遵循[界面性能参考](../references/ui-performance.md)。
+**性能对照。** 以 [v3.1 的测量方法](function-v3.1.md#审查与实测)在同机比较旧 Joy、笑容、无联动输入和 1、10、100 次共享调用。分别测编译、首帧、稳态、带绘制推进、来源查询、冷暖回拖。记录分配次数和字节、中位数、P95、检查点占用和回退到详细采样的原因。保留原稳态零分配用例，新纯运算的普通推进不按调用次数分配字符串或映射。查源成本单列。UI 检查遵循[界面性能参考](../../references/ui-performance.md)。
 
 ### 从现有测试开始
 
@@ -353,7 +353,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ./tools/test-sdk.sh python-connected
 ```
 
-发布前用[真实 Editor 宿主](../../crates/zipzi-python/README.md)再跑 Connected，并在临时副本完成[工作台原生验收](function-editor-ui.md#原生验收记录)。每批记录提交、可创建的连接、拒绝原因、读写版本、回退方式和未覆盖项。
+发布前用[真实 Editor 宿主](../../../crates/zipzi-python/README.md)再跑 Connected，并在临时副本完成[工作台原生验收](function-editor-ui.md#原生验收记录)。每批记录提交、可创建的连接、拒绝原因、读写版本、回退方式和未覆盖项。
 
 **首批交付判断。** 作者在工作台做出笑容，从眼皮找到该调用，独立调整力度，撤销并保存重开。另一位作者只需从 EyeOpen 和 Cheek 的属性查看来源，就能继续编辑同一份工程。
 
@@ -361,7 +361,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.0 · 0 固定对照
 
-2026-12-17，代码基线 `8e2c35855`，Apple M4、macOS 27.2.1 arm64、Rust 1.100.1。[原始 Joy 对照](../../crates/zipzi-project/tests/function_v4.rs)在旧乘法应用上调整权重，和移除该应用后直接输入眼睛开合的独立会话比较。五组输入、每组五次定位的参数和粒子快照一致。零秒尚未推进，后续每次定位均包含一个物理组。原 v55 轨迹与两次重开通过。
+2026-12-17，代码基线 `8e2c35855`，Apple M4、macOS 27.2.1 arm64、Rust 1.100.1。[原始 Joy 对照](../../../crates/zipzi-project/tests/function_v4.rs)在旧乘法应用上调整权重，和移除该应用后直接输入眼睛开合的独立会话比较。五组输入、每组五次定位的参数和粒子快照一致。零秒尚未推进，后续每次定位均包含一个物理组。原 v55 轨迹与两次重开通过。
 
 按上面的 Release 单线程命令运行 function_costs，4 项通过。下表单列原工程，单位为微秒。Joy 首次推进 42 次分配、4534 字节。1、10、100 个活跃共享调用的稳态推进均无分配。耗时只供同机复测。
 
@@ -374,7 +374,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.0 · 1 纯采样
 
-在内存图中加入 9 种带单位的 ScalarOp。运算定义给出签名，调用保留实参。两个 Lerp 分别输出 Ratio 与 Control，覆盖按需取值、未激活分支、单位及数值边界。[Program 测试](../../crates/zipzi-core/src/function/program_tests/scalar_ops.rs)所在模块 15 项通过，v56 原生格式组 6 项通过。本阶段未开放工程写入。
+在内存图中加入 9 种带单位的 ScalarOp。运算定义给出签名，调用保留实参。两个 Lerp 分别输出 Ratio 与 Control，覆盖按需取值、未激活分支、单位及数值边界。[Program 测试](../../../crates/zipzi-core/src/function/program_tests/scalar_ops.rs)所在模块 15 项通过，v56 原生格式组 6 项通过。本阶段未开放工程写入。
 
 ### 4.0 · 2 角色联动
 
@@ -386,7 +386,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.0 · 4a SDK 命令与编辑
 
-通过 [SDK 示例](../../crates/zipzi-sdk/examples/function_roundtrip/smile.rs)创建双输入、两次 Lerp、同一调用的两个导出及两处应用。保留眼睛应用 ID 和次序。修改共享曲线并将力度接到 Joy 的 Weight 曲线，每次都重开并核对完整图、目录和宿主记录。见[复现步骤与固定工程](../../fixtures/function_v4/README.md)。
+通过 [SDK 示例](../../../crates/zipzi-sdk/examples/function_roundtrip/smile.rs)创建双输入、两次 Lerp、同一调用的两个导出及两处应用。保留眼睛应用 ID 和次序。修改共享曲线并将力度接到 Joy 的 Weight 曲线，每次都重开并核对完整图、目录和宿主记录。见[复现步骤与固定工程](../../../fixtures/function_v4/README.md)。
 
 新增 CreateComposite、EditInputs、SetArguments、AddScalarOp、RenameOutput、ReplaceOutput、RemoveOutput。复用 AddCall 共享运算定义。修改签名时同批修正所有使用处，遗漏未激活的调用者也会拒绝。定义查询附带数值端口的 ID、单位和显示名。SDK 工程组 26 项通过，Python Local / Connected 双输出、Draft、Undo、Redo、重开通过。
 
@@ -433,7 +433,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 
 ### 4.1 · 1 实参和应用权重
 
-[FunctionBinding](../../crates/zipzi-core/src/function/program/connections.rs) 从冻结图解析调用实参或角色应用权重。可直接改线、插入带两端范围的 Remap，或在单位相同时重接映射前的来源。使用现有 SetArgument 或 ApplyControl 和 AddScalarOp 批量提交。FunctionWeightConnections 和 FunctionConnections 共用分页、试接和环检查。Python Local 和 Connected 均通过。
+[FunctionBinding](../../../crates/zipzi-core/src/function/program/connections.rs) 从冻结图解析调用实参或角色应用权重。可直接改线、插入带两端范围的 Remap，或在单位相同时重接映射前的来源。使用现有 SetArgument 或 ApplyControl 和 AddScalarOp 批量提交。FunctionWeightConnections 和 FunctionConnections 共用分页、试接和环检查。Python Local 和 Connected 均通过。
 
 SDK 验证 Happy 第 48 帧的 Blink 从第 10 帧变为第 5 帧，眼睛从 0 变为 0.5，眼皮骨角度从 18° 变为 9°。Idle 第 20 帧、Blink 和原曲线所有键保持原样。保存重开可接回原曲线。Joy 经 [0,1] → [0,0.5] 映射控制眼睛应用的权重，EyeOpen 反接自己会返回 CONTROL_CYCLE，失败不入历史。
 
@@ -491,7 +491,7 @@ ExtractPure 按局部调用 ID 选择分支，连同所需的上游一起移动�
 
 ## 验证与限制
 
-**当前版本写入 v53。** 可从[笑容](../../fixtures/function_v4/smile-v53.zipzi)、[二维权重表](../../fixtures/function_v4/grid-v53.zipzi)或[手动 Slider](../../fixtures/function_v4/slider-v53.zipzi)开始。需要旧构建继续编辑时，首次保存选另存副本，保留原件。差分约束相乘使用测试构造的归档验证。三个固定样例和该归档都按 v53 保存并重开两次。
+**当前版本写入 v53。** 可从[笑容](../../../fixtures/function_v4/smile-v53.zipzi)、[二维权重表](../../../fixtures/function_v4/grid-v53.zipzi)或[手动 Slider](../../../fixtures/function_v4/slider-v53.zipzi)开始。需要旧构建继续编辑时，首次保存选另存副本，保留原件。差分约束相乘使用测试构造的归档验证。三个固定样例和该归档都按 v53 保存并重开两次。
 
 | 范围 | 已验证的边界 |
 | --- | --- |
