@@ -152,3 +152,69 @@ fn only_an_upgraded_copy_admits_even_dormant_scalar_operations() {
         );
     }
 }
+
+#[test]
+fn flat_exports_report_both_lerp_paths_before_writing() {
+    use zipzi_project::{TransferFormat, TransferSnapshot};
+    let loaded = load_native_with_resources(include_bytes!(
+        "../../../fixtures/function_v4/smile-v57.zipzi"
+    ))
+    .unwrap();
+    let doc = &loaded.document;
+    let both = |message: &str| {
+        for (port, name, blend) in [
+            ("eyeRatio", "EyeOpen", "Multiply"),
+            ("cheek", "Cheek", "Overwrite"),
+        ] {
+            let target = &doc.parameter_by_runtime_id(name).unwrap().id;
+            assert!(
+                message
+                    .lines()
+                    .any(|l| l.contains(&format!("use-SmileResponse / {port}"))
+                        && l.contains(target)
+                        && l.contains("Lerp")
+                        && l.contains(blend)),
+                "{message}"
+            );
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("output");
+    for format in [
+        TransferFormat::Runtime,
+        TransferFormat::Cubism,
+        TransferFormat::Spine,
+    ] {
+        let transfer =
+            TransferSnapshot::new(doc.clone(), loaded.resources.clone(), vec![]).unwrap();
+        for allow in [true, false] {
+            let err = transfer.check_export(format, allow).unwrap_err();
+            assert_eq!(err.code, "FUNCTION_EXPORT_UNSUPPORTED");
+            both(&err.message);
+        }
+        let err = transfer.publish(format, &destination).err().unwrap();
+        assert_eq!(err.code, "FUNCTION_EXPORT_UNSUPPORTED");
+        both(&err.message);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+    let report = zipzi_cmo3::inspect_export(doc).unwrap();
+    both(
+        &report
+            .diagnostics
+            .iter()
+            .find(|d| {
+                d.code == "FUNCTION_EXPORT_UNSUPPORTED"
+                    && d.severity == zipzi_cmo3::DiagnosticSeverity::Blocker
+            })
+            .unwrap()
+            .message,
+    );
+    let issues = zipzi_spine::export::plan(doc).err().unwrap();
+    both(
+        &issues
+            .iter()
+            .find(|d| d.object_id == doc.id() && d.code == "FUNCTION_EXPORT_UNSUPPORTED")
+            .unwrap()
+            .message,
+    );
+}

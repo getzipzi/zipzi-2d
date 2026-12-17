@@ -689,10 +689,19 @@ impl DocumentState {
             let root = &program.instances()[id].function_id;
             for app in w.applications.values() {
                 let path = program.output_path(root, &app.output_id)?;
+                let leaf = program.definition_at(root, &path)?;
+                let source = match program.definition(leaf) {
+                    Some(FunctionDef::ScalarOp(op)) => format!(" ({leaf}, {op:?})"),
+                    _ => String::new(),
+                };
+                let mix = app.control.as_ref().map_or_else(String::new, |control| {
+                    format!(", {:?} with weight {:?}", control.blend, control.weight)
+                });
                 conflicts.push(format!(
-                    "{id} / {} → {:?} (sampled output would be lost)",
+                    "{id} / {}{source} → {:?} (application {}{mix}, sampled output would be lost)",
                     path.join(" / "),
-                    app.target
+                    app.target,
+                    app.id
                 ));
             }
         }
