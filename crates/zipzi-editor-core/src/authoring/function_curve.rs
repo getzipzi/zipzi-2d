@@ -211,27 +211,54 @@ impl Editor {
         field: &str,
         edit: zipzi_core::function::FunctionEdit,
     ) -> Result<()> {
-        use zipzi_core::function::{FunctionEdit, FunctionValue, Unit};
+        use zipzi_core::function::{
+            Argument, CHARACTER_INSTANCE, FunctionEdit, FunctionValue, Unit,
+        };
         ensure!(
             self.function_curve_owned(binding, token)
                 && self.edit_target() == EditTarget::Character,
             "Driver changed"
         );
-        ensure!(
-            matches!(
-                &edit,
-                FunctionEdit::ApplyControl {
-                    weight: FunctionValue::Constant {
-                        unit: Unit::Weight,
-                        ..
-                    },
-                    ..
-                } | FunctionEdit::ScalarKey { .. }
-            ),
-            "Expected a numeric driver"
-        );
         let s = self.active_session_mut().unwrap();
         let d = &mut s.document;
+        // Scrubbing a literal must never replace a live connection.
+        let numeric = match &edit {
+            FunctionEdit::ApplyControl {
+                weight:
+                    FunctionValue::Constant {
+                        unit: Unit::Weight, ..
+                    },
+                ..
+            }
+            | FunctionEdit::ScalarKey { .. } => true,
+            FunctionEdit::SetArgument {
+                owner,
+                call,
+                argument,
+            } if owner == CHARACTER_INSTANCE
+                && matches!(
+                    argument.value,
+                    FunctionValue::Constant {
+                        unit: Unit::Weight,
+                        ..
+                    }
+                ) =>
+            {
+                matches!(
+                    d.session
+                        .document()
+                        .function_calls(owner)
+                        .find(|c| c.id == *call)
+                        .and_then(|c| c.arguments.get(&argument.port)),
+                    Some(Argument::Constant {
+                        unit: Unit::Weight,
+                        ..
+                    })
+                )
+            }
+            _ => false,
+        };
+        ensure!(numeric, "Expected a numeric driver");
         let pending = d
             .active_candidate
             .as_mut()

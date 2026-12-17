@@ -268,6 +268,44 @@ impl FunctionEditor {
                         .items_center()
                         .gap_1()
                         .children(self.output_links(&model, &address, call, cx))
+                        .children(body.inputs.iter().filter_map(|input| {
+                            let Argument::Constant {
+                                unit: Unit::Weight,
+                                value,
+                            } = call.arguments.get(&input.id)?
+                            else {
+                                return None;
+                            };
+                            let call = call.id.clone();
+                            let port = input.id.clone();
+                            Some(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(input.name.clone())
+                                    .child(super::driver_number::DriverNumber {
+                                        owner: self.owner.clone(),
+                                        timeline: self.id,
+                                        address: address.clone(),
+                                        id: format!("argument-weight-{}-{call}-{port}", call.len()),
+                                        label: input.name.clone(),
+                                        range: (0., 1.),
+                                        value: *value,
+                                        edit: Rc::new(move |value| FunctionEdit::SetArgument {
+                                            owner: CHARACTER_INSTANCE.into(),
+                                            call: call.clone(),
+                                            argument: FunctionArgument {
+                                                port: port.clone(),
+                                                value: FunctionValue::Constant {
+                                                    unit: Unit::Weight,
+                                                    value,
+                                                },
+                                            },
+                                        }),
+                                    }),
+                            )
+                        }))
                         .children(self.port_controls(&model, &address, call, true))
                         .into_any_element(),
                 ),

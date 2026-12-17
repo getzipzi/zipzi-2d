@@ -170,7 +170,7 @@ impl ParametersPanel {
 
     // Keep the editable thumb on the incoming value. A separate label shows
     // the final value, so dragging a driven parameter never bakes in a mix.
-    pub(super) fn sync_linked_values(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::panels) fn sync_linked_values(&mut self, cx: &mut Context<Self>) {
         let mut next = HashMap::new();
         if !self.animation
             && let Some(owner) = self.owner.upgrade()

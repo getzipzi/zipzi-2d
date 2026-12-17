@@ -47,10 +47,10 @@ impl Field {
             return;
         };
         let s = &self.spec;
-        _ = s.owner.update(cx, |o, cx| {
+        let panel = s.owner.update(cx, |o, cx| {
             if !o.editor.function_curve_owned(b, token) {
                 self.drag = None;
-                return;
+                return None;
             }
             let r = o
                 .editor
@@ -60,10 +60,16 @@ impl Field {
                 self.drag = None;
             }
             o.complete_preview_edit(r, cx);
-            if let Some(dock) = &o.dock {
-                App::notify(cx, dock.properties.entity_id());
-            }
+            let dock = o.dock.as_ref()?;
+            App::notify(cx, dock.properties.entity_id());
+            dock.displayed(zipzi_editor_core::PanelKind::Parameters, cx)
+                .then(|| dock.parameters.clone())
         });
+        // The panel reads the candidate through its owner. Update only the
+        // changed readouts after returning the owner to GPUI.
+        if let Ok(Some(panel)) = panel {
+            panel.update(cx, |p, cx| p.sync_linked_values(cx));
+        }
     }
 
     fn finish(&mut self, commit: bool, cx: &mut App) {

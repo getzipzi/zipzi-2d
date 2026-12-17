@@ -118,7 +118,8 @@ impl FunctionEditor {
                 Button::new(SharedString::from(format!("assign-outputs-{source}"))),
                 IconName::Link,
             )
-            .label(t!("timeline.assign_outputs"))
+            .tooltip(t!("timeline.assign_outputs"))
+            .accessibility_label(t!("timeline.assign_outputs").into_owned())
             .dropdown_menu(move |menu, w, cx| {
                 let mut menu = compact::menu(menu);
                 for (output, unit, name) in &ports {

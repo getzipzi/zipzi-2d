@@ -3161,3 +3161,143 @@ fn assign_two_outputs(animation_layout: bool, cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui_kit::test]
+fn smile_strength_updates_both_outputs_from_one_draft(cx: &mut TestAppContext) {
+    smile_strength(false, cx);
+}
+
+#[gpui_kit::test]
+fn smile_strength_in_animation_layout(cx: &mut TestAppContext) {
+    smile_strength(true, cx);
+}
+
+fn smile_strength(animation_layout: bool, cx: &mut TestAppContext) {
+    use zipzi_core::function::{Argument, CHARACTER_INSTANCE, Unit};
+    const FIELD: &str = "argument-weight-17-use-SmileResponse-strength";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("smile.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/smile-v57.zipzi"),
+    )
+    .unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    let model = doc.skeletal_document();
+    let id = |name: &str| model.parameter_by_runtime_id(name).unwrap().id.clone();
+    let eye = id("EyeOpen");
+    let cheek = id("Cheek");
+    let smile = id("Smile");
+    let index = |id: &String| {
+        model
+            .parameter_order()
+            .iter()
+            .position(|p| p == id)
+            .unwrap()
+    };
+    doc.set_preview_parameter(&id("Joy"), 1.).unwrap();
+    doc.set_preview_parameter(&eye, 0.5).unwrap();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        if animation_layout {
+            h.view.update(cx, |v, cx| v.redraw(cx));
+            w.render_frame(cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
+            w.render_frame(cx);
+        }
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{smile}"), cx);
+        w.render_frame(cx);
+        w.click("axis-linked", cx);
+        w.render_frame(cx);
+    });
+    cx.run_until_parked();
+    let check = |cx: &mut TestAppContext, strength: f32, pending, count| {
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.document().unwrap();
+            assert_eq!(doc.has_pending_edit(), pending, "{:?}", v.feedback.error);
+            assert_eq!(doc.history_lengths(), (count, 0));
+            let model = doc.skeletal_document();
+            let call = model
+                .function_calls(CHARACTER_INSTANCE)
+                .find(|c| c.id == "use-SmileResponse")
+                .unwrap();
+            assert_eq!(
+                call.arguments["strength"],
+                Argument::Constant {
+                    unit: Unit::Weight,
+                    value: strength
+                }
+            );
+            let axis = doc.parameter_timeline().unwrap();
+            assert_eq!((axis.input_cursor, axis.cursor), (0., 0.8));
+            let frame = &v.editor.preview().unwrap().scene.runtime_frame;
+            let panel = v.dock.as_ref().unwrap().parameters.read(cx);
+            for (id, expected) in [(&eye, 0.5 - 0.2 * strength), (&cheek, 0.8 * strength)] {
+                let presented = frame.parameters[index(id)].value;
+                assert!(
+                    (presented - expected).abs() < 1e-5,
+                    "{id} {presented} expected {expected}"
+                );
+                assert_eq!(axis.context.fixed[id], presented);
+                assert_eq!(panel.linked_value_in_test(id), Some(presented));
+            }
+            axis.rows
+        })
+    };
+    for cancel in [true, false] {
+        let rows = check(cx, 0.5, false, 0);
+        let origin = h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            reveal_driver(w, FIELD, cx);
+            let origin = w.find(FIELD).bounds().center();
+            press(w, origin, cx);
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            origin
+        });
+        let pos = |dx| origin + point(px(dx), px(0.));
+        let notifications = Rc::new(Cell::new(0));
+        let n = notifications.clone();
+        let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
+        for (dx, k) in [(200., 0.75), (400., 1.)] {
+            h.in_window(cx, |w, cx| {
+                slide(w, pos(dx), false, cx);
+                w.render_frame(cx);
+            });
+            cx.run_until_parked();
+            assert!(Arc::ptr_eq(&rows, &check(cx, k, true, 0)));
+        }
+        assert_eq!(notifications.get(), 0);
+        drop(guard);
+        h.in_window(cx, |w, cx| {
+            if cancel {
+                w.press("escape", cx);
+            }
+            release(w, pos(400.), cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        check(
+            cx,
+            if cancel { 0.5 } else { 1. },
+            false,
+            usize::from(!cancel),
+        );
+    }
+    h.view
+        .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+    h.view.read_with(cx, |v, _| {
+        let doc = v.editor.document().unwrap();
+        assert_eq!(doc.history_lengths(), (0, 1));
+        let axis = doc.parameter_timeline().unwrap();
+        assert_eq!(
+            (axis.context.fixed[&eye], axis.context.fixed[&cheek]),
+            (0.4, 0.4)
+        );
+    });
+}
