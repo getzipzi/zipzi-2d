@@ -8,6 +8,8 @@ Zipzi 2D 是面向 macOS 和 Windows 的开源 2D 建模与动画编辑器。你
 
 ![Zipzi 2D 建模工作区](docs/editor-screenshot.png)
 
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
+
 - **建模与动画**。编辑网格、参数、变形器、BlendShapes 和骨骼绑定，预览动作、表情、姿态与物理效果。
 - **文件交换**。支持导入 PSD，导入和导出 Live2D Cubism，导入 Spine JSON 或二进制骨架并导出 JSON。支持范围取决于格式和版本。[格式与 SDK 能力](crates/zipzi-python/CAPABILITIES.md)
 

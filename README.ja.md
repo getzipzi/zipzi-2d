@@ -8,6 +8,8 @@ Zipzi 2D は macOS と Windows 向けのオープンソースの 2D モデリン
 
 ![Zipzi 2D のモデリングワークスペース](docs/editor-screenshot.png)
 
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
+
 - **モデリングとアニメーション**。メッシュ、パラメーター、デフォーマ、BlendShapes、ボーンリグを編集し、モーション、表情、ポーズ、物理演算をプレビューできます。
 - **ファイルの入出力**。PSD の読み込み、Live2D Cubism の入出力、Spine の JSON・バイナリ骨格の読み込みと JSON の書き出しに対応します。対応範囲は形式とバージョンによって異なります。[対応形式と SDK の機能](crates/zipzi-python/CAPABILITIES.md)
 

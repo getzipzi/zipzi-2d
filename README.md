@@ -8,6 +8,8 @@ Zipzi 2D is an open-source desktop editor for 2D modeling and animation on macOS
 
 ![Zipzi 2D modeling workspace](docs/editor-screenshot.png)
 
+https://github.com/user-attachments/assets/ce877505-4378-404c-b9a8-6233b4ee3d47
+
 - **Model and animate** meshes, parameters, deformers, BlendShapes and skeletal rigs. Preview motion, expressions, poses and physics in the editor.
 - **Exchange assets** with PSD import, Live2D Cubism import and export, and Spine JSON or binary import and JSON export. Support varies by format and version. [Format and SDK capabilities](crates/zipzi-python/CAPABILITIES.md)
 
