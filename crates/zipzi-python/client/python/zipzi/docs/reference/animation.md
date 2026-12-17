@@ -1030,6 +1030,8 @@ def parameter(self, parameter: Parameter | ParameterRef, keys: Mapping[float, fl
 
 Write smooth parameter keys in the declared parameter range.
 
+Ease a parameter track with a preset or Bézier handles after edit.apply(draft). [Workflow](../functions.md)
+
 Related: [zipzi.animation.Parameter](animation.md#zipzi-animation-parameter), [zipzi.animation.ParameterRef](animation.md#zipzi-animation-parameterref), [zipzi.animation.TrackRef](animation.md#zipzi-animation-trackref)
 
 <a id="zipzi-animation-motionbuilder-bone"></a>

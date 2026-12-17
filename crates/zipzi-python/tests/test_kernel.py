@@ -315,6 +315,7 @@ class Lifecycle(AnimationCases, ObservationCases):
                 scope = dict(session=s, folder=Path(directory))
                 for page, example in [
                     ("functions", "small-actor"), ("functions", "shared-turn"),
+                    ("functions", "parameter-easing"),
                     ("functions", "native-amount"),
                     ("guide", "inventory"), ("guide", "function-inventory"),
                     ("animation", "discover-switches"), ("animation", "copy-switches"),

@@ -5,6 +5,8 @@ run the Python blocks in order in one script with the installed SDK. The pose
 checks run on CPU. The final section saves the project and writes the outputs
 the host supports.
 
+For `shot.parameter()`, see [easing with sparse keys](functions.md#ease-a-parameter-track).
+
 ## Find a blink
 
 Local and Connected, CPU. Start with the [inventory](guide.md#inventory-an-unfamiliar-project)

@@ -65,12 +65,91 @@ For timing alone use `shot.bone(bone, v.BoneChannel.ROTATION, keys)`.
 Rotation offsets use local counterclockwise degrees. Parent transforms and
 constraints affect world rotation. Scale keys are multipliers.
 
+Check [which meshes move](guide.md#inspect-a-posed-mesh-and-its-driving-bones)
+before judging the delay from local keys alone.
+
 Axes provide coordinates. A `v.DomainValue(unit=v.Unit.RATIO)` passes an
 operand through `fn.input(port)` only to outputs that use it. Trying to sample
 a value port as an axis fails. A Weight in [0, 1] controls an application.
-Use Ratio for multiplication. Export before calling. Each call owns a local
+For multiplication the left operand determines the output unit. Write
+`angle * ratio` with Degrees on the left and a Ratio signal or number on
+the right. Export before calling. Each call owns a local
 ID and each binding returns an independent application ID. Use
 `edit.set_weight(model.applications.by_id(id), 0.5)` for just one binding.
+
+## Ease a parameter track
+
+`shot.parameter()` uses Auto Smooth. Start with the frames you intend to
+edit later (holds, peaks and reversals). For a particular easing law, keep
+those keys and shape the intervals in the same Draft. This changes motion
+timing. The function's `fn.curve()` maps input values to outputs.
+
+Continue after Listen with two independent trials. Use a named preset for a
+quick ease. For exact smoothstep, place the Bézier controls at one third and
+two thirds of the interval, with the endpoint values. Time then advances
+linearly and the value follows `3*u**2 - 2*u**3` for normalized time `u`.
+Both choices give zero slope at each end. Use Auto Smooth for a continuous
+pass through an intermediate key.
+
+<!-- example: parameter-easing -->
+```python
+def ease_parameter(motion, track_id, *, preset=None):
+    # A new parameter track in this Draft. Snapshot the keys before writing.
+    keys = tuple(motion.tracks.by_id(track_id).keys)
+    if len(keys) < 2:
+        return []  # A constant Amount has no outgoing interval.
+
+    def ref(key):
+        return v.MotionKeyRef(track_id=track_id, key_id=key.id)
+
+    def command(change):
+        return v.CommandMotionCurve(clip=motion.id, edit=change)
+
+    starts = tuple(ref(k) for k in keys[:-1])
+    if preset is not None:
+        return [command(v.MotionCurveEditEasingPreset(keys=starts, preset=preset))]
+
+    edits = [command(v.MotionCurveEditInterpolation(
+        keys=starts, kind=v.MotionInterpolation.BEZIER))]
+    for left, right in zip(keys, keys[1:]):
+        third = (right.time - left.time) / 3
+        for handle, time, value in (
+            (v.MotionBezierHandle.CONTROL1, left.time + third, left.value),
+            (v.MotionBezierHandle.CONTROL2, right.time - third, right.value),
+        ):
+            edits.append(command(v.MotionCurveEditBezierHandle(
+                end=ref(right), handle=handle, point=v.MotionPoint(time=time, value=value))))
+    return edits
+
+for preset in (v.MotionEasingPreset.SINE_IN_OUT, None):
+    model = session.model
+    control = model.parameters.by_runtime_id("Turn")
+    edit = model.edit()
+    trial = edit.motion("Ease test", fps=30, end_frame=60)
+    track = trial.parameter(control, {0: 0, 24: 1, 60: 0})
+    with session.draft("Check timing", expected=model.version) as d:
+        edit.apply(d)
+        motion = d.model.motions.by_id(trial.id)
+        d.apply(*ease_parameter(motion, track.id, preset=preset))
+        motion = d.model.motions.by_id(trial.id)
+        assert motion.tracks.by_id(track.id).key_count == 3
+        frames = motion.at([0, 6, 24, 33, 60]).sample()
+        start, rising, peak, falling, end = [f.parameters[control.id] for f in frames]
+        assert (start, peak, end) == (0, 1, 0)
+        assert 0 < rising < 0.25 and 0.75 < falling < 1
+        if preset is None:
+            assert abs(rising - 0.15625) < 1e-5
+            assert abs(falling - 0.84375) < 1e-5
+        d.cancel()
+```
+
+Presets and interpolation use **start** keys. Handles use the **end** key
+and clip-local **seconds** (`key.time`). The quarter points expose differences
+that a midpoint can miss. To publish, keep the desired trial and omit
+`d.cancel()`. For several new tracks, collect their commands before one
+`d.apply(*commands)`, then resolve the motion again from `d.model`.
+Check sharing and `QueryMotionIntervals` before editing an existing curve.
+For skeletal channels use the [bone handle example](animation.md#change-a-handle-and-measure-its-effect).
 
 ## Retime one occurrence
 

@@ -23,6 +23,7 @@ _TASKS = {
     "animation.Edit.set_key": ("diagnostics.md", "Check curve sharing before moving an existing key."),
     "animation.FunctionBuilder": ("functions.md", "Export explicit ports. A value port cannot be sampled as an axis."),
     "animation.MotionBuilder": ("animation.md", "Author frames include the endpoint. Avoid repeated targets."),
+    "animation.MotionBuilder.parameter": ("functions.md", "Ease a parameter track with a preset or Bézier handles after edit.apply(draft)."),
     "animation.MotionBuilder.call": ("functions.md", "Cover both clock endpoints and choose presets once."),
     "animation.Pose": ("diagnostics.md", "Check clip_selection_v1 and clip_trace_v1 before isolating a write."),
     "animation.Frame": ("diagnostics.md", "Compare collected fields by stable ID with an absolute tolerance."),

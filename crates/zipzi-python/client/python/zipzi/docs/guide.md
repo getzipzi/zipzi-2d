@@ -11,6 +11,7 @@ New users: start with [installation and first run](getting-started.md), then
 | --- | --- |
 | Discover animation on a character | [Inventory](#inventory-an-unfamiliar-project), [blink](animation.md#find-a-blink), [skin](rig.md#resolve-an-eye-slot) |
 | Apply a curve or reference a timed action | [Functions and motion calls](functions.md) |
+| Ease a turn without adding keys | [Parameter presets and smoothstep](functions.md#ease-a-parameter-track) |
 | Compare snapshots or diagnose an inactive write | [Trace and repair](diagnostics.md) |
 | Open an existing project in a background session | [Open or attach by path](#open-a-project-by-path-in-the-background) |
 | Build or refine a PSD mesh | [Generate and preview topology](#generate-and-preview-a-psd-layer-mesh) |
@@ -22,8 +23,14 @@ New users: start with [installation and first run](getting-started.md), then
 
 ## Inventory an unfamiliar project
 
-Local or Connected, read-only. Start with an open Session. This reads summaries
-before key data, with one source across pages. A model with zero parameters
+Local or Connected, read-only. Start with an open Session. To load a file,
+use [`session.open(path)`](getting-started.md#inspect-an-existing-project)
+on a new Session or import [`open_or_attach` from zipzi.docs.recipes](#open-a-project-by-path-in-the-background).
+To verify a save in your own scratch Session, reopen there. Opening the
+same path in a second Session while the first owns it raises `PROJECT_BUSY`.
+
+The inventory reads summaries before key data and keeps one source across
+pages. A model with zero parameters
 can still move through bones and slot attachments.
 
 <!-- example: inventory -->
@@ -702,6 +709,17 @@ then `png_bytes` bytes of PNG. The first header includes the shared texture repo
 The `observe` and `observation_packets` recipes decode complete packets.
 
 ### Inspect a posed mesh and its driving bones
+
+To check which meshes a bone drives directly, start with `model.meshes`.
+For each relevant `record = mesh.record()`, check rigid parenting with
+`record.parent_id == v.SpaceParentIdBone(value=bone.id)`.
+When `skinning` is present, inspect each vertex in `skinning.vertices`.
+Sum `influence.bind.weight` over its `influences` matching
+`influence.bind.bone_id == bone.id`. Count vertices with positive sums.
+Descendants can move other vertices. For follow-through, compare the final
+`motion.at(frames).sample(drawables=True)` positions against the starting
+pose. A local rotation peak and the largest visible displacement can occur
+on different frames.
 
 Use the same source and input for both jobs. CPU samples expose the final joint
 transforms and each selected stable vertex's authored influence records. GPU
