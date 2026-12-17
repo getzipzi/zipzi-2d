@@ -2,6 +2,8 @@
 //! and check the same bounds on computed operands before using them.
 use super::*;
 
+pub(super) const MAX_OPERANDS: usize = 5;
+
 fn accepts(unit: Unit, value: f32) -> bool {
     value.is_finite()
         && match unit {
@@ -116,4 +118,15 @@ pub(super) fn sample(
         unit: op.unit(),
         value,
     })
+}
+
+/// The sampler already identifies the leaf and (when relevant) its port.
+pub(super) fn at(error: Status, path: &[String]) -> Status {
+    if path.len() <= 1 {
+        return error;
+    }
+    Status::error(
+        &error.code,
+        format!("{}/{}", path[..path.len() - 1].join("/"), error.message),
+    )
 }

@@ -21,7 +21,7 @@ struct Node {
 
 #[derive(Debug)]
 enum Operation {
-    Call(usize),
+    Call(usize, [u8; scalar::MAX_OPERANDS]),
     Apply {
         app: usize,
         target: usize,
@@ -53,7 +53,28 @@ fn operand(arg: &Argument, inputs: &Inputs<'_>, outputs: &Ports<'_>) -> Operand 
     }
 }
 
+impl Node {
+    fn call<'a>(&self, p: &'a FunctionProgram) -> &'a Call {
+        let FunctionDef::Composite(c) = &p.graph.functions[&self.owner] else {
+            unreachable!()
+        };
+        &c.calls[self.call]
+    }
+}
+
 impl Layout {
+    fn path(&self, p: &FunctionProgram, origin: usize) -> Vec<String> {
+        let mut path = Vec::new();
+        let mut next = Some(origin);
+        while let Some(j) = next {
+            let node = &self.nodes[j];
+            path.push(node.call(p).id.clone());
+            next = node.parent;
+        }
+        path.reverse();
+        path
+    }
+
     pub(super) fn compile(p: &FunctionProgram) -> Option<Self> {
         let actor = &p.instances()[CHARACTER_INSTANCE];
         let root = &actor.function_id;
@@ -136,7 +157,15 @@ impl Layout {
             parent,
             args: start..start + call.arguments.len(),
         });
-        self.order.push(Operation::Call(index));
+        // Preserve map order for inactive prefixes and retained argument traces.
+        // Resolve the numerical signature only once, outside the playback loop.
+        let mut slots = [0; scalar::MAX_OPERANDS];
+        if let FunctionDef::ScalarOp(op) = def {
+            for (i, (port, _)) in op.ports().enumerate() {
+                slots[i] = call.arguments.keys().position(|id| id == port)? as u8;
+            }
+        }
+        self.order.push(Operation::Call(index, slots));
         let FunctionDef::Composite(c) = def else {
             let domain = match def {
                 FunctionDef::Curve(curve) => curve.signature.map(|s| s.domain),
@@ -265,7 +294,7 @@ impl ControlWorkspace {
         results.slots.reserve(layout.nodes.len());
         for op in &layout.order {
             match *op {
-                Operation::Call(i) => {
+                Operation::Call(i, slots) => {
                     let node = &layout.nodes[i];
                     if let Some(parent) = node.parent {
                         let entry = results.slots[parent];
@@ -304,14 +333,19 @@ impl ControlWorkspace {
                         let def = p.definition(&call.function_id).unwrap();
                         if !matches!(def, FunctionDef::Composite(_)) {
                             let args = &results.args[node.args.clone()];
-                            result.value = p.leaf(scope, call, def, |port| {
-                                let index = call
-                                    .arguments
-                                    .keys()
-                                    .position(|id| id == port)
-                                    .expect("validated argument");
-                                args[index]
-                            })?;
+                            result.value = if let FunctionDef::ScalarOp(op) = def {
+                                scalar::sample(&call.id, *op, |i| args[usize::from(slots[i])])
+                                    .map_err(|error| scalar::at(error, &layout.path(p, i)))?
+                            } else {
+                                p.leaf(scope, call, def, |port| {
+                                    let index = call
+                                        .arguments
+                                        .keys()
+                                        .position(|id| id == port)
+                                        .expect("validated argument");
+                                    args[index]
+                                })?
+                            };
                             if !matches!(def, FunctionDef::Curve(curve) if args[0] < curve.initial.time)
                             {
                                 result.contribution = result.value.scalar();
@@ -385,20 +419,8 @@ impl ControlFrame {
         for &port in ports {
             let result = results.slots[slots[port]];
             let node = &layout.nodes[result.origin];
-            let call = |n: &Node| {
-                let FunctionDef::Composite(c) = &p.graph.functions[&n.owner] else {
-                    unreachable!()
-                };
-                &c.calls[n.call]
-            };
-            let leaf = call(node);
-            let mut path = vec![leaf.id.clone()];
-            let mut parent = node.parent;
-            while let Some(j) = parent {
-                path.push(call(&layout.nodes[j]).id.clone());
-                parent = layout.nodes[j].parent;
-            }
-            path.reverse();
+            let leaf = node.call(p);
+            let path = layout.path(p, result.origin);
             let arguments = leaf
                 .arguments
                 .keys()

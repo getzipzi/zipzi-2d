@@ -374,3 +374,7 @@ uv run --locked python tools/test_tools.py -p test_python_codegen.py
 ### 4.0 · 1 纯采样
 
 在内存图中加入 9 种带单位的 ScalarOp。运算定义给出签名，调用保留实参。两个 Lerp 分别输出 Ratio 与 Control，覆盖按需取值、未激活分支、单位及数值边界。[Program 测试](../../crates/zipzi-core/src/function/program_tests/scalar_ops.rs)所在模块 15 项通过，v56 原生格式组 6 项通过。本阶段未开放工程写入。
+
+### 4.0 · 2 角色联动
+
+同一次调用的 Ratio 以乘法写入眼睛，Control 以覆盖写入脸颊。使用 Remap 动态产生 Weight。四行数值、完整采样和普通推进的两条来源路径及实参均一致。普通推进在构建布局时解析运算的端口顺序，运行时不再按名称查找操作数。另测嵌套调用的动态零跨度，两个执行路径均定位到 `smile/gain/from/to`，保留上帧且能重试。Core 库测试 125 项通过。

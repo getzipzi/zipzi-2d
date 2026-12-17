@@ -583,7 +583,14 @@ impl FunctionProgram {
                         *x = coordinate(sig.domain, *x);
                     }
                 }
-                self.leaf(c, call, def, |port| args[port])?
+                self.leaf(c, call, def, |port| args[port])
+                    .map_err(|error| {
+                        if matches!(def, FunctionDef::ScalarOp(_)) {
+                            scalar::at(error, path)
+                        } else {
+                            error
+                        }
+                    })?
             } else {
                 SampleValue::Inactive
             };
@@ -620,7 +627,7 @@ impl FunctionProgram {
         };
         match def {
             FunctionDef::ScalarOp(op) => {
-                let mut operands = [0.; 5];
+                let mut operands = [0.; scalar::MAX_OPERANDS];
                 for (slot, (port, _)) in operands.iter_mut().zip(op.ports()) {
                     *slot = input(port);
                 }

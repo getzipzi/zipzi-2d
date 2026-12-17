@@ -936,6 +936,22 @@ impl<'a> FunctionPlan<'a> {
                         BoundOutput::Timeline(body)
                     }
                     (
+                        FunctionDef::ScalarOp(_),
+                        Target::Control {
+                            instance_id,
+                            input_id,
+                        },
+                    ) if id == character
+                        && id == CHARACTER_INSTANCE
+                        && instance_id == character =>
+                    {
+                        // ControlPlan already validated the output unit and blend.
+                        if !matches!(actor.drivers.get(input_id), Some(Driver::Control { .. })) {
+                            return Err(Status::error("MISSING_CONTROL", input_id));
+                        }
+                        BoundOutput::Computed
+                    }
+                    (
                         FunctionDef::Curve(curve),
                         target @ (Target::Control { .. } | Target::Motion { .. }),
                     ) => {

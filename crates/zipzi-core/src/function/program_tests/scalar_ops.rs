@@ -246,3 +246,157 @@ fn arithmetic_checks_output_and_operand_domains() {
         "INVALID_FUNCTION_RANGE"
     );
 }
+
+fn character() -> FunctionGraph {
+    use crate::document::ExpressionBlend;
+    let mut graph = smile();
+    graph.functions.insert(
+        "mix".into(),
+        FunctionDef::ScalarOp(ScalarOp::Remap {
+            input: Unit::Control,
+            unit: Unit::Weight,
+        }),
+    );
+    let weight = op_call(
+        "mix",
+        &[
+            ("x", "drive".into()),
+            ("from", literal(Unit::Control, 0.)),
+            ("to", literal(Unit::Control, 1.)),
+            ("start", literal(Unit::Weight, 0.)),
+            ("end", literal(Unit::Weight, 1.)),
+        ],
+    );
+    let response = op_call(
+        "smile",
+        &[
+            ("x", "x".into()),
+            (
+                "strength",
+                Argument::Output {
+                    call_id: "mix".into(),
+                    output_id: "value".into(),
+                },
+            ),
+        ],
+    );
+    graph.functions.insert(
+        CHARACTER_INSTANCE.into(),
+        composite(
+            CONTROL,
+            vec![response, weight],
+            &[("eyes", "smile", "ratio"), ("cheeks", "smile", "lift")],
+        ),
+    );
+    let mut actor = control_instance("eyes");
+    actor.applications.clear();
+    for id in ["drive", "eye", "cheek"] {
+        edit(&mut graph, CHARACTER_INSTANCE).inputs.push(Input {
+            id: id.into(),
+            name: id.into(),
+            domain: CONTROL,
+        });
+        actor.drivers.insert(id.into(), Driver::KeyedValue);
+    }
+    for (port, target, blend) in [
+        ("eyes", "eye", ExpressionBlend::Multiply),
+        ("cheeks", "cheek", ExpressionBlend::Overwrite),
+    ] {
+        actor.applications.push(Application {
+            id: target.into(),
+            output_id: port.into(),
+            target: Target::Control {
+                instance_id: CHARACTER_INSTANCE.into(),
+                input_id: target.into(),
+            },
+            control: Some(ControlMix {
+                blend,
+                weight: literal(Unit::Weight, 1.),
+            }),
+        });
+    }
+    graph.instances.insert(CHARACTER_INSTANCE.into(), actor);
+    graph
+}
+
+#[test]
+fn one_occurrence_drives_two_controls_with_identical_retained_samples() {
+    let program = compile(character());
+    let mut work = ControlWorkspace::default();
+    let mut frame = None;
+    let ports = ["eyes".into(), "cheeks".into()];
+    for (k, eye, expected, lift) in [
+        (0., 0.5, 0.5, 0.),
+        (0.5, 0.5, 0.4, 0.4),
+        (1., 0.5, 0.3, 0.8),
+        (1., 0., 0., 0.8),
+    ] {
+        let mut fast =
+            Arguments::from([("x".into(), 0.8), ("eye".into(), eye), ("drive".into(), k)]);
+        let mut detailed = fast.clone();
+        work.advance(&program, &mut fast, &mut frame).unwrap();
+        let trace = program.apply_controls(&mut detailed).unwrap();
+        assert_eq!(fast, detailed);
+        assert_eq!((fast["eye"], fast["cheek"]), (expected, lift));
+        assert_eq!(trace.contributions.len(), 2);
+        let current = frame.as_ref().unwrap();
+        assert!(
+            current.contributions.is_empty(),
+            "unexpected full sampling fallback"
+        );
+        let retained = program.control_outputs(&fast, &ports, current).unwrap();
+        assert_eq!(
+            retained,
+            program.control_outputs(&detailed, &ports, &trace).unwrap()
+        );
+        for (port, leaf) in [("eyes", "eye"), ("cheeks", "cheek")] {
+            assert_eq!(retained[port].path, ["smile", leaf]);
+            assert_eq!(retained[port].arguments["k"], k);
+        }
+    }
+}
+
+#[test]
+fn dynamic_range_failure_preserves_publication_and_reports_nested_path() {
+    let mut graph = character();
+    graph.functions.insert(
+        "gain".into(),
+        FunctionDef::ScalarOp(ScalarOp::Remap {
+            input: Unit::Control,
+            unit: Unit::Ratio,
+        }),
+    );
+    let scope = edit(&mut graph, "smile");
+    scope.calls[2] = op_call(
+        "gain",
+        &[
+            ("x", "x".into()),
+            ("from", literal(Unit::Control, 0.)),
+            ("to", "x".into()),
+            ("start", literal(Unit::Ratio, 1.)),
+            ("end", literal(Unit::Ratio, 0.5)),
+        ],
+    );
+    scope.calls[0].arguments.insert(
+        "b".into(),
+        Argument::Output {
+            call_id: "gain".into(),
+            output_id: "value".into(),
+        },
+    );
+    let program = compile(graph);
+    let mut work = ControlWorkspace::default();
+    let mut frame = None;
+    work.advance(&program, &mut x(1.), &mut frame).unwrap();
+    let prior = frame.clone().unwrap();
+    let mut inputs = x(0.);
+    let compact = work.advance(&program, &mut inputs, &mut frame).unwrap_err();
+    assert_eq!(inputs, x(0.));
+    let detailed = program.apply_controls(&mut inputs).unwrap_err();
+    assert_eq!(inputs, x(0.));
+    assert_eq!(compact.code, "INVALID_FUNCTION_RANGE");
+    assert_eq!(compact.message, "smile/gain/from/to");
+    assert_eq!(compact.message, detailed.message);
+    assert!(Arc::ptr_eq(&prior, frame.as_ref().unwrap()));
+    work.advance(&program, &mut x(0.8), &mut frame).unwrap();
+}
