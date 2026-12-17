@@ -22,6 +22,7 @@ impl<'a> Leaf<'a> {
         match def {
             FunctionDef::Composite(_) => unreachable!("expected a leaf"),
             FunctionDef::Mapping(_) => Self::Scalar(Constant::OUTPUT, Unit::Control),
+            FunctionDef::ScalarOp(op) => Self::Scalar(ScalarOp::OUTPUT, op.unit()),
             FunctionDef::Constant(c) => Self::Scalar(Constant::OUTPUT, c.unit),
             FunctionDef::Curve(c) => Self::Scalar(
                 &c.output_id,

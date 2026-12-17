@@ -13,6 +13,7 @@ pub use slider::{bind_slider_calls, restore_slider_calls, slider_instance};
 
 mod requirements;
 use requirements::{session_error, Leaf};
+mod scalar;
 mod schedule;
 pub use program::*;
 mod weights;
@@ -209,6 +210,7 @@ fn routes<'a>(
                 }
             }
             FunctionDef::Mapping(_) => {}
+            FunctionDef::ScalarOp(op) => scalar::validate(id, *op)?,
             FunctionDef::Constant(c) => {
                 if !c.value.is_finite() {
                     return Err(Status::error("NON_FINITE", id));
@@ -419,6 +421,13 @@ fn link<'a>(
             return Err(Status::error("INVALID_FUNCTION_ARGUMENTS", &call.id));
         }
         let arity = match def {
+            FunctionDef::ScalarOp(op) => {
+                for (port, unit) in op.ports() {
+                    check_argument(call, port, unit, None)?;
+                }
+                scalar::validate_call(call, *op)?;
+                op.ports().len()
+            }
             FunctionDef::Mapping(m) => {
                 for port in m.inputs() {
                     check_argument(
@@ -607,6 +616,12 @@ fn link<'a>(
                     .iter()
                     .filter_map(|p| direct(call, &p.id))
                     .collect(),
+            },
+            FunctionDef::ScalarOp(op) if output == ScalarOp::OUTPUT => Route {
+                computed: true,
+                weights: None,
+                source_id: target,
+                inputs: op.ports().filter_map(|(p, _)| direct(call, p)).collect(),
             },
             FunctionDef::Mapping(m) if output == Constant::OUTPUT => Route {
                 computed: true,

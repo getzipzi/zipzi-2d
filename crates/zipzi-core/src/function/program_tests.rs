@@ -877,3 +877,5 @@ fn pure_curve_does_not_sample_an_independent_pose_or_spring() {
         assert_eq!(error.message.contains("history"), id == "spring");
     }
 }
+
+mod scalar_ops;

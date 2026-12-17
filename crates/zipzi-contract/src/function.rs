@@ -9,7 +9,9 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod edit;
+mod scalar;
 pub use edit::*;
+pub use scalar::ScalarOp;
 mod timeline;
 pub use timeline::{Timeline, TimelineTarget};
 
@@ -189,6 +191,7 @@ pub struct RigBinding {
 pub enum FunctionDef {
     Composite(Composite),
     Constant(Constant),
+    ScalarOp(ScalarOp),
     Mapping(ScalarMapping),
     AutoEyeBlink(AutoEyeBlinkDef),
     RigSolver(std::sync::Arc<RigSolverDef>),

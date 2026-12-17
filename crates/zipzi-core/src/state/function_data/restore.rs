@@ -97,6 +97,7 @@ impl FunctionData {
                 matches!(
                     d,
                     FunctionDef::Mapping(_)
+                        | FunctionDef::ScalarOp(_)
                         | FunctionDef::Constant(_)
                         | FunctionDef::PhysicsRig(_)
                         | FunctionDef::PoseGroup(_)

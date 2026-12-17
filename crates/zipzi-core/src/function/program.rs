@@ -619,6 +619,13 @@ impl FunctionProgram {
             }
         };
         match def {
+            FunctionDef::ScalarOp(op) => {
+                let mut operands = [0.; 5];
+                for (slot, (port, _)) in operands.iter_mut().zip(op.ports()) {
+                    *slot = input(port);
+                }
+                super::scalar::sample(&call.id, *op, |i| operands[i])
+            }
             FunctionDef::Mapping(m) => scalar(Unit::Control, m.sample(&input)),
             FunctionDef::Constant(c) => scalar(c.unit, c.value),
             FunctionDef::Curve(curve) => {

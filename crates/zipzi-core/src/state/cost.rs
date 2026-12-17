@@ -1174,7 +1174,7 @@ impl Retained for crate::function::FunctionDef {
             Self::RigSolver(config) => config.retained(cost),
             Self::PoseGroup(group) => group.retained(cost),
             Self::PhysicsRig(rig) => rig.retained(cost),
-            Self::AutoEyeBlink(_) | Self::Mapping(_) | Self::Constant(_) => {}
+            Self::ScalarOp(_) | Self::AutoEyeBlink(_) | Self::Mapping(_) | Self::Constant(_) => {}
             Self::Composite(v) => v.retained(cost),
             Self::Curve(v) => v.retained(cost),
             Self::Timeline(v) => v.retained(cost),
