@@ -1,7 +1,6 @@
 use super::{Harness, manual_mesh::present, setup_with_document};
 use gpui_kit::{
-    AppContext as _, InputEvent as _, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, point,
-    px,
+    InputEvent as _, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, point, px,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_core::{Canvas, Part, Vec2};
@@ -60,7 +59,7 @@ fn fixture(cx: &mut TestAppContext, count: usize) -> Harness {
 }
 
 fn open(h: &Harness, position: ModelPoint, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let p = h
             .view
             .read(cx)
@@ -77,8 +76,7 @@ fn open(h: &Harness, position: ModelPoint, cx: &mut TestAppContext) {
             cx,
         );
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -103,7 +101,7 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
             .unwrap();
         v.redraw(cx);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
@@ -121,22 +119,14 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
             assert!(body.contains(&pos));
             pos
         };
-        let before = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .context()
-            .selections
-            .clone();
+        let before = h.document(cx).context().selections.clone();
         window.click("tool_select", cx);
         window.render_frame(cx);
         assert!(window.try_find("canvas-selection-bar").is_none());
         window.click_at("canvas-body", cursor(128., 128.) - body.origin, cx);
         window.render_frame(cx);
         assert_eq!(
-            h.view.read(cx).editor.workspace_selection(),
+            h.editor(cx).workspace_selection(),
             [ObjectRef::new(ObjectKind::Mesh, id(101))]
         );
         for _ in 0..2 {
@@ -154,10 +144,10 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
         }
         window.click_at("canvas-body", cursor(128., 128.) - body.origin, cx);
         window.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.workspace_selection().len(), 1);
+        assert_eq!(h.editor(cx).workspace_selection().len(), 1);
         window.press("escape", cx);
         window.render_frame(cx);
-        assert!(h.view.read(cx).editor.workspace_selection().is_empty());
+        assert!(h.editor(cx).workspace_selection().is_empty());
 
         for (button, tool, cancel) in [
             ("tool_select", ToolId::Select, true),
@@ -165,7 +155,7 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
         ] {
             window.click(button, cx);
             window.render_frame(cx);
-            assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+            assert_eq!(h.editor(cx).active_tool(), tool);
             window.dispatch_event(
                 MouseDownEvent {
                     button: MouseButton::Left,
@@ -189,7 +179,7 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
                 );
                 window.render_frame(cx);
             }
-            let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
+            let overlay = h.editor(cx).animation_object_overlay(frame);
             if cancel {
                 assert!(overlay.marquee.is_some());
                 window.press("escape", cx);
@@ -214,8 +204,7 @@ fn animation_mesh_selection_uses_vertices_without_a_motion(cx: &mut TestAppConte
             assert_eq!(e.document().unwrap().context().selections, before);
             assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -227,52 +216,48 @@ fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext
             .unwrap();
         v.redraw(cx);
     });
-    let transform = cx
-        .update_window(h.window, |_, window, cx| {
-            crate::workspace::choose_layout(window, "layout-default", cx);
-            window.render_frame(cx);
-            let (frame, transform, _) = h.view.update(cx, |view, cx| {
-                let binding = view.editor.primary_viewport_binding().unwrap();
-                view.editor.reset_viewport(binding).unwrap();
-                super::canvas::common::present_motion(view, cx, &mut Default::default())
-            });
-            window.render_frame(cx);
-            let p = transform.to_viewport(ModelPoint { x: 128., y: 128. });
-            let cursor = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
-            window.dispatch_event(
-                gpui_kit::MouseMoveEvent {
-                    position: cursor,
-                    ..Default::default()
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-            let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
-            assert_eq!(
-                overlay.feedback.hovered_object_label.as_deref(),
-                Some("Mesh 1")
-            );
-            assert_eq!(overlay.hover_lines.len(), 4);
-            window.hover("window-titlebar-drag-region", cx);
-            window.render_frame(cx);
-            let overlay = h.view.read(cx).editor.animation_object_overlay(frame);
-            assert!(
-                overlay.feedback.hovered_object_label.is_none() && overlay.hover_lines.is_empty()
-            );
-            window.click_with_options(
-                "canvas-body",
-                ClickOptions::new()
-                    .with_offset(point(px(p.x), px(p.y)))
-                    .with_button(MouseButton::Right),
-                cx,
-            );
-            window.render_frame(cx);
-            transform
-        })
-        .unwrap();
+    let transform = h.in_window(cx, |window, cx| {
+        crate::workspace::choose_layout(window, "layout-default", cx);
+        window.render_frame(cx);
+        let (frame, transform, _) = h.view.update(cx, |view, cx| {
+            let binding = view.editor.primary_viewport_binding().unwrap();
+            view.editor.reset_viewport(binding).unwrap();
+            super::canvas::common::present_motion(view, cx, &mut Default::default())
+        });
+        window.render_frame(cx);
+        let p = transform.to_viewport(ModelPoint { x: 128., y: 128. });
+        let cursor = window.find("canvas-body").bounds().origin + point(px(p.x), px(p.y));
+        window.dispatch_event(
+            gpui_kit::MouseMoveEvent {
+                position: cursor,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        let overlay = h.editor(cx).animation_object_overlay(frame);
+        assert_eq!(
+            overlay.feedback.hovered_object_label.as_deref(),
+            Some("Mesh 1")
+        );
+        assert_eq!(overlay.hover_lines.len(), 4);
+        window.hover("window-titlebar-drag-region", cx);
+        window.render_frame(cx);
+        let overlay = h.editor(cx).animation_object_overlay(frame);
+        assert!(overlay.feedback.hovered_object_label.is_none() && overlay.hover_lines.is_empty());
+        window.click_with_options(
+            "canvas-body",
+            ClickOptions::new()
+                .with_offset(point(px(p.x), px(p.y)))
+                .with_button(MouseButton::Right),
+            cx,
+        );
+        window.render_frame(cx);
+        transform
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let labels = root_labels(window);
         assert_eq!(labels.len(), 3, "{labels:?}");
@@ -294,15 +279,14 @@ fn animation_context_menu_selects_one_overlapping_object(cx: &mut TestAppContext
         let editor = &h.view.read(cx).editor;
         assert!(editor.workspace_selection().is_empty());
         assert_eq!(editor.document().unwrap().history_lengths().0, 0);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn canvas_context_menu_keeps_three_candidates_inline(cx: &mut TestAppContext) {
     let h = fixture(cx, 2);
     open(&h, ModelPoint { x: 128., y: 128. }, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             root_labels(window),
@@ -316,15 +300,14 @@ fn canvas_context_menu_keeps_three_candidates_inline(cx: &mut TestAppContext) {
             ]
         );
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn canvas_context_menu_only_puts_the_fourth_candidate_in_more_objects(cx: &mut TestAppContext) {
     let h = fixture(cx, 3);
     open(&h, ModelPoint { x: 128., y: 10. }, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             root_labels(window),
@@ -336,11 +319,10 @@ fn canvas_context_menu_only_puts_the_fourth_candidate_in_more_objects(cx: &mut T
             ]
         );
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     open(&h, ModelPoint { x: 128., y: 128. }, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             root_labels(window),
@@ -360,8 +342,7 @@ fn canvas_context_menu_only_puts_the_fourth_candidate_in_more_objects(cx: &mut T
         let more = submenu.within("popup-menu");
         assert_eq!(more.find(0usize).label(), Some("Mesh 0"));
         assert!(more.try_find(1usize).is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -370,7 +351,7 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
 ) {
     let h = fixture(cx, 48);
     open(&h, ModelPoint { x: 128., y: 128. }, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             root_labels(window),
@@ -418,8 +399,7 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
             .within("submenu")
             .within("popup-menu")
             .click(45usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -427,19 +407,9 @@ fn canvas_context_menu_scrolls_long_candidates_and_keeps_actions_accessible(
             Some(ObjectRef::new(ObjectKind::Mesh, id(100)))
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths()
-                .0,
-            0
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths().0, 0);
+    });
 }

@@ -273,10 +273,7 @@ impl DocumentBuilder {
         let model = self.content.model();
         let projected = next.as_ref().as_ref().unwrap();
         model.validate_physics_replacement_unlocked(projected)?;
-        let status = model.validate_physics(projected, false);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        model.validate_physics(projected, false).into_result()?;
         self.roots_touched.insert(RootDomain::Physics);
         self.content.physics = next;
         Ok(())

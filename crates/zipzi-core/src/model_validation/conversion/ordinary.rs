@@ -33,18 +33,11 @@ pub(crate) enum GridFragment {
 
 #[derive(Debug, Clone)]
 pub struct GridChanges {
-    report: ConversionReport,
+    pub(crate) report: ConversionReport,
     pub(crate) fragment: GridFragment,
-    cost: ConversionWork,
+    pub(crate) cost: ConversionWork,
 }
-impl GridChanges {
-    pub fn report(&self) -> &ConversionReport {
-        &self.report
-    }
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-}
+
 impl Model<'_> {
     pub fn plan_binding_grid_with_control(
         &self,
@@ -243,7 +236,7 @@ impl Model<'_> {
                     m.base_positions = f.positions.clone();
                     m.appearance = f.appearance;
                     m.draw_order = f.draw_order;
-                    require_ok(self.validate_mesh_properties(&m))?;
+                    self.validate_mesh_properties(&m).into_result()?;
                     Some(m)
                 } else {
                     None
@@ -254,7 +247,7 @@ impl Model<'_> {
                     axes: lattice.axes.clone(),
                     keyforms: if driven { forms } else { vec![] },
                 };
-                require_ok(self.canonicalize_binding(&mut binding))?;
+                self.canonicalize_binding(&mut binding).into_result()?;
                 GridFragment::Mesh {
                     binding,
                     base,
@@ -321,7 +314,7 @@ impl Model<'_> {
                             b.warp_mut().unwrap().points = forms[0].positions.clone();
                             b.warp_mut().unwrap().bezier = forms[0].bezier.clone();
                             b.appearance = forms[0].appearance;
-                            require_ok(self.validate_transform(&b))?;
+                            self.validate_transform(&b).into_result()?;
                             transform = Some(b);
                         }
                         SceneTrack::Warp {
@@ -366,7 +359,7 @@ impl Model<'_> {
                             let mut b = base.clone();
                             b.rotation_mut().unwrap().pose = forms[0].rotation;
                             b.appearance = forms[0].appearance;
-                            require_ok(self.validate_transform(&b))?;
+                            self.validate_transform(&b).into_result()?;
                             transform = Some(b);
                         }
                         SceneTrack::Rotation {
@@ -432,7 +425,7 @@ impl Model<'_> {
                     if !driven && old_driven {
                         let mut b = base.clone();
                         b.draw_order = forms[0].draw_order;
-                        require_ok(validate_draw_order(b.draw_order, &b.id))?;
+                        validate_draw_order(b.draw_order, &b.id).into_result()?;
                         part = Some(b);
                     }
                     SceneTrack::Part {
@@ -524,12 +517,14 @@ impl Model<'_> {
                 content.parts = RecordView::Shared(&parts);
                 content.offscreens = RecordView::Shared(&offscreens);
                 let view = Model::new(content);
-                require_ok(view.canonicalize_scene_binding(&mut binding))?;
+                view.canonicalize_scene_binding(&mut binding)
+                    .into_result()?;
                 if let Some(os) = &offscreen {
-                    require_ok(view.validate_offscreen_key_count(
+                    view.validate_offscreen_key_count(
                         os,
                         if driven { binding.track.len() } else { 1 },
-                    ))?;
+                    )
+                    .into_result()?;
                 }
                 GridFragment::Scene {
                     binding,
@@ -572,7 +567,7 @@ impl Model<'_> {
                     axes: lattice.axes.clone(),
                     keyforms: if driven { forms } else { vec![] },
                 });
-                require_ok(self.validate_glue(&glue))?;
+                self.validate_glue(&glue).into_result()?;
                 GridFragment::Glue(glue)
             }
         };

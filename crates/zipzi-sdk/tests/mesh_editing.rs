@@ -31,19 +31,12 @@ fn fixture() -> AuthoringSession {
         )
         .unwrap(),
     );
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                edit.create_mesh(mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("fixture", |edit| {
+            crate::support::insert_image(edit, asset)?;
+            edit.create_mesh(mesh)
+        })
+        .unwrap();
     session.take_events();
     session
 }
@@ -110,16 +103,9 @@ fn explicit_replacements_preserve_geometry_and_identity() {
     )
     .unwrap();
     other.runtime_id = "runtime.other".into();
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.create_mesh(other))
-            .and_then(|value| {
-                let prepared = draft.prepare("second mesh")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("second mesh", |edit| edit.create_mesh(other))
+        .unwrap();
     let matches: Vec<_> = session
         .snapshot()
         .document()
@@ -138,20 +124,13 @@ fn explicit_replacements_preserve_geometry_and_identity() {
     let mut properties = original.clone();
     properties.appearance.opacity = 0.4;
     properties.draw_order = Some(5.0);
-    let (_, receipt) = {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.replace_asset(asset)?;
-                edit.rename(zipzi_sdk::NameTarget::Mesh(OTHER_ID), ("right eye").into())?;
-                edit.replace_mesh(properties)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("metadata and appearance")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = session
+        .edit("metadata and appearance", |edit| {
+            edit.replace_asset(asset)?;
+            edit.rename(zipzi_sdk::NameTarget::Mesh(OTHER_ID), ("right eye").into())?;
+            edit.replace_mesh(properties)
+        })
+        .unwrap();
     assert!(!receipt.writes.is_empty());
     assert_eq!(
         session.snapshot().document().mesh(MESH_ID).unwrap().name,
@@ -299,18 +278,11 @@ fn name_only_edit_changes_content_and_history_restores_exact_nodes() {
     let mut session = fixture();
     let revision = session.version().revision;
     let evaluation_revision = session.snapshot().content_id();
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.rename(zipzi_sdk::NameTarget::Mesh(MESH_ID), ("new name").into())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("rename")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    session
+        .edit("rename", |edit| {
+            edit.rename(zipzi_sdk::NameTarget::Mesh(MESH_ID), ("new name").into())
+        })
+        .unwrap();
     assert_eq!(session.version().revision, revision + 1);
     assert_ne!(session.snapshot().content_id(), evaluation_revision);
     assert_eq!(
@@ -361,56 +333,45 @@ fn rectangle_grid_preserves_bound_surface_and_history() {
         Vec2::new(8., 12.),
         Vec2::new(-1., 11.),
     ];
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_parameter({
-                    let mut value = Parameter {
-                        id: parameter_id.into(),
-                        name: "pose".into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.,
+    session
+        .edit("binding", |edit| {
+            edit.create_parameter(Parameter {
+                id: parameter_id.into(),
+                name: "pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
+            edit.create_binding(MeshBinding {
+                id: binding_id.into(),
+                mesh_id: MESH_ID.into(),
+                axes: vec![BindingAxis {
+                    id: Default::default(),
+                    samples: Default::default(),
+                    parameter_id: parameter_id.into(),
+                    keys: vec![0., 1.],
+                }],
+                keyforms: vec![
+                    MeshKeyform {
+                        keys: vec![0.],
+                        positions: vec![
+                            Vec2::new(0., 0.),
+                            Vec2::new(10., 0.),
+                            Vec2::new(10., 10.),
+                            Vec2::new(0., 10.),
+                        ],
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.create_binding(MeshBinding {
-                    id: binding_id.into(),
-                    mesh_id: MESH_ID.into(),
-                    axes: vec![BindingAxis {
-                        id: Default::default(),
-                        samples: Default::default(),
-                        parameter_id: parameter_id.into(),
-                        keys: vec![0., 1.],
-                    }],
-                    keyforms: vec![
-                        MeshKeyform {
-                            keys: vec![0.],
-                            positions: vec![
-                                Vec2::new(0., 0.),
-                                Vec2::new(10., 0.),
-                                Vec2::new(10., 10.),
-                                Vec2::new(0., 10.),
-                            ],
-                            ..Default::default()
-                        },
-                        MeshKeyform {
-                            keys: vec![1.],
-                            positions: corners,
-                            ..Default::default()
-                        },
-                    ],
-                })
+                    },
+                    MeshKeyform {
+                        keys: vec![1.],
+                        positions: corners,
+                        ..Default::default()
+                    },
+                ],
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("binding")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+        })
+        .unwrap();
     let original = session
         .snapshot()
         .document()

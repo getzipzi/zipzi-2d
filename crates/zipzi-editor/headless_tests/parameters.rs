@@ -1,15 +1,14 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext as _, TestAppContext, point, px};
+use gpui_kit::{TestAppContext, point, px};
 
 fn show_keyforms(harness: &super::Harness, cx: &mut TestAppContext) {
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.show_panel(zipzi_editor_core::PanelKind::Keyforms, window, cx)
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -25,7 +24,7 @@ fn parameter_legend_opens_and_dismisses_without_editing(cx: &mut TestAppContext)
     let content = "parameter-legend-content";
     let toolbar = "parameters-panel-toolbar";
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let trigger = window.find(button);
         assert_eq!(trigger.label(), Some("Slider legend"));
         let trigger_bounds = trigger.bounds();
@@ -55,8 +54,7 @@ fn parameter_legend_opens_and_dismisses_without_editing(cx: &mut TestAppContext)
         let outside = point(trigger_bounds.left() - px(3.), trigger_bounds.center().y);
         window.click_at(toolbar, outside - toolbar_bounds.origin, cx);
         assert!(window.try_find(content).is_none());
-    })
-    .unwrap();
+    });
 
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -71,7 +69,7 @@ fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) 
     use gpui_kit::component::dock::{DockLayout, panel_handle};
 
     let harness = super::setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let layout = DockLayout::h_split()
@@ -88,18 +86,16 @@ fn parameter_legend_is_available_in_narrow_panel_tools(cx: &mut TestAppContext) 
                 .update(cx, |area, cx| area.set_center(layout, window, cx));
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("panel-header-tools", cx);
         window.click("parameter-legend-button", cx);
         assert!(window.find("parameter-legend-content").visible());
         window.press("escape", cx);
         assert!(window.try_find("parameter-legend-content").is_none());
         assert!(window.find("parameter-legend-button").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -112,7 +108,7 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
     let channel = TimelineChannelId::Parameter(parameter.clone());
     let harness = setup_with_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         let history = harness.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
@@ -158,8 +154,7 @@ fn animation_parameter_legend_and_model_keys_share_the_motion_slider(cx: &mut Te
         let editor = &harness.view.read(cx).editor;
         assert_eq!(editor.motion_field_key_at_head(&channel), Some(true));
         assert!(window.find(model_key).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -171,7 +166,7 @@ fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestApp
     let keyed = TimelineChannelId::Parameter(parameters[0].id.clone());
     let unkeyed = TimelineChannelId::Parameter(parameters[1].id.clone());
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         let history = harness.view.update(cx, |view, cx| {
             let editor = &mut view.editor;
@@ -233,8 +228,7 @@ fn animation_parameter_click_locates_keyed_and_unkeyed_channels(cx: &mut TestApp
             editor.document().unwrap().history_lengths().0,
             history.0 + 1
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -260,7 +254,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
     let focus = document.context().parameter_focus.clone();
     let harness = setup_with_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parameters-filter-related", cx);
         window.render_frame(cx);
         assert!(
@@ -269,8 +263,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
                 .is_none()
         );
         window.click("parameters-reset-defaults", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -281,7 +274,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
         assert_eq!(document.modified(), modified);
         assert_eq!(document.context().parameter_focus, focus);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parameters-filter-related", cx);
         window.click(format!("parameter-value-{precise}"), cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
@@ -290,8 +283,7 @@ fn parameter_reset_defaults_includes_filtered_parameters(cx: &mut TestAppContext
         assert_eq!(input.read(cx).value().as_ref(), "0.375");
         window.blur(cx);
         window.click("parameters-reset-defaults", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -316,11 +308,10 @@ fn parameter_reset_defaults_is_blocked_by_modal(cx: &mut TestAppContext) {
         view.modal = true;
         cx.notify();
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("parameters-reset-defaults", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters(), before);
     });
@@ -386,15 +377,14 @@ fn parameter_indirect_button_selects_the_nearest_bound_ancestor(cx: &mut TestApp
     document.focus_parameter(&parameter).unwrap();
     let history = document.history_lengths();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(
             window
                 .find(format!("parameter-pad-top-{parameter}-{partner}"))
                 .visible()
         );
         window.click(format!("parameter-indirect-{parameter}"), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         let nearest = ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(502).to_string());
@@ -429,10 +419,9 @@ fn parameter_indirect_button_prefers_the_primary_selected_object(cx: &mut TestAp
     document.select_objects(vec![secondary, primary]).unwrap();
     document.focus_parameter(&parameter).unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-indirect-{parameter}"), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.document().unwrap().context().selections,
@@ -449,10 +438,9 @@ fn parameter_indirect_button_skips_an_unbound_ancestor(cx: &mut TestAppContext) 
     use zipzi_editor_core::{ObjectKind, ObjectRef};
     let (document, assets, parameter) = indirect_selection_document(false);
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-indirect-{parameter}"), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.document().unwrap().context().selections,
@@ -462,15 +450,14 @@ fn parameter_indirect_button_skips_an_unbound_ancestor(cx: &mut TestAppContext) 
             )]
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
                 .try_find(format!("parameter-indirect-{parameter}"))
                 .is_none()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -482,18 +469,16 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
     let (document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    let track = cx
-        .update_window(harness.window, |_, window, _| {
-            window
-                .within(format!("parameter-row-{id}"))
-                .find("slider-bar-container")
-                .bounds()
-        })
-        .unwrap();
+    let track = harness.in_window(cx, |window, _| {
+        window
+            .within(format!("parameter-row-{id}"))
+            .find("slider-bar-container")
+            .bounds()
+    });
     let revision = harness
         .view
         .read_with(cx, |view, _| view.editor.tree_revision());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         // Press the thumb at its default value. Pressing alone must not jump it.
         let position = point(track.left() + px(1.), track.center().y);
         window.dispatch_event(
@@ -517,8 +502,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
             cx,
         );
         assert!(!cx.has_active_drag());
-    })
-    .unwrap();
+    });
     assert_eq!(
         harness
             .view
@@ -528,7 +512,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
 
     // Move beyond both the row and the track; the value must clamp to max.
     let outside = point(track.right() + px(40.), track.bottom() + px(100.));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseMoveEvent {
                 position: outside,
@@ -539,8 +523,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
             cx,
         );
         assert!(!cx.has_active_drag());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let parameters = view.editor.document().unwrap().parameters();
         assert_eq!(parameters[0].value, 1.);
@@ -549,7 +532,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
     let revision = harness
         .view
         .read_with(cx, |view, _| view.editor.tree_revision());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseUpEvent {
                 button: MouseButton::Left,
@@ -560,8 +543,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     assert_eq!(
         harness
             .view
@@ -570,7 +552,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
     );
 
     // A move with a pressed button cannot resume a released slider.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseMoveEvent {
                 position: point(track.left() - px(20.), track.center().y),
@@ -580,8 +562,7 @@ fn parameter_drag_tracks_outside_the_row_without_a_window_drag(cx: &mut TestAppC
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     assert_eq!(
         harness
             .view
@@ -672,12 +653,12 @@ fn parameter_track_and_pad_schedule_complete_targets_and_settle_release(cx: &mut
             .view
             .read_with(cx, |view, _| view.dock.as_ref().unwrap().parameters.clone());
         let read = |cx: &gpui_kit::App| {
-            let document = harness.view.read(cx).editor.document().unwrap();
+            let document = harness.document(cx);
             let values: Vec<_> = document.parameters().into_iter().map(|p| p.value).collect();
             (values, document.preview_revision())
         };
-        let (right_top, left_bottom, release_position, before) = cx
-            .update_window(harness.window, |_, window, cx| {
+        let (right_top, left_bottom, release_position, before) =
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 let bounds = if pad {
                     window
@@ -715,9 +696,8 @@ fn parameter_track_and_pad_schedule_complete_targets_and_settle_release(cx: &mut
                 // Exercise an owner notification while a newer target awaits its frame.
                 harness.view.update(cx, |_, cx| cx.notify());
                 (right_top, left_bottom, release_position, before)
-            })
-            .unwrap();
-        cx.update_window(harness.window, |_, window, cx| {
+            });
+        harness.in_window(cx, |window, cx| {
             for id in &ids {
                 assert_eq!(
                     panel.read(cx).parameter_display_in_test(id, cx),
@@ -741,18 +721,8 @@ fn parameter_track_and_pad_schedule_complete_targets_and_settle_release(cx: &mut
             assert!(!panel.read(cx).benchmark_slider_dragging());
             window.simulate_next_frame(cx);
             assert_eq!(read(cx), final_state);
-            assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .history_lengths(),
-                history
-            );
-        })
-        .unwrap();
+            assert_eq!(harness.document(cx).history_lengths(), history);
+        });
     }
 }
 
@@ -769,7 +739,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
         let panel = harness
             .view
             .read_with(cx, |view, _| view.dock.as_ref().unwrap().parameters.clone());
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let track = window
                 .within(format!("parameter-row-{id}"))
@@ -784,17 +754,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
                 cx,
             );
             slide(window, latest, false, cx);
-            assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .parameters()[0]
-                    .value,
-                1.
-            );
+            assert_eq!(harness.document(cx).parameters()[0].value, 1.);
             assert_eq!(panel.read(cx).parameter_display_in_test(&id, cx).0, 0.);
             match boundary {
                 "escape" => window.press("escape", cx),
@@ -811,7 +771,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
                     assert!(view.editor.document().unwrap().has_pending_edit());
                 }),
                 "publication" => {
-                    let document = harness.view.read(cx).editor.document().unwrap();
+                    let document = harness.document(cx);
                     let runtime = document.runtime_host();
                     let session = document.runtime_session_id();
                     let mesh = document.layers()[0].id.clone();
@@ -829,7 +789,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
             }
             window.simulate_next_frame(cx);
             release(window, latest, cx);
-            let document = harness.view.read(cx).editor.document().unwrap();
+            let document = harness.document(cx);
             assert_eq!(document.parameters()[0].value, 1., "{boundary}");
             assert_eq!(document.has_pending_edit(), boundary == "draft");
             assert_eq!(
@@ -838,8 +798,7 @@ fn pending_parameter_target_cannot_write_after_cancel_or_another_edit(cx: &mut T
                 "{boundary}"
             );
             assert!(!panel.read(cx).benchmark_slider_dragging());
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -934,7 +893,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
     let panel = harness
         .view
         .read_with(cx, |view, _| view.dock.as_ref().unwrap().parameters.clone());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let track = window
             .within(format!("parameter-row-{id}"))
             .find("slider-bar-container")
@@ -946,14 +905,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
         slide(window, good, false, cx);
         slide(window, good_changed, false, cx);
         assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameters()[0]
-                .value,
+            harness.document(cx).parameters()[0].value,
             0.25,
             "an unchanged move must leave the first setter immediate"
         );
@@ -981,8 +933,7 @@ fn scheduled_parameter_evaluation_recovers_from_a_rejected_target(cx: &mut TestA
         slide(window, good_changed, false, cx);
         release(window, good_changed, cx);
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -996,7 +947,7 @@ fn parameter_slider_and_input_update_the_live_preview(cx: &mut TestAppContext) {
         .view
         .read_with(cx, |view, _| view.editor.tree_revision().unwrap());
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let mut row = window.within(format!("parameter-row-{id}"));
         let track = row.find("slider-bar-container").bounds();
         row.click_at(
@@ -1004,8 +955,7 @@ fn parameter_slider_and_input_update_the_live_preview(cx: &mut TestAppContext) {
             point(track.size.width * 0.55, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
+    });
 
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -1018,7 +968,7 @@ fn parameter_slider_and_input_update_the_live_preview(cx: &mut TestAppContext) {
     });
 
     // Clicking the same quantized slider step is also a no-op for the model.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let mut row = window.within(format!("parameter-row-{id}"));
         let track = row.find("slider-bar-container").bounds();
         row.click_at(
@@ -1026,22 +976,19 @@ fn parameter_slider_and_input_update_the_live_preview(cx: &mut TestAppContext) {
             point(track.size.width * 0.55, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.tree_revision(), Some(revision));
     });
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-value-{id}"), cx);
         window.press("cmd-a", cx);
         window.input("0", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
 
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -1067,17 +1014,14 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
     let ids: Vec<_> = (0..128).map(|_| Uuid::new_v4().to_string()).collect();
     crate::test_fixture::publish_fixture(&mut session, "Parameters", |edit| {
         for (index, id) in ids.iter().enumerate() {
-            crate::test_fixture::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id.clone(),
-                    name: format!("Pose {index}"),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id.clone(),
+                name: format!("Pose {index}"),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
         }
         Ok(())
     })
@@ -1087,7 +1031,7 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
             .unwrap();
     let harness = setup_with_document(cx, Document::open(&receipt.path).unwrap(), assets);
     let last = ids.last().unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let controls = || {
             harness
@@ -1119,20 +1063,18 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
             point(track.size.width * 0.75, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let parameters = view.editor.document().unwrap().parameters();
         assert!(parameters.last().unwrap().value > 0.5);
         assert!(parameters[..127].iter().all(|p| p.value == 0.));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-value-{last}"), cx);
         window.press("cmd-a", cx);
         window.input("0", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.scroll(
             "parameters-panel",
@@ -1146,8 +1088,7 @@ fn parameter_slider_remains_editable_after_scrolling_cached_rows(cx: &mut TestAp
             point(track.size.width * 0.55, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let parameters = view.editor.document().unwrap().parameters();
         assert!(parameters[0].value > 0.4);
@@ -1160,7 +1101,7 @@ fn unrelated_parameters_never_create_a_shared_keyform_grid(cx: &mut TestAppConte
     let (document, assets) = document_fixture::sample_document_with_parameters(2).unwrap();
     let first_id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{first_id}"), cx);
         assert!(
             window
@@ -1168,8 +1109,7 @@ fn unrelated_parameters_never_create_a_shared_keyform_grid(cx: &mut TestAppConte
                 .is_none()
         );
         assert!(window.try_find("binding-keyform-pad").is_none());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let d = view.editor.document().unwrap();
         assert_eq!(d.context().parameter_focus.as_ref().unwrap().id, first_id);
@@ -1186,26 +1126,24 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
     let label = document.parameters()[0].name.clone();
     let harness = setup_with_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         window.click(format!("parameter-value-{id}"), cx);
         window.press("cmd-a", cx);
         window.input("0.375", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.blur(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.375);
     });
 
     // An unedited value must not overwrite the exact preview on blur.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window
@@ -1221,8 +1159,7 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
         assert_eq!(input.read(cx).value().as_ref(), "0.375");
         window.blur(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.375);
@@ -1232,34 +1169,31 @@ fn parameter_blur_applies_exact_values_and_invalid_drafts_restore_display(cx: &m
         .into_iter()
         .enumerate()
     {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click(format!("parameter-value-{id}"), cx);
             window.press("cmd-a", cx);
             window.press("backspace", cx);
             if !draft.is_empty() {
                 window.input(draft, cx);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             if index % 2 == 0 {
                 window.press("enter", cx);
             } else {
                 window.blur(cx);
                 window.render_frame(cx);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click(format!("parameter-value-{id}"), cx);
             let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
                 panic!("numeric input not focused")
             };
             assert_eq!(input.read(cx).value().as_ref(), "0.375", "draft = {draft}");
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         harness.view.read_with(cx, |view, _| {
             assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.375);
@@ -1275,7 +1209,7 @@ fn key_click_keeps_numeric_input_synchronized(cx: &mut TestAppContext) {
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
     for (key, expected) in [(1, "1.0"), (0, "0.0")] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click(format!("parameter-key-{id}-{key}"), cx);
             window.click(format!("parameter-value-{id}"), cx);
             let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
@@ -1283,8 +1217,7 @@ fn key_click_keeps_numeric_input_synchronized(cx: &mut TestAppContext) {
             };
             assert_eq!(input.read(cx).value().as_ref(), expected);
             window.press("enter", cx);
-        })
-        .unwrap();
+        });
         harness.view.read_with(cx, |view, _| {
             assert_eq!(
                 view.editor.document().unwrap().parameters()[0].value,
@@ -1299,15 +1232,14 @@ fn parameter_escape_discards_draft_before_blur(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-value-{id}"), cx);
         window.press("cmd-a", cx);
         window.input("0.75", cx);
         window.press("escape", cx);
         window.blur(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.);
     });
@@ -1326,15 +1258,14 @@ fn active_binding_survives_document_switch_without_changing_other_document(
     let original = harness
         .view
         .read_with(cx, |v, _| v.editor.active_id().unwrap());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find("binding-keyform-pad").is_some());
         harness.view.update(cx, |v, cx| {
             v.editor.new_document().unwrap();
             cx.notify();
         });
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("binding-keyform-pad").is_none());
         harness.view.update(cx, |v, cx| {
@@ -1349,13 +1280,11 @@ fn active_binding_survives_document_switch_without_changing_other_document(
             v.editor.activate(original).unwrap();
             cx.notify();
         });
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("binding-keyform-pad").is_some());
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |v, _| {
         assert_eq!(
             v.editor.document().unwrap().context().active_binding,
@@ -1374,10 +1303,9 @@ fn binding_key_click_preserves_authored_precision_and_evaluates_once(cx: &mut Te
     let harness = setup_with_document(cx, document, assets);
     show_keyforms(&harness, cx);
     let revision = harness.view.read_with(cx, |v, _| v.editor.tree_revision());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("keyform-4", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |v, _| {
         assert!(
             v.editor
@@ -1390,12 +1318,11 @@ fn binding_key_click_preserves_authored_precision_and_evaluates_once(cx: &mut Te
         assert_eq!(v.editor.tree_revision(), revision);
         assert!(!v.editor.document().unwrap().modified());
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-value-{id}"), cx);
         window.press("enter", cx);
         window.click("keyform-4", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |v, _| {
         assert!(
             v.editor
@@ -1415,36 +1342,32 @@ fn parameter_enter_applies_drafts_and_preserves_unedited_precision(cx: &mut Test
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find(format!("parameter-reset-{id}")).is_none());
         assert!(window.try_find(format!("parameter-apply-{id}")).is_none());
         window.click(format!("parameter-value-{id}"), cx);
         window.press("secondary-a", cx);
         window.input("0.625", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("numeric input not focused")
         };
         assert_eq!(input.read(cx).value().as_ref(), "0.625");
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.625)
     });
     // Explicitly typing the same text as the truncated display still applies it.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("secondary-a", cx);
         window.input("0.6", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.6)
     });
@@ -1455,7 +1378,7 @@ fn parameter_number_input_steps_then_commits_on_enter_or_blur(cx: &mut TestAppCo
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         window.click(format!("parameter-value-{id}"), cx);
         let input = window.within(format!("parameter-value-{id}"));
@@ -1467,28 +1390,24 @@ fn parameter_number_input_steps_then_commits_on_enter_or_blur(cx: &mut TestAppCo
             );
         }
         window.press("up", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.1);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.press("down", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.blur(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.);
@@ -1505,17 +1424,13 @@ fn modal_blocks_binding_keyform_changes(cx: &mut TestAppContext) {
     let before = document.parameters();
     let harness = setup_with_document(cx, document, assets);
     show_keyforms(&harness, cx);
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |v, cx| {
-            v.modal = true;
-            cx.notify();
-        });
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.update_view(cx, |v, _, cx| {
+        v.modal = true;
+        cx.notify();
+    });
+    harness.in_window(cx, |window, cx| {
         window.click("keyform-4", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().parameters(), before)
     });
@@ -1527,11 +1442,10 @@ fn single_key_click_preserves_authored_precision(cx: &mut TestAppContext) {
         document_fixture::sample_document_with_nonuniform_parameter_keys().unwrap();
     let id = document.parameters()[0].id.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-key-{id}-0.375"), cx);
         window.click(format!("parameter-key-{id}-0.375"), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().parameters()[0].value, 0.375)
     });
@@ -1551,7 +1465,7 @@ fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
     let history = document.history_lengths();
     let harness = super::setup_character_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
         assert!(
@@ -1567,8 +1481,7 @@ fn parameter_titlebar_adds_the_current_keyform(cx: &mut TestAppContext) {
                 .is_none()
         );
         window.click("parameter-add-keyform", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(
@@ -1588,12 +1501,11 @@ fn parameter_titlebar_deletes_the_current_keyform(cx: &mut TestAppContext) {
     let history = document.history_lengths();
     let harness = super::setup_character_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
         window.click("parameter-delete-keyform", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(
@@ -1618,7 +1530,7 @@ fn parameter_titlebar_adds_endpoint_keyforms(cx: &mut TestAppContext) {
         .unwrap();
     let harness = super::setup_character_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{}", parameter.id), cx);
         window.render_frame(cx);
         let standard = window.find("parameters-create").bounds();
@@ -1643,8 +1555,7 @@ fn parameter_titlebar_adds_endpoint_keyforms(cx: &mut TestAppContext) {
             );
         }
         window.click("parameter-add-two-keyforms", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -1672,12 +1583,11 @@ fn parameter_titlebar_adds_endpoint_and_midpoint_keyforms(cx: &mut TestAppContex
         .unwrap();
     let harness = super::setup_character_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{}", parameter.id), cx);
         window.render_frame(cx);
         window.click("parameter-add-three-keyforms", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let midpoint = parameter.minimum + (parameter.maximum - parameter.minimum) / 2.;
         assert_eq!(
@@ -1700,12 +1610,11 @@ fn parameter_titlebar_deletes_all_keyforms(cx: &mut TestAppContext) {
     let target = document.context().selection.clone().unwrap();
     let harness = super::setup_character_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
         window.click("parameter-delete-all-keyforms", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(
             view.editor
@@ -1724,19 +1633,17 @@ fn parameter_titlebar_disabled_keyform_button_shows_reason_tooltip(cx: &mut Test
     let (document, assets) = document_fixture::sample_document_with_binding(true).unwrap();
     let harness = setup_with_document(cx, document, assets);
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.hover("parameter-add-keyform", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("tooltip").is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1745,7 +1652,7 @@ fn focusing_parameter_keeps_binding_summary_hidden(cx: &mut TestAppContext) {
     let parameter = document.parameters()[0].id.clone();
     let selected = document.context().selection.clone();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{parameter}"), cx);
         window.render_frame(cx);
         assert!(window.try_find("parameter-binding-summary").is_none());
@@ -1756,8 +1663,7 @@ fn focusing_parameter_keeps_binding_summary_hidden(cx: &mut TestAppContext) {
                 .try_find("slider-bar-container")
                 .is_some()
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert_eq!(document.context().selection, selected);
@@ -1776,12 +1682,10 @@ fn parameter_slider_refreshes_the_active_keyform_coordinate(cx: &mut TestAppCont
     document.open_binding(binding).unwrap();
     let harness = setup_with_document(cx, document, assets);
     show_keyforms(&harness, cx);
-    let before = cx
-        .update_window(harness.window, |_, window, _| {
-            window.find("keyform-preview-coordinate").bounds().center()
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let before = harness.in_window(cx, |window, _| {
+        window.find("keyform-preview-coordinate").bounds().center()
+    });
+    harness.in_window(cx, |window, cx| {
         let mut row = window.within(format!("parameter-row-{parameter}"));
         let track = row.find("slider-bar-container").bounds();
         row.click_at(
@@ -1789,9 +1693,8 @@ fn parameter_slider_refreshes_the_active_keyform_coordinate(cx: &mut TestAppCont
             point(track.size.width * 0.7, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let after = window.find("keyform-preview-coordinate").bounds().center();
         assert!(after.x > before.x, "before {before:?}, after {after:?}");
@@ -1799,8 +1702,7 @@ fn parameter_slider_refreshes_the_active_keyform_coordinate(cx: &mut TestAppCont
         harness.view.read_with(cx, |view, _| {
             assert!(!view.editor.document().unwrap().modified());
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1814,16 +1716,15 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
     document.open_binding(binding).unwrap();
     let harness = setup_with_document(cx, document, assets);
     let coordinate = |cx: &mut TestAppContext| {
-        cx.update_window(harness.window, |_, window, _| {
+        harness.in_window(cx, |window, _| {
             let pad = window.find("binding-keyform-pad").bounds();
             let marker = window.find("keyform-preview-coordinate").bounds();
             (marker.center().x - pad.left()) / pad.size.width
         })
-        .unwrap()
     };
     show_keyforms(&harness, cx);
     let before = coordinate(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.dock
                 .as_ref()
@@ -1839,11 +1740,10 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
             point(track.size.width * 0.7, track.size.height / 2.),
             cx,
         );
-    })
-    .unwrap();
+    });
     show_keyforms(&harness, cx);
     assert!(coordinate(cx) > before);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let panel = harness.view.read(cx).dock.as_ref().unwrap().document_panels
             [&PanelKind::Keyforms]
             .clone();
@@ -1859,8 +1759,7 @@ fn parameter_slider_updates_keyform_coordinate_when_panel_reopens(cx: &mut TestA
         release(window, outside, cx);
         window.hover("window-titlebar-drag-region", cx);
         assert_eq!(panel.read(cx).pointer_move_updates(), moves + 1);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1893,19 +1792,18 @@ fn parameter_toolbar_links_and_unlinks_adjacent_next_row_and_persists(cx: &mut T
     let harness = setup_with_document(cx, document, assets);
 
     // Selecting the last parameter has no adjacent next row, so link button is disabled.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{p2}"), cx);
         window.render_frame(cx);
         window.click("parameter-toggle-link", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(view.editor.document().unwrap().parameter_links().is_empty());
     });
 
     // Selecting p0 and clicking link links (p0, p1) into a 2D pad.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{p0}"), cx);
         window.render_frame(cx);
         window.click("parameter-toggle-link", cx);
@@ -1920,8 +1818,7 @@ fn parameter_toolbar_links_and_unlinks_adjacent_next_row_and_persists(cx: &mut T
                 .try_find(format!("parameter-pad-bottom-{p0}-{p1}"))
                 .is_some()
         );
-    })
-    .unwrap();
+    });
 
     // Verify persistence in project document (.zipzi save/open).
     let dir = tempfile::tempdir().unwrap();
@@ -1942,7 +1839,7 @@ fn parameter_toolbar_links_and_unlinks_adjacent_next_row_and_persists(cx: &mut T
     assert_eq!(reopened.parameter_links(), vec![(p0.clone(), p1.clone())]);
 
     // Selecting the bottom parameter p1 of the linked pair and clicking the button unlinks them.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-name-{p1}"), cx);
         window.render_frame(cx);
         window.click("parameter-toggle-link", cx);
@@ -1957,8 +1854,7 @@ fn parameter_toolbar_links_and_unlinks_adjacent_next_row_and_persists(cx: &mut T
                 .try_find(format!("parameter-pad-bottom-{p0}-{p1}"))
                 .is_none()
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(document.parameter_links().is_empty());
@@ -1997,22 +1893,20 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
     document.toggle_parameter_link(&p0).unwrap();
     let harness = setup_with_document(cx, document, assets);
 
-    let (top_bounds, bottom_bounds) = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            (
-                window.find(format!("parameter-pad-top-{p0}-{p1}")).bounds(),
-                window
-                    .find(format!("parameter-pad-bottom-{p0}-{p1}"))
-                    .bounds(),
-            )
-        })
-        .unwrap();
+    let (top_bounds, bottom_bounds) = harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        (
+            window.find(format!("parameter-pad-top-{p0}-{p1}")).bounds(),
+            window
+                .find(format!("parameter-pad-bottom-{p0}-{p1}"))
+                .bounds(),
+        )
+    });
 
     // Press inside the pad and drag beyond the top-right corner: X clamps to max (30), Y clamps to max (20, top=max).
     let start = top_bounds.center();
     let top_right = point(top_bounds.right() + px(10.), top_bounds.top() - px(10.));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseMoveEvent {
                 position: start,
@@ -2042,8 +1936,7 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let parameters = view.editor.document().unwrap().parameters();
         assert_eq!(parameters[0].value, 30.);
@@ -2055,7 +1948,7 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
         bottom_bounds.left() - px(10.),
         bottom_bounds.bottom() + px(10.),
     );
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_event(
             MouseMoveEvent {
                 position: bottom_left,
@@ -2075,8 +1968,7 @@ fn parameter_pad_drag_updates_both_axes_with_top_max_bottom_min(cx: &mut TestApp
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let parameters = view.editor.document().unwrap().parameters();
         assert_eq!(parameters[0].value, -30.);

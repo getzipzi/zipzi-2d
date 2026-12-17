@@ -264,14 +264,11 @@ fn group_creation_preserves_imported_entries_and_extensions_atomically() -> anyh
         ..Default::default()
     };
     crate::support::publish_fixture(&mut session, "fixture", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: existing.clone(),
-                runtime_id: "ParamNew".into(),
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: existing.clone(),
+            runtime_id: "ParamNew".into(),
+            ..Default::default()
+        })?;
         edit.replace_display_info(info.clone())
     })?;
     let receipt = crate::support::save_fixture(&mut session, &source.path().join("fixture.zipzi"))?;

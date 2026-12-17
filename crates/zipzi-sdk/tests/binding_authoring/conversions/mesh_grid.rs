@@ -20,18 +20,10 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
     let mut m = s.snapshot().document().mesh(MESH_ID).unwrap().clone();
     m.base_positions.iter_mut().for_each(|p| p.x += 3.0);
     m.appearance.opacity = 0.6;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_mesh(m)?;
-                e.create_parameter(parameter(false))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("base")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("base", |e| {
+        e.replace_mesh(m)?;
+        e.create_parameter(parameter(false))
+    })
     .unwrap();
     assert_eq!(frame(&s, 0.0, 0.0).drawables[0].positions[0].x, 43.0);
     grid_roundtrip(&s);
@@ -67,16 +59,8 @@ fn zero_axis_uses_latest_base_and_last_axis_writes_selected_shape_back() {
         .keyforms[1]
         .clone();
     f.positions.iter_mut().for_each(|p| p.y += 7.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.set_mesh_keyform(BINDING_ID, f))
-            .and_then(|value| {
-                let prepared = draft.prepare("shape")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("shape", |e| e.set_mesh_keyform(BINDING_ID, f))
+        .unwrap();
     let expected = frame(&s, 0.25, 0.0).drawables[0].clone();
     {
         let intent = E::Grid(zipzi_sdk::BindingGridEdit::Edit {
@@ -144,34 +128,14 @@ fn expand_three_distinct_shapes_and_reorder_preserve_old_domain() {
     f.positions.iter_mut().for_each(|p| p.y += 8.0);
     f.appearance.opacity = 0.25;
     f.draw_order = Some(8.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.set_mesh_keyform(BINDING_ID, f))
-            .and_then(|value| {
-                let prepared = draft.prepare("middle shape")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: Q.into(),
-                        ..Parameter::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("new driver")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("middle shape", |e| e.set_mesh_keyform(BINDING_ID, f))
+        .unwrap();
+    s.edit("new driver", |e| {
+        e.create_parameter(Parameter {
+            id: Q.into(),
+            ..Parameter::default()
+        })
+    })
     .unwrap();
     let before: Vec<_> = (0..=20)
         .map(|i| frame(&s, i as f32 / 20., 0.).drawables[0].clone())

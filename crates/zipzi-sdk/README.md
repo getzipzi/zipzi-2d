@@ -11,7 +11,11 @@ The old EditSession/checkpoint/field-handle API is no longer exported or execute
 `AuthoringSession::new` starts an unsaved document. `AuthoringSession::open` returns
 an opened session and resource diagnostics. Project owns no live authoring state.
 
-Call `begin_draft`, use `Draft::batch` with its expected `DraftSource`, then consume
+For a single synchronous batch, `AuthoringSession::edit(description, run)`
+returns the command result and publication receipt. It uses the same Draft,
+source checks and history as the explicit workflow.
+
+For previews or deferred publication, call `begin_draft`, use `Draft::batch` with its expected `DraftSource`, then consume
 it with `prepare` and `AuthoringSession::publish`. Commands cover parameters,
 ordinary/BlendShape bindings and keyforms, range/grid conversions, scene and
 organization edits, reparenting/grouping, dependency deletion, mesh topology and

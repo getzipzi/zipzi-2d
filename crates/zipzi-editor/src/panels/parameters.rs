@@ -167,7 +167,6 @@ pub struct ParametersPanel {
     visual_revision: Option<zipzi_core::state::ContentId>,
     link_revision: Option<u64>,
     visual_selection: Option<(Vec<ObjectRef>, Option<ObjectRef>)>,
-    show_indirect: bool,
     only_related: bool,
     collapsed_groups: HashSet<Option<String>>,
     layout: ParameterLayout,
@@ -246,7 +245,6 @@ impl ParametersPanel {
                 visual_revision: None,
                 link_revision: None,
                 visual_selection: None,
-                show_indirect: false,
                 only_related: false,
                 collapsed_groups: HashSet::new(),
                 layout: ParameterLayout::default(),
@@ -272,9 +270,14 @@ impl ParametersPanel {
         })
     }
 
+    #[cfg(any(test, feature = "benchmark"))]
     pub(crate) fn benchmark_slider_dragging(&self) -> bool {
         self.drag.active()
     }
+}
+
+#[cfg(feature = "benchmark")]
+impl ParametersPanel {
     pub(crate) fn benchmark_input_dragging(&self, cx: &App) -> bool {
         if crate::benchmark::parameter_overlay::parameter_input() == "number" {
             self.rows.iter().any(|r| {
@@ -382,7 +385,9 @@ impl ParametersPanel {
         self.benchmark_track(crate::benchmark::parameter_overlay::track_parameter(), cx)
             .map(|(row, _, _)| row.parameter.clone())
     }
+}
 
+impl ParametersPanel {
     #[cfg(test)]
     pub(crate) fn row_input_in_test(&self, id: &str) -> Entity<InputState> {
         self.rows

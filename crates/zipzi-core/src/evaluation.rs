@@ -147,10 +147,7 @@ pub fn authoring_parameter_values(
     doc: &impl EvaluationModel,
     requested: &PreviewValues,
 ) -> Result<PreviewValues, crate::Status> {
-    let status = parameters::validate_preview(doc, requested);
-    if !status.is_ok() {
-        return Err(status);
-    }
+    parameters::validate_preview(doc, requested).into_result()?;
     Ok(doc
         .parameter_order()
         .iter()

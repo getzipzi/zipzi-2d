@@ -3,7 +3,7 @@ use gpui_kit::component::{
     Theme,
     scroll::{ScrollbarHandle, ScrollbarMode},
 };
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 
 #[gpui_kit::test]
 fn parts_tree_scrollbar_drag_reaches_virtualized_rows_without_selecting_them(
@@ -39,7 +39,7 @@ fn parts_tree_scrollbar_drag_reaches_virtualized_rows_without_selecting_them(
             .read(cx)
             .sorting_scroll_handle()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.set_reduce_motion(true);
         Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
         window.refresh();
@@ -62,10 +62,9 @@ fn parts_tree_scrollbar_drag_reaches_virtualized_rows_without_selecting_them(
             point(bounds.right() - px(8.), bounds.bottom() - px(4.)),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -81,8 +80,7 @@ fn parts_tree_scrollbar_drag_reaches_virtualized_rows_without_selecting_them(
             assert_eq!(d.context().selections, selection);
             assert_eq!(d.history_lengths(), history);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -97,7 +95,7 @@ fn parameter_scrollbar_drag_uses_the_existing_list_handle(cx: &mut TestAppContex
             .read(cx)
             .sorting_scroll_handle()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.set_reduce_motion(true);
         Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
         window.refresh();
@@ -123,6 +121,5 @@ fn parameter_scrollbar_drag_uses_the_existing_list_handle(cx: &mut TestAppContex
             scroll.viewport_bounds(),
             scroll.content_size()
         );
-    })
-    .unwrap();
+    });
 }

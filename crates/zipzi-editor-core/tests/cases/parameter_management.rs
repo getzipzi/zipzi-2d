@@ -230,14 +230,11 @@ fn imported_unresolved_members_and_extensions_survive_group_dissolution_and_expo
     let mut session =
         crate::support::fixture_session(&id(801), Canvas::new(256., 256., Vec2::default(), 1.))?;
     crate::support::publish_fixture(&mut session, "Fixture", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: p.clone(),
-                runtime_id: "ParamX".into(),
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: p.clone(),
+            runtime_id: "ParamX".into(),
+            ..Default::default()
+        })?;
         {
             let imported = zipzi_project::import_cdi3(&edit.read_document()?, r#"{"Version":3,"Custom":{"keep":true},"ParameterGroups":[{"Id":"Face","GroupId":"","Name":"Face"},{"Id":"Eyes","GroupId":"Face","Name":"Eyes"}],"Parameters":[{"Id":"ParamX","GroupId":"Eyes","Name":"X","CustomEntry":7},{"Id":"Missing","GroupId":"Eyes","Name":"?","UnresolvedNote":"keep"}]}"#).map_err(|error| zipzi_sdk::Status::error(error.code.clone(), error.to_string()))?;
             edit.replace_display_info(imported.candidate.display_info().clone())

@@ -75,18 +75,15 @@ mod hint_tests {
                 (&ids[0], "Angle X", "ParamAngleX"),
                 (&ids[1], "", "ParamAngleY"),
             ] {
-                crate::test_sdk::insert_fixture_parameter(
-                    edit,
-                    Parameter {
-                        id: id.clone(),
-                        name: name.into(),
-                        runtime_id: runtime.into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.,
-                        ..Default::default()
-                    },
-                )?;
+                edit.create_parameter(Parameter {
+                    id: id.clone(),
+                    name: name.into(),
+                    runtime_id: runtime.into(),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 0.,
+                    ..Default::default()
+                })?;
             }
             Ok(())
         })?;

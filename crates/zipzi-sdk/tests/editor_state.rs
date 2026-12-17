@@ -10,43 +10,24 @@ fn id(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
 }
 fn session() -> AuthoringSession {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
+    let mut s = crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.));
+    s.edit("Fixture", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(2),
+                enabled: false,
+                ..Default::default()
+            },
+        )?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(3),
+                ..Default::default()
+            },
         )
-        .unwrap(),
-    );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(2),
-                        enabled: false,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(3),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    })
     .unwrap();
     s
 }
@@ -62,16 +43,8 @@ fn flag_receipts_exclude_unchanged_peer_flags() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock peer")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock peer", |e| e.replace_editor_state(state.clone()))
+        .unwrap();
     state.objects.insert(
         id(2),
         ObjectEditorState {
@@ -79,16 +52,9 @@ fn flag_receipts_exclude_unchanged_peer_flags() {
             ..Default::default()
         },
     );
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Lock Part", |e| e.replace_editor_state(state))
+        .unwrap();
     assert!(receipt.writes.root_changed(RootDomain::EditorState));
     assert!(receipt.writes.records().is_empty());
     s.undo(s.version()).unwrap();
@@ -105,15 +71,9 @@ fn flag_receipts_exclude_unchanged_bone_preferences() {
     state.rotation_bone_lengths.insert(id(3), 192.);
     state.rotation_bone_reference_scales.insert(id(3), 1.);
     state.rotation_bone_angle_offsets.insert(id(3), 90.);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-            .and_then(|value| {
-                let prepared = draft.prepare("Bone preferences")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Bone preferences", |e| {
+        e.replace_editor_state(state.clone())
+    })
     .unwrap();
     state.objects.insert(
         id(2),
@@ -122,16 +82,9 @@ fn flag_receipts_exclude_unchanged_bone_preferences() {
             ..Default::default()
         },
     );
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock Part")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Lock Part", |e| e.replace_editor_state(state))
+        .unwrap();
     assert!(receipt.writes.root_changed(RootDomain::EditorState));
     assert!(receipt.writes.records().is_empty());
     s.undo(s.version()).unwrap();
@@ -159,16 +112,8 @@ fn unified_flags_are_atomic_sparse_metadata_with_history_and_cleanup() {
         },
     );
     state.objects.insert(id(3), ObjectEditorState::default());
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Hide and lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Hide and lock", |e| e.replace_editor_state(state))
+        .unwrap();
     assert_eq!(s.snapshot().document().editor_state().objects.len(), 1);
     assert_eq!(
         frame.drawables,
@@ -212,16 +157,9 @@ fn unified_flags_are_atomic_sparse_metadata_with_history_and_cleanup() {
             ..Default::default()
         },
     );
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(invalid))
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Invalid", |e| e.replace_editor_state(invalid))
+        .is_err());
     assert_eq!(
         {
             let history = s.history_state();
@@ -230,34 +168,26 @@ fn unified_flags_are_atomic_sparse_metadata_with_history_and_cleanup() {
         history
     );
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    let state = e.read_document()?;
-                    let target = state.deletion_target(
-                        if id(2) == id(2) {
-                            zipzi_contract::authoring::ObjectKind::Part
-                        } else {
-                            zipzi_contract::authoring::ObjectKind::Transform
-                        },
-                        &id(2),
-                    )?;
-                    e.edit_deletion(
-                        &zipzi_core::document::DeletionRequest {
-                            roots: vec![target],
-                            ..Default::default()
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )
-                    .map(|_| ())
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Erase locked")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Erase locked", |e| {
+            let state = e.read_document()?;
+            let target = state.deletion_target(
+                if id(2) == id(2) {
+                    zipzi_contract::authoring::ObjectKind::Part
+                } else {
+                    zipzi_contract::authoring::ObjectKind::Transform
+                },
+                &id(2),
+            )?;
+            e.edit_deletion(
+                &zipzi_core::document::DeletionRequest {
+                    roots: vec![target],
+                    ..Default::default()
+                },
+                Default::default(),
+                &Default::default(),
+            )
+            .map(|_| ())
+        })
         .unwrap_err()
         .code
         .as_str(),
@@ -265,44 +195,28 @@ fn unified_flags_are_atomic_sparse_metadata_with_history_and_cleanup() {
     );
     let mut unlocked = s.snapshot().document().editor_state().clone();
     unlocked.objects.get_mut(&id(2)).unwrap().locked = false;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(unlocked))
-            .and_then(|value| {
-                let prepared = draft.prepare("Unlock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let state = e.read_document()?;
-                let target = state.deletion_target(
-                    if id(2) == id(2) {
-                        zipzi_contract::authoring::ObjectKind::Part
-                    } else {
-                        zipzi_contract::authoring::ObjectKind::Transform
-                    },
-                    &id(2),
-                )?;
-                e.edit_deletion(
-                    &zipzi_core::document::DeletionRequest {
-                        roots: vec![target],
-                        ..Default::default()
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Erase")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Unlock", |e| e.replace_editor_state(unlocked))
+        .unwrap();
+    s.edit("Erase", |e| {
+        let state = e.read_document()?;
+        let target = state.deletion_target(
+            if id(2) == id(2) {
+                zipzi_contract::authoring::ObjectKind::Part
+            } else {
+                zipzi_contract::authoring::ObjectKind::Transform
+            },
+            &id(2),
+        )?;
+        e.edit_deletion(
+            &zipzi_core::document::DeletionRequest {
+                roots: vec![target],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     assert_eq!(s.snapshot().document().editor_state(), &baseline);
     s.undo(s.version()).unwrap();
@@ -358,16 +272,8 @@ fn noops_and_invalid_batches_preserve_redo_and_runtime_cache() {
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-            .and_then(|value| {
-                let prepared = draft.prepare("Editor flags")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Editor flags", |e| e.replace_editor_state(state.clone()))
+        .unwrap();
     assert_ne!(s.snapshot().content_id(), before);
     s.undo(s.version()).unwrap();
     let history = {
@@ -383,16 +289,9 @@ fn noops_and_invalid_batches_preserve_redo_and_runtime_cache() {
             ..Default::default()
         },
     );
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(invalid))
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid batch")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Invalid batch", |e| e.replace_editor_state(invalid))
+        .is_err());
     assert_eq!(s.version(), version);
     assert_eq!(
         {
@@ -406,19 +305,12 @@ fn noops_and_invalid_batches_preserve_redo_and_runtime_cache() {
         objects: [(id(2), ObjectEditorState::default())].into(),
         ..baseline
     };
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(defaults))
-            .and_then(|value| {
-                let prepared = draft.prepare("No-op")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap()
-    .1
-    .writes
-    .is_empty());
+    assert!(s
+        .edit("No-op", |e| e.replace_editor_state(defaults))
+        .unwrap()
+        .1
+        .writes
+        .is_empty());
     assert_eq!(
         {
             let history = s.history_state();
@@ -431,19 +323,12 @@ fn noops_and_invalid_batches_preserve_redo_and_runtime_cache() {
         let history = s.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("No-op")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap()
-    .1
-    .writes
-    .is_empty());
+    assert!(s
+        .edit("No-op", |e| e.replace_editor_state(state))
+        .unwrap()
+        .1
+        .writes
+        .is_empty());
     assert_eq!(
         {
             let history = s.history_state();
@@ -493,16 +378,8 @@ fn saving_both_flags_roundtrips_and_establishes_history_clean_baseline() {
         rotation_bone_lengths: [(id(3), 192.)].into(),
         ..s.snapshot().document().editor_state().clone()
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-            .and_then(|value| {
-                let prepared = draft.prepare("Editor state")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Editor state", |e| e.replace_editor_state(state.clone()))
+        .unwrap();
     assert!(s.is_dirty());
     s.save(&io, || true).unwrap();
     assert!(!s.is_dirty());
@@ -525,16 +402,9 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
     state
         .rotation_bone_reference_scales
         .insert(id(3), 1. / 3749.);
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-            .and_then(|value| {
-                let prepared = draft.prepare("Bone length")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Bone length", |e| e.replace_editor_state(state.clone()))
+        .unwrap();
     assert!(receipt.writes.root_changed(RootDomain::EditorState));
     assert_eq!(
         frame.drawables,
@@ -561,16 +431,9 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
     ] {
         let mut invalid = state.clone();
         invalid.rotation_bone_lengths.insert(target.clone(), value);
-        assert!({
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(invalid))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Invalid bone length")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(s
+            .edit("Invalid bone length", |e| e.replace_editor_state(invalid))
+            .is_err());
         assert_eq!(
             {
                 let history = s.history_state();
@@ -581,16 +444,10 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
         assert_eq!(s.snapshot().document().editor_state(), &state);
         let mut invalid = state.clone();
         invalid.rotation_bone_reference_scales.insert(target, value);
-        assert!({
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(invalid))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Invalid bone reference")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(s
+            .edit("Invalid bone reference", |e| e
+                .replace_editor_state(invalid))
+            .is_err());
         assert_eq!(
             {
                 let history = s.history_state();
@@ -608,16 +465,10 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
     ] {
         let mut invalid = state.clone();
         invalid.rotation_bone_angle_offsets.insert(target, value);
-        assert!({
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(invalid))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Invalid bone direction")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(s
+            .edit("Invalid bone direction", |e| e
+                .replace_editor_state(invalid))
+            .is_err());
         assert_eq!(
             {
                 let history = s.history_state();
@@ -628,34 +479,26 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
         assert_eq!(s.snapshot().document().editor_state(), &state);
     }
     // Direct erasure and type replacement cannot leave dangling display preferences.
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let state = e.read_document()?;
-                let target = state.deletion_target(
-                    if id(3) == id(2) {
-                        zipzi_contract::authoring::ObjectKind::Part
-                    } else {
-                        zipzi_contract::authoring::ObjectKind::Transform
-                    },
-                    &id(3),
-                )?;
-                e.edit_deletion(
-                    &zipzi_core::document::DeletionRequest {
-                        roots: vec![target],
-                        ..Default::default()
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Erase rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Erase rotation", |e| {
+        let state = e.read_document()?;
+        let target = state.deletion_target(
+            if id(3) == id(2) {
+                zipzi_contract::authoring::ObjectKind::Part
+            } else {
+                zipzi_contract::authoring::ObjectKind::Transform
+            },
+            &id(3),
+        )?;
+        e.edit_deletion(
+            &zipzi_core::document::DeletionRequest {
+                roots: vec![target],
+                ..Default::default()
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     assert!(s
         .snapshot()
@@ -690,16 +533,8 @@ fn rotation_bone_lengths_roundtrip_without_runtime_changes_and_clean_up_with_tra
             Vec2::new(100., 100.),
         ],
     });
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_transform(warp))
-            .and_then(|value| {
-                let prepared = draft.prepare("Convert to Warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Convert to Warp", |e| e.replace_transform(warp))
+        .unwrap();
     assert!(s
         .snapshot()
         .document()
@@ -733,16 +568,8 @@ fn rotation_bone_reference_is_frozen_across_manual_and_first_key_original_update
         let mut s = session();
         let mut rotation = s.snapshot().document().transform(&id(3)).unwrap().clone();
         rotation.rotation_mut().unwrap().pose.scale = 2.;
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_transform(rotation))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Scale rotation")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Scale rotation", |e| e.replace_transform(rotation))
+            .unwrap();
         let state = s.snapshot().document().editor_state().clone();
         assert_eq!(state.rotation_bone_reference_scales[&id(3)], 1.);
         if manual {
@@ -776,39 +603,27 @@ fn rotation_bone_reference_is_frozen_across_manual_and_first_key_original_update
                 .rotation()
                 .unwrap()
                 .pose;
-            {
-                let mut draft = s.begin_draft();
-                draft
-                    .batch(draft.source(), |e| {
-                        e.create_parameter({
-                            let mut value = Parameter {
-                                id: id(4),
+            s.edit("First rotation keys", |e| {
+                e.create_parameter(Parameter {
+                    id: id(4),
+                    ..Default::default()
+                })?;
+                e.create_scene_binding(SceneBinding {
+                    id: id(5),
+                    axes: vec![BindingAxis::new(id(4), vec![-1., 1.])],
+                    track: SceneTrack::Rotation {
+                        target_id: id(3).into(),
+                        keyforms: [-1., 1.]
+                            .into_iter()
+                            .map(|key| RotationKeyform {
+                                keys: vec![key],
+                                rotation: pose,
                                 ..Default::default()
-                            };
-                            value.runtime_id = value.id.clone();
-                            value
-                        })?;
-                        e.create_scene_binding(SceneBinding {
-                            id: id(5),
-                            axes: vec![BindingAxis::new(id(4), vec![-1., 1.])],
-                            track: SceneTrack::Rotation {
-                                target_id: id(3).into(),
-                                keyforms: [-1., 1.]
-                                    .into_iter()
-                                    .map(|key| RotationKeyform {
-                                        keys: vec![key],
-                                        rotation: pose,
-                                        ..Default::default()
-                                    })
-                                    .collect(),
-                            },
-                        })
-                    })
-                    .and_then(|value| {
-                        let prepared = draft.prepare("First rotation keys")?;
-                        s.publish(prepared).map(|receipt| (value, receipt))
-                    })
-            }
+                            })
+                            .collect(),
+                    },
+                })
+            })
             .unwrap();
         }
         let snapshot = s
@@ -857,29 +672,15 @@ fn rotation_bone_copy_preserves_preferences_through_scene_and_part_duplication()
         let mut s = session();
         let mut rotation = s.snapshot().document().transform(&id(3)).unwrap().clone();
         rotation.part_id = Some(id(2).into());
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_transform(rotation))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Organize rotation")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Organize rotation", |e| e.replace_transform(rotation))
+            .unwrap();
         let mut state = s.snapshot().document().editor_state().clone();
         state.rotation_bone_lengths.insert(id(3), 192.);
         state.rotation_bone_reference_scales.insert(id(3), 0.25);
         state.rotation_bone_angle_offsets.insert(id(3), 90.);
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(state.clone()))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Bone preferences")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Bone preferences", |e| {
+            e.replace_editor_state(state.clone())
+        })
         .unwrap();
         let plan = crate::support::prepared(&s, |candidate_commands| {
             candidate_commands.edit_organization(OrganizationEdit::Duplicate {
@@ -919,17 +720,8 @@ fn rotation_bone_empty_creation_freezes_fallback_before_later_descendants_and_re
         Mesh,
     };
     for scene_creation in [false, true] {
-        let mut s = AuthoringSession::new(
-            zipzi_sdk::Snapshot::new(
-                zipzi_core::state::DocumentState::new(
-                    &id(1),
-                    (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-                )
-                .unwrap(),
-                zipzi_sdk::ResourceView::default(),
-            )
-            .unwrap(),
-        );
+        let mut s =
+            crate::support::empty_session(id(1), Canvas::new(100., 100., Vec2::default(), 1.));
         if scene_creation {
             let plan = crate::support::prepared(&s, |candidate_commands| {
                 candidate_commands.edit_scene(
@@ -949,54 +741,37 @@ fn rotation_bone_empty_creation_freezes_fallback_before_later_descendants_and_re
             .unwrap();
             s.publish(plan.1).unwrap();
         } else {
-            {
-                let mut draft = s.begin_draft();
-                draft
-                    .batch(draft.source(), |e| {
-                        crate::support::insert_transform(
-                            e,
-                            Transform {
-                                id: id(3),
-                                ..Default::default()
-                            },
-                        )
-                    })
-                    .and_then(|value| {
-                        let prepared = draft.prepare("Create empty rotation")?;
-                        s.publish(prepared).map(|receipt| (value, receipt))
-                    })
-            }
+            s.edit("Create empty rotation", |e| {
+                crate::support::insert_transform(
+                    e,
+                    Transform {
+                        id: id(3),
+                        ..Default::default()
+                    },
+                )
+            })
             .unwrap();
         }
         let state = s.snapshot().document().editor_state().clone();
         assert_eq!(state.rotation_bone_lengths[&id(3)], 128.);
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.create_mesh({
-                        let mut value = Mesh {
-                            id: id(4),
-                            parent_id: zipzi_core::SpaceParentId::transform(id(3)),
-                            vertex_ids: vec![0, 1, 2],
-                            base_positions: vec![
-                                Vec2::new(0., -20.),
-                                Vec2::new(100., -20.),
-                                Vec2::new(0., 20.),
-                            ],
-                            uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
-                            triangles: vec![[0, 1, 2]],
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Later descendant")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Later descendant", |e| {
+            crate::support::insert_fixture_mesh(
+                e,
+                Mesh {
+                    id: id(4),
+                    parent_id: zipzi_core::SpaceParentId::transform(id(3)),
+                    vertex_ids: vec![0, 1, 2],
+                    base_positions: vec![
+                        Vec2::new(0., -20.),
+                        Vec2::new(100., -20.),
+                        Vec2::new(0., 20.),
+                    ],
+                    uvs: vec![Vec2::new(0., 0.), Vec2::new(1., 0.), Vec2::new(0., 1.)],
+                    triangles: vec![[0, 1, 2]],
+                    ..Default::default()
+                },
+            )
+        })
         .unwrap();
         assert_eq!(s.snapshot().document().editor_state(), &state);
         let reopened = roundtrip(s.snapshot()).document().clone();

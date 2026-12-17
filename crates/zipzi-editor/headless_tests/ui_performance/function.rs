@@ -29,54 +29,45 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
     let binding = doc.skeletal_document().binding_order()[0].clone();
     doc.set_preview_parameter(Y, 15.).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    let bounds = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            if animation_layout {
-                h.view.update(cx, |v, cx| {
-                    v.redraw(cx);
-                });
-                w.render_frame(cx);
-                crate::workspace::choose_layout(w, "layout-default", cx);
-                w.render_frame(cx);
-            }
+    let bounds = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        if animation_layout {
             h.view.update(cx, |v, cx| {
-                v.show_panel(PanelKind::Parameters, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
-            w.double_click(format!("parameter-name-{X}"), cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
             w.render_frame(cx);
-            assert_eq!(w.find("edit-function").selected(), Some(true));
-            w.click("edit-setup", cx);
-            w.render_frame(cx);
-            assert_eq!(w.find("edit-setup").selected(), Some(true));
-            assert_eq!(
-                h.view.read(cx).editor.edit_target(),
-                zipzi_editor_core::EditTarget::Setup
-            );
-            w.click("edit-function", cx);
-            w.render_frame(cx);
-            assert_eq!(w.find("edit-function").selected(), Some(true));
-            if animation_layout {
-                let e = &h.view.read(cx).editor;
-                assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
-                assert_eq!(e.workspace(), zipzi_editor_core::LayoutTemplate::Animation);
-            }
-            let view = h
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameter_timeline()
-                .expect("parameter axis");
-            assert!(view.interpolated_slice(0));
-            w.click(format!("axis-row-{binding}"), cx);
-            w.render_frame(cx);
-            w.find("parameter-ruler").bounds()
-        })
-        .unwrap();
+        }
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{X}"), cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("edit-function").selected(), Some(true));
+        w.click("edit-setup", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("edit-setup").selected(), Some(true));
+        assert_eq!(
+            h.editor(cx).edit_target(),
+            zipzi_editor_core::EditTarget::Setup
+        );
+        w.click("edit-function", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("edit-function").selected(), Some(true));
+        if animation_layout {
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
+            assert_eq!(e.workspace(), zipzi_editor_core::LayoutTemplate::Animation);
+        }
+        let view = h.document(cx).parameter_timeline().expect("parameter axis");
+        assert!(view.interpolated_slice(0));
+        w.click(format!("axis-row-{binding}"), cx);
+        w.render_frame(cx);
+        w.find("parameter-ruler").bounds()
+    });
     let pos = |f: f32| point(bounds.left() + bounds.size.width * f, bounds.center().y);
     h.view.update(cx, |v, _| {
         v.presentation._frames = None;
@@ -88,48 +79,25 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
             frame.error = None;
         }
     });
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         press(w, pos(0.5), cx);
         slide(w, pos(0.25), false, cx);
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameter_timeline()
-                .unwrap()
-                .cursor,
-            -15.
-        );
+        assert_eq!(h.document(cx).parameter_timeline().unwrap().cursor, -15.);
         w.press("escape", cx);
         release(w, pos(0.25), cx);
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameter_timeline()
-                .unwrap()
-                .cursor,
-            0.
-        );
+        assert_eq!(h.document(cx).parameter_timeline().unwrap().cursor, 0.);
         press(w, pos(0.5), cx);
-    })
-    .unwrap();
+    });
     for _ in 0..3 {
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| w.render_frame(cx))
-            .unwrap();
+        h.in_window(cx, |w, cx| w.render_frame(cx));
     }
     let notifications = Rc::new(Cell::new(0));
     let seen = notifications.clone();
     let observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
     let mut last = None;
     for (f, value) in [(0.25, -15.), (0.625, 7.5), (0.75, 15.)] {
-        cx.update_window(h.window, |_, w, cx| slide(w, pos(f), false, cx))
-            .unwrap();
+        h.in_window(cx, |w, cx| slide(w, pos(f), false, cx));
         cx.run_until_parked();
         h.view.update(cx, |v, cx| {
             let doc = v.editor.document().unwrap();
@@ -173,26 +141,21 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
             );
         });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| w.render_frame(cx))
-            .unwrap();
+        h.in_window(cx, |w, cx| w.render_frame(cx));
     }
     assert_eq!(notifications.get(), 0);
     drop(observe);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         release(w, pos(0.75), cx);
         w.press("k", cx);
         w.render_frame(cx);
         w.click("grid-cell-cancel", cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         w.click("grid-cell-key", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let before = h.view.update(cx, |v, _| {
             v.editor.preview().unwrap().scene.runtime_frame.drawables[0].opacity
         });
@@ -223,8 +186,7 @@ fn face_axis(animation_layout: bool, cx: &mut TestAppContext) {
                 9
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
@@ -239,7 +201,7 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
     .unwrap();
     let doc = Document::open(&path).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
@@ -261,8 +223,7 @@ fn happy_at_48(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
             v.redraw(cx);
         });
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h
 }
@@ -274,42 +235,31 @@ fn motion_sample_drag_previews_only_this_mapping_and_publishes_once(cx: &mut Tes
     let h = happy_at_48(cx);
     let mut evaluator = zipzi_editor_core::AnimationEvaluator::default();
     for cancel in [true, false] {
-        let (origin, projection, eye) = cx
-            .update_window(h.window, |_, w, cx| {
-                h.view.update(cx, |v, cx| {
-                    present_motion(v, cx, &mut evaluator);
-                });
-                w.render_frame(cx);
-                let origin = w.find("function-sample-blink").bounds().center();
-                let lane = w.find("function-lane-blink").bounds();
-                assert!(
-                    lane.size.height <= px(24.) && lane.contains(&origin),
-                    "{lane:?}"
-                );
-                let projection = h.view.read(cx).editor.timeline_projection().unwrap();
-                let eye = h
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .skeletal_document()
-                    .parameter_order()[0]
-                    .clone();
-                press(w, origin, cx);
-                (origin, projection, eye)
-            })
-            .unwrap();
+        let (origin, projection, eye) = h.in_window(cx, |w, cx| {
+            h.view.update(cx, |v, cx| {
+                present_motion(v, cx, &mut evaluator);
+            });
+            w.render_frame(cx);
+            let origin = w.find("function-sample-blink").bounds().center();
+            let lane = w.find("function-lane-blink").bounds();
+            assert!(
+                lane.size.height <= px(24.) && lane.contains(&origin),
+                "{lane:?}"
+            );
+            let projection = h.editor(cx).timeline_projection().unwrap();
+            let eye = h.document(cx).skeletal_document().parameter_order()[0].clone();
+            press(w, origin, cx);
+            (origin, projection, eye)
+        });
         cx.run_until_parked();
         let notifications = Rc::new(Cell::new(0));
         let n = notifications.clone();
         let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
         for (dx, angle) in [(-8., 16.2), (-24., 12.6), (-40., 9.)] {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, origin + point(px(dx), px(0.)), false, cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             h.view.update(cx, |v, cx| {
                 assert!(v.editor.timeline_edit().is_some(), "{:?}", v.feedback.error);
@@ -338,14 +288,13 @@ fn motion_sample_drag_previews_only_this_mapping_and_publishes_once(cx: &mut Tes
         }
         drop(guard);
         assert_eq!(notifications.get(), 0);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
             release(w, origin - point(px(40.), px(0.)), cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.update(cx, |view, cx| {
             assert!(view.editor.timeline_edit().is_none());
@@ -373,7 +322,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
     const HAPPY: &str = "30000000-0000-4000-8000-000000000099";
     const BLINK: &str = "54000000-0000-4000-8000-000000000003";
     let h = happy_at_48(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("function-sample-blink", cx);
         w.render_frame(cx);
@@ -382,23 +331,19 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.input("4", cx);
         w.press("escape", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         w.render_frame(cx);
         w.click("function-label-blink", cx);
         w.press("k", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         // K focuses the selected sample value so typing replaces it immediately.
         w.input("5", cx);
         w.press("enter", cx);
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(doc.history_lengths(), (1, 0));
         assert_eq!(
             doc.skeletal_document()
@@ -411,13 +356,10 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.double_click("function-label-blink", cx);
         w.render_frame(cx);
         assert_eq!(
-            h.view.read(cx).editor.current_function_name().as_deref(),
+            h.editor(cx).current_function_name().as_deref(),
             Some("Blink")
         );
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            5. / 30.
-        );
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 5. / 30.);
         let play = w.find("animation-play-pause").bounds();
         let reset = w.find("function-return-sample").bounds();
         h.view.update(cx, |v, cx| {
@@ -431,10 +373,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         assert_eq!(w.find("function-return-sample").bounds(), reset);
         w.click("function-return-sample", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            5. / 30.
-        );
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 5. / 30.);
         assert_eq!(w.find("animation-play-pause").bounds(), play);
         w.click("function-context", cx);
         w.render_frame(cx);
@@ -450,10 +389,7 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.render_frame(cx);
         w.click("function-back", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            48. / 30.
-        );
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 48. / 30.);
         h.view.update(cx, |v, cx| {
             v.editor.execute(EditorCommand::Undo).unwrap();
             v.redraw(cx);
@@ -466,10 +402,9 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
             cx,
         );
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("21", cx);
@@ -494,10 +429,9 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
                 Some(18.)
             );
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(
             w.try_find("popup-menu").is_none(),
@@ -526,10 +460,9 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
             .clone();
         w.click(format!("definition-key-{call}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("23", cx);
@@ -570,14 +503,13 @@ fn function_editor_edits_detached_occurrence_in_its_own_tab(cx: &mut TestAppCont
         w.click(format!("function-add-{BLINK}"), cx);
         assert!(w.try_find("function-submit").is_none());
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(
             doc.skeletal_document().function_applications(HAPPY).count(),
             4
         );
         assert_eq!(doc.history_lengths(), (1, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -596,68 +528,64 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     let h = super::super::setup_function_document(cx, doc, dir);
     let mut evaluator = AnimationEvaluator::default();
-    let (bounds, projection) = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            crate::workspace::choose_layout(w, "layout-default", cx);
-            h.view.update(cx, |v, cx| {
-                let id = v.editor.active_id().unwrap();
-                v.editor
-                    .select_motion(
-                        id,
-                        MotionSelection {
-                            clip_id: HAPPY.into(),
-                            entry: None,
-                        },
-                    )
-                    .unwrap();
-                v.editor
-                    .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
-                    .unwrap();
-                v.editor
-                    .update_timeline_view(id, |s| {
-                        s.time_range = (0., 2.);
-                        s.snap = true;
-                    })
-                    .unwrap();
-                v.show_panel(PanelKind::FunctionEditor, w, cx);
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
-            h.view.update(cx, |v, cx| {
-                present_motion(v, cx, &mut evaluator);
-            });
-            w.render_frame(cx);
-            (
-                w.find("function-plot-blink").bounds(),
-                h.view.read(cx).editor.timeline_projection().unwrap(),
-            )
-        })
-        .unwrap();
+    let (bounds, projection) = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        crate::workspace::choose_layout(w, "layout-default", cx);
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor
+                .select_motion(
+                    id,
+                    MotionSelection {
+                        clip_id: HAPPY.into(),
+                        entry: None,
+                    },
+                )
+                .unwrap();
+            v.editor
+                .set_animation_preview_mode(id, AnimationPreviewMode::Editing)
+                .unwrap();
+            v.editor
+                .update_timeline_view(id, |s| {
+                    s.time_range = (0., 2.);
+                    s.snap = true;
+                })
+                .unwrap();
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        h.view.update(cx, |v, cx| {
+            present_motion(v, cx, &mut evaluator);
+        });
+        w.render_frame(cx);
+        (
+            w.find("function-plot-blink").bounds(),
+            h.editor(cx).timeline_projection().unwrap(),
+        )
+    });
     let pos = |n: f32| {
         point(
             bounds.left() + bounds.size.width * (n / 60.),
             bounds.center().y,
         )
     };
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         press(w, pos(20.), cx);
         slide(w, pos(25.), false, cx);
         w.press("escape", cx);
         release(w, pos(25.), cx);
-        assert!(!h.view.read(cx).editor.animation().unwrap().is_scrubbing());
+        assert!(!h.editor(cx).animation().unwrap().is_scrubbing());
         w.render_frame(cx);
         press(w, pos(21.), cx);
-        assert!(h.view.read(cx).editor.animation().unwrap().is_scrubbing());
-    })
-    .unwrap();
+        assert!(h.editor(cx).animation().unwrap().is_scrubbing());
+    });
     cx.run_until_parked();
     let notifications = Rc::new(Cell::new(0));
     let n = notifications.clone();
     let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
     for (frame, open) in [(24., 0.6), (30., 0.), (38., 0.8)] {
-        cx.update_window(h.window, |_, w, cx| slide(w, pos(frame), false, cx))
-            .unwrap();
+        h.in_window(cx, |w, cx| slide(w, pos(frame), false, cx));
         cx.run_until_parked();
         h.view.update(cx, |v, cx| {
             assert!(
@@ -674,18 +602,16 @@ fn scrubbing_call_output_updates_presented_pose_without_rebuilding_tracks(cx: &m
             let shown = v.displayed_animation().unwrap().parameters[&eye];
             assert!((shown - open).abs() < 0.001, "{shown} at {frame}");
         });
-        cx.update_window(h.window, |_, w, cx| w.render_frame(cx))
-            .unwrap();
+        h.in_window(cx, |w, cx| w.render_frame(cx));
     }
     assert_eq!(notifications.get(), 0);
     drop(guard);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         release(w, pos(40.), cx);
         let e = &h.view.read(cx).editor;
         assert!(!e.animation().unwrap().is_scrubbing());
         assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -703,104 +629,102 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     doc.set_preview_parameter(&eye, 0.5).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    let (binding, call_id) = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            h.view.update(cx, |v, cx| {
-                v.show_panel(PanelKind::Parameters, w, cx);
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
-            w.double_click(format!("parameter-name-{eye}"), cx);
-            w.render_frame(cx);
-            w.click("axis-add", cx);
-            w.render_frame(cx);
-            w.click("function-control-create", cx);
-            w.render_frame(cx);
-            w.click("function-submit", cx);
-            w.render_frame(cx);
-            let doc = h.view.read(cx).editor.document().unwrap();
-            assert_eq!(doc.history_lengths(), (1, 0));
-            let model = doc.skeletal_document();
-            let turn = model
-                .function_calls(CHARACTER_INSTANCE)
-                .next()
-                .unwrap()
-                .function_id
-                .clone();
-            w.click(format!("control-add-{turn}"), cx);
-            w.render_frame(cx);
-            w.click(format!("control-bone-{LID}"), cx);
-            w.render_frame(cx);
-            w.click("function-value", cx);
-            w.press("cmd-a", cx);
-            w.input("13", cx);
-            w.click("function-submit", cx);
-            w.render_frame(cx);
-            let doc = h.view.read(cx).editor.document().unwrap();
-            assert_eq!(doc.history_lengths(), (2, 0));
-            let model = doc.skeletal_document();
-            let graph = model.function_program().unwrap().graph();
-            let FunctionDef::Composite(c) = &graph.functions[&turn] else {
-                panic!()
-            };
-            let curve = c.calls[0].function_id.clone();
-            let FunctionDef::Curve(body) = &graph.functions[&curve] else {
-                panic!()
-            };
-            assert_eq!((body.initial.time, body.initial.value), (0.5, 13.));
-            let call = model
-                .function_calls(CHARACTER_INSTANCE)
-                .find(|c| c.function_id == turn)
-                .unwrap()
-                .id
-                .clone();
-            w.click(format!("open-call-{call}"), cx);
-            w.render_frame(cx);
-            let plot = w.find(format!("scalar-plot-{curve}")).bounds();
-            let start = w
-                .find(format!("scalar-key-{curve}-{}", body.initial.id))
-                .bounds()
-                .center();
-            w.drag(start, start + point(plot.size.width / 4., px(0.)), cx);
-            w.render_frame(cx);
-            let doc = h.view.read(cx).editor.document().unwrap();
-            let model = doc.skeletal_document();
-            let FunctionDef::Curve(body) = model.function_definition(&curve).unwrap() else {
-                panic!()
-            };
-            assert!((body.initial.time - 0.75).abs() < 0.003 && body.initial.value == 13.);
-            let p = doc.parameter_timeline().unwrap();
-            w.click(format!("function-tab-{CHARACTER_INSTANCE}"), cx);
-            w.render_frame(cx);
-            w.click(format!("axis-row-{}", p.rows[0].binding), cx);
-            w.render_frame(cx);
-            w.click("axis-add", cx);
-            w.render_frame(cx);
-            w.click("function-extract", cx);
-            w.render_frame(cx);
-            w.click("function-submit", cx);
-            w.render_frame(cx);
-            let doc = h.view.read(cx).editor.document().unwrap();
-            assert_eq!(doc.history_lengths(), (4, 0));
-            let model = doc.skeletal_document();
-            let call = model
-                .function_calls(CHARACTER_INSTANCE)
-                .find(|a| a.function_id != turn)
-                .unwrap();
-            w.click(format!("function-port-{}-{eye}", call.id), cx);
-            w.render_frame(cx);
-            w.click("argument-choice-0", cx);
-            w.render_frame(cx);
-            (p.rows[0].binding.clone(), call.id.clone())
-        })
-        .unwrap();
-    cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    let (binding, call_id) = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("axis-add", cx);
+        w.render_frame(cx);
+        w.click("function-control-create", cx);
         w.render_frame(cx);
         w.click("function-submit", cx);
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (1, 0));
+        let model = doc.skeletal_document();
+        let turn = model
+            .function_calls(CHARACTER_INSTANCE)
+            .next()
+            .unwrap()
+            .function_id
+            .clone();
+        w.click(format!("control-add-{turn}"), cx);
+        w.render_frame(cx);
+        w.click(format!("control-bone-{LID}"), cx);
+        w.render_frame(cx);
+        w.click("function-value", cx);
+        w.press("cmd-a", cx);
+        w.input("13", cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (2, 0));
+        let model = doc.skeletal_document();
+        let graph = model.function_program().unwrap().graph();
+        let FunctionDef::Composite(c) = &graph.functions[&turn] else {
+            panic!()
+        };
+        let curve = c.calls[0].function_id.clone();
+        let FunctionDef::Curve(body) = &graph.functions[&curve] else {
+            panic!()
+        };
+        assert_eq!((body.initial.time, body.initial.value), (0.5, 13.));
+        let call = model
+            .function_calls(CHARACTER_INSTANCE)
+            .find(|c| c.function_id == turn)
+            .unwrap()
+            .id
+            .clone();
+        w.click(format!("open-call-{call}"), cx);
+        w.render_frame(cx);
+        let plot = w.find(format!("scalar-plot-{curve}")).bounds();
+        let start = w
+            .find(format!("scalar-key-{curve}-{}", body.initial.id))
+            .bounds()
+            .center();
+        w.drag(start, start + point(plot.size.width / 4., px(0.)), cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
+        let model = doc.skeletal_document();
+        let FunctionDef::Curve(body) = model.function_definition(&curve).unwrap() else {
+            panic!()
+        };
+        assert!((body.initial.time - 0.75).abs() < 0.003 && body.initial.value == 13.);
+        let p = doc.parameter_timeline().unwrap();
+        w.click(format!("function-tab-{CHARACTER_INSTANCE}"), cx);
+        w.render_frame(cx);
+        w.click(format!("axis-row-{}", p.rows[0].binding), cx);
+        w.render_frame(cx);
+        w.click("axis-add", cx);
+        w.render_frame(cx);
+        w.click("function-extract", cx);
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
+        assert_eq!(doc.history_lengths(), (4, 0));
+        let model = doc.skeletal_document();
+        let call = model
+            .function_calls(CHARACTER_INSTANCE)
+            .find(|a| a.function_id != turn)
+            .unwrap();
+        w.click(format!("function-port-{}-{eye}", call.id), cx);
+        w.render_frame(cx);
+        w.click("argument-choice-0", cx);
+        w.render_frame(cx);
+        (p.rows[0].binding.clone(), call.id.clone())
+    });
+    cx.run_until_parked();
+    h.in_window(cx, |w, cx| {
+        w.render_frame(cx);
+        w.click("function-submit", cx);
+        w.render_frame(cx);
+        let doc = h.document(cx);
         assert_eq!(doc.history_lengths(), (5, 0));
         assert!(
             !doc.parameter_timeline()
@@ -814,8 +738,7 @@ fn character_function_and_mesh_extraction_are_editable_in_modeling(cx: &mut Test
                 .function_calls(CHARACTER_INSTANCE)
                 .any(|c| c.id == call_id && c.arguments[&eye].input().is_none())
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -832,7 +755,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     doc.set_preview_parameter(&eye, 0.25).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -849,7 +772,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         w.render_frame(cx);
 
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         let mapping = doc
             .parameter_timeline()
             .unwrap()
@@ -857,7 +780,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
             .remove(0);
         let id = mapping.call;
         assert!((mapping.seconds - 0.25).abs() < 1e-6);
-        let tab = h.view.read(cx).editor.function_tabs()[0].definition.clone();
+        let tab = h.editor(cx).function_tabs()[0].definition.clone();
         assert!(
             w.try_find(format!("map-key-{id}-{}", mapping.tracks[0].track))
                 .is_none()
@@ -912,18 +835,11 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
         for cancel in [true, false] {
             press(w, origin, cx);
             w.render_frame(cx);
-            assert!(
-                !h.view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .has_pending_edit()
-            );
+            assert!(!h.document(cx).has_pending_edit());
             let notifications = Rc::new(Cell::new(0));
             let counter = notifications.clone();
             let observer = cx.observe(&h.view, move |_, _| counter.set(counter.get() + 1));
-            let before = h.view.read(cx).editor.document().unwrap().object_index();
+            let before = h.document(cx).object_index();
             let mut previous = 0.25;
             for y in [4., 8.] {
                 slide(w, pos(y), false, cx);
@@ -950,10 +866,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
             }
             drop(observer);
             assert_eq!(notifications.get(), 0);
-            assert!(Arc::ptr_eq(
-                &before,
-                &h.view.read(cx).editor.document().unwrap().object_index()
-            ));
+            assert!(Arc::ptr_eq(&before, &h.document(cx).object_index()));
             if cancel {
                 w.press("escape", cx);
             }
@@ -971,8 +884,7 @@ fn function_editor_character_call_opens_motion_without_switching_layout(cx: &mut
             });
             w.render_frame(cx);
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1009,15 +921,14 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
         );
     }
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.redraw(cx);
         });
         w.activate_window();
         crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     for (clip, points) in [
         (
@@ -1026,7 +937,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
         ),
         (IDLE, &[(0, 0), (20, 10), (40, 0)][..]),
     ] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             h.view.update(cx, |v, cx| {
                 let id = v.editor.active_id().unwrap();
                 v.editor
@@ -1045,30 +956,21 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
                 v.redraw(cx);
             });
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        let id = cx
-            .update_window(h.window, |_, w, cx| {
-                w.render_frame(cx);
-                w.click("function-add", cx);
-                w.render_frame(cx);
-                w.click(format!("function-add-{BLINK}"), cx);
-                assert!(w.try_find("function-submit").is_none());
-                w.render_frame(cx);
-                let model = h
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .skeletal_document();
-                model.function_calls(clip).next().unwrap().id.clone()
-            })
-            .unwrap();
+        let id = h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("function-add", cx);
+            w.render_frame(cx);
+            w.click(format!("function-add-{BLINK}"), cx);
+            assert!(w.try_find("function-submit").is_none());
+            w.render_frame(cx);
+            let model = h.document(cx).skeletal_document();
+            model.function_calls(clip).next().unwrap().id.clone()
+        });
         cx.run_until_parked();
         for &(frame, sample) in points {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 h.view.update(cx, |v, cx| {
                     v.editor
                         .seek_timeline(v.editor.active_id().unwrap(), frame as f32 / 30.)
@@ -1078,20 +980,18 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
                 w.render_frame(cx);
                 w.click(format!("function-key-{id}"), cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 w.input(&sample.to_string(), cx);
                 w.press("enter", cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
         }
     }
-    cx.update_window(h.window, |_, _, cx| {
-        let doc = h.view.read(cx).editor.document().unwrap();
+    h.in_window(cx, |_, cx| {
+        let doc = h.document(cx);
         let model = doc.skeletal_document();
         assert_eq!(doc.history_lengths(), (13, 0));
         for (clip, frame, value) in [
@@ -1104,8 +1004,7 @@ fn function_editor_creates_blink_calls_with_independent_mappings(cx: &mut TestAp
             let pose = model.sample_motion_calls(clip, frame as f32 / 30.).unwrap();
             assert_eq!(pose[1].1.scalar(), Some(value));
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1123,7 +1022,7 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
     let smile = doc.skeletal_document().parameter_order()[1].clone();
     doc.set_preview_parameter(&smile, 0.25).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -1132,10 +1031,9 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{smile}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("axis-add", cx);
         w.render_frame(cx);
         w.click("control-link", cx);
@@ -1145,10 +1043,9 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.click(format!("control-custom-{eye}"), cx);
         w.render_frame(cx);
         assert!(w.try_find("link-preview").is_some());
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.try_find("popup-menu").is_none());
         for (field, value) in [("link-min", "1"), ("link-max", "0"), ("link-weight", "0.5")] {
@@ -1158,12 +1055,11 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
             w.input(value, cx);
             w.render_frame(cx);
         }
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(doc.history_lengths(), (0, 0));
         assert!(
             doc.skeletal_document()
@@ -1174,10 +1070,9 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         let (inputs, review) = timeline.mapping_review(cx);
         assert_eq!(review, Ok("1 → 0.875"), "{inputs:?}");
         w.click("link-apply", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
             assert_eq!(
@@ -1199,12 +1094,8 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         w.render_frame(cx);
         w.click(format!("control-link-{eye}-Overwrite-true"), cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+    });
     cx.run_until_parked();
     let value = |cx: &mut gpui_kit::App| {
         h.view.update(cx, |v, _| {
@@ -1228,14 +1119,13 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
         (format!("control-weight-{app}-true"), "0.25", 0.875),
     ] {
         let keyed = id.ends_with("-true");
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             w.click(id, cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if keyed {
                 w.render_frame(cx);
                 w.click(format!("control-weight-{app}-curve"), cx);
@@ -1244,24 +1134,21 @@ fn character_link_edits_shared_control_in_one_history_step(cx: &mut TestAppConte
             w.press("cmd-a", cx);
             w.input(text, cx);
             w.press("enter", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             assert_eq!(value(cx), expected, "{:?}", h.view.read(cx).feedback.error);
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("control-remove-{app}"), cx);
         w.render_frame(cx);
         assert_eq!(value(cx), 1.);
         h.view
             .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
         assert_eq!(value(cx), 0.875);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1278,7 +1165,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
     let smile = doc.skeletal_document().parameter_order()[1].clone();
     doc.set_preview_parameter(&smile, 0.5).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -1298,7 +1185,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
         w.render_frame(cx);
 
         w.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         let timeline = doc.parameter_timeline().unwrap();
         assert_eq!(doc.history_lengths(), (1, 0));
         assert_eq!(timeline.context.fixed[&eye], 0.5);
@@ -1320,8 +1207,7 @@ fn mapped_blink_has_a_separate_public_eye_output(cx: &mut TestAppContext) {
                 1.
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1347,32 +1233,30 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     let smile = doc.skeletal_document().parameter_order()[1].clone();
     let h = super::super::setup_function_document(cx, doc, dir);
-    let bounds = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            if animation_layout {
-                h.view.update(cx, |v, cx| {
-                    v.redraw(cx);
-                });
-                w.render_frame(cx);
-                crate::workspace::choose_layout(w, "layout-default", cx);
-                w.render_frame(cx);
-            }
+    let bounds = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        if animation_layout {
             h.view.update(cx, |v, cx| {
-                v.show_panel(PanelKind::Parameters, w, cx);
                 v.redraw(cx);
             });
             w.render_frame(cx);
-            w.double_click(format!("parameter-name-{JOY}"), cx);
+            crate::workspace::choose_layout(w, "layout-default", cx);
             w.render_frame(cx);
-            if animation_layout {
-                let e = &h.view.read(cx).editor;
-                assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
-                assert_eq!(e.workspace(), zipzi_editor_core::LayoutTemplate::Animation);
-            }
-            w.find("parameter-ruler").bounds()
-        })
-        .unwrap();
+        }
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{JOY}"), cx);
+        w.render_frame(cx);
+        if animation_layout {
+            let e = &h.view.read(cx).editor;
+            assert_eq!(e.edit_target(), zipzi_editor_core::EditTarget::Character);
+            assert_eq!(e.workspace(), zipzi_editor_core::LayoutTemplate::Animation);
+        }
+        w.find("parameter-ruler").bounds()
+    });
     let pos = |f: f32| point(bounds.left() + bounds.size.width * f, bounds.center().y);
     let rows = h.view.read_with(cx, |v, _| {
         v.editor
@@ -1382,34 +1266,25 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
             .unwrap()
             .rows
     });
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         press(w, pos(0.), cx);
         slide(w, pos(0.5), false, cx);
         w.press("escape", cx);
         release(w, pos(0.5), cx);
-        let t = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .parameter_timeline()
-            .unwrap();
+        let t = h.document(cx).parameter_timeline().unwrap();
         assert_eq!((t.cursor, t.context.fixed[&eye]), (0., 1.));
         press(w, pos(0.), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let notifications = Rc::new(Cell::new(0));
     let seen = notifications.clone();
     let observe = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
     for (f, s, e) in [(0.25, 0.2, 0.9), (0.75, 0.6, 0.7)] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             slide(w, pos(f), false, cx);
             w.render_frame(cx);
             assert!(w.try_find("control-key-apply-HappyFace").is_some());
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.update(cx, |v, cx| {
             let doc = v.editor.document().unwrap();
@@ -1442,37 +1317,22 @@ fn joy_axis(animation_layout: bool, cx: &mut TestAppContext) {
     }
     assert_eq!(notifications.get(), 0);
     drop(observe);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         release(w, pos(0.75), cx);
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{smile}"), cx);
         w.render_frame(cx);
-        let t = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .parameter_timeline()
-            .unwrap();
+        let t = h.document(cx).parameter_timeline().unwrap();
         assert_eq!((t.input_cursor, t.cursor), (0., 0.6));
         let r = w.find("parameter-ruler").bounds();
         let center = r.center();
         press(w, center, cx);
         w.press("escape", cx);
         release(w, center, cx);
-        let t = h
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .parameter_timeline()
-            .unwrap();
+        let t = h.document(cx).parameter_timeline().unwrap();
         assert_eq!((t.input_cursor, t.cursor), (0., 0.6));
         assert_eq!(t.context.fixed[&eye], 0.7);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1487,7 +1347,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
     )
     .unwrap();
     let h = super::super::setup_function_document(cx, Document::open(&path).unwrap(), dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.redraw(cx);
@@ -1495,13 +1355,10 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.click("edit-setup", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.edit_target(), EditTarget::Setup);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
         w.click("edit-function", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.edit_target(),
-            EditTarget::ChooseFunction
-        );
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::ChooseFunction);
         h.view.update(cx, |v, cx| {
             let id = v.editor.active_id().unwrap();
             v.editor
@@ -1518,10 +1375,9 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
             v.redraw(cx);
         });
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.workspace(), LayoutTemplate::Modeling);
@@ -1555,7 +1411,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.double_click("function-plot-blink", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.function_tabs().len(), 1);
+        assert_eq!(h.editor(cx).function_tabs().len(), 1);
         h.view.update(cx, |v, cx| {
             v.editor
                 .seek_timeline(v.editor.active_id().unwrap(), 48. / 30.)
@@ -1565,10 +1421,9 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.click("function-key-blink", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.input("3.25", cx);
         w.press("enter", cx);
         w.render_frame(cx);
@@ -1594,10 +1449,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         for _ in 0..2 {
             w.press("k", cx);
             w.render_frame(cx);
-            assert_eq!(
-                h.view.read(cx).editor.document().unwrap().history_lengths(),
-                (2, 0)
-            );
+            assert_eq!(h.document(cx).history_lengths(), (2, 0));
         }
         h.view.update(cx, |v, cx| {
             v.editor.execute(EditorCommand::Undo).unwrap();
@@ -1605,10 +1457,9 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         });
         crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.workspace(), LayoutTemplate::Animation);
@@ -1616,7 +1467,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         let tabs = editor.function_tabs();
         w.click("function-context-toggle", cx);
         w.render_frame(cx);
-        let parent = h.view.read(cx).editor.parent_preview().unwrap();
+        let parent = h.editor(cx).parent_preview().unwrap();
         assert!(w.within("workspace-titlebar").find("edit-result").visible());
         assert!(
             w.within("function-editor")
@@ -1636,7 +1487,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         assert_eq!(parent.inputs["time"], 3.25 / 30.);
         w.click("edit-result", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.edit_target(), EditTarget::Result);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Result);
         h.view.update(cx, |v, cx| {
             let editor = &mut v.editor;
             let doc = editor.active_id().unwrap();
@@ -1652,17 +1503,11 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.click("edit-result", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.parent_preview().unwrap(), parent);
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            3.25 / 30.
-        );
+        assert_eq!(h.editor(cx).parent_preview().unwrap(), parent);
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 3.25 / 30.);
         w.click(format!("function-tab-{}", tabs[0].definition), cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            48. / 30.
-        );
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 48. / 30.);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor
@@ -1682,10 +1527,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         w.render_frame(cx);
         w.click("function-source-0", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.animation().unwrap().edit_time,
-            3.25 / 30.
-        );
+        assert_eq!(h.editor(cx).animation().unwrap().edit_time, 3.25 / 30.);
         for tab in tabs.iter().rev() {
             w.click(format!("function-close-{}", tab.definition), cx);
             w.render_frame(cx);
@@ -1693,8 +1535,7 @@ fn function_editor_switches_targets_and_tabs_inside_either_layout(cx: &mut TestA
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.edit_target(), EditTarget::ChooseFunction);
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 1));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1748,7 +1589,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
     doc.execute_function(&plan).unwrap();
     doc.set_preview_parameter(&eye, 0.25).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -1766,10 +1607,9 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         w.find("definition-editor");
         w.click("definition-input-x", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("0.25", cx);
@@ -1786,10 +1626,9 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             .remove(0);
         w.click(format!("definition-key-{call}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("function-value", cx);
         w.press("cmd-a", cx);
         w.input("15", cx);
@@ -1838,18 +1677,11 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         for cancel in [true, false] {
             press(w, origin, cx);
             w.render_frame(cx);
-            assert!(
-                !h.view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .has_pending_edit()
-            );
+            assert!(!h.document(cx).has_pending_edit());
             let notifications = Rc::new(Cell::new(0));
             let counter = notifications.clone();
             let observer = cx.observe(&h.view, move |_, _| counter.set(counter.get() + 1));
-            let before = h.view.read(cx).editor.document().unwrap().object_index();
+            let before = h.document(cx).object_index();
             let mut previous = 15.;
             for y in [4., 8.] {
                 slide(w, pos(y), false, cx);
@@ -1868,10 +1700,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             }
             drop(observer);
             assert_eq!(notifications.get(), 0);
-            assert!(Arc::ptr_eq(
-                &before,
-                &h.view.read(cx).editor.document().unwrap().object_index()
-            ));
+            assert!(Arc::ptr_eq(&before, &h.document(cx).object_index()));
             if cancel {
                 w.press("escape", cx);
             }
@@ -1913,10 +1742,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         assert_eq!(count(h.view.read(cx)), 2);
         w.press("secondary-left", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.definition_view().unwrap().values["x"],
-            0.
-        );
+        assert_eq!(h.editor(cx).definition_view().unwrap().values["x"], 0.);
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
             v.editor.set_function_input(doc, "x", 0.5, false).unwrap();
@@ -1925,10 +1751,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
         w.render_frame(cx);
         w.press("secondary-v", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (3, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (3, 0));
         w.press("backspace", cx);
         w.render_frame(cx);
         h.view.update(cx, |v, cx| {
@@ -1948,21 +1771,19 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
             .clone();
         w.click(format!("function-tab-{actor}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     for (choice, value, count) in [(0, "0.4", 3), (1, "0.7", 4)] {
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click("function-port-ear-x", cx);
             w.render_frame(cx);
             w.click(format!("argument-choice-{choice}"), cx);
             w.render_frame(cx);
             assert!(w.try_find("function-inline").is_some());
             assert!(w.try_find("function-dialog").is_none());
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click("function-value", cx);
             w.press("cmd-a", cx);
             w.input(value, cx);
@@ -2004,8 +1825,7 @@ fn function_editor_samples_an_unregistered_source_from_library_and_character(
                 .clone();
             w.click(format!("function-tab-{actor}"), cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -2036,55 +1856,53 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
     let mut evaluator = AnimationEvaluator::default();
     let time = if handle { 46. / 30. } else { 48. / 30. };
     let history = usize::from(handle);
-    let origin = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
+    let origin = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let id = v.editor.active_id().unwrap();
+            v.editor
+                .select_motion(
+                    id,
+                    MotionSelection {
+                        clip_id: HAPPY.into(),
+                        entry: None,
+                    },
+                )
+                .unwrap();
+            v.editor
+                .update_timeline_view(id, |s| {
+                    s.time_range = (0., 2.);
+                    s.snap = true;
+                })
+                .unwrap();
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.click("timeline-view", cx);
+        w.render_frame(cx);
+        if handle {
             h.view.update(cx, |v, cx| {
                 let id = v.editor.active_id().unwrap();
-                v.editor
-                    .select_motion(
-                        id,
-                        MotionSelection {
-                            clip_id: HAPPY.into(),
-                            entry: None,
-                        },
-                    )
-                    .unwrap();
-                v.editor
-                    .update_timeline_view(id, |s| {
-                        s.time_range = (0., 2.);
-                        s.snap = true;
-                    })
-                    .unwrap();
-                v.show_panel(PanelKind::FunctionEditor, w, cx);
+                v.editor.seek_timeline(id, time).unwrap();
                 v.redraw(cx);
             });
             w.render_frame(cx);
-            w.click("timeline-view", cx);
+            w.click(format!("function-curve-pace/{HAPPY}"), cx);
             w.render_frame(cx);
-            if handle {
-                h.view.update(cx, |v, cx| {
-                    let id = v.editor.active_id().unwrap();
-                    v.editor.seek_timeline(id, time).unwrap();
-                    v.redraw(cx);
-                });
-                w.render_frame(cx);
-                w.click(format!("function-curve-pace/{HAPPY}"), cx);
-                w.render_frame(cx);
-                w.click("function-interval-bezier", cx);
-                w.render_frame(cx);
-                assert!(w.try_find("function-submit").is_none());
-                w.render_frame(cx);
-                return w
-                    .find(format!("function-handle-pace/{HAPPY}-1"))
-                    .bounds()
-                    .center();
-            }
-            w.find(format!("function-marker-blink-{}", (48f32 / 30.).to_bits()))
+            w.click("function-interval-bezier", cx);
+            w.render_frame(cx);
+            assert!(w.try_find("function-submit").is_none());
+            w.render_frame(cx);
+            return w
+                .find(format!("function-handle-pace/{HAPPY}-1"))
                 .bounds()
-                .center()
-        })
-        .unwrap();
+                .center();
+        }
+        w.find(format!("function-marker-blink-{}", (48f32 / 30.).to_bits()))
+            .bounds()
+            .center()
+    });
     let initial = h.view.read_with(cx, |v, _| {
         v.editor
             .document()
@@ -2098,14 +1916,13 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
     });
     let pos = |dy| origin + point(px(0.), px(dy));
     for cancel in [true, false] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             press(w, origin, cx);
             w.render_frame(cx);
             let e = &h.view.read(cx).editor;
             assert_eq!(e.animation().unwrap().edit_time, time);
             assert!(e.timeline_edit().is_none());
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         let projection = h
             .view
@@ -2116,11 +1933,10 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
             cx.update(|cx| cx.observe(&h.view, move |_, _| observed.set(observed.get() + 1)));
         let mut previous = initial;
         for dy in [7., 15.] {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, pos(dy), false, cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             h.view.update(cx, |v, cx| {
                 let view = v.editor.timeline_document_view().unwrap();
@@ -2143,7 +1959,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
         cx.run_until_parked();
         drop(guard);
         assert_eq!(notifications.get(), 0);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
@@ -2179,13 +1995,12 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
                     v.redraw(cx);
                 }
             });
-        })
-        .unwrap();
+        });
     }
     if !handle {
         use crate::headless_tests::slide_number_input::press_with_modifiers;
         use gpui_kit::Modifiers;
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.render_frame(cx);
             let bounds = w.find("function-plot-blink").bounds();
             let at = |frame: f32| {
@@ -2239,27 +2054,9 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
             w.render_frame(cx);
             select(w, cx);
             crate::keybindings::reset(cx).unwrap();
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .call_key_selection()
-                    .unwrap()
-                    .keys
-                    .len(),
-                2
-            );
+            assert_eq!(h.editor(cx).call_key_selection().unwrap().keys.len(), 2);
             w.press("secondary-a", cx);
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .call_key_selection()
-                    .unwrap()
-                    .keys
-                    .len(),
-                6
-            );
+            assert_eq!(h.editor(cx).call_key_selection().unwrap().keys.len(), 6);
             h.view.update(cx, |v, _| {
                 let id = v.editor.active_id().unwrap();
                 v.editor.seek_timeline(id, 48. / 30.).unwrap();
@@ -2295,8 +2092,7 @@ fn drag_argument_curve(cx: &mut TestAppContext, handle: bool) {
                 assert_eq!(times(v), [30, 40, 44, 48, 52]);
                 v.redraw(cx);
             });
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -2338,34 +2134,26 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
         .unwrap();
     doc.execute_function(&plan).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    let bounds = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            h.view.update(cx, |v, cx| {
-                let doc = v.editor.active_id().unwrap();
-                v.editor.open_function_definition(doc, "turn").unwrap();
-                v.show_panel(PanelKind::FunctionEditor, w, cx);
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
-            w.find("timeline-search");
-            w.click("timeline-view-overview", cx);
-            w.render_frame(cx);
-            assert_eq!(
-                h.view
-                    .read(cx)
-                    .editor
-                    .function_projection()
-                    .unwrap()
-                    .view
-                    .mode,
-                TimelineDisplayMode::Overview
-            );
-            w.click("timeline-view", cx);
-            w.render_frame(cx);
-            w.find("parameter-ruler").bounds()
-        })
-        .unwrap();
+    let bounds = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            let doc = v.editor.active_id().unwrap();
+            v.editor.open_function_definition(doc, "turn").unwrap();
+            v.show_panel(PanelKind::FunctionEditor, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.find("timeline-search");
+        w.click("timeline-view-overview", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            h.editor(cx).function_projection().unwrap().view.mode,
+            TimelineDisplayMode::Overview
+        );
+        w.click("timeline-view", cx);
+        w.render_frame(cx);
+        w.find("parameter-ruler").bounds()
+    });
     cx.run_until_parked();
     let at = |f| point(bounds.left() + bounds.size.width * f, bounds.center().y);
     let mut evaluator = AnimationEvaluator::default();
@@ -2373,17 +2161,16 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().object_index());
     for cancel in [true, false] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             press(w, at(0.5), cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         let changes = Rc::new(Cell::new(0));
         let seen = changes.clone();
         let watch = cx.update(|cx| cx.observe(&h.view, move |_, _| seen.set(seen.get() + 1)));
         for (f, x) in [(0.25, -15.), (0.625, 7.5)] {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, at(f), false, cx);
                 w.render_frame(cx);
                 h.view.update(cx, |v, cx| {
@@ -2403,13 +2190,12 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
                     ));
                     super::super::canvas::common::present_motion(v, cx, &mut evaluator);
                 });
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
         }
         drop(watch);
         assert_eq!(changes.get(), 0);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
@@ -2421,10 +2207,9 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
                 if cancel { 0. } else { 15. }
             );
             assert_eq!(e.document().unwrap().history_lengths(), (1, 0));
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("timeline-view-overview", cx);
         w.render_frame(cx);
         let e = &h.view.read(cx).editor;
@@ -2444,10 +2229,7 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
         w.render_frame(cx);
         w.click("timeline-view", cx);
         w.render_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.call_key_selection().unwrap().keys,
-            [first]
-        );
+        assert_eq!(h.editor(cx).call_key_selection().unwrap().keys, [first]);
         w.click("parameter-ruler", cx);
         w.render_frame(cx);
         for _ in 0..2 {
@@ -2467,12 +2249,8 @@ fn function_editor_ruler_scrubs_a_definition_and_keeps_its_view(cx: &mut TestApp
         }
         h.view
             .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 1)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (1, 1));
+    });
 }
 
 #[gpui_kit::test]
@@ -2488,36 +2266,33 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
     let doc = Document::open(&path).unwrap();
     let eye = doc.skeletal_document().parameter_order()[0].clone();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| v.redraw(cx));
         w.render_frame(cx);
         crate::workspace::choose_layout(w, "layout-default", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("start-motion", cx);
         w.render_frame(cx);
         w.render_frame(cx);
         w.click("open-motion-30000000-0000-4000-8000-000000000099", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert_eq!(
-            h.view.read(cx).editor.current_function_name().as_deref(),
+            h.editor(cx).current_function_name().as_deref(),
             Some("Happy")
         );
         assert!(w.try_find("function-sample-readout").is_none());
-    })
-    .unwrap();
+    });
     // Dock beside the inspector to exercise the compact navigation and actions.
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
         let dock = h.view.read(c).dock.as_ref().unwrap();
         let area = dock.area.clone();
@@ -2542,23 +2317,22 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
             )
         });
         w.render_frame(c);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.find("function-add").visible());
         assert!(w.try_find("function-source-bar").is_none());
         w.click("function-open-blink", cx);
         w.render_frame(cx);
-        let tabs = h.view.read(cx).editor.function_tabs();
+        let tabs = h.editor(cx).function_tabs();
         assert_eq!(tabs.len(), 2);
         assert!(tabs[0].previous && !tabs[0].active && tabs[1].active);
         assert_eq!(tabs[1].name, "Blink");
         w.click("function-back", cx);
         w.render_frame(cx);
         assert_eq!(
-            h.view.read(cx).editor.current_function_name().as_deref(),
+            h.editor(cx).current_function_name().as_deref(),
             Some("Happy")
         );
         w.click("function-open", cx);
@@ -2566,10 +2340,9 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         w.render_frame(cx);
         w.click(format!("open-axis-{eye}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.find("parameter-ruler");
         assert!(w.find("function-input-readout").visible());
@@ -2582,8 +2355,7 @@ fn function_editor_opens_tabs_and_returns_from_source_without_writing(cx: &mut T
         assert!(w.find(format!("function-tab-{}", tab.definition)).visible());
         assert_eq!(editor.edit_target(), EditTarget::Character);
         assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -2602,7 +2374,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
     let entry = base.expression(&add).unwrap().entries[0].id.clone();
     let h = super::super::setup_function_document(cx, doc, dir);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.resize(gpui_kit::size(px(1540.), px(1120.)));
         w.activate_window();
         w.render_frame(cx);
@@ -2625,10 +2397,9 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
         w.render_frame(cx);
         w.click(format!("expression-curve-{entry}"), cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.try_find("function-submit").is_none());
         let set = |w: &mut gpui_kit::Window, cx: &mut gpui_kit::App, field: &str, value: &str| {
@@ -2645,10 +2416,9 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
         set(w, cx, "activation-value", "0.8");
         w.click("activation-save", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             let model = v.editor.document().unwrap().skeletal_document();
             let curve = model.expression_curve(&add, &entry).unwrap();
@@ -2685,8 +2455,7 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
         w.render_frame(cx);
         w.click("physics-detach-rig", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |v, _| {
         let model = v.editor.document().unwrap().skeletal_document();
@@ -2708,38 +2477,29 @@ fn stage_functions_edit_activation_keys_and_detach_one_rig(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
-    let (happy, blink) = cx
-        .update_window(h.window, |_, w, cx| {
-            h.view
-                .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
-            w.render_frame(cx);
-            let entries = h
-                .view
-                .read(cx)
-                .editor
-                .document()
+    let (happy, blink) = h.in_window(cx, |w, cx| {
+        h.view
+            .update(cx, |v, cx| v.show_panel(PanelKind::Assets, w, cx));
+        w.render_frame(cx);
+        let entries = h.document(cx).motion_resources();
+        let index = |name: &str| {
+            entries
+                .iter()
+                .filter(|m| m.playable())
+                .position(|m| m.name == name)
                 .unwrap()
-                .motion_resources();
-            let index = |name: &str| {
-                entries
-                    .iter()
-                    .filter(|m| m.playable())
-                    .position(|m| m.name == name)
-                    .unwrap()
-            };
-            (index("Happy"), index("Blink"))
-        })
-        .unwrap();
+        };
+        (index("Happy"), index("Blink"))
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("assets-search", cx);
         w.input("Blink", cx);
         w.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         assert!(w.try_find(("workbench-asset", happy)).is_none());
         w.click(("workbench-asset", blink), cx);
@@ -2759,8 +2519,7 @@ fn asset_search_inspects_without_retargeting_and_opens_explicitly(cx: &mut TestA
         assert!(w.try_find("function-back").is_none());
         assert!(w.find("function-uses").visible());
         assert_eq!(e.document().unwrap().history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -2778,7 +2537,7 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         .unwrap();
     doc.set_preview_parameter(&eye, 0.5).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             v.show_panel(PanelKind::Parameters, w, cx);
@@ -2787,15 +2546,7 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         w.render_frame(cx);
         w.double_click(format!("parameter-name-{eye}"), cx);
         w.render_frame(cx);
-        let axis = |cx: &gpui_kit::App| {
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameter_timeline()
-                .unwrap()
-        };
+        let axis = |cx: &gpui_kit::App| h.document(cx).parameter_timeline().unwrap();
         let preview = |cx: &mut gpui_kit::App| {
             h.view.update(cx, |v, _| {
                 v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
@@ -2840,15 +2591,11 @@ fn eye_axis_isolates_geometry_and_keys_at_the_visible_coordinate(cx: &mut TestAp
         w.click("axis-shape", cx);
         w.render_frame(cx);
         assert_eq!(axis(cx).cursor, 0.3);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
         h.view
             .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
         assert_eq!(axis(cx).rows[0].axes[0].keys, [0., 1.]);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -2866,39 +2613,30 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
         .unwrap();
     doc.set_preview_parameter(&eye, 0.5).unwrap();
     let h = super::super::setup_function_document(cx, doc, dir);
-    let weight = cx
-        .update_window(h.window, |_, w, cx| {
-            w.activate_window();
-            h.view.update(cx, |v, cx| {
-                v.show_panel(PanelKind::Parameters, w, cx);
-                v.redraw(cx);
-            });
-            w.render_frame(cx);
-            w.double_click(format!("parameter-name-{eye}"), cx);
-            w.render_frame(cx);
-            w.click("axis-linked", cx);
-            w.render_frame(cx);
-            let a = h
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameter_timeline()
-                .unwrap();
-            assert!(a.linked_preview);
-            let id = &a
-                .controls
-                .as_ref()
-                .unwrap()
-                .contributions
-                .iter()
-                .find(|c| c.parameter == eye)
-                .unwrap()
-                .application;
-            format!("control-weight-{id}-false")
-        })
-        .unwrap();
+    let weight = h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("axis-linked", cx);
+        w.render_frame(cx);
+        let a = h.document(cx).parameter_timeline().unwrap();
+        assert!(a.linked_preview);
+        let id = &a
+            .controls
+            .as_ref()
+            .unwrap()
+            .contributions
+            .iter()
+            .find(|c| c.parameter == eye)
+            .unwrap()
+            .application;
+        format!("control-weight-{id}-false")
+    });
     let value = |cx: &mut TestAppContext| {
         h.view.update(cx, |v, _| {
             v.editor.preview().unwrap().scene.runtime_frame.parameters[0].value
@@ -2906,24 +2644,21 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
     };
     for cancel in [true, false] {
         cx.run_until_parked();
-        let origin = cx
-            .update_window(h.window, |_, w, cx| {
-                w.render_frame(cx);
-                let pt = w.find(weight.clone()).bounds().center();
-                press(w, pt, cx);
-                pt
-            })
-            .unwrap();
+        let origin = h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            let pt = w.find(weight.clone()).bounds().center();
+            press(w, pt, cx);
+            pt
+        });
         let pos = |dx: f32| origin - point(px(dx), px(0.));
         let notifications = Rc::new(Cell::new(0));
         let n = notifications.clone();
         let guard = cx.update(|cx| cx.observe(&h.view, move |_, _| n.set(n.get() + 1)));
         for (dx, e) in [(80., 0.32), (160., 0.34), (400., 0.40)] {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 slide(w, pos(dx), false, cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             let v = value(cx);
             assert!(
@@ -2941,14 +2676,13 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
         }
         assert_eq!(notifications.get(), 0);
         drop(guard);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             if cancel {
                 w.press("escape", cx);
             }
             release(w, pos(400.), cx);
             w.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         assert!((value(cx) - if cancel { 0.3 } else { 0.4 }).abs() < 1e-5);
         h.view.read_with(cx, |v, _| {
@@ -2967,14 +2701,8 @@ fn linked_driver_weight_drags_one_draft_and_cancels_without_baking(cx: &mut Test
 #[gpui_kit::test]
 fn connections_jump_to_blink_and_preserve_parent_view(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
-    cx.update_window(h.window, |_, w, cx| {
-        let before = h
-            .view
-            .read(cx)
-            .editor
-            .function_view_state()
-            .unwrap()
-            .clone();
+    h.in_window(cx, |w, cx| {
+        let before = h.editor(cx).function_view_state().unwrap().clone();
         w.click("timeline-flow", cx);
         w.render_frame(cx);
         assert!(w.try_find("timeline-graph").is_none());
@@ -2994,8 +2722,7 @@ fn connections_jump_to_blink_and_preserve_parent_view(cx: &mut TestAppContext) {
         assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
         assert_eq!(e.function_view_state(), Some(&before));
         assert!(w.try_find("function-sample-blink").is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -3011,7 +2738,7 @@ fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
     let ids = doc.skeletal_document().parameter_order().to_vec();
     let (eye, smile, joy) = (&ids[0], &ids[1], &ids[2]);
     let h = super::super::setup_function_document(cx, doc, dir);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         crate::workspace::choose_layout(w, "layout-default", cx);
         h.view.update(cx, |v, cx| {
@@ -3046,9 +2773,7 @@ fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
         w.click(format!("flow-node-{smile}"), cx);
         w.render_frame(cx);
         assert_eq!(
-            &h.view
-                .read(cx)
-                .editor
+            &h.editor(cx)
                 .active_inspection()
                 .unwrap()
                 .object()
@@ -3082,14 +2807,13 @@ fn connections_follow_joy_upstream_and_downstream(cx: &mut TestAppContext) {
         w.click("timeline-flow", cx);
         w.render_frame(cx);
         assert!(w.try_find("flow-node-use-HappyFace").is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             let id = v.editor.active_id().unwrap();
             let motion = v
@@ -3131,44 +2855,41 @@ fn relations_search_and_pin_do_not_retarget_the_workbench(cx: &mut TestAppContex
         let e = &h.view.read(cx).editor;
         assert_eq!(e.current_function_name().as_deref(), Some("Happy"));
         assert!((e.animation().unwrap().edit_time * 30. - 48.).abs() < 0.001);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
     let h = happy_at_48(cx);
-    let (channel, history) = cx
-        .update_window(h.window, |_, w, cx| {
-            let e = &h.view.read(cx).editor;
-            let p = e.timeline_projection().unwrap();
-            let ch = p
-                .channels
-                .iter()
-                .find(|ch| {
-                    ch.tracks.is_empty()
-                        && ch.editable
-                        && ch.id.has_scalar_value()
-                        && e.motion_field_command(&ch.id, None).is_ok()
-                })
-                .unwrap();
-            let history = e.document().unwrap().history_lengths();
-            w.click("function-add", cx);
-            w.render_frame(cx);
-            w.click(
-                if matches!(ch.id, zipzi_editor_core::TimelineChannelId::Parameter(_)) {
-                    "track-add-parameter"
-                } else {
-                    "track-add-property"
-                },
-                cx,
-            );
-            w.render_frame(cx);
-            (ch.id.clone(), history)
-        })
-        .unwrap();
+    let (channel, history) = h.in_window(cx, |w, cx| {
+        let e = &h.view.read(cx).editor;
+        let p = e.timeline_projection().unwrap();
+        let ch = p
+            .channels
+            .iter()
+            .find(|ch| {
+                ch.tracks.is_empty()
+                    && ch.editable
+                    && ch.id.has_scalar_value()
+                    && e.motion_field_command(&ch.id, None).is_ok()
+            })
+            .unwrap();
+        let history = e.document().unwrap().history_lengths();
+        w.click("function-add", cx);
+        w.render_frame(cx);
+        w.click(
+            if matches!(ch.id, zipzi_editor_core::TimelineChannelId::Parameter(_)) {
+                "track-add-parameter"
+            } else {
+                "track-add-property"
+            },
+            cx,
+        );
+        w.render_frame(cx);
+        (ch.id.clone(), history)
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("track-search", cx);
         w.input("no-match-111", cx);
@@ -3200,6 +2921,5 @@ fn motion_add_search_keys_a_new_channel_and_undo(cx: &mut TestAppContext) {
                     .is_empty()
             );
         });
-    })
-    .unwrap();
+    });
 }

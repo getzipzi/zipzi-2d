@@ -668,19 +668,17 @@ impl Model<'_> {
                 return Err(Status::error("DUPLICATE_ID", id));
             }
         }
-        let status = candidate.validate_motion_groups(candidate.motion_groups());
-        if !status.is_ok() {
-            return Err(status);
-        }
+        candidate
+            .validate_motion_groups(candidate.motion_groups())
+            .into_result()?;
         for id in candidate
             .motion_order()
             .iter()
             .filter(|id| self.get_motion(id) != candidate.get_motion(id))
         {
-            let status = candidate.validate_motion(candidate.get_motion(id).unwrap());
-            if !status.is_ok() {
-                return Err(status);
-            }
+            candidate
+                .validate_motion(candidate.get_motion(id).unwrap())
+                .into_result()?;
         }
         self.validate_motion_changes_unlocked(candidate)?;
         for id in sources {
@@ -808,10 +806,7 @@ impl<'a, 'b> MotionWorkspace<'a, 'b> {
     fn create_motion(&mut self, clip: MotionClip) -> Result<(), Status> {
         let model = self.model();
         model.validate_motion_unlocked(&clip)?;
-        let status = model.validate_motion(&clip);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        model.validate_motion(&clip).into_result()?;
         self.content.motion_order.push(clip.id.clone());
         self.content.motions.insert(clip.id.clone(), Arc::new(clip));
         self.ensure_motion_roots();

@@ -369,7 +369,7 @@ pub(super) fn points<'a>(
             p.y += v.y * w;
         }
     }
-    require_ok(crate::geometry::validate_positions(&out))?;
+    crate::geometry::validate_positions(&out).into_result()?;
     Ok(out)
 }
 pub(super) fn rotation(

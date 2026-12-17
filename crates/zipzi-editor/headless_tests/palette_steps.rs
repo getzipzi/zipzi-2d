@@ -1,6 +1,6 @@
 use super::{Harness, document_fixture, setup_with_document};
 use gpui_kit::{
-    AppContext as _, Modifiers, MouseButton, TestAppContext,
+    Modifiers, MouseButton, TestAppContext,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{Document, EditorCommand, ObjectRef, SceneObjectType as T};
@@ -57,18 +57,16 @@ fn disjoint_selected_rows_move_through_hidden_neighbors_with_one_history_entry(
     cx: &mut TestAppContext,
 ) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("Keep", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[1]), cx);
         window.click_with_modifiers(row(&m[3]), cmd(), cx);
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(order(&h, cx), [1, 0, 3, 2, 4].map(|i| m[i].id.clone()));
     h.view.read_with(cx, |view, _| {
@@ -78,14 +76,13 @@ fn disjoint_selected_rows_move_through_hidden_neighbors_with_one_history_entry(
         assert_eq!(d.history_lengths(), (7, 0));
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(window.find("parts-tree-search").value(), Some("Keep"));
         h.view.update(cx, |view, cx| {
             let result = view.editor.execute(EditorCommand::Undo);
             view.complete_edit(result, cx);
         });
-    })
-    .unwrap();
+    });
     assert_eq!(
         order(&h, cx),
         m.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
@@ -97,20 +94,18 @@ fn keyboard_steps_preserve_disjoint_selection_and_repeated_boundary_steps_are_no
     cx: &mut TestAppContext,
 ) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&m[1]), cx);
         window.click_with_modifiers(row(&m[3]), cmd(), cx);
         window.press("alt-down", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(order(&h, cx), [0, 2, 1, 4, 3].map(|i| m[i].id.clone()));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("alt-down", cx);
         window.press("alt-down", cx);
         window.press("alt-down", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(order(&h, cx), [0, 2, 4, 1, 3].map(|i| m[i].id.clone()));
     h.view.read_with(cx, |view, _| {
@@ -124,16 +119,15 @@ fn keyboard_steps_preserve_disjoint_selection_and_repeated_boundary_steps_are_no
 #[gpui_kit::test]
 fn tree_menu_keeps_move_to_and_omits_step_items(cx: &mut TestAppContext) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             row(&m[1]),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         let labels: Vec<_> = (0..32usize)
             .filter_map(|i| {
                 window
@@ -148,14 +142,13 @@ fn tree_menu_keeps_move_to_and_omits_step_items(cx: &mut TestAppContext) {
                 .iter()
                 .any(|label| label.starts_with("Move up") || label.starts_with("Move down"))
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn locked_boundary_member_prevents_other_selected_blocks_from_moving(cx: &mut TestAppContext) {
     let (h, _, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let result = view.editor.execute(EditorCommand::SetObjectsLocked {
                 objects: vec![m[0].clone()],
@@ -166,8 +159,7 @@ fn locked_boundary_member_prevents_other_selected_blocks_from_moving(cx: &mut Te
         window.click(row(&m[0]), cx);
         window.click_with_modifiers(row(&m[3]), cmd(), cx);
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(
         order(&h, cx),
         m.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
@@ -186,13 +178,12 @@ fn locked_boundary_member_prevents_other_selected_blocks_from_moving(cx: &mut Te
 #[gpui_kit::test]
 fn selecting_parent_and_child_never_steps_the_child_a_second_time(cx: &mut TestAppContext) {
     let (h, part, m) = fixture(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(row(&part), cx);
         window.click_with_modifiers(row(&m[3]), cmd(), cx);
         window.press("alt-up", cx);
         window.press("alt-down", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(
         order(&h, cx),
         m.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
@@ -207,7 +198,7 @@ fn selecting_parent_and_child_never_steps_the_child_a_second_time(cx: &mut TestA
 fn deformation_parent_mismatch_rejects_the_batch_with_localized_reason(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_scene_objects().unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::Deformers,
@@ -230,8 +221,7 @@ fn deformation_parent_mismatch_rejects_the_batch_with_localized_reason(cx: &mut 
             cx,
         );
         window.press("alt-up", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert!(

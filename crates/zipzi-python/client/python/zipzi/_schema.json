@@ -32716,5 +32716,300 @@
       "transparent": false,
       "tuple": false
     }
+  },
+  "roots": {
+    "AnimationDeletionImpact": {
+      "kind": "ref",
+      "name": "AnimationDeletionImpact"
+    },
+    "AnimationRangeEvents": {
+      "kind": "ref",
+      "name": "AnimationRangeEvents"
+    },
+    "BlendEditTarget": {
+      "kind": "ref",
+      "name": "BlendEditTarget"
+    },
+    "BoneDependencyReport": {
+      "kind": "ref",
+      "name": "BoneDependencyReport"
+    },
+    "ExportPreflightReport": {
+      "kind": "ref",
+      "name": "ExportPreflightReport"
+    },
+    "InfluenceReport": {
+      "kind": "ref",
+      "name": "InfluenceReport"
+    },
+    "MeshDeformSample": {
+      "kind": "ref",
+      "name": "MeshDeformSample"
+    },
+    "MotionIntervalReport": {
+      "kind": "ref",
+      "name": "MotionIntervalReport"
+    },
+    "MotionSummary": {
+      "kind": "ref",
+      "name": "MotionSummary"
+    },
+    "MotionTrackSummary": {
+      "kind": "ref",
+      "name": "MotionTrackSummary"
+    },
+    "ParameterExportDiagnostic": {
+      "kind": "ref",
+      "name": "ParameterExportDiagnostic"
+    },
+    "RenderPlan": {
+      "kind": "ref",
+      "name": "RenderPlan"
+    },
+    "RenderProgress": {
+      "kind": "ref",
+      "name": "RenderProgress"
+    },
+    "RenderReceipt": {
+      "kind": "ref",
+      "name": "RenderReceipt"
+    },
+    "WarpGridPreviewMetrics": {
+      "kind": "ref",
+      "name": "WarpGridPreviewMetrics"
+    },
+    "animation_issue": {
+      "kind": "ref",
+      "name": "AnimationIssue"
+    },
+    "asset": {
+      "kind": "ref",
+      "name": "AssetRecord"
+    },
+    "bone": {
+      "kind": "ref",
+      "name": "BoneRecord"
+    },
+    "command": {
+      "kind": "ref",
+      "name": "Command"
+    },
+    "observation_texture_planning": {
+      "kind": "ref",
+      "name": "ObservationTexturePlanning"
+    },
+    "operation": {
+      "kind": "ref",
+      "name": "Operation"
+    },
+    "protocol": "zipzi-runtime-v4",
+    "query": {
+      "kind": "ref",
+      "name": "Query"
+    },
+    "query_results": [
+      [
+        "CollectionCapabilities",
+        {
+          "name": "CollectionCapabilities",
+          "shape": "named"
+        }
+      ],
+      [
+        "Summary",
+        {
+          "name": "Summary",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshSummaries",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "FunctionCatalog",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionDefinition",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionSamples",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionControls",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "FunctionSources",
+        {
+          "shape": "records"
+        }
+      ],
+      [
+        "MotionSummaries",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionTracks",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MotionKeys",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshPlacement",
+        {
+          "name": "MeshPlacement",
+          "shape": "named"
+        }
+      ],
+      [
+        "MeshRemeshSource",
+        {
+          "name": "MeshRemeshSource",
+          "shape": "named"
+        }
+      ],
+      [
+        "ParameterRuntimeId",
+        {
+          "shape": "null"
+        }
+      ],
+      [
+        "BlendEditTarget",
+        {
+          "shape": "optional_record"
+        }
+      ],
+      [
+        "MeshDeformSample",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "MotionRangeEvents",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "ParameterExportDiagnostics",
+        {
+          "shape": "records"
+        }
+      ],
+      [
+        "WarpGridMetrics",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "MotionIntervals",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "ParameterInfluences",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "BoneReparentDependencies",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "AnimationDeletionImpact",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "AnimationDiagnostics",
+        {
+          "name": "AnimationDiagnostics",
+          "shape": "named"
+        }
+      ],
+      [
+        "HierarchySiblings",
+        {
+          "shape": "strings"
+        }
+      ],
+      [
+        "ObservationTextures",
+        {
+          "shape": "record"
+        }
+      ],
+      [
+        "Metadata",
+        {
+          "name": "Metadata",
+          "shape": "named"
+        }
+      ],
+      [
+        "Objects",
+        {
+          "name": "Objects",
+          "shape": "named"
+        }
+      ],
+      [
+        "Collection",
+        {
+          "name": "Collection",
+          "shape": "named"
+        }
+      ]
+    ],
+    "skeletal_constraint": {
+      "kind": "ref",
+      "name": "RigConstraint"
+    },
+    "skin": {
+      "kind": "ref",
+      "name": "SkinRecord"
+    },
+    "source": {
+      "kind": "ref",
+      "name": "QuerySource"
+    },
+    "transform": {
+      "kind": "ref",
+      "name": "Transform"
+    }
   }
 }

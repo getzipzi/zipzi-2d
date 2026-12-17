@@ -1134,7 +1134,7 @@ class Job[T]:
             yield self.cancel
             try:
                 while not self._resolved:
-                    yield partial(Job.wait, self)
+                    yield partial(Job[T].wait, self)
             except SdkFailure:
                 if not self._resolved:
                     raise

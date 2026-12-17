@@ -1,5 +1,5 @@
 use super::{document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, point, px, size, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, size, test::TestWindowExt};
 use zipzi_editor_core::{CommandId, PanelKind};
 
 #[gpui_kit::test]
@@ -28,7 +28,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
     let default = document.parameter_draft(input).unwrap().default_value;
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1200.), px(1000.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
@@ -44,7 +44,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             .click("physics-parameter-mapping", cx);
         window.render_frame(cx);
         assert!(window.find("cursor-mapping-actions").visible());
-        assert!(!harness.view.read(cx).editor.cursor_physics_active());
+        assert!(!harness.editor(cx).cursor_physics_active());
         window
             .within("canvas-zoom-toolbar")
             .click("physics-cursor-preview", cx);
@@ -93,10 +93,9 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             assert_eq!(view.editor.document().unwrap().history_lengths(), history);
         });
         press(window, center, cx);
-    })
-    .unwrap();
+    });
     VisualTestContext::from_window(harness.window, cx).deactivate_window();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.activate_window();
         harness.view.update(cx, |view, cx| {
             assert!(view.editor.cursor_physics_active());
@@ -106,10 +105,9 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             assert!(view.editor.cursor_physics_active());
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window
             .within("canvas-zoom-toolbar")
@@ -152,10 +150,9 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         window.press("down", cx);
         window.press("down", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let table = window.find("cursor-mapping-table").bounds();
         window.dispatch_event(
@@ -246,20 +243,18 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
         window.render_frame(cx);
         window.within("cursor-mapping-add").click("input", cx);
         window.input("ParamY", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.press("down", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let output = harness.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -308,8 +303,7 @@ fn interactive_preview_routes_left_drag_to_standard_parameters(cx: &mut TestAppC
             assert!(!doc.has_custom_cursor_preview_bindings());
             assert!(doc.cursor_preview_bindings().contains_key(input));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -342,7 +336,7 @@ fn adding_physics_channels_preserves_bindings_after_runtime_id_reuse(cx: &mut Te
         )
         .unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.resize(size(px(1100.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
@@ -390,8 +384,7 @@ fn adding_physics_channels_preserves_bindings_after_runtime_id_reuse(cx: &mut Te
                 }
             });
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -403,47 +396,44 @@ fn physics_list_and_properties_are_visible_together_and_numbers_commit_once_or_c
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let original = document.physics_definition().unwrap().data.settings[0].inputs[0].weight;
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.resize(size(px(1000.), px(1200.)));
-            window.activate_window();
-            harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.reset_layout(window, cx);
-                let dock = view.dock.as_ref().unwrap();
-                let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
-                assert_ne!(
-                    tree.find_panel_node(PanelId::from(dock.properties.entity_id())),
-                    tree.find_panel_node(PanelId::from(
-                        dock.animation_inspectors[&PanelKind::AnimationPhysics].entity_id()
-                    ))
-                );
-                dock.show(PanelKind::AnimationPhysics, None, window, cx);
-            });
-            window.render_frame(cx);
-            window.click(("physics-group-row", 0usize), cx);
-            window.render_frame(cx);
-            assert!(window.try_find("physics-number-Fps").is_none());
-            assert!(window.try_find("physics-play").is_none());
-            assert!(window.try_find("physics-reset-inputs").is_none());
-            assert!(window.try_find("physics-stabilize").is_none());
-            window
-                .within("canvas-zoom-toolbar")
-                .click("physics-manual", cx);
-            window.render_frame(cx);
-            let origin = window
-                .within("physics-number-InputWeight(0)")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        window.resize(size(px(1000.), px(1200.)));
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.reset_layout(window, cx);
+            let dock = view.dock.as_ref().unwrap();
+            let tree = dock.area.read(cx).layout(DockPlacement::Center).unwrap();
+            assert_ne!(
+                tree.find_panel_node(PanelId::from(dock.properties.entity_id())),
+                tree.find_panel_node(PanelId::from(
+                    dock.animation_inspectors[&PanelKind::AnimationPhysics].entity_id()
+                ))
+            );
+            dock.show(PanelKind::AnimationPhysics, None, window, cx);
+        });
+        window.render_frame(cx);
+        window.click(("physics-group-row", 0usize), cx);
+        window.render_frame(cx);
+        assert!(window.try_find("physics-number-Fps").is_none());
+        assert!(window.try_find("physics-play").is_none());
+        assert!(window.try_find("physics-reset-inputs").is_none());
+        assert!(window.try_find("physics-stabilize").is_none());
+        window
+            .within("canvas-zoom-toolbar")
+            .click("physics-manual", cx);
+        window.render_frame(cx);
+        let origin = window
+            .within("physics-number-InputWeight(0)")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin - point(px(80.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
         assert!(
@@ -459,22 +449,20 @@ fn physics_list_and_properties_are_visible_together_and_numbers_commit_once_or_c
                 < original
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, origin - point(px(80.), px(0.)), cx)
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(view.editor.animation().unwrap().playing);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         press(window, origin, cx);
         slide(window, origin - point(px(160.), px(0.)), false, cx);
         window.press("escape", cx);
         release(window, origin - point(px(160.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(view.editor.animation().unwrap().playing);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
@@ -486,7 +474,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
     cx.update(|cx| cx.set_reduce_motion(true));
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.resize(size(px(1000.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
@@ -505,9 +493,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         super::animation::toggle_preview_effect(window, "animation-preview-physics", cx);
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .animation()
                 .unwrap()
                 .preview_effects()
@@ -523,8 +509,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
         window.render_frame(cx);
         window.click(("physics-group-row", 0usize), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     physics_context_action(&harness, cx, 0, "Duplicate");
     cx.run_until_parked();
     assert!(cx.has_pending_prompt());
@@ -533,7 +518,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
     });
     cx.simulate_prompt_answer("Continue Paste");
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
             assert_eq!(
@@ -548,17 +533,15 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
                 2
             )
         });
-    })
-    .unwrap();
+    });
     physics_context_action(&harness, cx, 1, "Delete");
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find("tree-deletion-dialog").is_some());
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window.try_find("tree-deletion-dialog").is_none(),
@@ -621,8 +604,7 @@ fn physics_group_actions_and_manual_controls_keep_preview_out_of_history(cx: &mu
                 zipzi_editor_core::EditTarget::Setup
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -634,87 +616,83 @@ fn physics_table_cells_keep_their_mapping_and_paired_fields_stay_inline(cx: &mut
     let first = rig.inputs[0].weight;
     let node = crate::properties::physics::field_key("output_node", 0, rig);
     let harness = setup_with_document(cx, document, assets);
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.resize(size(px(1100.), px(1200.)));
-            window.activate_window();
-            harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::AnimationPhysics, None, window, cx);
-            });
-            window.render_frame(cx);
-            window.click(("physics-group-row", 0usize), cx);
-            window.render_frame(cx);
-            window.click("physics-channel-false-0", cx);
-            window.render_frame(cx);
-            assert!(window.try_find("physics-input-table").is_some());
-            assert!(window.try_find("physics-output-table").is_some());
-            assert_eq!(
-                window
-                    .find(format!("property-select-{}", node.identity()))
-                    .value(),
-                Some("1")
-            );
-            assert!(window.try_find("physics-fit-chain").is_none());
-            let limit =
-                crate::ui::compact::scaled(crate::ui::compact::HEADER_CONTROL, cx) + px(0.5);
-            for button in ["physics-channel-false-0", "physics-add-node"] {
-                assert!(
-                    window.find(button).bounds().size.height <= limit,
-                    "{button} is not compact"
-                );
-            }
-            let graph = window.find("physics-chain-viewport").bounds().size;
-            assert!(graph.height > px(0.));
-            let settings = window.find("physics-pendulum-settings").bounds();
-            let viewport = window.find("physics-chain-viewport").bounds();
-            assert!((viewport.top() - settings.top()).abs() <= px(1.));
-            assert!((viewport.bottom() - settings.bottom()).abs() <= px(1.));
-            let reuse_label = window.find("physics-reuse-label").bounds();
-            let reuse_control = window.find("physics-select-Reuse").bounds();
-            assert!(reuse_label.bottom() <= reuse_control.top());
+    let origin = harness.in_window(cx, |window, cx| {
+        window.resize(size(px(1100.), px(1200.)));
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::AnimationPhysics, None, window, cx);
+        });
+        window.render_frame(cx);
+        window.click(("physics-group-row", 0usize), cx);
+        window.render_frame(cx);
+        window.click("physics-channel-false-0", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("physics-input-table").is_some());
+        assert!(window.try_find("physics-output-table").is_some());
+        assert_eq!(
+            window
+                .find(format!("property-select-{}", node.identity()))
+                .value(),
+            Some("1")
+        );
+        assert!(window.try_find("physics-fit-chain").is_none());
+        let limit = crate::ui::compact::scaled(crate::ui::compact::HEADER_CONTROL, cx) + px(0.5);
+        for button in ["physics-channel-false-0", "physics-add-node"] {
             assert!(
-                window.find("physics-number-Vertex(1, 0)").bounds().right()
-                    <= window.find("physics-chain-viewport").bounds().left()
+                window.find(button).bounds().size.height <= limit,
+                "{button} is not compact"
             );
-            let label = window.find("property-label-Length").bounds();
-            let number = window
-                .within("physics-number-Vertex(1, 0)")
+        }
+        let graph = window.find("physics-chain-viewport").bounds().size;
+        assert!(graph.height > px(0.));
+        let settings = window.find("physics-pendulum-settings").bounds();
+        let viewport = window.find("physics-chain-viewport").bounds();
+        assert!((viewport.top() - settings.top()).abs() <= px(1.));
+        assert!((viewport.bottom() - settings.bottom()).abs() <= px(1.));
+        let reuse_label = window.find("physics-reuse-label").bounds();
+        let reuse_control = window.find("physics-select-Reuse").bounds();
+        assert!(reuse_label.bottom() <= reuse_control.top());
+        assert!(
+            window.find("physics-number-Vertex(1, 0)").bounds().right()
+                <= window.find("physics-chain-viewport").bounds().left()
+        );
+        let label = window.find("property-label-Length").bounds();
+        let number = window
+            .within("physics-number-Vertex(1, 0)")
+            .find("slide-number-input")
+            .bounds();
+        assert!(label.right() <= number.left() + px(1.));
+        assert!((label.center().y - number.center().y).abs() <= px(1.));
+        let input_center = |window: &mut gpui_kit::Window| {
+            window
+                .within("physics-number-InputWeight(1)")
                 .find("slide-number-input")
-                .bounds();
-            assert!(label.right() <= number.left() + px(1.));
-            assert!((label.center().y - number.center().y).abs() <= px(1.));
-            let input_center = |window: &mut gpui_kit::Window| {
-                window
-                    .within("physics-number-InputWeight(1)")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center()
-            };
-            let viewport = window.find("physics-properties").bounds();
-            if !viewport.contains(&input_center(window)) {
-                let delta = viewport.center().y - input_center(window).y;
-                window.scroll(
-                    "physics-properties",
-                    gpui_kit::ScrollDelta::Pixels(point(px(0.), delta)),
-                    cx,
-                );
-                window.render_frame(cx);
-            }
-            let origin = input_center(window);
-            assert!(viewport.contains(&origin));
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+                .bounds()
+                .center()
+        };
+        let viewport = window.find("physics-properties").bounds();
+        if !viewport.contains(&input_center(window)) {
+            let delta = viewport.center().y - input_center(window).y;
+            window.scroll(
+                "physics-properties",
+                gpui_kit::ScrollDelta::Pixels(point(px(0.), delta)),
+                cx,
+            );
+            window.render_frame(cx);
+        }
+        let origin = input_center(window);
+        assert!(viewport.contains(&origin));
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin - point(px(40.), px(0.)), false, cx);
         release(window, origin - point(px(40.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         let rig = &document.physics_definition().unwrap().data.settings[0];
@@ -737,48 +715,45 @@ fn manual_input_drag_updates_before_release_and_uses_one_decimal_display(cx: &mu
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1200.), px(1000.)));
     let control = format!("physics-number-Manual({parameter:?})");
-    let origin = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.activate_window();
-            harness.view.update(cx, |view, cx| {
-                view.run_command(CommandId::AnimationWorkspace, window, cx);
-                view.reset_layout(window, cx);
-                let id = view.editor.active_id().unwrap();
-                let motion = view.editor.document().unwrap().animation_catalog().motions[0]
-                    .selection
-                    .clone();
-                view.editor.select_motion(id, motion).unwrap();
-                view.editor.set_physics_manual(id, true).unwrap();
-                view.editor
-                    .set_physics_input(id, &parameter, 0.723)
-                    .unwrap();
-                view.dock
-                    .as_ref()
-                    .unwrap()
-                    .show(PanelKind::AnimationPhysics, None, window, cx);
-            });
-            window.render_frame(cx);
-            window.click(("physics-group-row", 0usize), cx);
-            window.render_frame(cx);
-            let origin = window
-                .within(control.clone())
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            let text = window
-                .within(control.clone())
-                .find_by_label(crate::t!("physics.test_input").as_ref())
-                .value()
-                .map(str::to_owned);
-            assert_eq!(text.as_deref(), Some("0.7"));
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let origin = harness.in_window(cx, |window, cx| {
+        window.activate_window();
+        harness.view.update(cx, |view, cx| {
+            view.run_command(CommandId::AnimationWorkspace, window, cx);
+            view.reset_layout(window, cx);
+            let id = view.editor.active_id().unwrap();
+            let motion = view.editor.document().unwrap().animation_catalog().motions[0]
+                .selection
+                .clone();
+            view.editor.select_motion(id, motion).unwrap();
+            view.editor.set_physics_manual(id, true).unwrap();
+            view.editor
+                .set_physics_input(id, &parameter, 0.723)
+                .unwrap();
+            view.dock
+                .as_ref()
+                .unwrap()
+                .show(PanelKind::AnimationPhysics, None, window, cx);
+        });
+        window.render_frame(cx);
+        window.click(("physics-group-row", 0usize), cx);
+        window.render_frame(cx);
+        let origin = window
+            .within(control.clone())
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        let text = window
+            .within(control.clone())
+            .find_by_label(crate::t!("physics.test_input").as_ref())
+            .value()
+            .map(str::to_owned);
+        assert_eq!(text.as_deref(), Some("0.7"));
+        press(window, origin, cx);
+        origin
+    });
+    harness.in_window(cx, |window, cx| {
         slide(window, origin - point(px(20.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     let first = harness.view.read_with(cx, |view, _| {
         view.editor
             .animation()
@@ -791,11 +766,10 @@ fn manual_input_drag_updates_before_release_and_uses_one_decimal_display(cx: &mu
             .unwrap()
     });
     assert!(first < 0.723, "input must update before pointer release");
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         slide(window, origin - point(px(40.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         assert!(
             view.editor
@@ -812,15 +786,13 @@ fn manual_input_drag_updates_before_release_and_uses_one_decimal_display(cx: &mu
         assert!(view.editor.animation().unwrap().playing);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         release(window, origin - point(px(40.), px(0.)), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.press("space", cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let animation = view.editor.animation().unwrap();
         assert!(!animation.physics_preview.manual);
@@ -835,7 +807,7 @@ fn physics_node_deletion_review_keeps_the_selected_node_until_confirmation(
     use zipzi_core::document::{PhysicsEdit, PhysicsPatch, PhysicsProperty, PhysicsRigPatch};
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.resize(size(px(1100.), px(1200.)));
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::AnimationWorkspace, window, cx);
@@ -910,29 +882,26 @@ fn physics_node_deletion_review_keeps_the_selected_node_until_confirmation(
                 selected + 1
             );
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-cancel", cx);
-    })
-    .unwrap();
+    });
 }
 
 fn physics_context_action(h: &super::Harness, cx: &mut TestAppContext, row: usize, label: &str) {
     use gpui_kit::{MouseButton, test::ClickOptions};
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             ("physics-group-row", row),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         for i in 0..32usize {
             if let Some(item) = window.within("popup-menu").try_find(i) {
                 if let Some(label) = item.label() {
@@ -959,8 +928,7 @@ fn physics_context_action(h: &super::Harness, cx: &mut TestAppContext, row: usiz
             })
             .unwrap_or_else(|| panic!("Missing Physics action: {label}"));
         window.within("popup-menu").click(item, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -975,7 +943,7 @@ fn physics_list_toggle_is_undoable_without_selecting_the_group(cx: &mut TestAppC
     document.execute_business(&plan).unwrap();
     let history = document.history_lengths().0;
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1200.)));
         window.activate_window();
         crate::workspace::choose_layout(window, "layout-default", cx);
@@ -1018,8 +986,7 @@ fn physics_list_toggle_is_undoable_without_selecting_the_group(cx: &mut TestAppC
         window.within(second).click(toggle, cx);
         window.render_frame(cx);
         assert_eq!(window.within(second).find(toggle).checked(), Some(false));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1042,7 +1009,7 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
         .collect();
     let history = document.history_lengths();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1200.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |v, cx| {
@@ -1063,8 +1030,7 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
         let from = window.find(("physics-group-row", 2usize)).bounds();
         let to = window.find(("physics-group-row", 0usize)).bounds();
         window.drag(from.center(), point(to.center().x, to.top() + px(2.)), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -1087,11 +1053,9 @@ fn physics_list_drag_reorders_execution_once_and_undo_restores_groups(cx: &mut T
         );
         assert_eq!(d.history_lengths().0, history.0 + 1);
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |v, cx| v.run_command(CommandId::Undo, window, cx));
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(CommandId::Undo, window, cx)
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         let order: Vec<_> = v

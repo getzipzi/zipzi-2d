@@ -47,18 +47,6 @@ enum Choice {
     Aligned,
 }
 
-fn radio(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Radio {
-    let label = label.into();
-    Radio::new(id)
-        .xsmall()
-        .checked(checked)
-        .accessibility_label(label.clone())
-        .gap(compact::rem(4.))
-        .h(compact::rem(18.))
-        .items_center()
-        .child(div().truncate().child(label))
-}
-
 fn apply_choice(
     selection: &Selection,
     choice: Choice,

@@ -9,16 +9,9 @@ fn id(n: u32) -> String {
 }
 
 fn session() -> AuthoringSession {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
+    let mut sdk = crate::support::empty_session(
+        id(1),
+        Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0),
     );
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/asymmetric-2x2.png");
@@ -31,18 +24,10 @@ fn session() -> AuthoringSession {
         Vec2::new(60.0, 60.0),
     )
     .unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                crate::support::insert_mesh(edit, mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("fixture", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        crate::support::insert_mesh(edit, mesh)
+    })
     .unwrap();
     sdk
 }

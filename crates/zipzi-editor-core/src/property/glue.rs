@@ -246,18 +246,15 @@ mod tests {
                 )?;
             }
             for (n, kind) in [(40, ParameterKind::Normal), (50, ParameterKind::BlendShape)] {
-                crate::test_sdk::insert_fixture_parameter(
-                    edit,
-                    Parameter {
-                        id: id(n),
-                        kind,
-                        name: format!("Parameter {n}"),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.,
-                        ..Default::default()
-                    },
-                )?;
+                edit.create_parameter(Parameter {
+                    id: id(n),
+                    kind,
+                    name: format!("Parameter {n}"),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 0.,
+                    ..Default::default()
+                })?;
             }
             crate::test_sdk::insert_glue(
                 edit,

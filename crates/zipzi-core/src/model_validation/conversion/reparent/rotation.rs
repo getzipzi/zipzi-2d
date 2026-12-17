@@ -85,7 +85,7 @@ impl Model<'_> {
                     pose(&mut form.rotation)?;
                 }
             }
-            require_ok(self.canonicalize_scene_binding(binding))?;
+            self.canonicalize_scene_binding(binding).into_result()?;
         }
         let mut blends = Vec::new();
         for blend in self.blend_bindings_for_target(id) {
@@ -102,11 +102,11 @@ impl Model<'_> {
                     }
                 }
             }
-            require_ok(self.validate_blend_binding(&blend))?;
+            self.validate_blend_binding(&blend).into_result()?;
             blends.push(blend);
         }
         transform.parent_id = self.resolve_space_parent(parent);
-        require_ok(self.validate_transform(&transform))?;
+        self.validate_transform(&transform).into_result()?;
         // Include angle arithmetic in the same float32 envelope as affine Mesh
         // conversion. The subtree's stored channels provide a reference radius;
         // an independent native-frame check below also catches inherited errors.
@@ -304,20 +304,22 @@ impl Model<'_> {
         control.checkpoint()?;
         let context = plan.guarantee.context.as_ref().unwrap();
         let mut candidate = SceneWorkspace::new(self);
-        candidate.apply(&plan.delta());
+        candidate.apply(&plan.delta);
         let mut before = crate::DrawableFrame::default();
         let mut after = crate::DrawableFrame::default();
-        require_ok(crate::evaluation::evaluate_frame_including_hidden(
+        crate::evaluation::evaluate_frame_including_hidden(
             self,
             &context.parameter_values,
             &mut before,
-        ))?;
+        )
+        .into_result()?;
         control.checkpoint()?;
-        require_ok(crate::evaluation::evaluate_frame_including_hidden(
+        crate::evaluation::evaluate_frame_including_hidden(
             &candidate.model(),
             &context.parameter_values,
             &mut after,
-        ))?;
+        )
+        .into_result()?;
         let affected: HashSet<_> = plan.affected.iter().map(String::as_str).collect();
         let mut measured = 0.0f64;
         let mut bounds: Option<[f64; 4]> = None;

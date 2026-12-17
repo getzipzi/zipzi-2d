@@ -1,11 +1,11 @@
 //! Dedicated geometry and scene-content edits. Array positions are topology
 //! coordinates, never object identities. Every plan binds the native snapshot.
 use super::conversion::{ConversionControl, ConversionLimits, ConversionWork};
-use super::organization::{Delta, OrganizationChanges, SceneWorkspace};
+use super::organization::{OrganizationChanges, SceneWorkspace};
 use super::*;
 use crate::evaluation::EvaluationModel;
 use crate::{GlueVertexPair, OffscreenKeyform, Vec2, VertexId, WarpBezier};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 mod address;
 mod budget;
 mod deformer_original;
@@ -42,13 +42,7 @@ impl Model<'_> {
         })?;
         let cost = limits.check_conversion(work, payload)?;
         let mut plan = ContentChanges {
-            domain: OrganizationChanges {
-                delta: Delta::default(),
-                affected: vec![],
-                copied: BTreeMap::new(),
-                effects: Default::default(),
-                no_op: true,
-            },
+            domain: OrganizationChanges::default(),
             report: Default::default(),
             cost,
             topology: None,
@@ -145,7 +139,6 @@ impl Model<'_> {
             .delta
             .offscreens
             .retain(|v| self.get_offscreen(&v.id) != Some(v));
-        plan.domain.no_op = plan.topology.is_none() && !plan.domain.delta.changed(self);
         plan.domain.affected.sort();
         plan.domain.affected.dedup();
         control.check()?;
@@ -153,13 +146,6 @@ impl Model<'_> {
     }
     pub(super) fn content_unlocked(&self, id: &str) -> Result<(), Status> {
         self.authoring_unlocked(id)
-    }
-}
-fn check(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
     }
 }
 fn permutation(order: &[usize], len: usize) -> Result<(), Status> {
@@ -214,7 +200,7 @@ impl Model<'_> {
                         .and_then(|s| s.bezier_grid)
                         != Some(*grid)
                 }) {
-                    check(grid.validate())?;
+                    grid.validate().into_result()?;
                     (
                         shapes(transform_id),
                         (grid.rows as usize + 1) * (grid.columns as usize + 1),

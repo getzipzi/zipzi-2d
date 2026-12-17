@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 impl ParentMap {
     pub(super) fn warp(w: &WarpTransform, parent: Self) -> Result<Self, Status> {
-        require_ok(crate::geometry::validate_positions(&w.points))?;
+        crate::geometry::validate_positions(&w.points).into_result()?;
         let o = w.points[0];
         let x = w.points[w.columns as usize];
         let y = w.points[(w.rows * (w.columns + 1)) as usize];
@@ -85,7 +85,7 @@ impl Model<'_> {
                     ));
                 }
                 if let Some(controller) = &next.bezier {
-                    require_ok(controller.validate())?;
+                    controller.validate().into_result()?;
                 }
                 "WARP"
             }
@@ -94,7 +94,7 @@ impl Model<'_> {
         };
         let mut replacement = transform.clone();
         replacement.data = next.clone();
-        require_ok(self.validate_transform(&replacement))?;
+        self.validate_transform(&replacement).into_result()?;
         let mut ancestor = id;
         while !ancestor.is_empty() {
             if self.binding_for_scene(ancestor).is_some()
@@ -120,12 +120,13 @@ impl Model<'_> {
             ),
             _ => {
                 let mut candidate = SceneWorkspace::new(self);
-                require_ok({
+                {
                     candidate
                         .transforms
                         .insert(replacement.id.clone(), Arc::new(replacement.clone()));
                     Status::ok()
-                })?;
+                }
+                .into_result()?;
                 (
                     self.reparent_parent_map(id, &context, false, true)?,
                     candidate
@@ -368,16 +369,14 @@ impl Model<'_> {
             control.checkpoint()?;
             let mut before = crate::DrawableFrame::default();
             let mut after = crate::DrawableFrame::default();
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
-                self,
-                &input,
-                &mut before,
-            ))?;
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
+            crate::evaluation::evaluate_frame_including_hidden(self, &input, &mut before)
+                .into_result()?;
+            crate::evaluation::evaluate_frame_including_hidden(
                 &candidate.model(),
                 &input,
                 &mut after,
-            ))?;
+            )
+            .into_result()?;
             for a in before
                 .drawables
                 .iter()

@@ -300,9 +300,6 @@ impl FormDialogView for MoveDestinationPicker {
                         cx,
                     )?;
                 }
-                SortPlan::Business(plan) => {
-                    state.editor.execute_business(self.document, &plan)?;
-                }
                 SortPlan::Palette(plan) => {
                     let result = state.editor.execute_palette_move(self.document, &plan)?;
                     if let Some(object) = self.sources.last().cloned() {

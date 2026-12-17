@@ -251,8 +251,7 @@ def psd_layer_remesh(
         pixels: zipzi.Blob = yield partial(session.image_blob, asset_id, source=source)
         try:
             width, height = pixels.info["width"], pixels.info["height"]
-            if stage != "interior":
-                alpha = (yield partial(read_all, pixels))[3::4]
+            alpha = b"" if stage == "interior" else (yield partial(read_all, pixels))[3::4]
         finally:
             if not isinstance(sys.exception(), GeneratorExit):
                 yield pixels.close

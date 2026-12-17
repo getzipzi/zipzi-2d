@@ -3,7 +3,7 @@ use crate::{
     settings::{Settings, UiScale},
     theme::{self, ColorTheme},
 };
-use gpui_kit::{AppContext as _, TestAppContext, component::ActiveTheme, rgb, test::TestWindowExt};
+use gpui_kit::{TestAppContext, component::ActiveTheme, rgb, test::TestWindowExt};
 
 #[gpui_kit::test]
 fn theme_menu_selects_original_and_modern_palettes_without_leaking_colors(cx: &mut TestAppContext) {
@@ -14,7 +14,7 @@ fn theme_menu_selects_original_and_modern_palettes_without_leaking_colors(cx: &m
         (3, ColorTheme::VsCodeDarkModern, 0x181818, 0x0078d4),
         (1, ColorTheme::Dark, 0x292929, 0x82aaff),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.click("workspace-layout-menu", cx);
             window.within("popup-menu").hover(5usize, cx);
@@ -22,10 +22,9 @@ fn theme_menu_selects_original_and_modern_palettes_without_leaking_colors(cx: &m
                 .within("submenu")
                 .within("popup-menu")
                 .click(index as usize, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert_eq!(theme::current(cx), choice);
             assert_eq!(cx.global::<Settings>().color_theme, choice);
@@ -37,35 +36,24 @@ fn theme_menu_selects_original_and_modern_palettes_without_leaking_colors(cx: &m
             );
             assert_eq!(restored.color_theme, choice);
             assert!(window.try_find("popup-menu").is_none());
-            assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .history_lengths(),
-                (0, 0)
-            );
-        })
-        .unwrap();
+            assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+        });
     }
 }
 
 #[gpui_kit::test]
 fn scaling_and_native_toggle_preserve_theme_family_and_saved_appearance(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_action(
             Box::new(crate::actions::SetColorTheme {
                 theme: ColorTheme::VsCodeDarkModern,
             }),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("workspace-layout-menu", cx);
         window.within("popup-menu").hover(6usize, cx);
@@ -73,15 +61,13 @@ fn scaling_and_native_toggle_preserve_theme_family_and_saved_appearance(cx: &mut
             .within("submenu")
             .within("popup-menu")
             .click(1usize, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(theme::current(cx), ColorTheme::VsCodeDarkModern);
         assert_eq!(cx.global::<Settings>().ui_scale, UiScale::Large);
         window.dispatch_action(Box::new(crate::actions::ToggleTheme), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.update(|cx| {
         assert_eq!(theme::current(cx), ColorTheme::VsCodeLightModern);
@@ -102,13 +88,12 @@ fn scaling_and_native_toggle_preserve_theme_family_and_saved_appearance(cx: &mut
 #[gpui_kit::test]
 fn failed_theme_save_leaves_current_palette_and_preference_unchanged(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, _, cx| {
+    harness.in_window(cx, |_, cx| {
         let path = cx.global::<Settings>().store.root().join("appearance.json");
         std::fs::create_dir(path).unwrap();
         assert!(theme::set_preference(ColorTheme::VsCodeLightModern, cx).is_err());
         assert_eq!(theme::current(cx), ColorTheme::Dark);
         assert_eq!(cx.global::<Settings>().color_theme, ColorTheme::Dark);
         assert_eq!(cx.theme().background, rgb(0x292929).into());
-    })
-    .unwrap();
+    });
 }

@@ -1,6 +1,6 @@
 use super::{Harness, document_fixture, setup_with_document};
 use crate::authoring::{AuthoringContext, binding::Control};
-use gpui_kit::{AppContext as _, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
 use zipzi_editor_core::{ObjectKind as K, ObjectRef as R, OrdinaryBindingAction as A, PanelKind};
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (mut d, assets) = document_fixture::sample_document().unwrap();
@@ -18,17 +18,15 @@ fn setup(cx: &mut TestAppContext) -> Harness {
     d.navigate(R::new(K::Mesh, &d.layers()[0].id)).unwrap();
     let h = setup_with_document(cx, d, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1100.)));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h
 }
 fn click(h: &Harness, id: impl Into<gpui_kit::ElementId>, cx: &mut TestAppContext) {
     let id = id.into();
-    cx.update_window(h.window, |_, window, cx| window.click(id, cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.click(id, cx));
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
@@ -38,37 +36,31 @@ fn selected(h: &Harness, cx: &mut TestAppContext) -> R {
     })
 }
 fn run(h: &Harness, source: R, control: Control, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            let context = AuthoringContext::capture(&v.editor).unwrap();
-            v.run_binding_control(context, source, control, window, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        let context = AuthoringContext::capture(&v.editor).unwrap();
+        v.run_binding_control(context, source, control, window, cx);
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn choose(h: &Harness, name: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.within("binding-parameter").click("input", cx);
         window.input(name, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
 }
 fn number(h: &Harness, value: &str, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("binding-value", cx);
         window.press("cmd-a", cx);
         window.input(value, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 fn create(h: &Harness, cx: &mut TestAppContext) -> R {
@@ -127,7 +119,7 @@ fn properties_create_axis_samples_and_target_editing_form_a_workflow(cx: &mut Te
     });
     run(&h, b.clone(), Control::Target, cx);
     assert_eq!(selected(&h, cx).kind, K::Mesh);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -136,8 +128,7 @@ fn properties_create_axis_samples_and_target_editing_form_a_workflow(cx: &mut Te
         });
         window.render_frame(cx);
         assert!(window.try_find("binding-keyform-pad").is_some());
-    })
-    .unwrap();
+    });
 }
 #[gpui_kit::test]
 fn reviewed_draft_edits_require_new_review_and_cancel_preserves_history(cx: &mut TestAppContext) {
@@ -158,8 +149,7 @@ fn reviewed_draft_edits_require_new_review_and_cancel_preserves_history(cx: &mut
         assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0))
     });
     run(&h, b, Control::Delete, cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (3, 0));
@@ -189,12 +179,9 @@ fn binding_delete_reviews_owned_content_keeps_mesh_and_undo_restores_identity(
                 .is_empty()
         )
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |v, cx| {
-            v.run_command(zipzi_editor_core::CommandId::Undo, window, cx)
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, window, cx| {
+        v.run_command(zipzi_editor_core::CommandId::Undo, window, cx)
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(
@@ -215,15 +202,12 @@ fn structural_undo_invalidates_dialog_and_late_context_controls(cx: &mut TestApp
     run(&h, axis.clone(), Control::InsertSample, cx);
     number(&h, "0.5", cx);
     click(&h, "binding-review", cx);
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |v, cx| {
-            v.editor
-                .execute(zipzi_editor_core::EditorCommand::Undo)
-                .unwrap();
-            v.redraw(cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |v, _, cx| {
+        v.editor
+            .execute(zipzi_editor_core::EditorCommand::Undo)
+            .unwrap();
+        v.redraw(cx);
+    });
     cx.run_until_parked();
     click(&h, "binding-dialog-submit", cx);
     h.view.read_with(cx, |v, _| {
@@ -248,7 +232,7 @@ fn pending_axis_does_not_hide_existing_keyform_pad(cx: &mut TestAppContext) {
     d.execute_ordinary_binding(&plan).unwrap();
     d.open_binding(b).unwrap();
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -258,8 +242,7 @@ fn pending_axis_does_not_hide_existing_keyform_pad(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.try_find("binding-keyform-pad").is_some());
         window.click("keyform-0", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error)
@@ -294,7 +277,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
     }
     d.open_binding(b.clone()).unwrap();
     let h = setup_with_document(cx, d, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -304,8 +287,7 @@ fn high_dimensional_binding_uses_stored_form_list_and_preserves_binding_selectio
         window.render_frame(cx);
         assert!(window.try_find("binding-keyform-pad").is_none());
         window.click("stored-keyform-1", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -372,12 +354,11 @@ fn binding_creation_settles_inline_hex_text_but_cancels_unaccepted_popup_color(
         if popup {
             super::properties::show(&h, "property-color-multiply", cx);
             click(&h, "property-color-multiply", cx);
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.click("color-picker-hex", cx);
                 window.press("cmd-a", cx);
                 window.input("#4080C0", cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
         } else {
             super::properties::fill(&h, "property-input-multiply", "#4080C0", cx);
@@ -409,7 +390,7 @@ fn scrubbing_a_reviewed_binding_requires_a_new_review(cx: &mut TestAppContext) {
     run(&h, axis, Control::InsertSample, cx);
     number(&h, "0.5", cx);
     click(&h, "binding-review", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.blur(cx);
         w.render_frame(cx);
         let a = w
@@ -421,8 +402,7 @@ fn scrubbing_a_reviewed_binding_requires_a_new_review(cx: &mut TestAppContext) {
         press(w, a, cx);
         slide(w, end, false, cx);
         release(w, end, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     click(&h, "binding-dialog-submit", cx);
     h.view.read_with(cx, |v, _| {

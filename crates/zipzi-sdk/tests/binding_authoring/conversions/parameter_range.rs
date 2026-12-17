@@ -102,187 +102,175 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
     }
     let mut s = bound();
     rotation(&mut s, 1.0);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_scene_binding(SceneBinding {
-                    id: T.into(),
+    s.edit("dependencies", |e| {
+        e.create_scene_binding(SceneBinding {
+            id: T.into(),
+            axes: vec![BindingAxis {
+                id: Default::default(),
+                samples: Default::default(),
+                parameter_id: PARAMETER_ID.into(),
+                keys: vec![0.0, 1.0],
+            }],
+            track: SceneTrack::Rotation {
+                target_id: R.into(),
+                keyforms: vec![
+                    RotationKeyform {
+                        keys: vec![0.0],
+                        ..Default::default()
+                    },
+                    RotationKeyform {
+                        keys: vec![1.0],
+                        ..Default::default()
+                    },
+                ],
+            },
+        })?;
+        crate::support::insert_glue(
+            e,
+            Glue {
+                id: Q.into(),
+                runtime_id: "glue".into(),
+                name: "Glue".into(),
+                mesh_a_id: MESH_ID.into(),
+                mesh_b_id: MESH_ID.into(),
+                pairs: vec![],
+                intensity: 0.0,
+                binding: Some(GlueBinding {
                     axes: vec![BindingAxis {
                         id: Default::default(),
                         samples: Default::default(),
                         parameter_id: PARAMETER_ID.into(),
                         keys: vec![0.0, 1.0],
                     }],
-                    track: SceneTrack::Rotation {
-                        target_id: R.into(),
-                        keyforms: vec![
-                            RotationKeyform {
-                                keys: vec![0.0],
-                                ..Default::default()
-                            },
-                            RotationKeyform {
-                                keys: vec![1.0],
-                                ..Default::default()
-                            },
-                        ],
-                    },
-                })?;
-                crate::support::insert_glue(
-                    e,
-                    Glue {
-                        id: Q.into(),
-                        runtime_id: "glue".into(),
-                        name: "Glue".into(),
-                        mesh_a_id: MESH_ID.into(),
-                        mesh_b_id: MESH_ID.into(),
-                        pairs: vec![],
-                        intensity: 0.0,
-                        binding: Some(GlueBinding {
-                            axes: vec![BindingAxis {
-                                id: Default::default(),
-                                samples: Default::default(),
-                                parameter_id: PARAMETER_ID.into(),
-                                keys: vec![0.0, 1.0],
-                            }],
-                            keyforms: vec![
-                                GlueKeyform {
-                                    samples: Default::default(),
-                                    intensity: 0.1,
-                                },
-                                GlueKeyform {
-                                    samples: Default::default(),
-                                    intensity: 0.6,
-                                },
-                            ],
-                        }),
-                    },
-                )?;
-                e.create_part(Part {
-                    id: id(530),
-                    runtime_id: "part".into(),
-                    ..Default::default()
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(531),
-                    axes: vec![BindingAxis {
-                        id: Default::default(),
+                    keyforms: vec![
+                        GlueKeyform {
+                            samples: Default::default(),
+                            intensity: 0.1,
+                        },
+                        GlueKeyform {
+                            samples: Default::default(),
+                            intensity: 0.6,
+                        },
+                    ],
+                }),
+            },
+        )?;
+        e.create_part(Part {
+            id: id(530),
+            runtime_id: "part".into(),
+            ..Default::default()
+        })?;
+        e.create_scene_binding(SceneBinding {
+            id: id(531),
+            axes: vec![BindingAxis {
+                id: Default::default(),
+                samples: Default::default(),
+                parameter_id: PARAMETER_ID.into(),
+                keys: vec![0.0, 1.0],
+            }],
+            track: SceneTrack::Part {
+                target_id: id(530).into(),
+                keyforms: vec![
+                    PartKeyform {
                         samples: Default::default(),
-                        parameter_id: PARAMETER_ID.into(),
-                        keys: vec![0.0, 1.0],
-                    }],
-                    track: SceneTrack::Part {
-                        target_id: id(530).into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![0.0],
-                                draw_order: 0.0,
-                            },
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![1.0],
-                                draw_order: 10.0,
-                            },
-                        ],
+                        keys: vec![0.0],
+                        draw_order: 0.0,
                     },
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: id(532),
-                        runtime_id: "offscreen".into(),
-                        part_id: id(530),
-                        part_keyform_indices: vec![1, 0],
-                        keyforms: vec![
-                            OffscreenKeyform {
-                                opacity: 0.2,
-                                ..Default::default()
-                            },
-                            OffscreenKeyform {
-                                opacity: 0.8,
-                                ..Default::default()
-                            },
-                        ],
+                    PartKeyform {
+                        samples: Default::default(),
+                        keys: vec![1.0],
+                        draw_order: 10.0,
+                    },
+                ],
+            },
+        })?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: id(532),
+                runtime_id: "offscreen".into(),
+                part_id: id(530),
+                part_keyform_indices: vec![1, 0],
+                keyforms: vec![
+                    OffscreenKeyform {
+                        opacity: 0.2,
                         ..Default::default()
                     },
-                )?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
-                        constraint: BlendShapeConstraint {
-                            samples: Default::default(),
-                            id: id(520),
-                            parameter_id: PARAMETER_ID.into(),
-                            keys: vec![0.0, 1.0],
-                            weights: vec![0.2, 1.0],
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(521),
-                        minimum: -1.0,
-                        maximum: 1.0,
-                        kind: ParameterKind::BlendShape,
+                    OffscreenKeyform {
+                        opacity: 0.8,
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            samples: Default::default(),
-                            base_sample_id: Default::default(),
-                            id: id(522),
-                            parameter_id: id(521),
-                            keys: vec![-1.0, 0.0, 1.0],
-                            base_key_idx: 1,
-                        },
                     },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                for n in [523, 524] {
-                    {
-                        let binding = BlendShapeBinding {
-                            id: id(n),
-                            target_id: MESH_ID.into(),
-                            target_kind: BlendShapeTargetKind::Mesh,
-                            key_table_id: id(522),
-                            constraint_ids: vec![id(520)],
-                            keyforms: DeltaKeyforms::Mesh(vec![
-                                DeltaMeshKeyform {
-                                    positions: vec![Vec2::default(); 4],
-                                    ..Default::default()
-                                };
-                                3
-                            ]),
+                ],
+                ..Default::default()
+            },
+        )?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    samples: Default::default(),
+                    id: id(520),
+                    parameter_id: PARAMETER_ID.into(),
+                    keys: vec![0.0, 1.0],
+                    weights: vec![0.2, 1.0],
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.create_parameter(Parameter {
+            id: id(521),
+            minimum: -1.0,
+            maximum: 1.0,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    samples: Default::default(),
+                    base_sample_id: Default::default(),
+                    id: id(522),
+                    parameter_id: id(521),
+                    keys: vec![-1.0, 0.0, 1.0],
+                    base_key_idx: 1,
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        for n in [523, 524] {
+            {
+                let binding = BlendShapeBinding {
+                    id: id(n),
+                    target_id: MESH_ID.into(),
+                    target_kind: BlendShapeTargetKind::Mesh,
+                    key_table_id: id(522),
+                    constraint_ids: vec![id(520)],
+                    keyforms: DeltaKeyforms::Mesh(vec![
+                        DeltaMeshKeyform {
+                            positions: vec![Vec2::default(); 4],
+                            ..Default::default()
                         };
-                        e.edit_blend_shape(
-                            zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                                id: binding.id.clone(),
-                                target_id: binding.target_id.clone(),
-                                target_kind: binding.target_kind,
-                                key_table_id: binding.key_table_id.clone(),
-                            },
-                            Default::default(),
-                            &Default::default(),
-                        )?;
-                        e.replace_blend_binding(binding)
-                    }?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("dependencies")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                        3
+                    ]),
+                };
+                e.edit_blend_shape(
+                    zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                        id: binding.id.clone(),
+                        target_id: binding.target_id.clone(),
+                        target_kind: binding.target_kind,
+                        key_table_id: binding.key_table_id.clone(),
+                    },
+                    Default::default(),
+                    &Default::default(),
+                )?;
+                e.replace_blend_binding(binding)
+            }?;
+        }
+        Ok(())
+    })
     .unwrap();
     let weight = s
         .snapshot()
@@ -333,16 +321,8 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
                 ..Default::default()
             },
         );
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_editor_state(flags))
-                .and_then(|value| {
-                    let prepared = draft.prepare("lock offscreen")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("lock offscreen", |e| e.replace_editor_state(flags))
+            .unwrap();
         let version = s.version();
         let locked = s.snapshot().document().clone();
         assert_eq!(
@@ -458,16 +438,8 @@ fn range_maps_scene_glue_constraints_and_all_shared_blend_users() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock shared user")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock shared user", |e| e.replace_editor_state(flags))
+        .unwrap();
     let before = s.version();
     let error = crate::support::binding(
         &s,
@@ -495,16 +467,7 @@ fn joint_range_rejects_collapsed_float_samples() {
         .unwrap();
     b.axes[0].set_values(vec![0.0, f32::EPSILON]);
     b.keyforms[1].keys = vec![f32::EPSILON];
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_binding(b))
-            .and_then(|value| {
-                let prepared = draft.prepare("close keys")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("close keys", |e| e.replace_binding(b)).unwrap();
     let before = s.version();
     let error = crate::support::binding(
         &s,

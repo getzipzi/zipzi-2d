@@ -5,7 +5,7 @@ use crate::{
 };
 use gpui_kit::component::ThemeMode;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, TestAppContext, prelude::*};
+use gpui_kit::{TestAppContext, prelude::*};
 
 #[gpui_kit::test]
 fn scaled_parameter_rows_keep_their_spacing_after_scrolling(cx: &mut TestAppContext) {
@@ -14,15 +14,14 @@ fn scaled_parameter_rows_keep_their_spacing_after_scrolling(cx: &mut TestAppCont
     let ids: Vec<_> = document.parameters().iter().map(|p| p.id.clone()).collect();
     let harness = super::setup_with_document(cx, document, assets);
     for scale in [UiScale::Large, UiScale::Largest, UiScale::Standard] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
             theme::change(ThemeMode::Dark, cx);
             window.refresh();
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             for (delta, pair) in [(10000., &ids[..2]), (-10000., &ids[38..])] {
                 window.scroll(
                     "parameters-panel",
@@ -37,8 +36,7 @@ fn scaled_parameter_rows_keep_their_spacing_after_scrolling(cx: &mut TestAppCont
                 );
                 assert!(first.bottom() <= second.top() + px(0.5));
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -49,15 +47,14 @@ fn scaled_parameter_without_keyforms_draws_only_the_axis_and_thumb(cx: &mut Test
     let parameter = document.parameters()[0].clone();
     let harness = super::setup_with_document(cx, document, assets);
     for scale in UiScale::ALL {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
             theme::change(ThemeMode::Dark, cx);
             window.refresh();
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let row = window.within(format!("parameter-row-{}", parameter.id));
             let track = row.find("slider-bar-container").bounds();
@@ -75,8 +72,7 @@ fn scaled_parameter_without_keyforms_draws_only_the_axis_and_thumb(cx: &mut Test
                 (thumb.center().x - (track.left() + track.size.width * fraction)).abs() <= px(0.5),
                 "thumb offset at {scale:?}: {thumb:?} on {track:?}"
             );
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -84,15 +80,14 @@ fn scaled_parameter_without_keyforms_draws_only_the_axis_and_thumb(cx: &mut Test
 fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
     let harness = setup(cx);
     for scale in UiScale::ALL {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
             theme::change(ThemeMode::Dark, cx);
             window.refresh();
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let factor = scale.factor();
             for (id, expected) in [
@@ -181,8 +176,7 @@ fn ui_scale_changes_controls_rows_and_chrome_together(cx: &mut TestAppContext) {
             assert!(canvas.bottom() <= area.bottom());
             // Theme changes retain the selected object and its form.
             assert!(window.try_find("property-input-name").is_some());
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -217,7 +211,7 @@ fn property_groups_collapse_without_editing_the_document(cx: &mut TestAppContext
     let (document, assets) =
         super::document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let panel = harness
             .view
             .read(cx)
@@ -250,11 +244,10 @@ fn property_groups_collapse_without_editing_the_document(cx: &mut TestAppContext
         window.click("property-group-$details", cx);
         window.render_frame(cx);
         assert_eq!(panel.read(cx).properties_cache_stats().1, collapsed_rows);
-        let doc = harness.view.read(cx).editor.document().unwrap();
+        let doc = harness.document(cx);
         assert_eq!(doc.history_lengths(), (0, 0));
         assert!(!doc.modified());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -262,7 +255,7 @@ fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestA
     use gpui_kit::component::dock::{DockPlacement, InsertTarget, PanelId};
     use zipzi_editor_core::CommandId;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         // Leave the timeline as the bottom dock's last panel.
@@ -297,14 +290,12 @@ fn moving_timeline_to_a_side_group_releases_the_empty_bottom_dock(cx: &mut TestA
             )
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let area = &harness.view.read(cx).dock.as_ref().unwrap().area;
         assert!(!area.read(cx).has_dock(DockPlacement::Bottom));
         assert!(window.find("function-editor").visible());
-    })
-    .unwrap();
+    });
 }

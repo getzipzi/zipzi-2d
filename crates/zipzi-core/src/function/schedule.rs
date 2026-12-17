@@ -19,7 +19,7 @@ pub(super) struct Schedule {
 pub(super) fn validate_domain(id: &str, d: Domain) -> Result<(), Status> {
     match d {
         Domain::Seconds { duration, fps, .. } => {
-            check(motions::validate_properties(id, duration, fps, None, None))
+            motions::validate_properties(id, duration, fps, None, None).into_result()
         }
         Domain::Control(c) | Domain::Degrees(c) => {
             if validate_parameter_range(c.minimum, c.maximum, c.default_value).is_err()

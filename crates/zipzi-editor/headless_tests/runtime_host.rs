@@ -157,11 +157,10 @@ fn external_status_connections_and_disconnects_stay_quiet(cx: &mut TestAppContex
         .disconnect(client, connection, std::time::Instant::now());
     cx.run_until_parked();
     assert_eq!(external_feedback(&h, cx), Some(("Ready".into(), false)));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-external-status").is_none());
-    })
-    .unwrap();
+    });
 }
 
 fn external_status_rename(
@@ -205,7 +204,7 @@ fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppCont
     let client = runtime.write().register_client().unwrap();
     runtime.write().attach(client, session).unwrap();
     let row = format!("parts-item-Mesh:{mesh}");
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         h.view.update(cx, |v, cx| {
             v.editor
@@ -217,21 +216,19 @@ fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppCont
                 .show(PanelKind::PartsTree, None, window, cx);
             v.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     let verify = |cx: &mut TestAppContext, expected_name: &str, expected_value: f32| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert_eq!(window.find(row.clone()).label(), Some(expected_name));
-            let projection = h.view.read(cx).editor.timeline_projection().unwrap();
+            let projection = h.editor(cx).timeline_projection().unwrap();
             let point = projection.tracks[&track]
                 .visible_keys(f64::NEG_INFINITY, f64::INFINITY)
                 .iter()
                 .find(|point| point.reference.key_id == key)
                 .unwrap();
             assert_eq!(point.value, expected_value);
-        })
-        .unwrap();
+        });
     };
     verify(cx, &original_name, original_value);
     crate::test_fixture::publish_host(&runtime, client, session, "Rename and key", |edit| {
@@ -253,11 +250,7 @@ fn external_mesh_name_and_motion_key_publish_and_share_undo(cx: &mut TestAppCont
         (CommandId::Undo, original_name.as_str(), original_value),
         (CommandId::Redo, "Agent mesh", revised_value),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
-            h.view
-                .update(cx, |v, cx| v.run_command(command, window, cx));
-        })
-        .unwrap();
+        h.update_view(cx, |v, window, cx| v.run_command(command, window, cx));
         verify(cx, name, value);
     }
     crate::test_fixture::publish_host(&runtime, client, session, "Rename only", |edit| {
@@ -374,7 +367,7 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
     assert_eq!(problems.read_with(cx, |p, _| p.counts()), (1, 0));
     for width in [800., 1100.] {
         cx.simulate_window_resize(h.window, size(px(width), px(740.)));
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("app-status-message").is_some());
             let task = window.find("app-status-tasks").bounds();
@@ -385,8 +378,7 @@ fn external_status_uses_normal_feedback_without_disrupting_tasks_or_retained_pro
             assert!(task.left() > center.right());
             assert!(task.right() <= problems.left());
             assert!(window.try_find("app-external-status").is_none());
-        })
-        .unwrap();
+        });
     }
     h.view
         .update(cx, |view, cx| view.set_status_message("Saved", cx));
@@ -442,12 +434,11 @@ fn external_status_identifies_background_projects_at_the_time_of_publication(
         h.view.read_with(cx, |view, _| view.editor.active_id()),
         Some(current)
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| view.activate_document(original, window, cx));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     // An ordinary message records what happened; changing tabs does not rewrite it.
     assert_eq!(
         external_feedback(&h, cx),
@@ -532,13 +523,13 @@ fn parts_header_renders_external_save_without_workspace_sync(cx: &mut TestAppCon
     });
     let agent = host.runtime.write().register_client().unwrap();
     let target = harness._config_dir.path().join("header-external-save");
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let job = request_save(&host, agent, session, &target);
         // The retained header can render independently of EditorView::render.
         // Do not let its root sync_runtime or the notification task run first.
-        assert!(harness.view.read(cx).editor.document().is_some());
+        assert!(harness.editor(cx).document().is_some());
         panel.update(cx, |panel, cx| drop(panel.render_header(window, cx)));
-        assert!(harness.view.read(cx).editor.document().is_some());
+        assert!(harness.editor(cx).document().is_some());
         let work = host.runtime.write().take_work(job).unwrap();
         host.runtime.write().complete(work.run()).unwrap();
         host.runtime.write().release_job(agent, job).unwrap();
@@ -546,8 +537,7 @@ fn parts_header_renders_external_save_without_workspace_sync(cx: &mut TestAppCon
         harness.view.update(cx, |_, cx| cx.notify());
         window.render_frame(cx);
         assert_ne!(window.find("parts-tree-create").disabled(), Some(true));
-    })
-    .unwrap();
+    });
     assert!(target.is_file());
 }
 
@@ -561,7 +551,7 @@ fn rendering_external_busy_job_before_notification_freezes_and_restores_the_view
     cx.run_until_parked();
     let agent = host.runtime.write().register_client().unwrap();
     let target = harness._config_dir.path().join("external-save");
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let (job, menu_index) = harness.view.update(cx, |view, cx| {
             let session = view.editor.document().unwrap().runtime_session_id();
             let command = view.editor.command(CommandId::CreateParameter);
@@ -597,8 +587,7 @@ fn rendering_external_busy_job_before_notification_freezes_and_restores_the_view
             assert!(view.menus.state.commands[menu_index].enabled);
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
         });
-    })
-    .unwrap();
+    });
     assert!(target.is_file());
 }
 
@@ -628,14 +617,11 @@ fn closing_dirty_last_window_supports_cancel_and_discard(cx: &mut TestAppContext
     let (harness, host) = hosted(cx);
     modify(&harness, cx);
     for discard in [false, true] {
-        cx.update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.close_window(window, cx);
-                assert!(view.modal);
-                assert!(view.editor.exiting());
-            });
-        })
-        .unwrap();
+        harness.update_view(cx, |view, window, cx| {
+            view.close_window(window, cx);
+            assert!(view.modal);
+            assert!(view.editor.exiting());
+        });
         cx.simulate_prompt_answer(if discard {
             "Discard and Close"
         } else {
@@ -668,12 +654,7 @@ fn closing_last_window_saves_before_quitting(cx: &mut TestAppContext) {
         .view
         .update(cx, |view, _| view.editor.new_document().unwrap());
     modify(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     cx.simulate_prompt_answer("Save");
     cx.run_until_parked();
     assert!(cx.did_prompt_for_new_path());
@@ -714,14 +695,11 @@ fn close_project_saves_before_releasing_its_session(cx: &mut TestAppContext) {
         .view
         .update(cx, |view, _| view.editor.new_document().unwrap());
     modify(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.run_command(zipzi_editor_core::CommandId::Close, window, cx);
-            assert!(view.modal);
-            assert!(!view.editor.exiting());
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.run_command(zipzi_editor_core::CommandId::Close, window, cx);
+        assert!(view.modal);
+        assert!(!view.editor.exiting());
+    });
     cx.simulate_prompt_answer("Save");
     cx.run_until_parked();
     assert!(cx.did_prompt_for_new_path());
@@ -766,13 +744,10 @@ fn close_project_cancelled_picker_or_failed_save_preserves_document(cx: &mut Tes
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
     for fail in [false, true] {
-        cx.update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.run_command(zipzi_editor_core::CommandId::Close, window, cx);
-                assert!(view.modal);
-            });
-        })
-        .unwrap();
+        harness.update_view(cx, |view, window, cx| {
+            view.run_command(zipzi_editor_core::CommandId::Close, window, cx);
+            assert!(view.modal);
+        });
         cx.simulate_prompt_answer("Save");
         cx.run_until_parked();
         let target = harness._config_dir.path().join("invalid-project.zipzi");
@@ -809,12 +784,7 @@ fn cancelling_close_save_picker_or_failing_save_preserves_unsaved_document(
         .update(cx, |view, _| view.editor.new_document().unwrap());
     modify(&harness, cx);
     for fail in [false, true] {
-        cx.update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.close_window(window, cx));
-        })
-        .unwrap();
+        harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
         cx.simulate_prompt_answer("Save");
         cx.run_until_parked();
         let target = harness._config_dir.path().join("invalid-save.zipzi");
@@ -839,12 +809,7 @@ fn connected_sdk_keeps_host_and_unsaved_content_alive_without_attaching_a_sessio
     let (harness, host) = hosted(cx);
     modify(&harness, cx);
     let _peer = connect_peer(&host);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     assert!(cx.update(|cx| cx.windows().is_empty()));
     harness.view.read_with(cx, |view, _| {
         assert!(!view.editor.exiting());
@@ -872,12 +837,7 @@ fn disconnected_sdk_does_not_delay_close_for_reconnect_grace(cx: &mut TestAppCon
     host.protocol
         .borrow_mut()
         .disconnect(peer, connection, std::time::Instant::now());
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     harness.view.read_with(cx, |view, _| {
         assert!(view.editor.exiting());
         assert_eq!(view.editor.document_count(), 0);
@@ -895,12 +855,7 @@ fn disconnected_sdk_does_not_delay_close_for_reconnect_grace(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn explicit_no_window_host_stays_resident_after_its_window_is_closed(cx: &mut TestAppContext) {
     let (harness, host) = hosted_with_residency(cx, true);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     assert!(cx.update(|cx| cx.windows().is_empty()));
     harness
         .view
@@ -919,12 +874,7 @@ fn explicit_no_window_host_stays_resident_after_its_window_is_closed(cx: &mut Te
 fn quit_from_background_reopens_and_prompts_for_unsaved_work(cx: &mut TestAppContext) {
     let (harness, host) = hosted_with_residency(cx, true);
     modify(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     drop(harness.view);
     cx.update(|cx| {
         assert!(cx.windows().is_empty());
@@ -951,12 +901,7 @@ fn quit_from_background_reopens_and_prompts_for_unsaved_work(cx: &mut TestAppCon
 fn non_last_window_closes_without_starting_quit(cx: &mut TestAppContext) {
     let (harness, host) = hosted(cx);
     let _other = cx.add_window(|_, _| gpui_kit::EmptyView);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     harness
         .view
@@ -987,13 +932,10 @@ fn foreign_background_job_keeps_host_alive_without_sdk_connection(cx: &mut TestA
         .unwrap();
     let target = harness._config_dir.path().join("background.zipzi");
     let job = request_save(&host, client, session, &target);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            assert_eq!(view.editor.pending_io_count(), 0);
-            view.close_window(window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        assert_eq!(view.editor.pending_io_count(), 0);
+        view.close_window(window, cx);
+    });
     assert!(cx.update(|cx| cx.windows().is_empty()));
     harness
         .view
@@ -1007,12 +949,7 @@ fn foreign_background_job_keeps_host_alive_without_sdk_connection(cx: &mut TestA
 fn sdk_connecting_during_save_confirmation_cancels_automatic_exit(cx: &mut TestAppContext) {
     let (harness, host) = hosted(cx);
     modify(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     let _peer = connect_peer(&host);
     cx.simulate_prompt_answer("Discard and Close");
     cx.run_until_parked();
@@ -1028,19 +965,16 @@ fn sdk_connecting_during_save_confirmation_cancels_automatic_exit(cx: &mut TestA
 fn closing_last_window_also_prompts_for_a_detached_dirty_tab(cx: &mut TestAppContext) {
     let (harness, host) = hosted(cx);
     modify(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.editor
-                .detach_document(view.editor.active_id().unwrap())
-                .unwrap();
-            view.refresh_document(window, cx);
-            assert_eq!(view.editor.document_count(), 0);
-            view.close_window(window, cx);
-            assert!(view.modal);
-            assert_eq!(view.editor.document_count(), 1);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.editor
+            .detach_document(view.editor.active_id().unwrap())
+            .unwrap();
+        view.refresh_document(window, cx);
+        assert_eq!(view.editor.document_count(), 0);
+        view.close_window(window, cx);
+        assert!(view.modal);
+        assert_eq!(view.editor.document_count(), 1);
+    });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
@@ -1087,17 +1021,14 @@ fn save_and_close(cx: &mut TestAppContext, fail: bool, reopen_before_completion:
             .map(std::path::PathBuf::from)
     });
     let target = harness._config_dir.path().join("host-save");
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.save_to(id, target.clone(), false, window, cx);
-            assert!(view.editor.is_busy());
-            if fail {
-                std::fs::create_dir_all(&target).unwrap();
-            }
-            view.close_window(window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.save_to(id, target.clone(), false, window, cx);
+        assert!(view.editor.is_busy());
+        if fail {
+            std::fs::create_dir_all(&target).unwrap();
+        }
+        view.close_window(window, cx);
+    });
     let Harness {
         view,
         _assets,
@@ -1162,8 +1093,7 @@ fn window_reopened_before_old_views_save_completion_does_not_remain_busy(cx: &mu
 #[gpui_kit::test]
 fn host_accepts_typed_creation_without_any_window_then_attaches_editor(cx: &mut TestAppContext) {
     let harness = setup(cx); // initializes kit/settings; close this unrelated fixture
-    cx.update_window(harness.window, |_, window, _| window.remove_window())
-        .unwrap();
+    harness.in_window(cx, |window, _| window.remove_window());
     drop(harness);
     let host = cx.update(|cx| DesktopHost::new(false, cx));
     let session = host
@@ -1201,16 +1131,13 @@ fn quit_reports_an_attached_peer_without_reentering_the_close_loop(cx: &mut Test
     });
     let peer = host.runtime.write().register_client().unwrap();
     host.runtime.write().attach(peer, session).unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.close(window, cx);
-            assert!(!view.editor.exiting());
-            assert!(!view.modal);
-            assert!(view.feedback.error.is_some());
-            assert_eq!(view.editor.document_count(), 1);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.close(window, cx);
+        assert!(!view.editor.exiting());
+        assert!(!view.modal);
+        assert!(view.feedback.error.is_some());
+        assert_eq!(view.editor.document_count(), 1);
+    });
     assert!(
         host.runtime
             .read()
@@ -1231,12 +1158,7 @@ fn r2_reopen_catches_up_external_edits(cx: &mut TestAppContext) {
     });
     let (client, _) = connect_peer(&host);
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.close_window(window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.close_window(window, cx));
     let Harness {
         view,
         _assets,
@@ -1281,17 +1203,14 @@ fn r2_detached_tab_save_failure_is_visible(cx: &mut TestAppContext) {
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
     let target = harness._config_dir.path().join("failed-save");
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.save_to(id, target.clone(), false, window, cx);
-            assert!(view.editor.is_busy());
-            std::fs::create_dir_all(&target).unwrap();
-            view.editor.detach_document(id).unwrap();
-            view.refresh_document(window, cx);
-            assert_eq!(view.editor.document_count(), 0);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.save_to(id, target.clone(), false, window, cx);
+        assert!(view.editor.is_busy());
+        std::fs::create_dir_all(&target).unwrap();
+        view.editor.detach_document(id).unwrap();
+        view.refresh_document(window, cx);
+        assert_eq!(view.editor.document_count(), 0);
+    });
     cx.run_until_parked();
     assert!(
         host.outcomes()

@@ -40,7 +40,7 @@ impl Model<'_> {
             {
                 continue;
             }
-            let result: Result<(Vec<String>, ConversionWork), Status> = (|| {
+            let result: Result<ConversionOutcome, Status> = (|| {
                 if child.axis.is_some() {
                     let plan = candidate.content.model().plan_deletion_grid(
                         BindingGridEdit::Edit {
@@ -52,9 +52,7 @@ impl Model<'_> {
                         limits,
                         control,
                     )?;
-                    let result = (plan.report().affected.as_slice().to_vec(), plan.cost());
-                    candidate.install_grid_changes(plan)?;
-                    Ok(result)
+                    candidate.install_grid_changes(plan)
                 } else {
                     let edit = if owner == DeletionKind::BlendKeyTable {
                         BlendAuthoringEdit::Table {
@@ -84,14 +82,15 @@ impl Model<'_> {
                         .content
                         .model()
                         .plan_deletion_blend(edit, limits, control)?;
-                    let result = (plan.report().affected.as_slice().to_vec(), plan.cost());
-                    candidate.install_blend_changes(plan)?;
-                    Ok(result)
+                    candidate.install_blend_changes(plan)
                 }
             })();
             match result {
-                Ok((ids, converted)) => {
-                    affected.extend(ids);
+                Ok(ConversionOutcome {
+                    report,
+                    work: converted,
+                }) => {
+                    affected.extend(report.affected);
                     *cost = limits.check_conversion(
                         cost.sample_combinations.max(converted.sample_combinations),
                         cost.payload_bytes

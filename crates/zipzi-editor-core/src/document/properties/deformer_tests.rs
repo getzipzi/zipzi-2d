@@ -50,16 +50,13 @@ fn fixture(rotation: bool, bound: bool) -> Result<(Document, ObjectRef, String)>
             },
         )?;
         if bound {
-            crate::test_sdk::insert_fixture_parameter(
-                edit,
-                zipzi_core::Parameter {
-                    id: parameter.clone(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(zipzi_core::Parameter {
+                id: parameter.clone(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             let track = if rotation {
                 SceneTrack::Rotation {
                     target_id: object.id.clone().into(),
@@ -300,17 +297,14 @@ fn deformer_blend_contributions_reject_shape_edits_and_neutral_shapes_remain_edi
         let parameter = uuid::Uuid::new_v4().to_string();
         let table = uuid::Uuid::new_v4().to_string();
         doc.session.edit("Blend fixture", None, |edit| {
-            crate::test_sdk::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: parameter.clone(),
-                    kind: ParameterKind::BlendShape,
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: parameter.clone(),
+                kind: ParameterKind::BlendShape,
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             crate::test_sdk::insert_blend_table(
                 edit,
                 BlendShapeKeyTable {
@@ -564,17 +558,14 @@ fn warp_grid_preview_resamples_all_shapes_preserves_controllers_and_reports_loss
         edit.replace_scene_binding(binding)?;
         let parameter = uuid::Uuid::new_v4().to_string();
         let table = uuid::Uuid::new_v4().to_string();
-        crate::test_sdk::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: parameter.clone(),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                kind: ParameterKind::BlendShape,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: parameter.clone(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
         crate::test_sdk::insert_blend_table(
             edit,
             BlendShapeKeyTable {

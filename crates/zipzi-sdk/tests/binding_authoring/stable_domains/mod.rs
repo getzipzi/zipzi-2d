@@ -19,26 +19,14 @@ fn apply(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
 fn base() -> AuthoringSession {
     let mut s = fixture();
     let b = binding(&s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(parameter(false))?;
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(1600),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_binding(b)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("parameters")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("parameters", |e| {
+        e.create_parameter(parameter(false))?;
+        e.create_parameter(Parameter {
+            id: id(1600),
+            ..Default::default()
+        })?;
+        e.create_binding(b)
+    })
     .unwrap();
     s
 }
@@ -85,25 +73,13 @@ fn shared() -> AuthoringSession {
     let mut s = base();
     let p = id(1700);
     let table = id(1701);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: p.clone(),
-                        kind: ParameterKind::BlendShape,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("blend parameter")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("blend parameter", |e| {
+        e.create_parameter(Parameter {
+            id: p.clone(),
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })
+    })
     .unwrap();
     apply(
         &mut s,
@@ -135,28 +111,20 @@ fn shared() -> AuthoringSession {
                     .collect(),
             ),
         };
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    let binding = b;
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("shared user")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("shared user", |e| {
+            let binding = b;
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        })
         .unwrap();
     }
     s

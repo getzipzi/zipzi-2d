@@ -43,7 +43,6 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<SceneContentOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             if let SceneContentEdit::MeshVertices {
                 mesh_id,
@@ -57,12 +56,11 @@ impl DocumentBuilder {
                     Some(limits),
                     control,
                 )?;
-                result = Some(SceneContentOutcome {
+                return Ok(SceneContentOutcome {
                     affected: vec![mesh_id],
                     report: SceneContentReport::default(),
                     work,
                 });
-                return Ok(());
             }
             if matches!(
                 &edit,
@@ -76,18 +74,17 @@ impl DocumentBuilder {
                 .content
                 .model()
                 .plan_scene_content_with_control(edit, limits, control)?;
-            result = Some(SceneContentOutcome {
-                affected: changes.domain.affected.clone(),
-                report: changes.report.clone(),
-                work: changes.cost,
-            });
             this.install_scene_delta(changes.domain.delta)?;
             if let Some(topology) = changes.topology {
                 this.install_mesh_topology(topology)?;
             }
-            control.check()
-        })?;
-        Ok(result.unwrap())
+            control.check()?;
+            Ok(SceneContentOutcome {
+                affected: changes.domain.affected,
+                report: changes.report,
+                work: changes.cost,
+            })
+        })
     }
 
     fn update_base_vertices(
@@ -295,16 +292,13 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<SceneContentOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             let model = this.content.model();
             if model.scene_content_value(owner, target)? != expected {
                 return Err(Status::error("STALE_FIELD", owner));
             }
             let edit = model.scene_content_patch(owner, target, value)?;
-            result = Some(this.edit_scene_content(edit, limits, control)?);
-            Ok(())
-        })?;
-        Ok(result.unwrap())
+            this.edit_scene_content(edit, limits, control)
+        })
     }
 }

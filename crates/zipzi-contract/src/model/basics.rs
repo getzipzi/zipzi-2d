@@ -8,14 +8,20 @@ pub struct Status {
 
 impl Status {
     pub fn ok() -> Self {
-        Self {
-            code: String::new(),
-            message: String::new(),
-        }
+        Self::default()
     }
 
     pub fn is_ok(&self) -> bool {
         self.code.is_empty()
+    }
+
+    /// Propagate a failed validation without losing its code or message.
+    pub fn into_result(self) -> Result<(), Self> {
+        if self.is_ok() {
+            Ok(())
+        } else {
+            Err(self)
+        }
     }
 
     pub fn error(code: impl Into<String>, message: impl Into<String>) -> Self {

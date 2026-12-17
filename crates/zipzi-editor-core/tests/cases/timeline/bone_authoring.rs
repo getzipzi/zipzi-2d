@@ -494,17 +494,14 @@ fn bone_and_warp_share_parameter_pose_before_timeline_motion() -> anyhow::Result
                 setup,
             },
         )?;
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(4),
-                name: "Sleeve".into(),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: id(4),
+            name: "Sleeve".into(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         crate::support::insert_transform(
             edit,
             Transform {

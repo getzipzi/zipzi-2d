@@ -1,5 +1,5 @@
 use super::{document_fixture, properties::fill, setup, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{
     CommandId, CommandSource, Document, EditorCommand, ObjectKind, property as schema,
 };
@@ -11,11 +11,10 @@ fn locking_a_tree_object_settles_its_text_before_making_it_readonly(cx: &mut Tes
         view.editor.active_inspection().unwrap().object().unwrap()
     });
     fill(&h, "property-input-name", "Renamed before locking", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.hover(format!("parts-item-Mesh:{}", object.id), cx);
         window.click(format!("parts-lock-{}", object.id), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -36,7 +35,7 @@ fn deleting_a_parameter_settles_text_once_and_undo_restores_the_committed_name(
     document.navigate(parameter.clone()).unwrap();
     let h = setup_with_document(cx, document, assets);
     fill(&h, "property-input-name", "Committed before delete", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let panel = h.view.read(cx).dock.as_ref().unwrap().parameters.clone();
         panel.update(cx, |panel, cx| {
             panel.open_management(
@@ -45,13 +44,11 @@ fn deleting_a_parameter_settles_text_once_and_undo_restores_the_committed_name(
                 cx,
             );
         });
-    })
-    .unwrap();
+    });
     super::settle_object_deletion(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |view, _| {
         assert!(
@@ -79,23 +76,21 @@ fn creation_keeps_rename_and_creation_in_separate_history(cx: &mut TestAppContex
         Document::new_blank().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         super::create_panel_object(window, "parameters-create", 0, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-input-name", cx);
         super::properties::select_all(window, cx);
         window.input("Renamed", cx);
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        let doc = h.view.read(cx).editor.document().unwrap();
+    h.in_window(cx, |window, cx| {
+        let doc = h.document(cx);
         assert_eq!(doc.parameters()[0].name, "Renamed");
         assert_eq!(doc.history_lengths(), (2, 0));
         h.view.update(cx, |view, cx| {
@@ -103,23 +98,14 @@ fn creation_keeps_rename_and_creation_in_separate_history(cx: &mut TestAppContex
             view.run_command(CommandId::Undo, window, cx);
         });
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(doc.parameters().len(), 1);
         assert_ne!(doc.parameters()[0].name, "Renamed");
         h.view
             .update(cx, |view, cx| view.run_command(CommandId::Undo, window, cx));
         window.render_frame(cx);
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameters()
-                .is_empty()
-        );
-    })
-    .unwrap();
+        assert!(h.document(cx).parameters().is_empty());
+    });
 }
 
 #[gpui_kit::test]
@@ -142,7 +128,7 @@ fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut Tes
         CommandSource::NativeMenu,
         CommandSource::Shortcut,
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 let first = view.editor.document().unwrap().parameters()[0].id.clone();
                 view.editor
@@ -155,10 +141,9 @@ fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut Tes
                 view.run_invocation(command, window, cx);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert_eq!(
                 h.view
@@ -171,15 +156,14 @@ fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut Tes
                     .row_input_in_test(&anchor),
                 anchor_input
             );
-            let doc = h.view.read(cx).editor.document().unwrap();
+            let doc = h.document(cx);
             assert_eq!(
                 doc.parameters()[1].id,
                 doc.context().inspected.as_ref().unwrap().id
             );
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let (panel, anchor) = {
             let view = h.view.read(cx);
             (
@@ -201,8 +185,7 @@ fn all_parameter_command_sources_use_the_captured_insertion_context(cx: &mut Tes
                 cx,
             )
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -227,40 +210,29 @@ fn save_boundary_cancels_an_unfinished_number_gesture_and_late_release(cx: &mut 
             doc.history_lengths(),
         )
     });
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            let origin = window
-                .within("property-input-opacity")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(h.window, |_, window, cx| {
+    let origin = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        let origin = window
+            .within("property-input-opacity")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    h.in_window(cx, |window, cx| {
         slide(window, origin + point(px(-30.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .has_pending_edit()
-        );
+    h.in_window(cx, |window, cx| {
+        assert!(h.document(cx).has_pending_edit());
         h.view.update(cx, |view, cx| {
             assert!(view.prepare_property_inputs(view.editor.active_id().unwrap(), window, cx));
         });
         release(window, origin + point(px(-30.), px(0.)), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -281,34 +253,31 @@ fn object_creation_commits_valid_text_and_recovers_invalid_text(cx: &mut TestApp
     document.navigate(object.clone()).unwrap();
     let h = setup_with_document(cx, document, assets);
     fill(&h, "property-input-name", "Before creation", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.run_command(CommandId::CreateParameter, window, cx)
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(
             doc.parameter_draft(&object.id).unwrap().name,
             "Before creation"
         );
         assert_eq!(doc.history_lengths(), (2, 0));
-    })
-    .unwrap();
+    });
     fill(&h, "property-input-minimum", "999", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.run_command(CommandId::CreateParameter, window, cx)
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let view = h.view.read(cx);
         assert!(view.feedback.error.is_some());
@@ -321,26 +290,22 @@ fn object_creation_commits_valid_text_and_recovers_invalid_text(cx: &mut TestApp
                 .values()
                 .all(|form| !form.dirty())
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn delayed_authoring_context_cannot_write_after_a_workspace_round_trip(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            let context = crate::authoring::AuthoringContext::capture(&view.editor).unwrap();
-            view.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, window, cx);
-            view.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, window, cx);
-            let history = view.editor.document().unwrap().history_lengths();
-            let result =
-                view.execute_authoring(context, window, cx, |_, _| panic!("stale operation ran"));
-            assert!(result.is_err());
-            assert_eq!(view.editor.document().unwrap().history_lengths(), history);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        let context = crate::authoring::AuthoringContext::capture(&view.editor).unwrap();
+        view.switch_workspace(zipzi_editor_core::LayoutTemplate::Animation, window, cx);
+        view.switch_workspace(zipzi_editor_core::LayoutTemplate::Modeling, window, cx);
+        let history = view.editor.document().unwrap().history_lengths();
+        let result =
+            view.execute_authoring(context, window, cx, |_, _| panic!("stale operation ran"));
+        assert!(result.is_err());
+        assert_eq!(view.editor.document().unwrap().history_lengths(), history);
+    });
 }
 
 #[gpui_kit::test]
@@ -350,7 +315,7 @@ fn redo_cancels_the_candidate_before_checking_history_availability(cx: &mut Test
     let object = h.view.read_with(cx, |view, _| {
         view.editor.active_inspection().unwrap().object().unwrap()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::PreviewOpacity(0.5))
@@ -361,38 +326,26 @@ fn redo_cancels_the_candidate_before_checking_history_availability(cx: &mut Test
         });
         window.activate_window();
         window.render_frame(cx);
-    })
-    .unwrap();
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            let origin = window
-                .within("property-input-opacity")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(h.window, |_, window, cx| {
+    });
+    let origin = h.in_window(cx, |window, cx| {
+        let origin = window
+            .within("property-input-opacity")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    h.in_window(cx, |window, cx| {
         slide(window, origin + point(px(-30.), px(0.)), false, cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .has_pending_edit()
-        );
+    h.in_window(cx, |window, cx| {
+        assert!(h.document(cx).has_pending_edit());
         h.view
             .update(cx, |view, cx| view.run_command(CommandId::Redo, window, cx));
         release(window, origin + point(px(-30.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -419,15 +372,14 @@ fn new_folder_inside_a_collapsed_folder_is_visible_and_escape_keeps_it(cx: &mut 
         )
         .unwrap();
     let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parameter-group-toggle-{parent}"), cx);
         super::create_panel_object(window, "parameters-create", 1, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         let child = doc.context().inspected.as_ref().unwrap().id.clone();
         assert_eq!(
             doc.parameter_group_draft(&child).unwrap().parent_id,
@@ -438,8 +390,7 @@ fn new_folder_inside_a_collapsed_folder_is_visible_and_escape_keeps_it(cx: &mut 
         super::properties::select_all(window, cx);
         window.input("Draft", cx);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();

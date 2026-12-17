@@ -86,13 +86,10 @@ fn independent_parameter_bindings_stay_separate_and_target_counts_are_deduplicat
     let targets = [id(), id()];
     crate::support::publish_fixture(&mut sdk, "independent bindings", |edit| {
         for i in 0..2 {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: params[i].clone(),
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: params[i].clone(),
+                ..Default::default()
+            })?;
             crate::support::insert_fixture_part(
                 edit,
                 Part {
@@ -156,13 +153,10 @@ fn inherited_influences_are_paths_not_direct_mesh_bindings() -> anyhow::Result<(
     let binding = id();
     let mesh = sdk.snapshot().document().mesh_order()[0].clone();
     crate::support::publish_fixture(&mut sdk, "deformer chain", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: p.clone(),
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: p.clone(),
+            ..Default::default()
+        })?;
         for (r, ancestor) in [(&parent, None), (&child, Some(parent.clone().into()))] {
             crate::support::insert_transform(
                 edit,
@@ -407,19 +401,16 @@ fn special_content_keeps_typed_forward_reverse_and_unresolved_references() -> an
     let physics_text = std::fs::read_to_string(fixture.join("thirty.physics3.json"))?;
     crate::support::publish_fixture(&mut sdk, "special content", |edit| {
         for (i, r) in parameters.iter().enumerate() {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: r.clone(),
-                    runtime_id: format!("Param{}", ["X", "Y", "Blend"][i]),
-                    kind: if i == 2 {
-                        ParameterKind::BlendShape
-                    } else {
-                        ParameterKind::Normal
-                    },
-                    ..Default::default()
+            edit.create_parameter(Parameter {
+                id: r.clone(),
+                runtime_id: format!("Param{}", ["X", "Y", "Blend"][i]),
+                kind: if i == 2 {
+                    ParameterKind::BlendShape
+                } else {
+                    ParameterKind::Normal
                 },
-            )?;
+                ..Default::default()
+            })?;
         }
         for (i, r) in parts.iter().enumerate() {
             crate::support::insert_fixture_part(

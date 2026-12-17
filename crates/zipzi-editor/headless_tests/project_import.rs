@@ -1,8 +1,8 @@
 use super::setup;
 use crate::{project::ImportKind, settings::Settings, status::ProblemOrigin};
 use gpui_kit::{
-    App, AppContext as _, ExternalPaths, FileDropEvent, Keystroke, ParentElement as _, Pixels,
-    PlatformInput, Point, TestAppContext, Window, component::WindowExt, test::TestWindowExt,
+    App, ExternalPaths, FileDropEvent, Keystroke, ParentElement as _, Pixels, PlatformInput, Point,
+    TestAppContext, Window, component::WindowExt, test::TestWindowExt,
 };
 use std::{path::PathBuf, time::Duration};
 
@@ -41,7 +41,7 @@ fn file_drop_opens_and_imports_a_mixed_batch_in_order(cx: &mut TestAppContext) {
     std::fs::write(&broken, b"bad").unwrap();
     let source =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../zipzi-psd/tests/fixtures/layered.psd");
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let position = window.find("canvas-body").bounds().center();
         window.dispatch_keystroke(Keystroke::parse("f24").unwrap(), cx);
         assert!(window.last_input_was_keyboard());
@@ -56,8 +56,7 @@ fn file_drop_opens_and_imports_a_mixed_batch_in_order(cx: &mut TestAppContext) {
             ],
             cx,
         );
-    })
-    .unwrap();
+    });
     for _ in 0..3 {
         cx.run_until_parked();
         cx.background_executor
@@ -108,15 +107,12 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
         entry.replace("model.moc3", "model.MOC3"),
     )
     .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.replace_editor(zipzi_editor_core::Editor::empty(), cx);
-            view.show_welcome(window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.replace_editor(zipzi_editor_core::Editor::empty(), cx);
+        view.show_welcome(window, cx);
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let position = window.find("welcome-panel").bounds().center();
         window.open_dialog(cx, |dialog, _, _| dialog.child("Blocking dialog"));
@@ -124,21 +120,19 @@ fn file_drop_on_welcome_resolves_a_moc3_when_welcome_is_frontmost(cx: &mut TestA
         drop_files(window, position, [source.clone()], cx);
         assert!(harness.view.read(cx).welcome.is_some());
         assert!(!harness.view.read(cx).has_queued_files());
-        assert_eq!(harness.view.read(cx).editor.pending_io_count(), 0);
+        assert_eq!(harness.editor(cx).pending_io_count(), 0);
         window.close_dialog(cx);
         window.render_frame(cx);
         drop_files(window, position, [directory.join("notes.json")], cx);
         assert!(window.has_active_dialog(cx));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.has_active_dialog(cx));
         let position = window.find("welcome-panel").bounds().center();
         drop_files(window, position, [source], cx);
         assert!(!window.has_active_dialog(cx));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document_count(), 1);
@@ -200,7 +194,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
     ] {
         fs::write(dir.join(name), text).unwrap();
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let position = window.find("canvas-body").bounds().center();
         drop_files(
             window,
@@ -219,8 +213,7 @@ fn file_drop_distinguishes_spine_and_cubism_json(cx: &mut TestAppContext) {
             .map(|name| dir.join(name)),
             cx,
         );
-    })
-    .unwrap();
+    });
     for _ in 0..12 {
         cx.run_until_parked();
         cx.background_executor
@@ -251,12 +244,9 @@ fn psd_picker_opens_an_unsaved_document_and_save_asks_for_a_path(cx: &mut TestAp
     let harness = setup(cx);
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/zipzi-psd/tests/fixtures/layered.psd");
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.import(ImportKind::Psd, window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.import(ImportKind::Psd, window, cx)
+    });
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|options| {
         assert!(options.files && !options.directories && !options.multiple);
@@ -277,12 +267,7 @@ fn psd_picker_opens_an_unsaved_document_and_save_asks_for_a_path(cx: &mut TestAp
         assert!(cx.global::<Settings>().recent_files.is_empty());
         view.editor.active_id()
     });
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.save(false, window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.save(false, window, cx));
     assert!(cx.did_prompt_for_new_path());
     let destination = harness._config_dir.path().join("layers.zipzi");
     cx.simulate_new_path_selection(|_| Some(destination.clone()));
@@ -309,12 +294,9 @@ fn failed_or_cancelled_psd_picker_preserves_the_active_document(cx: &mut TestApp
         if let Some(path) = &source {
             std::fs::write(path, b"bad").unwrap();
         }
-        cx.update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.import(ImportKind::Psd, window, cx));
-        })
-        .unwrap();
+        harness.update_view(cx, |view, window, cx| {
+            view.import(ImportKind::Psd, window, cx)
+        });
         cx.simulate_path_prompt_response(|_| source.clone().map(|path| vec![path]));
         cx.run_until_parked();
         assert!(!cx.did_prompt_for_new_path());
@@ -337,39 +319,37 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     let harness = setup(cx);
     let first_path = harness._config_dir.path().join("first.zipzi");
     let second_path = harness._config_dir.path().join("second.psd");
-    let (bar, first, second, first_task, second_task) = cx
-        .update_window(harness.window, |_, window, cx| {
-            let result = harness.view.update(cx, |view, cx| {
-                // This test advances status lifetimes without a GPU worker.
-                view.presentation._frames = None;
-                view.presentation.requests = Some(crate::preview::RequestSender::deferred());
-                view.reset_viewport_images();
-                view.clear_edit_error(cx);
-                let first_task = view
-                    .editor
-                    .prepare_load(LoadRequest::Open(first_path.clone()))
-                    .unwrap()
-                    .unwrap();
-                let second_task = view
-                    .editor
-                    .prepare_load(LoadRequest::Psd(second_path.clone()))
-                    .unwrap()
-                    .unwrap();
-                let bar = view.feedback.bar.clone();
-                let first =
-                    view.begin_load_status(first_path.clone(), false, first_task.progress(), cx);
-                let second =
-                    view.begin_load_status(second_path.clone(), true, second_task.progress(), cx);
-                assert!(!view.modal);
-                assert_eq!(view.editor.document_count(), 1);
-                (bar, first, second, first_task, second_task)
-            });
-            window.render_frame(cx);
-            result
-        })
-        .unwrap();
+    let (bar, first, second, first_task, second_task) = harness.in_window(cx, |window, cx| {
+        let result = harness.view.update(cx, |view, cx| {
+            // This test advances status lifetimes without a GPU worker.
+            view.presentation._frames = None;
+            view.presentation.requests = Some(crate::preview::RequestSender::deferred());
+            view.reset_viewport_images();
+            view.clear_edit_error(cx);
+            let first_task = view
+                .editor
+                .prepare_load(LoadRequest::Open(first_path.clone()))
+                .unwrap()
+                .unwrap();
+            let second_task = view
+                .editor
+                .prepare_load(LoadRequest::Psd(second_path.clone()))
+                .unwrap()
+                .unwrap();
+            let bar = view.feedback.bar.clone();
+            let first =
+                view.begin_load_status(first_path.clone(), false, first_task.progress(), cx);
+            let second =
+                view.begin_load_status(second_path.clone(), true, second_task.progress(), cx);
+            assert!(!view.modal);
+            assert_eq!(view.editor.document_count(), 1);
+            (bar, first, second, first_task, second_task)
+        });
+        window.render_frame(cx);
+        result
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.set_status_message("Saved another document", cx);
         });
@@ -386,8 +366,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         assert!(window.try_find("app-status-message").is_some());
         assert!(window.try_find("app-status-task-count").is_some());
         assert!(window.try_find("app-status-task-ring").is_some());
-    })
-    .unwrap();
+    });
     cx.background_executor
         .advance_clock(Duration::from_secs(65));
     cx.run_until_parked();
@@ -401,7 +380,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         );
         assert_eq!(bar.displayed_message(), None);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let activity = window.find("app-status-tasks").bounds();
         let status = window.find("app-status-bar").bounds();
@@ -416,22 +395,20 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
         harness.view.update(cx, |view, cx| {
             view.finish_task_status(first, crate::status::TaskOutcome::Failed, cx)
         });
-    })
-    .unwrap();
+    });
     assert_eq!(bar.read_with(cx, |bar, _| bar.task_phases()).len(), 1);
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(crate::EditorView::STATUS_MESSAGE_TIMEOUT);
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-task-ring").is_some());
         assert!(window.try_find("app-status-task-count").is_none());
         harness.view.update(cx, |view, cx| {
             view.set_status_message("Still visible after the job finishes", cx);
         });
-    })
-    .unwrap();
+    });
     let first_completion = first_task.run();
     let second_completion = second_task.run();
     cx.background_executor
@@ -440,7 +417,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
     bar.read_with(cx, |bar, _| {
         assert_eq!(bar.task_phases()[0].1, Some("project.load_importing"))
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("app-status-task-ring").is_some());
         harness.view.update(cx, |view, cx| {
@@ -455,8 +432,7 @@ fn load_status_tracks_concurrent_jobs_and_status_priority_without_blocking_edito
             bar.read(cx).displayed_message(),
             Some(("Still visible after the job finishes", false))
         );
-    })
-    .unwrap();
+    });
     cx.background_executor.advance_clock(Duration::from_secs(5));
     cx.run_until_parked();
     assert!(bar.read_with(cx, |bar, _| bar.task_phases()).is_empty());
@@ -478,12 +454,9 @@ fn save_as_replaces_existing_project_after_a_failed_save(cx: &mut TestAppContext
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
     // A save without a replacement confirmation must continue to reject it.
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.save_to(document, destination.clone(), false, window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.save_to(document, destination.clone(), false, window, cx);
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert!(view.feedback.error.is_some());
@@ -491,12 +464,7 @@ fn save_as_replaces_existing_project_after_a_failed_save(cx: &mut TestAppContext
     });
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
 
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.save(true, window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.save(true, window, cx));
     assert!(cx.did_prompt_for_new_path());
     cx.simulate_new_path_selection(|_| Some(destination.clone()));
     cx.run_until_parked();
@@ -540,10 +508,7 @@ fn open_picker_queues_multiple_files_and_keeps_valid_projects_after_failure(
         .unwrap();
         crate::test_fixture::save_fixture(&mut session, path).unwrap();
     }
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| view.open(window, cx))
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.open(window, cx));
     cx.simulate_path_prompt_response(|options| {
         assert!(options.files && !options.directories && options.multiple);
         Some(vec![first.clone(), bad, second.clone(), first.clone()])
@@ -578,23 +543,21 @@ fn queued_project_resumes_on_dialog_close_without_polling(cx: &mut TestAppContex
     )
     .unwrap();
     crate::test_fixture::save_fixture(&mut session, &path).unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.open_dialog(cx, |dialog, _, _| dialog.title("Block project open"));
         window.render_frame(cx);
         let queue = &harness.view.read(cx).project_io.project_queue;
         queue.lock().unwrap().enqueue(vec![path.clone()]).unwrap();
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert!(view.has_queued_files());
         assert_eq!(view.editor.document_count(), 1);
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.close_dialog(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert!(!view.has_queued_files());
@@ -609,13 +572,7 @@ fn queued_project_resumes_on_dialog_close_without_polling(cx: &mut TestAppContex
 #[gpui_kit::test]
 fn dropping_a_native_modal_guard_unblocks_the_window(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    let guard = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness
-                .view
-                .update(cx, |view, cx| view.begin_native_modal(window, cx))
-        })
-        .unwrap();
+    let guard = harness.update_view(cx, |view, window, cx| view.begin_native_modal(window, cx));
     harness.view.read_with(cx, |view, _| assert!(view.modal));
     drop(guard);
     cx.run_until_parked();
@@ -663,26 +620,23 @@ fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mu
     runtime
         .write()
         .configure_project_io(io.with_filesystem(Arc::new(WarnOnDirectorySync)));
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            let count = recent_updates.clone();
-            let target = path.clone();
-            view.ui_subscriptions
-                .push(cx.observe_global::<Settings>(move |_, cx| {
-                    if cx.global::<Settings>().recent_files.paths.contains(&target) {
-                        count.set(count.get() + 1);
-                    }
-                }));
-            view.save_to(
-                view.editor.active_id().unwrap(),
-                path.clone(),
-                false,
-                window,
-                cx,
-            );
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        let count = recent_updates.clone();
+        let target = path.clone();
+        view.ui_subscriptions
+            .push(cx.observe_global::<Settings>(move |_, cx| {
+                if cx.global::<Settings>().recent_files.paths.contains(&target) {
+                    count.set(count.get() + 1);
+                }
+            }));
+        view.save_to(
+            view.editor.active_id().unwrap(),
+            path.clone(),
+            false,
+            window,
+            cx,
+        );
+    });
     cx.run_until_parked();
     assert_eq!(recent_updates.get(), 1);
     harness.view.read_with(cx, |view, cx| {
@@ -705,23 +659,20 @@ fn window_save_delivers_recent_file_durability_warning_and_conflict_once(cx: &mu
     });
 
     std::fs::write(&path, b"externally modified project").unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.editor
-                .execute(zipzi_editor_core::EditorCommand::PreviewName(
-                    "Unsaved".into(),
-                ))
-                .unwrap();
-            view.save_to(
-                view.editor.active_id().unwrap(),
-                path.clone(),
-                false,
-                window,
-                cx,
-            );
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.editor
+            .execute(zipzi_editor_core::EditorCommand::PreviewName(
+                "Unsaved".into(),
+            ))
+            .unwrap();
+        view.save_to(
+            view.editor.active_id().unwrap(),
+            path.clone(),
+            false,
+            window,
+            cx,
+        );
+    });
     cx.run_until_parked();
     assert!(cx.has_pending_prompt());
     cx.simulate_prompt_answer("Cancel");
@@ -770,12 +721,7 @@ fn normalized_save_confirms_the_final_target_and_cancel_preserves_both_files(
     let selected = harness._config_dir.path().join("角色");
     let actual = selected.with_extension("zipzi");
     std::fs::write(&actual, b"existing target").unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.save(true, window, cx))
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.save(true, window, cx));
     cx.simulate_new_path_selection(|_| Some(selected.clone()));
     cx.run_until_parked();
     assert!(cx.has_pending_prompt());

@@ -19,10 +19,8 @@ mod unix;
 pub use unix::{Endpoint, Owner, Server};
 
 #[cfg(windows)]
-#[allow(dead_code)] // Connected to the host in the next transport integration step.
 mod windows_io;
 #[cfg(windows)]
-#[allow(dead_code)] // Used by the Named Pipe implementation as it is brought up.
 mod windows_security;
 
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +44,25 @@ pub enum Inbound {
     },
     Disconnected(Auth),
 }
+
+// Both frame kinds wait for the owner thread. Polling lets an idle connection
+// exit on shutdown without imposing a deadline on a running command.
+fn request<T>(
+    sender: &async_channel::Sender<Inbound>,
+    stop: &AtomicBool,
+    message: impl FnOnce(mpsc::SyncSender<T>) -> Inbound,
+) -> Option<T> {
+    let (reply, response) = mpsc::sync_channel(1);
+    sender.send_blocking(message(reply)).ok()?;
+    loop {
+        match response.recv_timeout(Duration::from_secs(1)) {
+            Ok(value) => return Some(value),
+            Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Relaxed) => continue,
+            _ => return None,
+        }
+    }
+}
+
 fn serve(
     mut stream: impl Read + Write,
     sender: async_channel::Sender<Inbound>,
@@ -75,29 +92,13 @@ fn serve(
                 let Some(auth) = auth else {
                     break;
                 };
-                let (reply, response) = mpsc::sync_channel(1);
-                if sender
-                    .send_blocking(Inbound::Binary {
-                        auth,
-                        value,
-                        bytes,
-                        reply,
-                        _transfer: transfer,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-                let response = loop {
-                    match response.recv_timeout(Duration::from_secs(1)) {
-                        Ok(value) => break Some(value),
-                        Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Relaxed) => {
-                            continue;
-                        }
-                        _ => break None,
-                    }
-                };
-                let Some(response) = response else {
+                let Some(response) = request(&sender, &stop, |reply| Inbound::Binary {
+                    auth,
+                    value,
+                    bytes,
+                    reply,
+                    _transfer: transfer,
+                }) else {
                     break;
                 };
                 if write_binary_reply(&mut stream, &response).is_err() {
@@ -106,26 +107,12 @@ fn serve(
                 continue;
             }
         };
-        let (tx, rx) = mpsc::sync_channel(1);
-        if sender
-            .send_blocking(Inbound::Frame {
-                auth,
-                value,
-                reply: tx,
-                _transfer: transfer,
-            })
-            .is_err()
-        {
-            break;
-        }
-        let response = loop {
-            match rx.recv_timeout(Duration::from_secs(1)) {
-                Ok(value) => break Some(value),
-                Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Relaxed) => continue,
-                _ => break None,
-            }
-        };
-        let Some(response) = response else {
+        let Some(response) = request(&sender, &stop, |reply| Inbound::Frame {
+            auth,
+            value,
+            reply,
+            _transfer: transfer,
+        }) else {
             break;
         };
         if auth.is_none() {

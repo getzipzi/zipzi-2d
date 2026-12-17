@@ -27,84 +27,65 @@ fn key(n: u32, time: f32, value: f32) -> MotionKey {
 }
 
 fn session() -> AuthoringSession {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(Parameter {
-                    id: id(2),
-                    runtime_id: "ParamX".into(),
-                    minimum: -2.,
-                    maximum: 2.,
-                    ..Default::default()
-                })?;
-                e.create_motion(MotionClip {
-                    track_order: Vec::new(),
-                    id: id(3),
-                    name: "Motion".into(),
-                    duration: 1.,
-                    fps: 30.,
-                    looping: false,
-                    restricted_beziers: false,
-                    fade_in: Some(0.),
-                    fade_out: Some(0.),
-                    tracks: (0..2)
-                        .map(|index| MotionTrack {
-                            id: id(10 + index),
-                            target: MotionTrackTarget::Parameter {
-                                parameter_id: id(2),
-                            },
-                            initial: key(100 + index * 10, 0., 0.),
-                            segments: Arc::new(
-                                (1..=4)
-                                    .map(|i| {
-                                        MotionSegment::new(
-                                            key(
-                                                100 + index * 10 + i,
-                                                i as f32 * 0.25,
-                                                (i % 2) as f32,
-                                            ),
-                                            MotionCurve::Linear {},
-                                        )
-                                    })
-                                    .collect(),
-                            ),
-                            fade_in: None,
-                            fade_out: None,
-                            extensions: Default::default(),
-                        })
-                        .collect(),
-                    events: vec![MotionEvent {
-                        id: id(20),
-                        time: 0.5,
-                        value: "cue".into(),
-                        extensions: Default::default(),
-                        skeletal: None,
-                    }]
-                    .into(),
+    let canvas = Canvas::new(100., 100., Vec2::default(), 1.);
+    let document = zipzi_core::state::DocumentState::new(id(1), canvas.into()).unwrap();
+    let mut s =
+        AuthoringSession::new(zipzi_sdk::Snapshot::new(document, Default::default()).unwrap());
+    s.edit("Fixture", |e| {
+        e.create_parameter(Parameter {
+            id: id(2),
+            runtime_id: "ParamX".into(),
+            minimum: -2.,
+            maximum: 2.,
+            ..Default::default()
+        })?;
+        e.create_motion(MotionClip {
+            track_order: Vec::new(),
+            id: id(3),
+            name: "Motion".into(),
+            duration: 1.,
+            fps: 30.,
+            looping: false,
+            restricted_beziers: false,
+            fade_in: Some(0.),
+            fade_out: Some(0.),
+            tracks: (0..2)
+                .map(|index| MotionTrack {
+                    id: id(10 + index),
+                    target: MotionTrackTarget::Parameter {
+                        parameter_id: id(2),
+                    },
+                    initial: key(100 + index * 10, 0., 0.),
+                    segments: Arc::new(
+                        (1..=4)
+                            .map(|i| {
+                                MotionSegment::new(
+                                    key(100 + index * 10 + i, i as f32 * 0.25, (i % 2) as f32),
+                                    MotionCurve::Linear {},
+                                )
+                            })
+                            .collect(),
+                    ),
+                    fade_in: None,
+                    fade_out: None,
                     extensions: Default::default(),
-                    meta_extensions: Default::default(),
-                    opaque_source_ids: None,
-                    opaque_source_content_hash: None,
-                    skeletal: None,
                 })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                .collect(),
+            events: vec![MotionEvent {
+                id: id(20),
+                time: 0.5,
+                value: "cue".into(),
+                extensions: Default::default(),
+                skeletal: None,
+            }]
+            .into(),
+            extensions: Default::default(),
+            meta_extensions: Default::default(),
+            opaque_source_ids: None,
+            opaque_source_content_hash: None,
+            skeletal: None,
+        })
+    })
     .unwrap();
     s
 }
@@ -149,16 +130,8 @@ fn bezier_session(restricted: bool) -> AuthoringSession {
             preset: None,
         },
     )]);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Bezier fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Bezier fixture", |e| e.replace_motion(clip))
+        .unwrap();
     s
 }
 
@@ -183,22 +156,14 @@ fn simultaneous_moves_cross_original_positions_and_commit_one_history_step() {
         let history = s.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion_curve(
-                    &id(3),
-                    MotionCurveEdit::MoveKeys(
-                        (&[movement(0, 1, 0.6, 1.), movement(0, 2, 0.65, 0.)]).to_vec(),
-                    ),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Move keys")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Move keys", |e| {
+        e.edit_motion_curve(
+            &id(3),
+            MotionCurveEdit::MoveKeys(
+                (&[movement(0, 1, 0.6, 1.), movement(0, 2, 0.65, 0.)]).to_vec(),
+            ),
+        )
+    })
     .unwrap();
     let changed = s.snapshot().document().motion(&id(3)).cloned().unwrap();
     assert_eq!(changed.tracks[0].segments[0].end().time, 0.6);
@@ -252,18 +217,11 @@ fn collisions_are_atomic_across_tracks_and_candidate_can_recover() {
         .move_keys(&s.snapshot().document().builder(), &moves)
         .is_err());
     assert_eq!(c, last_legal);
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion_curve(&id(3), MotionCurveEdit::MoveKeys((&moves).to_vec()))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Collision")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Collision", |e| {
+            e.edit_motion_curve(&id(3), MotionCurveEdit::MoveKeys((&moves).to_vec()))
+        })
+        .is_err());
     assert_eq!(
         s.snapshot().document().motion(&id(3)).cloned().unwrap(),
         original
@@ -281,20 +239,12 @@ fn collisions_are_atomic_across_tracks_and_candidate_can_recover() {
 #[test]
 fn no_op_commit_keeps_history_version_redo_and_shared_curves() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion_curve(
-                    &id(3),
-                    MotionCurveEdit::MoveKeys((&[movement(0, 1, 0.3, 1.)]).to_vec()),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Move")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Move", |e| {
+        e.edit_motion_curve(
+            &id(3),
+            MotionCurveEdit::MoveKeys((&[movement(0, 1, 0.3, 1.)]).to_vec()),
+        )
+    })
     .unwrap();
     s.undo(s.version()).unwrap();
     let version = s.version();
@@ -303,16 +253,8 @@ fn no_op_commit_keeps_history_version_redo_and_shared_curves() {
         (history.undo_steps, history.redo_steps)
     };
     let c = candidate(&s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(c.into_clip()))
-            .and_then(|value| {
-                let prepared = draft.prepare("No change")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("No change", |e| e.replace_motion(c.into_clip()))
+        .unwrap();
     assert_eq!(s.version(), version);
     assert_eq!(
         {
@@ -651,16 +593,7 @@ fn common_endpoint_translation_translates_entire_ordinary_curve() {
     let mut s = bezier_session(false);
     let mut clip = s.snapshot().document().motion(&id(3)).cloned().unwrap();
     clip.duration = 2.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Extend")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Extend", |e| e.replace_motion(clip)).unwrap();
     let mut c = candidate(&s);
     c.move_keys(
         &s.snapshot().document().builder(),
@@ -697,16 +630,7 @@ fn non_monotonic_bezier_supports_value_edits_and_rejects_splits_and_time_edits()
     };
     control1.time = 1.4;
     control2.time = -0.4;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Nonmonotonic")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Nonmonotonic", |e| e.replace_motion(clip)).unwrap();
     let mut c = candidate(&s);
     assert_eq!(
         c.insert_key(
@@ -806,16 +730,9 @@ fn id_validation_rejects_missing_duplicate_and_cross_clip_keys() {
     for bad in [String::new(), id(2), id(101), id(110), id(20)] {
         let mut clip = s.snapshot().document().motion(&id(3)).cloned().unwrap();
         clip.tracks[0].initial.id = bad;
-        assert!({
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_motion(clip))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Invalid identity")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .is_err());
+        assert!(s
+            .edit("Invalid identity", |e| e.replace_motion(clip))
+            .is_err());
     }
     let mut second = s.snapshot().document().motion(&id(3)).cloned().unwrap();
     second.id = id(4);
@@ -824,18 +741,10 @@ fn id_validation_rejects_missing_duplicate_and_cross_clip_keys() {
     second.tracks.truncate(1);
     second.tracks[0].id = id(12);
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.create_motion(second))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Reused keys")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("Reused keys", |e| e.create_motion(second))
+            .unwrap_err()
+            .code
+            .as_str(),
         "DUPLICATE_ID"
     );
     let mut c = candidate(&s);
@@ -868,16 +777,7 @@ fn edited_times_and_values_are_bounded_without_quantizing_imported_tail() {
     Arc::make_mut(&mut clip.tracks[0].segments)[3]
         .end_mut()
         .value = 4.;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Imported tail")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Imported tail", |e| e.replace_motion(clip)).unwrap();
     let mut c = candidate(&s);
     c.move_keys(
         &s.snapshot().document().builder(),
@@ -921,24 +821,17 @@ fn edited_times_and_values_are_bounded_without_quantizing_imported_tail() {
         "MOTION_KEY_COLLISION"
     );
     let before = s.snapshot().document().motion(&id(3)).cloned().unwrap();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
-                clip.duration = 1.;
-                clip.fps = 120.;
-                clip.looping = false;
-                clip.fade_in = Some(0.);
-                clip.fade_out = Some(0.);
-                e.replace_motion(clip)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("FPS")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("FPS", |e| {
+            let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
+            clip.duration = 1.;
+            clip.fps = 120.;
+            clip.looping = false;
+            clip.fade_in = Some(0.);
+            clip.fade_out = Some(0.);
+            e.replace_motion(clip)
+        })
+        .is_err());
     assert_eq!(
         s.snapshot().document().motion(&id(3)).cloned().unwrap(),
         before
@@ -994,16 +887,7 @@ fn opaque_and_unknown_targets_are_read_only_in_curve_candidates() {
     clip.tracks[0].target = MotionTrackTarget::Model {
         runtime_id: "Future".into(),
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Unknown")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Unknown", |e| e.replace_motion(clip)).unwrap();
     let mut c = candidate(&s);
     assert_eq!(
         c.move_keys(
@@ -1023,16 +907,7 @@ fn opaque_and_unknown_targets_are_read_only_in_curve_candidates() {
     let mut clip = s.snapshot().document().motion(&id(3)).cloned().unwrap();
     clip.extensions
         .insert("Future".into(), serde_json::json!(true));
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("Opaque")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Opaque", |e| e.replace_motion(clip)).unwrap();
     assert_eq!(
         CurveWorkspace::new(
             &s.snapshot().document().builder(),
@@ -1053,20 +928,12 @@ fn stale_candidate_commit_is_rejected_after_another_authoring_edit() {
     stale
         .batch(stale.source(), |e| e.replace_motion(c.into_clip()))
         .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion_curve(
-                    &id(3),
-                    MotionCurveEdit::MoveKeys((&[movement(0, 1, 0.3, 1.)]).to_vec()),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Intervening")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Intervening", |e| {
+        e.edit_motion_curve(
+            &id(3),
+            MotionCurveEdit::MoveKeys((&[movement(0, 1, 0.3, 1.)]).to_vec()),
+        )
+    })
     .unwrap();
     assert_eq!(
         s.publish(stale.prepare("Stale").unwrap())
@@ -1080,29 +947,21 @@ fn stale_candidate_commit_is_rejected_after_another_authoring_edit() {
 #[test]
 fn single_key_track_is_constant_without_an_implicit_zero_key_and_opacity_is_bounded() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
-                clip.tracks.push(MotionTrack {
-                    id: id(12),
-                    target: MotionTrackTarget::Model {
-                        runtime_id: "Opacity".into(),
-                    },
-                    initial: key(120, 0.6137, 0.4),
-                    segments: Arc::new(vec![]),
-                    fade_in: None,
-                    fade_out: None,
-                    extensions: Default::default(),
-                });
-                e.replace_motion(clip)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Single opacity key")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Single opacity key", |e| {
+        let mut clip = e.read_document()?.motion(&id(3)).unwrap().clone();
+        clip.tracks.push(MotionTrack {
+            id: id(12),
+            target: MotionTrackTarget::Model {
+                runtime_id: "Opacity".into(),
+            },
+            initial: key(120, 0.6137, 0.4),
+            segments: Arc::new(vec![]),
+            fade_in: None,
+            fade_out: None,
+            extensions: Default::default(),
+        });
+        e.replace_motion(clip)
+    })
     .unwrap();
     let mut c = candidate(&s);
     let track = &c.clip().tracks[2];
@@ -1173,16 +1032,7 @@ fn ill_conditioned_f32_bezier_splits_preserve_samples_or_reject_atomically() {
         control1.time = start + span * 0.2;
         control2.time = start + span * 0.9;
         end.time = start + span;
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_motion(clip))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Offset curve")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Offset curve", |e| e.replace_motion(clip)).unwrap();
         let mut c = candidate(&s);
         let original = c.clone();
         let before = CompiledCurve::from_track(&original.clip().tracks[0], original.clip().fps);

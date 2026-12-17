@@ -61,7 +61,7 @@ impl FieldControl {
 }
 
 impl PropertiesPanel {
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_isolate_pointers(&mut self, cx: &mut Context<Self>) {
         for control in self.controls.values() {
             if let Some(number) = &control.number {
@@ -79,7 +79,7 @@ impl PropertiesPanel {
         }
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_live_value(&self, id: PropertyKey, cx: &App) -> String {
         if let Some(color) = self.colors.get(&id) {
             return format!("{:?}", color.state.read(cx).benchmark_color());
@@ -92,7 +92,7 @@ impl PropertiesPanel {
         })
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_choices(&self, id: PropertyKey) -> Vec<(String, String)> {
         self.selects.get(&id).map_or_else(Vec::new, |control| {
             control

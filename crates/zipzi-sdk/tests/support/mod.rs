@@ -2,6 +2,11 @@
 use zipzi_core::document::{SceneCreate, SceneEdit};
 use zipzi_sdk::{AuthoringSession, Commands, PreparedChange, Snapshot, Status};
 
+pub fn empty_session(id: String, canvas: zipzi_core::Canvas) -> AuthoringSession {
+    let document = zipzi_core::state::DocumentState::new(id, canvas.into()).unwrap();
+    AuthoringSession::new(Snapshot::new(document, Default::default()).unwrap())
+}
+
 /// Assemble a private candidate using the public authoring boundary.
 pub fn prepared<T>(
     session: &AuthoringSession,
@@ -142,7 +147,10 @@ pub fn insert_mesh(c: &mut Commands<'_>, mesh: zipzi_core::Mesh) -> Result<(), S
                 texture: mesh.texture_asset_id.clone(),
             },
             part_id: (!mesh.part_id.is_empty()).then(|| mesh.part_id.clone()),
-            parent_id: mesh.parent_id.as_ref().map(|parent| parent.as_str().to_owned()),
+            parent_id: mesh
+                .parent_id
+                .as_ref()
+                .map(|parent| parent.as_str().to_owned()),
             before: None,
             deformation_before: None,
         },

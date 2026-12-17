@@ -151,18 +151,11 @@ impl Model<'_> {
     pub fn plan_reference_edit(&self, edit: ReferenceEdit) -> Result<ReferenceChanges, Status> {
         let mut p = ReferenceChanges {
             effects: Default::default(),
-            domain: OrganizationChanges {
-                delta: Default::default(),
-                affected: vec![],
-                copied: BTreeMap::new(),
-                effects: Default::default(),
-                no_op: true,
-            },
+            domain: OrganizationChanges::default(),
             patch: None,
             runtime: false,
         };
         self.plan_reference_operation(&mut p, edit)?;
-        p.domain.no_op = !p.domain.delta.changed(self);
         p.effects.metadata_only = !p.runtime;
         if let Some(model) = &p.domain.delta.model3 {
             p.effects.behavior_groups_changed = model.groups != self.model3_settings().groups;

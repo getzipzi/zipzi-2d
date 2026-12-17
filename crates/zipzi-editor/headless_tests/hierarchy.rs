@@ -1,6 +1,6 @@
 use super::setup;
+use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext as _, TestAppContext};
 
 #[gpui_kit::test]
 fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
@@ -16,7 +16,7 @@ fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
         .filter_map(|node| node.reference())
         .collect();
     let harness = super::setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let target = objects
             .iter()
             .find(|object| {
@@ -57,8 +57,7 @@ fn local_project_tree_buttons_timing(cx: &mut TestAppContext) {
                 });
             }
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -123,73 +122,58 @@ fn tree_guides_use_parent_and_child_display_colors(cx: &mut TestAppContext) {
             );
         }
     };
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_lines(window, mesh_color);
-    })
-    .unwrap();
+    });
 
     let field = "property-color-display_color";
     super::properties::show(&h, field, cx);
     for commit in [false, true] {
-        let track = cx
-            .update_window(h.window, |_, window, cx| {
-                window.click(field, cx);
-                window.render_frame(cx);
-                let track = window.find("color-picker-sv").bounds();
-                press(window, track.center(), cx);
-                track
-            })
-            .unwrap();
+        let track = h.in_window(cx, |window, cx| {
+            window.click(field, cx);
+            window.render_frame(cx);
+            let track = window.find("color-picker-sv").bounds();
+            press(window, track.center(), cx);
+            track
+        });
         let position = |x| point(track.left() + track.size.width * x, track.center().y);
         let mut previous = mesh_color;
         for x in [0.39, 0.51] {
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 slide(window, position(x), false, cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.render_frame(cx);
-                let color = h
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .display_color(&mesh)
-                    .unwrap();
+                let color = h.document(cx).display_color(&mesh).unwrap();
                 assert_ne!(color, previous);
                 assert_lines(window, color);
                 previous = color;
-            })
-            .unwrap();
+            });
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             release(window, position(0.51), cx);
             if commit {
                 window.click(field, cx);
             } else {
                 window.press("escape", cx);
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert_lines(window, if commit { previous } else { mesh_color });
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor.execute(EditorCommand::Undo).unwrap();
             view.redraw(cx);
         });
         window.render_frame(cx);
         assert_lines(window, mesh_color);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -205,7 +189,7 @@ fn titlebar_fold_and_unfold_all_preserve_document_and_independent_tree_states(
     let selection = document.context().selections.clone();
     let history = document.history_lengths();
     let harness = super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         for prefix in ["parts", "deformer"] {
             let other = if prefix == "parts" {
@@ -257,9 +241,8 @@ fn titlebar_fold_and_unfold_all_preserve_document_and_independent_tree_states(
         window.click("parts-tree-toggle-expansion", cx);
         window.click("parts-tree-search", cx);
         window.input("Face", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -290,8 +273,7 @@ fn titlebar_fold_and_unfold_all_preserve_document_and_independent_tree_states(
             assert_eq!(document.context().selections, selection);
             assert_eq!(document.history_lengths(), history);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -316,14 +298,13 @@ fn tree_search_keeps_ungrouped_objects_at_root_and_clear_restores_rows(cx: &mut 
             view.editor.tree_revision(),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(window.try_find("tree-expand-Group:unowned").is_none());
         assert!(window.find(format!("parts-item-Mesh:{second}")).visible());
         window.click("parts-tree-search", cx);
         window.input("sEcOnD", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         assert!(window.find(format!("parts-item-Mesh:{second}")).visible());
         assert!(
             window
@@ -343,8 +324,7 @@ fn tree_search_keeps_ungrouped_objects_at_root_and_clear_restores_rows(cx: &mut 
         assert!(window.try_find("tree-expand-Group:unowned").is_none());
         assert!(window.find(format!("parts-item-Mesh:{diamond}")).visible());
         assert!(window.find(format!("parts-item-Mesh:{second}")).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -355,7 +335,7 @@ fn tree_type_filter_keeps_popover_open_and_empty_results_keep_selection(cx: &mut
     let selection = harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().context().selections.clone()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         for (prefix, panel) in [
             ("parts", PanelKind::PartsTree),
             ("deformer", PanelKind::Deformers),
@@ -398,8 +378,7 @@ fn tree_type_filter_keeps_popover_open_and_empty_results_keep_selection(cx: &mut
                 selection
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -410,7 +389,7 @@ fn tree_conditions_are_independent_between_panels_and_restored_per_document(
     let original = harness
         .view
         .read_with(cx, |view, _| view.editor.active_id().unwrap());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("second", cx);
         window.click("parts-tree-filter", cx);
@@ -428,9 +407,8 @@ fn tree_conditions_are_independent_between_panels_and_restored_per_document(
         window.input("diamond", cx);
         assert_eq!(window.find("parts-tree-search").value(), Some("second"));
         window.click("parts-tree-filter", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.new_document().unwrap();
             cx.notify();
@@ -439,9 +417,8 @@ fn tree_conditions_are_independent_between_panels_and_restored_per_document(
         assert_eq!(window.find("parts-tree-search").value(), Some(""));
         assert_eq!(window.find("deformer-tree-search").value(), Some(""));
         assert!(window.try_find("tree-kind-Mesh").is_none());
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.activate(original).unwrap();
             cx.notify();
@@ -457,8 +434,7 @@ fn tree_conditions_are_independent_between_panels_and_restored_per_document(
         assert_eq!(window.find("deformer-tree-search").value(), Some("diamond"));
         window.click("parts-tree-filter", cx);
         assert_eq!(window.find("tree-kind-Part").checked(), Some(true));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -475,7 +451,7 @@ fn visibility_eye_updates_its_row_without_changing_selection(cx: &mut TestAppCon
                 .id,
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parts-vis-{second_id}"), cx);
         harness.view.read_with(cx, |view, _| {
             assert_eq!(view.editor.selected_layer().unwrap().id, selected_id);
@@ -509,8 +485,7 @@ fn visibility_eye_updates_its_row_without_changing_selection(cx: &mut TestAppCon
                     .visible
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -528,7 +503,7 @@ fn visibility_eyes_toggle_all_scene_object_kinds_without_changing_selection(
         ObjectRef::new(ObjectKind::Deformer, uuid::Uuid::from_u128(502).to_string()),
         ObjectRef::new(ObjectKind::Mesh, mesh),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             for expected in [false, true] {
                 window.click(format!("parts-vis-{}", target.id), cx);
                 harness.view.read_with(cx, |view, _| {
@@ -539,8 +514,7 @@ fn visibility_eyes_toggle_all_scene_object_kinds_without_changing_selection(
                     assert_eq!(doc.context().selections, selection);
                 });
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -553,7 +527,7 @@ fn deformer_tree_controls_inherit_to_descendants_and_sync_with_part_tree(cx: &mu
     let mesh = ObjectRef::new(ObjectKind::Mesh, doc.layers()[1].id.clone());
     let selection = doc.context().selections.clone();
     let harness = super::setup_with_document(cx, doc, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let panel = gpui_kit::component::dock::PanelId::from(dock.deformer_tree.entity_id());
@@ -615,8 +589,7 @@ fn deformer_tree_controls_inherit_to_descendants_and_sync_with_part_tree(cx: &mu
             }
             assert_eq!(doc.context().selections, selection);
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -672,14 +645,13 @@ fn reset_layout_saves_measured_center_size(cx: &mut TestAppContext) {
     use zipzi_editor_core::ConfigStore;
 
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness
             .view
             .update(cx, |view, cx| view.reset_layout(window, cx));
         gpui_kit::test::TestWindowExt::render_frame(window, cx);
         assert!(window.simulate_next_frame(cx) > 0);
-    })
-    .unwrap();
+    });
     let saved = ConfigStore::new(harness._config_dir.path())
         .read::<LayoutConfig>("layout-function-modeling.json")
         .unwrap()
@@ -708,7 +680,7 @@ fn mesh_thumbnails_share_images_and_reuse_them_after_selection_and_edits(cx: &mu
             .expect("visible row thumbnail completed");
         (cache, id, image)
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         // Same image is shared by both trees and repeated visible-range requests.
         cache.update(cx, |cache, cx| {
             let images = cache.request(&harness.view, &[&id], window, cx);
@@ -745,8 +717,7 @@ fn mesh_thumbnails_share_images_and_reuse_them_after_selection_and_edits(cx: &mu
                 "appearance edits must not rasterize again"
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -759,7 +730,7 @@ fn mesh_thumbnail_cache_is_bounded_and_releases_evicted_atlas_entries(cx: &mut T
             view.editor.selected_layer().unwrap().id,
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let image = cache.read(cx).cached_image(&id).unwrap();
         assert!(window.has_image_atlas_entry(&image));
@@ -779,8 +750,7 @@ fn mesh_thumbnail_cache_is_bounded_and_releases_evicted_atlas_entries(cx: &mut T
             !window.has_image_atlas_entry(&image),
             "eviction must free the GPU atlas entry on the first inactive frame"
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -789,7 +759,7 @@ fn switching_documents_cancels_pending_mesh_thumbnails(cx: &mut TestAppContext) 
     let cache = harness
         .view
         .read_with(cx, |view, _| view.mesh_thumbnails.clone());
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(
             cache.read(cx).cache_state().1,
             "first batch is still pending"
@@ -800,8 +770,7 @@ fn switching_documents_cancels_pending_mesh_thumbnails(cx: &mut TestAppContext) 
             view.refresh_document(window, cx);
         });
         assert_eq!(cache.read(cx).cache_state(), (0, false));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cache.read_with(cx, |cache, _| assert_eq!(cache.cache_state(), (0, false)));
 }
@@ -862,18 +831,17 @@ fn tree_lock_button_preserves_selection_and_other_tree_can_unlock(cx: &mut TestA
             view.editor.document().unwrap().context().selections.clone(),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.hover(format!("parts-item-Mesh:{}", target.id), cx);
         window.click(format!("parts-lock-{}", target.id), cx);
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert!(doc.object_state_index().state(&target).explicit.locked);
         assert_eq!(doc.context().selections, original);
         assert_eq!(doc.history_lengths(), (1, 0));
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let panel = gpui_kit::component::dock::PanelId::from(dock.deformer_tree.entity_id());
@@ -882,8 +850,7 @@ fn tree_lock_button_preserves_selection_and_other_tree_can_unlock(cx: &mut TestA
         });
         window.render_frame(cx);
         window.click(format!("deformer-lock-{}", target.id), cx);
-    })
-    .unwrap();
+    });
     harness.view.update(cx, |view, cx| {
         assert!(
             !view
@@ -918,15 +885,14 @@ fn inherited_lock_button_opens_options_without_selecting_or_unlocking_parent(
     let selection = harness.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().context().selections.clone()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parts-lock-{mesh}"), cx);
         assert!(
             window
                 .find(format!("locate-state-source-{}", parent.id))
                 .visible()
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.context().selections, selection);
@@ -951,7 +917,7 @@ fn inherited_eye_explains_source_and_only_changes_it_on_explicit_choice(cx: &mut
     doc.select(&doc.layers()[1].id.clone()).unwrap();
     let selection = doc.context().selections.clone();
     let harness = super::setup_with_document(cx, doc, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parts-vis-{}", mesh.id), cx);
         assert!(
             window
@@ -972,8 +938,7 @@ fn inherited_eye_explains_source_and_only_changes_it_on_explicit_choice(cx: &mut
             assert!(doc.object_state(&mesh).visible());
             assert_eq!(doc.history_lengths(), (2, 0));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -990,7 +955,7 @@ fn model_enabled_property_is_read_only_and_independent_of_the_editor_eye(cx: &mu
         let history = doc.history_lengths();
         let harness = super::setup_with_document(cx, doc, assets);
         super::properties::show(&harness, "object-property-enabled", cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             assert!(window.try_find("object-model-enabled").is_none());
             assert_eq!(window.find("object-property-enabled").checked(), None);
             harness.view.read_with(cx, |view, _| {
@@ -1017,7 +982,6 @@ fn model_enabled_property_is_read_only_and_independent_of_the_editor_eye(cx: &mu
                     assert_eq!(doc.history_lengths(), (history.0 + edit, 0));
                 });
             }
-        })
-        .unwrap();
+        });
     }
 }

@@ -131,87 +131,6 @@ impl DocumentState {
         let state = builder.freeze()?.state;
         Ok(state.callable_copy())
     }
-    pub fn part(&self, id: &str) -> Option<&Part> {
-        self.content.parts.get(id)
-    }
-    pub fn part_order(&self) -> &[String] {
-        self.content.parts.order()
-    }
-    pub fn transform(&self, id: &str) -> Option<&Transform> {
-        self.content.transforms.get(id)
-    }
-    pub fn transform_order(&self) -> &[String] {
-        self.content.transforms.order()
-    }
-    pub fn mesh(&self, id: &str) -> Option<&Mesh> {
-        self.content.meshes.get(id)
-    }
-    pub fn mesh_order(&self) -> &[String] {
-        self.content.meshes.order()
-    }
-    pub fn binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.content.bindings.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn binding_order(&self) -> &[String] {
-        self.content.bindings.order()
-    }
-    pub fn scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.content
-            .scene_bindings
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn scene_binding_order(&self) -> &[String] {
-        self.content.scene_bindings.order()
-    }
-    pub fn blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.content
-            .blend_key_tables
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_key_table_order(&self) -> &[String] {
-        self.content.blend_key_tables.order()
-    }
-    pub fn blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.content
-            .blend_constraints
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_constraint_order(&self) -> &[String] {
-        self.content.blend_constraints.order()
-    }
-    pub fn blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.content
-            .blend_bindings
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_binding_order(&self) -> &[String] {
-        self.content.blend_bindings.order()
-    }
-    pub fn glue(&self, id: &str) -> Option<&Glue> {
-        self.content.glues.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn glue_order(&self) -> &[String] {
-        self.content.glues.order()
-    }
-    pub fn offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.content.offscreens.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn offscreen_order(&self) -> &[String] {
-        self.content.offscreens.order()
-    }
-    pub fn expression(&self, id: &str) -> Option<&ExpressionAsset> {
-        self.content.expressions.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn expression_order(&self) -> &[String] {
-        self.content.expressions.order()
-    }
-    pub fn motion(&self, id: &str) -> Option<&MotionClip> {
-        self.content.motions.get(id).map(std::ops::Deref::deref)
-    }
     pub fn motion_handle(&self, id: &str) -> Option<Arc<MotionClip>> {
         Some(self.content.motions.get(id)?.view().clone())
     }
@@ -221,49 +140,86 @@ impl DocumentState {
     pub fn timeline_input_id(&self) -> super::ContentId {
         self.timeline_input_id
     }
-    pub fn motion_order(&self) -> &[String] {
-        self.content.motions.order()
+    pub fn editor_state_handle(&self) -> Arc<EditorState> {
+        self.content.editor_state.view().clone()
     }
+}
+// A projected FunctionRecord dereferences to its public value. Both owners
+// expose the same read API, including the collection's independent order.
+macro_rules! record_reads {
+    ($($field:ident: $ty:ty => $get:ident, $order:ident;)*) => {
+        document_reads! {
+            $(
+                pub fn $get(&self, id: &str) -> Option<&$ty> {
+                    let value: &$ty = self.content.$field.get(id)?;
+                    Some(value)
+                }
+                pub fn $order(&self) -> &[String] {
+                    self.content.$field.order()
+                }
+            )*
+        }
+    };
+}
+record_reads! {
+    expressions: ExpressionAsset => expression, expression_order;
+    motions: MotionClip => motion, motion_order;
+}
+
+document_reads! {
     pub fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
         self.content.rig()
     }
     pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
         self.content.draw_order_groups()
     }
-    pub fn display_info(&self) -> &DisplayInfo {
-        &self.content.display_info
-    }
-    pub fn hierarchy_order(&self) -> &HierarchyOrder {
-        &self.content.hierarchy_order
-    }
-    pub fn editor_state(&self) -> &EditorState {
-        &self.content.editor_state
-    }
-    pub fn editor_state_handle(&self) -> Arc<EditorState> {
-        self.content.editor_state.view().clone()
-    }
-    pub fn motion_groups(&self) -> &Vec<MotionGroup> {
-        &self.content.motion_groups
-    }
-    pub fn motion_roots(&self) -> &Vec<MotionRegistration> {
-        &self.content.motion_roots
-    }
-    pub fn pose(&self) -> &Option<Arc<PoseAsset>> {
-        &self.content.pose
-    }
     pub fn physics(&self) -> &Option<Arc<PhysicsAsset>> {
         &self.content.physics
     }
-    pub fn missing_attachments(&self) -> &Vec<String> {
-        &self.content.missing_attachments
-    }
-    pub fn model3_settings(&self) -> &Model3Settings {
-        &self.content.model3_settings
-    }
-    pub fn package_attachments(&self) -> &Vec<PackageAttachment> {
-        &self.content.package_attachments
-    }
 }
+
+// Root replacement must mark the same domain as in-place edits. Physics
+// additionally rebuilds its projection, so it has its own setter.
+macro_rules! root_accessors {
+    ($($field:ident: $ty:ty => $domain:ident, $set:ident $(, $edit:ident $(.$project:ident)?)?;)*) => {
+        document_reads! {
+            $(
+                pub fn $field(&self) -> &$ty {
+                    &self.content.$field
+                }
+            )*
+        }
+        impl DocumentBuilder {
+            $(
+                $(
+                    pub(super) fn $edit(&mut self) -> &mut $ty {
+                        self.roots_touched.insert(RootDomain::$domain);
+                        Arc::make_mut(&mut self.content.$field)$(.$project())?
+                    }
+                )?
+                pub fn $set(&mut self, value: $ty) -> Result<(), Status> {
+                    self.write(|this| {
+                        this.roots_touched.insert(RootDomain::$domain);
+                        this.content.$field = Arc::new(value.into());
+                        Ok(())
+                    })
+                }
+            )*
+        }
+    };
+}
+root_accessors! {
+    display_info: DisplayInfo => DisplayInfo, set_display_info, display_info_mut;
+    hierarchy_order: HierarchyOrder => HierarchyOrder, set_hierarchy_order, hierarchy_order_mut;
+    editor_state: EditorState => EditorState, set_editor_state, editor_state_mut.edit;
+    motion_groups: Vec<MotionGroup> => MotionGroups, set_motion_groups, motion_groups_mut;
+    motion_roots: Vec<MotionRegistration> => MotionRoots, set_motion_roots, motion_roots_mut;
+    pose: Option<Arc<PoseAsset>> => Pose, set_pose, pose_mut.edit;
+    missing_attachments: Vec<String> => MissingAttachments, set_missing_attachments;
+    model3_settings: Model3Settings => Model3Settings, set_model3_settings, model3_settings_mut.edit;
+    package_attachments: Vec<PackageAttachment> => PackageAttachments, set_package_attachments, package_attachments_mut;
+}
+
 impl Content {
     pub(super) fn contains_top_id(&self, id: &str) -> bool {
         self.id == id
@@ -295,205 +251,10 @@ impl Content {
     }
 }
 impl DocumentBuilder {
-    pub fn part(&self, id: &str) -> Option<&Part> {
-        self.content.parts.get(id)
-    }
-    pub fn part_order(&self) -> &[String] {
-        self.content.parts.order()
-    }
-
-    pub fn transform(&self, id: &str) -> Option<&Transform> {
-        self.content.transforms.get(id)
-    }
-    pub fn transform_order(&self) -> &[String] {
-        self.content.transforms.order()
-    }
-
-    pub fn mesh(&self, id: &str) -> Option<&Mesh> {
-        self.content.meshes.get(id)
-    }
-    pub fn mesh_order(&self) -> &[String] {
-        self.content.meshes.order()
-    }
-
-    pub fn binding(&self, id: &str) -> Option<&MeshBinding> {
-        self.content.bindings.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn binding_order(&self) -> &[String] {
-        self.content.bindings.order()
-    }
-
-    pub fn scene_binding(&self, id: &str) -> Option<&SceneBinding> {
-        self.content
-            .scene_bindings
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn scene_binding_order(&self) -> &[String] {
-        self.content.scene_bindings.order()
-    }
-
-    pub fn blend_key_table(&self, id: &str) -> Option<&BlendShapeKeyTable> {
-        self.content
-            .blend_key_tables
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_key_table_order(&self) -> &[String] {
-        self.content.blend_key_tables.order()
-    }
-
-    pub fn blend_constraint(&self, id: &str) -> Option<&BlendShapeConstraint> {
-        self.content
-            .blend_constraints
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_constraint_order(&self) -> &[String] {
-        self.content.blend_constraints.order()
-    }
-
-    pub fn blend_binding(&self, id: &str) -> Option<&BlendShapeBinding> {
-        self.content
-            .blend_bindings
-            .get(id)
-            .map(std::ops::Deref::deref)
-    }
-    pub fn blend_binding_order(&self) -> &[String] {
-        self.content.blend_bindings.order()
-    }
-
-    pub fn glue(&self, id: &str) -> Option<&Glue> {
-        self.content.glues.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn glue_order(&self) -> &[String] {
-        self.content.glues.order()
-    }
-
-    pub fn offscreen(&self, id: &str) -> Option<&Offscreen> {
-        self.content.offscreens.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn offscreen_order(&self) -> &[String] {
-        self.content.offscreens.order()
-    }
-
-    pub fn expression(&self, id: &str) -> Option<&ExpressionAsset> {
-        self.content.expressions.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn expression_order(&self) -> &[String] {
-        self.content.expressions.order()
-    }
-
-    pub fn motion(&self, id: &str) -> Option<&MotionClip> {
-        self.content.motions.get(id).map(std::ops::Deref::deref)
-    }
-    pub fn motion_order(&self) -> &[String] {
-        self.content.motions.order()
-    }
-
-    pub fn rig(&self) -> Option<&crate::skeleton::Skeleton> {
-        self.content.rig()
-    }
-    pub fn draw_order_groups(&self) -> &Option<Vec<DrawOrderGroup>> {
-        self.content.draw_order_groups()
-    }
-    pub fn display_info(&self) -> &DisplayInfo {
-        &self.content.display_info
-    }
-    pub fn set_display_info(&mut self, value: DisplayInfo) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::DisplayInfo);
-            this.content.display_info = Arc::new(value);
-            Ok(())
-        })
-    }
-    pub fn hierarchy_order(&self) -> &HierarchyOrder {
-        &self.content.hierarchy_order
-    }
-    pub fn set_hierarchy_order(&mut self, value: HierarchyOrder) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::HierarchyOrder);
-            this.content.hierarchy_order = Arc::new(value);
-            Ok(())
-        })
-    }
-    pub fn editor_state(&self) -> &EditorState {
-        &self.content.editor_state
-    }
-    pub fn set_editor_state(&mut self, value: EditorState) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::EditorState);
-            this.content.editor_state = Arc::new(value.into());
-            Ok(())
-        })
-    }
-    pub fn motion_groups(&self) -> &Vec<MotionGroup> {
-        &self.content.motion_groups
-    }
-    pub fn set_motion_groups(&mut self, value: Vec<MotionGroup>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::MotionGroups);
-            this.content.motion_groups = Arc::new(value);
-            Ok(())
-        })
-    }
-    pub fn motion_roots(&self) -> &Vec<MotionRegistration> {
-        &self.content.motion_roots
-    }
-    pub fn set_motion_roots(&mut self, value: Vec<MotionRegistration>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::MotionRoots);
-            this.content.motion_roots = Arc::new(value);
-            Ok(())
-        })
-    }
-    pub fn pose(&self) -> &Option<Arc<PoseAsset>> {
-        &self.content.pose
-    }
-    pub fn set_pose(&mut self, value: Option<Arc<PoseAsset>>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::Pose);
-            this.content.pose = Arc::new(value.into());
-            Ok(())
-        })
-    }
-    pub fn physics(&self) -> &Option<Arc<PhysicsAsset>> {
-        &self.content.physics
-    }
     pub fn set_physics(&mut self, value: Option<Arc<PhysicsAsset>>) -> Result<(), Status> {
         self.write(|this| {
             this.roots_touched.insert(RootDomain::Physics);
             this.set_physics_projection(value)?;
-            Ok(())
-        })
-    }
-    pub fn missing_attachments(&self) -> &Vec<String> {
-        &self.content.missing_attachments
-    }
-    pub fn set_missing_attachments(&mut self, value: Vec<String>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::MissingAttachments);
-            this.content.missing_attachments = Arc::new(value);
-            Ok(())
-        })
-    }
-    pub fn model3_settings(&self) -> &Model3Settings {
-        &self.content.model3_settings
-    }
-    pub fn set_model3_settings(&mut self, value: Model3Settings) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::Model3Settings);
-            this.content.model3_settings = Arc::new(value.into());
-            Ok(())
-        })
-    }
-    pub fn package_attachments(&self) -> &Vec<PackageAttachment> {
-        &self.content.package_attachments
-    }
-    pub fn set_package_attachments(&mut self, value: Vec<PackageAttachment>) -> Result<(), Status> {
-        self.write(|this| {
-            this.roots_touched.insert(RootDomain::PackageAttachments);
-            this.content.package_attachments = Arc::new(value);
             Ok(())
         })
     }
@@ -586,11 +347,31 @@ impl DocumentBuilder {
 
 // Compile-time boilerplate only: callers retain distinct domain types and methods.
 // Cross-record references may be assembled in any order and are checked at freeze.
-macro_rules! record_writes {
-    ($field:ident, $ty:ty, $domain:ident, $create:ident, $replace:ident, $remove:ident) => {
-        record_writes!(@impl pub, $field, $ty, $domain, $create, $replace, $remove);
+macro_rules! record_domains {
+    ($($field:ident: $ty:ty, $domain:ident => $get:ident, $order:ident,
+        $create:ident, $replace:ident, $remove:ident, $put:ident;)*) => {
+        record_reads! { $($field: $ty => $get, $order;)* }
+        $(
+            record_writes!(pub, $field, $ty, $domain, $create, $replace, $remove);
+        )*
+        impl DocumentBuilder {
+            $(
+                pub(super) fn $put(&mut self, values: Vec<$ty>) -> Result<(), Status> {
+                    for value in values {
+                        if self.content.$field.get(&value.id).is_some() {
+                            self.$replace(value)?;
+                        } else {
+                            self.$create(value)?;
+                        }
+                    }
+                    Ok(())
+                }
+            )*
+        }
     };
-    (@impl $visibility:vis, $field:ident, $ty:ty, $domain:ident, $create:ident, $replace:ident, $remove:ident) => {
+}
+macro_rules! record_writes {
+    ($visibility:vis, $field:ident, $ty:ty, $domain:ident, $create:ident, $replace:ident, $remove:ident) => {
         impl DocumentBuilder {
             $visibility fn $create(&mut self, value: $ty) -> Result<(), Status> {
                 self.write(|this| {
@@ -632,68 +413,31 @@ macro_rules! record_writes {
         }
     };
 }
-record_writes!(parts, Part, Part, create_part, replace_part, remove_part);
-record_writes!(
-    transforms,
-    Transform,
-    Transform,
-    create_transform,
-    replace_transform,
-    remove_transform
-);
-record_writes!(meshes, Mesh, Mesh, create_mesh, replace_mesh, remove_mesh);
-record_writes!(
-    bindings,
-    MeshBinding,
-    Binding,
-    create_binding,
-    replace_binding,
-    remove_binding
-);
-record_writes!(
-    scene_bindings,
-    SceneBinding,
-    SceneBinding,
-    create_scene_binding,
-    replace_scene_binding,
-    remove_scene_binding
-);
-record_writes!(
-    blend_key_tables,
-    BlendShapeKeyTable,
-    BlendKeyTable,
-    create_blend_key_table,
-    replace_blend_key_table,
-    remove_blend_key_table
-);
-record_writes!(
-    blend_constraints,
-    BlendShapeConstraint,
-    BlendConstraint,
-    create_blend_constraint,
-    replace_blend_constraint,
-    remove_blend_constraint
-);
-record_writes!(
-    blend_bindings,
-    BlendShapeBinding,
-    BlendBinding,
-    create_blend_binding,
-    replace_blend_binding,
-    remove_blend_binding
-);
-record_writes!(glues, Glue, Glue, create_glue, replace_glue, remove_glue);
-record_writes!(
-    offscreens,
-    Offscreen,
-    Offscreen,
-    create_offscreen,
-    replace_offscreen,
-    remove_offscreen
-);
+record_domains! {
+    parts: Part, Part => part, part_order,
+        create_part, replace_part, remove_part, put_parts;
+    transforms: Transform, Transform => transform, transform_order,
+        create_transform, replace_transform, remove_transform, put_transforms;
+    meshes: Mesh, Mesh => mesh, mesh_order,
+        create_mesh, replace_mesh, remove_mesh, put_meshes;
+    bindings: MeshBinding, Binding => binding, binding_order,
+        create_binding, replace_binding, remove_binding, put_bindings;
+    scene_bindings: SceneBinding, SceneBinding => scene_binding, scene_binding_order,
+        create_scene_binding, replace_scene_binding, remove_scene_binding, put_scene_bindings;
+    blend_key_tables: BlendShapeKeyTable, BlendKeyTable => blend_key_table, blend_key_table_order,
+        create_blend_key_table, replace_blend_key_table, remove_blend_key_table, put_blend_key_tables;
+    blend_constraints: BlendShapeConstraint, BlendConstraint => blend_constraint, blend_constraint_order,
+        create_blend_constraint, replace_blend_constraint, remove_blend_constraint, put_blend_constraints;
+    blend_bindings: BlendShapeBinding, BlendBinding => blend_binding, blend_binding_order,
+        create_blend_binding, replace_blend_binding, remove_blend_binding, put_blend_bindings;
+    glues: Glue, Glue => glue, glue_order,
+        create_glue, replace_glue, remove_glue, put_glues;
+    offscreens: Offscreen, Offscreen => offscreen, offscreen_order,
+        create_offscreen, replace_offscreen, remove_offscreen, put_offscreens;
+}
 
 record_writes!(
-    @impl pub(super),
+    pub(super),
     motions,
     MotionClip,
     Motion,

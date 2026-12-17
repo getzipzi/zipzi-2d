@@ -22,18 +22,15 @@ pub(super) fn fixture(
         crate::support::fixture_session(&id(1), Canvas::new(100., 100., Vec2::default(), 1.))?;
     crate::support::publish_fixture(&mut s, "Fixture", |edit| {
         for (n, runtime, name, default_value) in [(2, "ParamX", "X", 0.), (3, "ParamY", "Y", 0.3)] {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(n),
-                    runtime_id: runtime.into(),
-                    name: name.into(),
-                    minimum: -2.,
-                    maximum: 2.,
-                    default_value,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(n),
+                runtime_id: runtime.into(),
+                name: name.into(),
+                minimum: -2.,
+                maximum: 2.,
+                default_value,
+                ..Default::default()
+            })?;
         }
         crate::support::insert_fixture_part(
             edit,

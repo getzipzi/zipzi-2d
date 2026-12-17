@@ -39,16 +39,8 @@ fn fixture(source_range: bool) -> AuthoringSession {
         });
         clip.tracks[0].initial.time = -0.5;
     }
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.create_motion(clip))
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    sdk.edit("fixture", |edit| edit.create_motion(clip))
+        .unwrap();
     sdk
 }
 

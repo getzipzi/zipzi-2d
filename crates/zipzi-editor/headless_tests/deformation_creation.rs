@@ -1,6 +1,6 @@
 use super::{Harness, setup_with_document};
 use gpui_kit::{
-    AppContext as _, MouseButton, TestAppContext,
+    MouseButton, TestAppContext,
     test::{ClickOptions, TestWindowExt},
 };
 use zipzi_editor_core::{
@@ -50,22 +50,17 @@ fn fixture(cx: &mut TestAppContext, lock: bool) -> (Harness, ObjectRef, ObjectRe
             .unwrap();
     }
     let h = setup_with_document(cx, d, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            view.dock.as_ref().unwrap().show(
-                zipzi_editor_core::PanelKind::Deformers,
-                None,
-                window,
-                cx,
-            )
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        view.dock
+            .as_ref()
+            .unwrap()
+            .show(zipzi_editor_core::PanelKind::Deformers, None, window, cx)
+    });
     (h, parent, q, meshes)
 }
 fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let i = (0..24usize)
             .find(|&i| {
                 window
@@ -75,8 +70,7 @@ fn choose(h: &Harness, label: &str, cx: &mut TestAppContext) {
             })
             .expect(label);
         window.within("popup-menu").click(i, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
@@ -109,12 +103,9 @@ fn children(h: &Harness, id: &str, cx: &TestAppContext) -> Vec<String> {
 #[gpui_kit::test]
 fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppContext) {
     let (h, parent, _, _) = fixture(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("deformer-tree-create", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("deformer-tree-create", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         let labels: Vec<_> = (0..12usize)
             .filter_map(|i| {
                 window
@@ -124,12 +115,11 @@ fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppCont
             })
             .collect();
         assert_eq!(labels, ["New Mesh", "New Warp", "New Rotation"]);
-    })
-    .unwrap();
+    });
     choose(&h, "New Warp", cx);
     let new = inspected(&h, cx);
     assert_eq!(children(&h, &new.id, cx), [parent.id.clone()]);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .find(format!("deformer-item-WarpDeformer:{}", new.id))
@@ -139,8 +129,7 @@ fn toolbar_exposes_only_supported_types_and_wraps_selection(cx: &mut TestAppCont
         super::properties::select_all(window, cx);
         window.input("Nested warp", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.document().unwrap().object_index().name(&new),
@@ -157,14 +146,13 @@ fn row_context_creates_after_clicked_mesh_and_keeps_its_separate_part_owner(
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("deformer-item-Mesh:{}", meshes[0].id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let new = inspected(&h, cx);
     assert_eq!(
@@ -176,22 +164,15 @@ fn row_context_creates_after_clicked_mesh_and_keeps_its_separate_part_owner(
         assert_eq!(doc.object_details_json(&new).unwrap()["part_id"], part.id);
         assert_eq!(doc.history_lengths(), (history.0 + 1, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            window.focus(&view.focus, cx);
-            view.run_command(C::Undo, window, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        window.focus(&view.focus, cx);
+        view.run_command(C::Undo, window, cx);
+    });
     assert_eq!(
         children(&h, &parent.id, cx),
         [meshes[0].id.clone(), meshes[1].id.clone()]
     );
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |view, cx| view.run_command(C::Redo, window, cx))
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| view.run_command(C::Redo, window, cx));
     assert!(children(&h, &parent.id, cx).contains(&new.id));
 }
 
@@ -204,7 +185,7 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
     let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone));
     doc.select_object(bone.clone()).unwrap();
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::BoneTree,
@@ -219,8 +200,7 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let mesh = inspected(&h, cx);
     h.view.read_with(cx, |view, _| {
@@ -231,7 +211,7 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
         assert_eq!(model.slot_for_mesh(&mesh.id).unwrap().id, slot.id);
         assert_eq!(model.mesh(&mesh.id).unwrap().parent(), bone.id);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find(format!("slot-active-{}", mesh.id)).visible());
         assert!(window.find("object-properties").visible());
@@ -241,8 +221,7 @@ fn slot_row_menu_creates_and_inspects_its_mesh_while_another_object_is_selected(
                 .try_find(format!("release-mesh-{}", mesh.id))
                 .is_none()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -253,7 +232,7 @@ fn newly_created_slot_mesh_can_be_deleted_from_its_row(cx: &mut TestAppContext) 
     let slot = create(&mut doc, T::Slot, std::slice::from_ref(&bone));
     let first = create(&mut doc, T::Mesh, std::slice::from_ref(&slot));
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::BoneTree,
@@ -268,35 +247,30 @@ fn newly_created_slot_mesh_can_be_deleted_from_its_row(cx: &mut TestAppContext) 
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let second = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| window.press("backspace", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("backspace", cx));
     cx.run_until_parked();
     super::settle_object_deletion(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("tree-deletion-cancel", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click_with_options(
             format!("bone-item-Mesh:{}", second.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "Delete Object", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |view, _| {
         let model = view.editor.document().unwrap().skeletal_document();
@@ -323,7 +297,7 @@ fn row_menu_wraps_all_selected_meshes_instead_of_the_clicked_parent(cx: &mut Tes
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             let result = view.editor.execute(EditorCommand::SelectObjects(vec![
                 meshes[1].clone(),
@@ -336,8 +310,7 @@ fn row_menu_wraps_all_selected_meshes_instead_of_the_clicked_parent(cx: &mut Tes
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Warp", cx);
     let new = inspected(&h, cx);
     assert_eq!(children(&h, &parent.id, cx), [new.id.clone()]);
@@ -359,13 +332,12 @@ fn filtered_deformer_creation_prioritizes_selection_and_reveals_without_changing
     cx: &mut TestAppContext,
 ) {
     let (h, parent, _, meshes) = fixture(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("deformer-tree-search", cx);
         window.input("Visible", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .try_find(format!("deformer-item-Mesh:{}", meshes[1].id))
@@ -376,8 +348,7 @@ fn filtered_deformer_creation_prioritizes_selection_and_reveals_without_changing
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "New Warp", cx);
     let new = inspected(&h, cx);
     assert_eq!(
@@ -385,7 +356,7 @@ fn filtered_deformer_creation_prioritizes_selection_and_reveals_without_changing
         [meshes[0].id.clone(), meshes[1].id.clone()]
     );
     assert_eq!(children(&h, &new.id, cx), [parent.id.clone()]);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(window.find("deformer-tree-search").value(), Some("Visible"));
         assert!(
             window
@@ -393,8 +364,7 @@ fn filtered_deformer_creation_prioritizes_selection_and_reveals_without_changing
                 .visible()
         );
         assert!(window.find("tree-created-item").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -403,12 +373,9 @@ fn menu_feedback_explains_locked_destination_and_stale_menu_cannot_create(cx: &m
     let history = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("deformer-tree-create", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("deformer-tree-create", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let i = (0..8usize)
             .find(|&i| {
                 window
@@ -419,26 +386,19 @@ fn menu_feedback_explains_locked_destination_and_stale_menu_cannot_create(cx: &m
             .unwrap();
         window.within("popup-menu").click(i, cx);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), history)
     });
     let (h, parent, _, _) = fixture(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("deformer-tree-create", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("deformer-tree-create", cx));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::CreateParameter(
-                zipzi_editor_core::NewParameter::default(),
-            ));
-            view.complete_edit(result, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::CreateParameter(
+            zipzi_editor_core::NewParameter::default(),
+        ));
+        view.complete_edit(result, cx);
+    });
     choose(&h, "New Mesh", cx);
     assert_eq!(children(&h, &parent.id, cx).len(), 2);
 }
@@ -453,16 +413,13 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
         (C::CreateDeformationWarp, CommandSource::NativeMenu),
         (C::CreateDeformationRotation, CommandSource::Shortcut),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
-            h.view.update(cx, |view, cx| {
-                let result = view
-                    .editor
-                    .execute(EditorCommand::SelectObject(parent.clone()));
-                view.complete_edit(result, cx);
-                view.run_invocation(view.editor.command(command).with_source(source), window, cx);
-            })
-        })
-        .unwrap();
+        h.update_view(cx, |view, window, cx| {
+            let result = view
+                .editor
+                .execute(EditorCommand::SelectObject(parent.clone()));
+            view.complete_edit(result, cx);
+            view.run_invocation(view.editor.command(command).with_source(source), window, cx);
+        });
         cx.run_until_parked();
         let new = inspected(&h, cx);
         if command == C::CreateDeformationMesh {
@@ -472,14 +429,13 @@ fn explicit_deformation_commands_keep_projection_for_each_source_and_root_menu_w
         }
         assert_eq!(command.scene_creation_projection(), Some(P::Deformation));
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             "deformer-tree-root-drop",
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         )
-    })
-    .unwrap();
+    });
     choose(&h, "New Mesh", cx);
     let root = inspected(&h, cx);
     h.view.read_with(cx, |view, _| {
@@ -494,7 +450,7 @@ fn configured_deformation_shortcut_uses_frozen_selection_and_ignores_search_focu
     cx: &mut TestAppContext,
 ) {
     let (h, parent, _, meshes) = fixture(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.global::<crate::settings::Settings>()
             .store
             .write(
@@ -518,14 +474,12 @@ fn configured_deformation_shortcut_uses_frozen_selection_and_ignores_search_focu
         });
         window.click("deformer-tree-search", cx);
         window.press("ctrl-alt-d", cx);
-    })
-    .unwrap();
+    });
     assert_eq!(children(&h, &parent.id, cx).len(), 2);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.focus(&h.view.read(cx).focus.clone(), cx);
         window.press("ctrl-alt-d", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let new = inspected(&h, cx);
     assert_eq!(
@@ -540,119 +494,111 @@ fn native_deformation_submenu_dispatches_the_typed_projection_and_explains_inval
 ) {
     use gpui_kit::OwnedMenuItem as M;
     let (h, parent, part, _) = fixture(cx, false);
-    let action = cx
-        .update_window(h.window, |_, window, cx| {
-            h.view
-                .update(cx, |view, cx| view.refresh_menus(false, window, cx));
-            let menus = cx.get_menus().unwrap();
-            let edit = menus.iter().find(|m| m.name == "Edit").unwrap();
-            let create = edit
-                .items
-                .iter()
-                .find_map(|m| match m {
-                    M::Submenu(m) if m.name == "Create" => Some(m),
-                    _ => None,
-                })
-                .unwrap();
-            let deform = create
-                .items
-                .iter()
-                .find_map(|m| match m {
-                    M::Submenu(m) if m.name == "In Deformation Tree" => Some(m),
-                    _ => None,
-                })
-                .unwrap();
-            let commands: Vec<_> = deform
-                .items
-                .iter()
-                .filter_map(|item| {
-                    let M::Action { action, .. } = item else {
+    let action = h.in_window(cx, |window, cx| {
+        h.view
+            .update(cx, |view, cx| view.refresh_menus(false, window, cx));
+        let menus = cx.get_menus().unwrap();
+        let edit = menus.iter().find(|m| m.name == "Edit").unwrap();
+        let create = edit
+            .items
+            .iter()
+            .find_map(|m| match m {
+                M::Submenu(m) if m.name == "Create" => Some(m),
+                _ => None,
+            })
+            .unwrap();
+        let deform = create
+            .items
+            .iter()
+            .find_map(|m| match m {
+                M::Submenu(m) if m.name == "In Deformation Tree" => Some(m),
+                _ => None,
+            })
+            .unwrap();
+        let commands: Vec<_> = deform
+            .items
+            .iter()
+            .filter_map(|item| {
+                let M::Action { action, .. } = item else {
+                    return None;
+                };
+                Some(
+                    action
+                        .as_any()
+                        .downcast_ref::<crate::actions::RunCommand>()?
+                        .id,
+                )
+            })
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                C::CreateDeformationMesh,
+                C::CreateDeformationWarp,
+                C::CreateDeformationRotation
+            ]
+        );
+        deform
+            .items
+            .iter()
+            .find_map(|m| match m {
+                M::Action {
+                    action, disabled, ..
+                } => {
+                    let action = action
+                        .as_any()
+                        .downcast_ref::<crate::actions::RunCommand>()?;
+                    if action.id != C::CreateDeformationMesh {
                         return None;
-                    };
-                    Some(
-                        action
-                            .as_any()
-                            .downcast_ref::<crate::actions::RunCommand>()?
-                            .id,
-                    )
-                })
-                .collect();
-            assert_eq!(
-                commands,
-                [
-                    C::CreateDeformationMesh,
-                    C::CreateDeformationWarp,
-                    C::CreateDeformationRotation
-                ]
-            );
-            deform
-                .items
-                .iter()
-                .find_map(|m| match m {
-                    M::Action {
-                        action, disabled, ..
-                    } => {
-                        let action = action
-                            .as_any()
-                            .downcast_ref::<crate::actions::RunCommand>()?;
-                        if action.id != C::CreateDeformationMesh {
-                            return None;
-                        }
-                        assert!(!disabled);
-                        assert_eq!(action.invocation.unwrap().source, CommandSource::NativeMenu);
-                        Some(action.clone())
                     }
-                    _ => None,
-                })
-                .unwrap()
-        })
-        .unwrap();
-    cx.update_window(h.window, |_, window, cx| {
+                    assert!(!disabled);
+                    assert_eq!(action.invocation.unwrap().source, CommandSource::NativeMenu);
+                    Some(action.clone())
+                }
+                _ => None,
+            })
+            .unwrap()
+    });
+    h.in_window(cx, |window, cx| {
         window.dispatch_action(Box::new(action), cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert!(children(&h, &parent.id, cx).contains(&inspected(&h, cx).id));
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::SelectObject(part));
-            view.complete_edit(result, cx);
-            view.refresh_menus(false, window, cx);
-            let index = crate::authoring::creation_commands()
-                .position(|id| id == C::CreateDeformationMesh)
-                .unwrap();
-            let reason = view.menus.state.creation_reasons[index].as_ref().unwrap();
-            assert!(reason.contains("Choose a mesh or deformer"));
-            assert!(
-                !view
-                    .editor
-                    .command_available(view.editor.command(C::CreateDeformationMesh))
-            );
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        let result = view.editor.execute(EditorCommand::SelectObject(part));
+        view.complete_edit(result, cx);
+        view.refresh_menus(false, window, cx);
+        let index = crate::authoring::creation_commands()
+            .position(|id| id == C::CreateDeformationMesh)
+            .unwrap();
+        let reason = view.menus.state.creation_reasons[index].as_ref().unwrap();
+        assert!(reason.contains("Choose a mesh or deformer"));
+        assert!(
+            !view
+                .editor
+                .command_available(view.editor.command(C::CreateDeformationMesh))
+        );
+    });
 }
 
 #[gpui_kit::test]
 fn deformer_tree_deletion_reviews_and_deletes_deformation_descendants(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_reduce_motion(true));
     let (h, parent, part, meshes) = fixture(cx, false);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click_with_options(
             format!("deformer-item-WarpDeformer:{}", parent.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     choose(&h, "Delete Object", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let d = view.editor.document().unwrap();
@@ -667,39 +613,26 @@ fn deformer_tree_deletion_reviews_and_deletes_deformation_descendants(cx: &mut T
 #[gpui_kit::test]
 fn menu_feedback_explains_deletion_locks_and_rejects_changed_document(cx: &mut TestAppContext) {
     let (h, parent, _, meshes) = fixture(cx, true);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click_with_options(
             format!("deformer-item-WarpDeformer:{}", parent.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     choose(&h, "Delete Object", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
-        let history = h.view.read(cx).editor.document().unwrap().history_lengths();
+        let history = h.document(cx).history_lengths();
         window.click("tree-deletion-submit", cx);
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            history
-        );
+        assert_eq!(h.document(cx).history_lengths(), history);
         assert!(h.view.read(cx).feedback.error.is_none());
-        assert!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .object_index()
-                .get(&parent)
-                .is_some()
-        );
+        assert!(h.document(cx).object_index().get(&parent).is_some());
         window.click("tree-deletion-cancel", cx);
         h.view.update(cx, |view, cx| {
             view.editor
@@ -710,30 +643,25 @@ fn menu_feedback_explains_deletion_locks_and_rejects_changed_document(cx: &mut T
                 .unwrap();
             view.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click_with_options(
             format!("deformer-item-WarpDeformer:{}", parent.id),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, _| {
-            view.editor
-                .execute(EditorCommand::SetObjectsLocked {
-                    objects: vec![parent.clone()],
-                    locked: true,
-                })
-                .unwrap();
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, _| {
+        view.editor
+            .execute(EditorCommand::SetObjectsLocked {
+                objects: vec![parent.clone()],
+                locked: true,
+            })
+            .unwrap();
+    });
     choose(&h, "Delete Object", cx);
     h.view.read_with(cx, |view, _| {
         let d = view.editor.document().unwrap();
@@ -749,7 +677,7 @@ fn object_deletion_deformer_shortcut_and_edit_menu_use_deformation_scope(cx: &mu
     cx.update(|cx| cx.set_reduce_motion(true));
     for shortcut in [true, false] {
         let (h, parent, part, meshes) = fixture(cx, false);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.click(format!("deformer-item-WarpDeformer:{}", parent.id), cx);
             window.hover("canvas-body", cx);
@@ -766,15 +694,13 @@ fn object_deletion_deformer_shortcut_and_edit_menu_use_deformation_scope(cx: &mu
                     view.run_invocation(command, window, cx);
                 });
             }
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert!(window.find("tree-deletion-dialog").visible());
             window.click("tree-deletion-submit", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let d = view.editor.document().unwrap();

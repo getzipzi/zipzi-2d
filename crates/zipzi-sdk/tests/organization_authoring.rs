@@ -25,17 +25,7 @@ fn run(s: &mut AuthoringSession, e: E) -> zipzi_sdk::Publication {
     s.publish(plan.1).unwrap()
 }
 fn session() -> AuthoringSession {
-    AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    )
+    crate::support::empty_session(id(), Canvas::new(100., 100., Vec2::default(), 1.))
 }
 
 #[test]
@@ -49,16 +39,8 @@ fn dissolve_keeps_parent_position_with_non_preorder_group_storage() {
     let groups = info.parameter_groups.as_mut().unwrap();
     let order = [&first, &second, &parent, &sibling];
     groups.sort_by_key(|g| order.iter().position(|id| **id == g.id).unwrap());
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_display_info(info))
-            .and_then(|value| {
-                let prepared = draft.prepare("Imported group storage")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Imported group storage", |e| e.replace_display_info(info))
+        .unwrap();
     run(
         &mut s,
         E::Delete {
@@ -140,16 +122,7 @@ fn lock(s: &mut AuthoringSession, id: &str, value: bool) {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Lock", |e| e.replace_editor_state(state)).unwrap();
 }
 fn contents(s: &AuthoringSession, c: C) -> Vec<String> {
     s.snapshot()
@@ -321,34 +294,27 @@ fn cycles_failed_batches_and_stale_or_foreign_plans_are_atomic() {
     let foreign = s.begin_draft().prepare("foreign").unwrap();
     assert!(other.publish(foreign).is_err());
     let v = s.version();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_organization(E::CreateGroup {
-                    group: CdiParameterGroup {
-                        id: id(),
-                        runtime_id: "New".into(),
-                        name: "New".into(),
-                        parent_id: None,
-                        extensions: Default::default(),
-                    },
-                    before: None,
-                })?;
-                e.edit_organization(E::Move {
-                    ids: vec![a.clone()],
-                    destination: C::ParameterGroups {
-                        parent_id: Some(a.clone()),
-                    },
-                    before: None,
-                })
+    assert!(s
+        .edit("Invalid joint", |e| {
+            e.edit_organization(E::CreateGroup {
+                group: CdiParameterGroup {
+                    id: id(),
+                    runtime_id: "New".into(),
+                    name: "New".into(),
+                    parent_id: None,
+                    extensions: Default::default(),
+                },
+                before: None,
+            })?;
+            e.edit_organization(E::Move {
+                ids: vec![a.clone()],
+                destination: C::ParameterGroups {
+                    parent_id: Some(a.clone()),
+                },
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid joint")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+        })
+        .is_err());
     assert_eq!(s.version(), v);
 }
 #[test]
@@ -453,40 +419,32 @@ fn delete_contents_removes_owned_metadata_and_rejects_external_references() {
     let p = parameter(&mut s, Some(&a));
     let expression = id();
     let entry = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_expression(ExpressionEdit::Create {
-                    id: expression.clone(),
-                    name: "Expression".into(),
-                })?;
-                e.edit_expression(ExpressionEdit::CreateEntry {
-                    owner: expression.clone(),
-                    id: entry.clone(),
-                    before: None,
-                })?;
-                e.edit_expression(ExpressionEdit::PatchEntry {
-                    id: entry.clone(),
-                    expected: ExpressionEntryFields {
-                        target: ExpressionTarget::Unspecified,
-                        value: 0.,
-                        blend: None,
-                    },
-                    fields: ExpressionEntryFields {
-                        target: ExpressionTarget::Resolved {
-                            parameter_id: p.clone(),
-                        },
-                        value: 1.,
-                        blend: None,
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("User")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("User", |e| {
+        e.edit_expression(ExpressionEdit::Create {
+            id: expression.clone(),
+            name: "Expression".into(),
+        })?;
+        e.edit_expression(ExpressionEdit::CreateEntry {
+            owner: expression.clone(),
+            id: entry.clone(),
+            before: None,
+        })?;
+        e.edit_expression(ExpressionEdit::PatchEntry {
+            id: entry.clone(),
+            expected: ExpressionEntryFields {
+                target: ExpressionTarget::Unspecified,
+                value: 0.,
+                blend: None,
+            },
+            fields: ExpressionEntryFields {
+                target: ExpressionTarget::Resolved {
+                    parameter_id: p.clone(),
+                },
+                value: 1.,
+                blend: None,
+            },
+        })
+    })
     .unwrap();
     let v = s.version();
     assert_eq!(
@@ -501,19 +459,11 @@ fn delete_contents_removes_owned_metadata_and_rejects_external_references() {
         "OBJECT_REFERENCED"
     );
     assert_eq!(s.version(), v);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_expression(ExpressionEdit::Delete {
-                    id: expression.clone(),
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Remove external user")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Remove external user", |e| {
+        e.edit_expression(ExpressionEdit::Delete {
+            id: expression.clone(),
+        })
+    })
     .unwrap();
     let handle = {
         let kind = ObjectKind::Parameter;
@@ -589,16 +539,7 @@ fn locks_apply_to_descendants_destinations_and_legacy_metadata_writes() {
     {
         *group_id = Some(b.clone());
     }
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_display_info(info))
-            .and_then(|value| {
-                let prepared = draft.prepare("Bypass")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("Bypass", |e| e.replace_display_info(info)).is_err());
     lock(&mut s, &p, false);
     lock(&mut s, &b, true);
     assert!(
@@ -619,21 +560,14 @@ fn locks_apply_to_descendants_destinations_and_legacy_metadata_writes() {
             group_id: Some(b.clone())
         })
         .is_ok());
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_organization(E::SetParameterGroup {
-                    parameter_id: p.clone(),
-                    group_id: Some(b.clone()),
-                })
+    assert!(s
+        .edit("Bypass membership", |e| {
+            e.edit_organization(E::SetParameterGroup {
+                parameter_id: p.clone(),
+                group_id: Some(b.clone()),
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Bypass membership")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+        })
+        .is_err());
 }
 fn scene() -> (
     AuthoringSession,
@@ -650,48 +584,39 @@ fn scene() -> (
     let q = part(&mut s, None);
     let c = part(&mut s, Some(&p));
     let (asset, t, m, n) = (id(), id(), id(), id());
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_empty_asset(asset.clone(), String::new())?;
-                e.replace_image(
-                    &asset,
-                    zipzi_project::ResourceStore::default().prepare_rgba(
-                        1,
-                        1,
-                        std::sync::Arc::from([255u8; 4]),
-                    )?,
-                )?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: t.clone(),
-                        part_id: Some(p.clone().into()),
-                        ..Default::default()
-                    },
-                )?;
-                for (id, owner, parent) in [(&m, &p, t.as_str()), (&n, &c, "")] {
-                    e.create_mesh({
-                        let mut value = Mesh {
-                            id: id.clone(),
-                            texture_asset_id: (asset.clone()).into(),
-                            part_id: owner.clone(),
-                            parent_id: zipzi_core::SpaceParentId::transform(parent),
-                            draw_order: Some(0.),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Scene")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Scene", |e| {
+        e.create_empty_asset(asset.clone(), String::new())?;
+        e.replace_image(
+            &asset,
+            zipzi_project::ResourceStore::default().prepare_rgba(
+                1,
+                1,
+                std::sync::Arc::from([255u8; 4]),
+            )?,
+        )?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: t.clone(),
+                part_id: Some(p.clone().into()),
+                ..Default::default()
+            },
+        )?;
+        for (id, owner, parent) in [(&m, &p, t.as_str()), (&n, &c, "")] {
+            crate::support::insert_fixture_mesh(
+                e,
+                Mesh {
+                    id: id.clone(),
+                    texture_asset_id: (asset.clone()).into(),
+                    part_id: owner.clone(),
+                    parent_id: zipzi_core::SpaceParentId::transform(parent),
+                    draw_order: Some(0.),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
+    })
     .unwrap();
     (s, p, q, c, t, m, n, asset)
 }
@@ -758,34 +683,26 @@ fn part_copies_remap_owned_scene_bindings_axes_samples_masks_and_internal_deform
     let (mut s, p, _, c, t, m, n, asset) = scene();
     let parameter = parameter(&mut s, None);
     let binding = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut mesh = e.read_document().unwrap().mesh(&n).unwrap().clone();
-                mesh.masks = vec![m.clone()];
-                e.replace_mesh(mesh)?;
-                e.create_binding(MeshBinding {
-                    id: binding.clone(),
-                    mesh_id: m.clone(),
-                    axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
-                    keyforms: vec![
-                        MeshKeyform {
-                            keys: vec![-1.],
-                            ..Default::default()
-                        },
-                        MeshKeyform {
-                            keys: vec![1.],
-                            ..Default::default()
-                        },
-                    ],
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Binding", |e| {
+        let mut mesh = e.read_document().unwrap().mesh(&n).unwrap().clone();
+        mesh.masks = vec![m.clone()];
+        e.replace_mesh(mesh)?;
+        e.create_binding(MeshBinding {
+            id: binding.clone(),
+            mesh_id: m.clone(),
+            axes: vec![BindingAxis::new(parameter.clone(), vec![-1., 1.])],
+            keyforms: vec![
+                MeshKeyform {
+                    keys: vec![-1.],
+                    ..Default::default()
+                },
+                MeshKeyform {
+                    keys: vec![1.],
+                    ..Default::default()
+                },
+            ],
+        })
+    })
     .unwrap();
     let old = s.snapshot().document().binding(&binding).unwrap().clone();
     let plan = crate::support::prepared(&s, |candidate_commands| {
@@ -836,20 +753,12 @@ fn part_copies_remap_owned_scene_bindings_axes_samples_masks_and_internal_deform
 #[test]
 fn part_delete_closure_excludes_deformer_descendants_from_another_organization() {
     let (mut s, p, q, _, t, _, n, _) = scene();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut m = e.read_document().unwrap().mesh(&n).unwrap().clone();
-                m.part_id = q.clone();
-                m.parent_id = zipzi_core::SpaceParentId::transform(t.clone());
-                e.replace_mesh(m)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("External deformer child")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("External deformer child", |e| {
+        let mut m = e.read_document().unwrap().mesh(&n).unwrap().clone();
+        m.part_id = q.clone();
+        m.parent_id = zipzi_core::SpaceParentId::transform(t.clone());
+        e.replace_mesh(m)
+    })
     .unwrap();
     let v = s.version();
     assert_eq!(
@@ -916,16 +825,7 @@ fn part_dissolve_preserves_compatible_drawing_and_rejects_effectful_parts() {
     s.undo(s.version()).unwrap();
     let mut changed = s.snapshot().document().part(&p).unwrap().clone();
     changed.enabled = false;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_part(changed))
-            .and_then(|value| {
-                let prepared = draft.prepare("Disable")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Disable", |e| e.replace_part(changed)).unwrap();
     assert!(matches!(
         {
             let address = {
@@ -1010,18 +910,10 @@ fn labels_noops_and_direct_group_replacement_preserve_redo_and_retire_deleted_ha
             *group_id = None;
         }
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_display_info(without)?;
-                e.replace_display_info(original)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Remove and restore")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Remove and restore", |e| {
+        e.replace_display_info(without)?;
+        e.replace_display_info(original)
+    })
     .unwrap();
     assert_eq!(s.read_snapshot().source, handle.2);
 }
@@ -1060,31 +952,23 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
     let (mut s, p, q, _, _, m, _, _) = scene();
     let parameter = parameter(&mut s, None);
     let binding = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_binding(MeshBinding {
-                    id: binding.clone(),
-                    mesh_id: m.clone(),
-                    axes: vec![BindingAxis::new(parameter, vec![-1., 1.])],
-                    keyforms: vec![
-                        MeshKeyform {
-                            keys: vec![-1.],
-                            ..Default::default()
-                        },
-                        MeshKeyform {
-                            keys: vec![1.],
-                            ..Default::default()
-                        },
-                    ],
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Binding", |e| {
+        e.create_binding(MeshBinding {
+            id: binding.clone(),
+            mesh_id: m.clone(),
+            axes: vec![BindingAxis::new(parameter, vec![-1., 1.])],
+            keyforms: vec![
+                MeshKeyform {
+                    keys: vec![-1.],
+                    ..Default::default()
+                },
+                MeshKeyform {
+                    keys: vec![1.],
+                    ..Default::default()
+                },
+            ],
+        })
+    })
     .unwrap();
     let axis = s.snapshot().document().binding(&binding).unwrap().axes[0]
         .id
@@ -1115,16 +999,8 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(state))
-            .and_then(|value| {
-                let prepared = draft.prepare("Hide axis")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Hide axis", |e| e.replace_editor_state(state))
+        .unwrap();
     lock(&mut s, &q, true);
     assert_eq!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands
@@ -1142,16 +1018,7 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
     );
     let mut mesh = s.snapshot().document().mesh(&m).unwrap().clone();
     mesh.part_id = q;
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_mesh(mesh))
-            .and_then(|value| {
-                let prepared = draft.prepare("Raw destination")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("Raw destination", |e| e.replace_mesh(mesh)).is_err());
     let handle = {
         let kind = ObjectKind::BindingAxis;
         let object_id = (&axis).to_owned();
@@ -1192,27 +1059,19 @@ fn copy_destinations_and_owned_binding_children_obey_locks() {
 fn dissolve_proves_static_draw_order_and_removes_dormant_bindings() {
     let (mut s, p, _, _, _, m, _, _) = scene();
     let dormant = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut mesh = e.read_document().unwrap().mesh(&m).unwrap().clone();
-                mesh.draw_order = Some(-2.);
-                e.replace_mesh(mesh)?;
-                e.create_scene_binding(zipzi_core::SceneBinding {
-                    id: dormant.clone(),
-                    axes: vec![],
-                    track: zipzi_core::SceneTrack::Part {
-                        target_id: p.clone().into(),
-                        keyforms: vec![],
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Static ranks and pending binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Static ranks and pending binding", |e| {
+        let mut mesh = e.read_document().unwrap().mesh(&m).unwrap().clone();
+        mesh.draw_order = Some(-2.);
+        e.replace_mesh(mesh)?;
+        e.create_scene_binding(zipzi_core::SceneBinding {
+            id: dormant.clone(),
+            axes: vec![],
+            track: zipzi_core::SceneTrack::Part {
+                target_id: p.clone().into(),
+                keyforms: vec![],
+            },
+        })
+    })
     .unwrap();
     let before = crate::support::frame(s.snapshot(), &Default::default()).unwrap();
     run(
@@ -1241,26 +1100,17 @@ fn dissolve_proves_static_draw_order_and_removes_dormant_bindings() {
         .unwrap()
         .texture_asset_id
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_mesh({
-                    let mut value = Mesh {
-                        id: outside,
-                        texture_asset_id: asset,
-                        draw_order: Some(-1.),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Interleave")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Interleave", |e| {
+        crate::support::insert_fixture_mesh(
+            e,
+            Mesh {
+                id: outside,
+                texture_asset_id: asset,
+                draw_order: Some(-1.),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let version = s.version();
     assert_eq!(
@@ -1292,16 +1142,8 @@ fn unresolved_cdi_rows_are_preserved_on_dissolve_and_copy_conflicts_are_explicit
             serde_json::json!({"value":42}),
         )]),
     }]);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_display_info(info))
-            .and_then(|value| {
-                let prepared = draft.prepare("Imported row")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Imported row", |e| e.replace_display_info(info))
+        .unwrap();
     let before = s.version();
     assert_eq!(
         crate::support::prepared(&s, |candidate_commands| candidate_commands
@@ -1345,131 +1187,119 @@ fn part_copy_remaps_scene_axes_and_offscreen_slots_but_shares_blend_tables() {
     let (ordinary, os, table, blend) = (id(), id(), id(), id());
     let blend_parameter = id();
     let samples = [id(), id()];
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: blend_parameter.clone(),
-                        kind: zipzi_core::ParameterKind::BlendShape,
+    s.edit("Composite subtree", |e| {
+        e.create_parameter(Parameter {
+            id: blend_parameter.clone(),
+            kind: zipzi_core::ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
+        e.edit_scene(
+            SceneEdit::Move {
+                ids: vec![q.clone()],
+                destination: SceneCollection::Drawing { owner: p.clone() },
+                before: None,
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: ordinary.clone(),
+            axes: vec![BindingAxis::new(driver.clone(), vec![-1., 1.])],
+            track: SceneTrack::Part {
+                target_id: p.clone().into(),
+                keyforms: vec![
+                    PartKeyform {
+                        keys: vec![-1.],
+                        draw_order: 0.,
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_scene(
-                    SceneEdit::Move {
-                        ids: vec![q.clone()],
-                        destination: SceneCollection::Drawing { owner: p.clone() },
-                        before: None,
                     },
-                    Default::default(),
-                    &Default::default(),
-                )?;
-                e.create_scene_binding(SceneBinding {
-                    id: ordinary.clone(),
-                    axes: vec![BindingAxis::new(driver.clone(), vec![-1., 1.])],
-                    track: SceneTrack::Part {
-                        target_id: p.clone().into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                keys: vec![-1.],
-                                draw_order: 0.,
-                                ..Default::default()
-                            },
-                            PartKeyform {
-                                keys: vec![1.],
-                                draw_order: 2.,
-                                ..Default::default()
-                            },
-                        ],
+                    PartKeyform {
+                        keys: vec![1.],
+                        draw_order: 2.,
+                        ..Default::default()
                     },
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: os.clone(),
-                        runtime_id: "Layer".into(),
-                        name: "Layer".into(),
-                        part_id: p.clone(),
-                        enabled: true,
-                        blend_mode: 0,
-                        flags: 0,
-                        masks: vec![m.clone()],
-                        part_keyform_indices: vec![0, 1],
-                        keyforms: vec![
-                            OffscreenKeyform {
-                                opacity: 0.5,
-                                ..Default::default()
-                            },
-                            OffscreenKeyform {
-                                opacity: 1.,
-                                ..Default::default()
-                            },
-                        ],
+                ],
+            },
+        })?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: os.clone(),
+                runtime_id: "Layer".into(),
+                name: "Layer".into(),
+                part_id: p.clone(),
+                enabled: true,
+                blend_mode: 0,
+                flags: 0,
+                masks: vec![m.clone()],
+                part_keyform_indices: vec![0, 1],
+                keyforms: vec![
+                    OffscreenKeyform {
+                        opacity: 0.5,
+                        ..Default::default()
                     },
-                )?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: table.clone(),
-                            parameter_id: blend_parameter.clone(),
-                            samples: vec![
-                                zipzi_core::BindingSample {
-                                    id: samples[0].clone(),
-                                    value: -1.,
-                                },
-                                zipzi_core::BindingSample {
-                                    id: samples[1].clone(),
-                                    value: 1.,
-                                },
-                            ],
-                            base_sample_id: samples[0].clone(),
-                            keys: vec![],
-                            base_key_idx: 0,
+                    OffscreenKeyform {
+                        opacity: 1.,
+                        ..Default::default()
+                    },
+                ],
+            },
+        )?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: table.clone(),
+                    parameter_id: blend_parameter.clone(),
+                    samples: vec![
+                        zipzi_core::BindingSample {
+                            id: samples[0].clone(),
+                            value: -1.,
                         },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: blend.clone(),
-                        target_id: p.clone(),
-                        target_kind: BlendShapeTargetKind::Part,
-                        key_table_id: table.clone(),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Part(vec![
-                            DeltaPartKeyform {
-                                sample_id: samples[0].clone(),
-                                draw_order: 0.,
-                            },
-                            DeltaPartKeyform {
-                                sample_id: samples[1].clone(),
-                                draw_order: 1.,
-                            },
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
+                        zipzi_core::BindingSample {
+                            id: samples[1].clone(),
+                            value: 1.,
                         },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Composite subtree")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    ],
+                    base_sample_id: samples[0].clone(),
+                    keys: vec![],
+                    base_key_idx: 0,
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                id: blend.clone(),
+                target_id: p.clone(),
+                target_kind: BlendShapeTargetKind::Part,
+                key_table_id: table.clone(),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Part(vec![
+                    DeltaPartKeyform {
+                        sample_id: samples[0].clone(),
+                        draw_order: 0.,
+                    },
+                    DeltaPartKeyform {
+                        sample_id: samples[1].clone(),
+                        draw_order: 1.,
+                    },
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     let original = s
         .snapshot()
@@ -1582,21 +1412,13 @@ fn legacy_palette_replacement_cannot_reorder_locked_owned_contents() {
     let move_ids = vec![q];
     let before_id = p;
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    e.edit_organization(E::Move {
-                        ids: move_ids,
-                        destination: C::PartMembers { part_id: None },
-                        before: Some(before_id),
-                    })
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Raw palette")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Raw palette", |e| {
+            e.edit_organization(E::Move {
+                ids: move_ids,
+                destination: C::PartMembers { part_id: None },
+                before: Some(before_id),
+            })
+        })
         .unwrap_err()
         .code
         .as_str(),
@@ -1611,18 +1433,10 @@ fn legacy_palette_replacement_cannot_reorder_locked_owned_contents() {
     let mut info = s.snapshot().document().display_info().clone();
     info.parameter_groups.as_mut().unwrap().reverse();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_display_info(info))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Raw group order")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("Raw group order", |e| e.replace_display_info(info))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
 }

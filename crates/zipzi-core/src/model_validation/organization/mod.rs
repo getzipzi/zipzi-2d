@@ -30,8 +30,20 @@ pub struct OrganizationChanges {
     pub(crate) affected: Vec<String>,
     pub(crate) copied: BTreeMap<String, String>,
     pub(crate) effects: OrganizationEffects,
-    pub(crate) no_op: bool,
 }
+impl OrganizationChanges {
+    pub(super) fn preserving_scene() -> Self {
+        Self {
+            effects: OrganizationEffects {
+                drawing_preserved: true,
+                deformation_preserved: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Delta {
     pub(crate) model3: Option<Model3Settings>,
@@ -312,17 +324,7 @@ impl Model<'_> {
         &self,
         edit: OrganizationEdit,
     ) -> Result<OrganizationChanges, Status> {
-        let mut plan = OrganizationChanges {
-            delta: Delta::default(),
-            affected: vec![],
-            copied: BTreeMap::new(),
-            no_op: false,
-            effects: OrganizationEffects {
-                drawing_preserved: true,
-                deformation_preserved: true,
-                ..Default::default()
-            },
-        };
+        let mut plan = OrganizationChanges::preserving_scene();
         match edit {
             OrganizationEdit::Move {
                 ids,
@@ -339,10 +341,7 @@ impl Model<'_> {
                 if parameter.runtime_id.is_empty() {
                     parameter.runtime_id = parameter.id.clone();
                 }
-                let status = self.validate_parameter(&parameter);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                self.validate_parameter(&parameter).into_result()?;
                 let mut info = self.explicit_parameter_info();
                 let entries = info.parameters.as_mut().unwrap();
                 // Appending to a group does not require grouping the global CDI
@@ -386,10 +385,7 @@ impl Model<'_> {
                 if part.runtime_id.is_empty() {
                     part.runtime_id = part.id.clone();
                 }
-                let status = self.validate_part(&part);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                self.validate_part(&part).into_result()?;
                 let mut order = self.scene_organization_order();
                 let at = self.scene_insertion(&order, &part.parent_id, &before)?;
                 order.insert(at, part.id.clone());
@@ -487,7 +483,6 @@ impl Model<'_> {
         }
         plan.affected.sort();
         plan.affected.dedup();
-        plan.no_op = !plan.delta.changed(self);
         Ok(plan)
     }
     fn plan_organization_move(

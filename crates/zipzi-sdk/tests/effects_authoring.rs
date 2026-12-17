@@ -4,7 +4,7 @@ use zipzi_core::{
     Canvas, DeltaKeyforms, DeltaMeshKeyform, Glue, GlueVertexPair, Offscreen, OffscreenKeyform,
     Parameter, ParameterKind, Part, PartKeyform, PreviewValues, SceneBinding, SceneTrack, Vec2,
 };
-use zipzi_sdk::{rectangle_mesh, AuthoringSession};
+use zipzi_sdk::rectangle_mesh;
 
 fn id(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
@@ -12,93 +12,73 @@ fn id(n: u32) -> String {
 
 #[test]
 fn part_binding_and_offscreen_mapping_resize_together() {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(101),
-                (Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
+    let mut sdk = crate::support::empty_session(
+        id(101),
+        Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0),
     );
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_parameter({
-                    let mut value = Parameter {
-                        id: id(102),
-                        minimum: 0.0,
-                        maximum: 1.0,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.create_part({
-                    let mut value = Part {
-                        id: id(103),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.create_scene_binding(SceneBinding {
-                    id: id(104),
-                    axes: vec![BindingAxis {
-                        id: Default::default(),
+    sdk.edit("base", |edit| {
+        edit.create_parameter(Parameter {
+            id: id(102),
+            minimum: 0.0,
+            maximum: 1.0,
+            ..Default::default()
+        })?;
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id(103),
+                ..Default::default()
+            },
+        )?;
+        edit.create_scene_binding(SceneBinding {
+            id: id(104),
+            axes: vec![BindingAxis {
+                id: Default::default(),
+                samples: Default::default(),
+                parameter_id: id(102),
+                keys: vec![0.0, 1.0],
+            }],
+            track: SceneTrack::Part {
+                target_id: id(103).into(),
+                keyforms: vec![
+                    PartKeyform {
                         samples: Default::default(),
-                        parameter_id: id(102),
-                        keys: vec![0.0, 1.0],
-                    }],
-                    track: SceneTrack::Part {
-                        target_id: id(103).into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![0.0],
-                                draw_order: 0.0,
-                            },
-                            PartKeyform {
-                                samples: Default::default(),
-                                keys: vec![1.0],
-                                draw_order: 10.0,
-                            },
-                        ],
+                        keys: vec![0.0],
+                        draw_order: 0.0,
                     },
-                })?;
-                crate::support::insert_offscreen(
-                    edit,
-                    Offscreen {
-                        enabled: true,
-                        id: id(105),
-                        runtime_id: id(105),
-                        name: String::new(),
-                        part_id: id(103),
-                        blend_mode: 0,
-                        flags: 0,
-                        masks: vec![],
-                        part_keyform_indices: vec![0, 1],
-                        keyforms: vec![
-                            OffscreenKeyform {
-                                opacity: 0.5,
-                                ..Default::default()
-                            },
-                            OffscreenKeyform {
-                                opacity: 1.0,
-                                ..Default::default()
-                            },
-                        ],
+                    PartKeyform {
+                        samples: Default::default(),
+                        keys: vec![1.0],
+                        draw_order: 10.0,
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("base")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                ],
+            },
+        })?;
+        crate::support::insert_offscreen(
+            edit,
+            Offscreen {
+                enabled: true,
+                id: id(105),
+                runtime_id: id(105),
+                name: String::new(),
+                part_id: id(103),
+                blend_mode: 0,
+                flags: 0,
+                masks: vec![],
+                part_keyform_indices: vec![0, 1],
+                keyforms: vec![
+                    OffscreenKeyform {
+                        opacity: 0.5,
+                        ..Default::default()
+                    },
+                    OffscreenKeyform {
+                        opacity: 1.0,
+                        ..Default::default()
+                    },
+                ],
+            },
+        )
+    })
     .unwrap();
     let version = sdk.version();
     let mut binding = sdk
@@ -178,16 +158,9 @@ fn part_binding_and_offscreen_mapping_resize_together() {
 
 #[test]
 fn effect_families_share_one_publish_and_failed_replacement_preserves_it() {
-    let mut sdk = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(1),
-                (Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
+    let mut sdk = crate::support::empty_session(
+        id(1),
+        Canvas::new(100.0, 100.0, Vec2::new(50.0, 50.0), 10.0),
     );
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/asymmetric-2x2.png");
@@ -213,34 +186,25 @@ fn effect_families_share_one_publish_and_failed_replacement_preserves_it() {
         crate::support::insert_image(edit, asset)?;
         edit.create_mesh(mesh_a)?;
         edit.create_mesh(mesh_b)?;
-        edit.create_part({
-            let mut value = Part {
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
                 id: id(5),
                 ..Default::default()
-            };
-            value.runtime_id = value.id.clone();
-            value
+            },
+        )?;
+        edit.create_parameter(Parameter {
+            id: id(6),
+            minimum: 0.0,
+            maximum: 1.0,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
         })?;
-        edit.create_parameter({
-            let mut value = Parameter {
-                id: id(6),
-                minimum: 0.0,
-                maximum: 1.0,
-                kind: ParameterKind::BlendShape,
-                ..Default::default()
-            };
-            value.runtime_id = value.id.clone();
-            value
-        })?;
-        edit.create_parameter({
-            let mut value = Parameter {
-                id: id(7),
-                minimum: 0.0,
-                maximum: 1.0,
-                ..Default::default()
-            };
-            value.runtime_id = value.id.clone();
-            value
+        edit.create_parameter(Parameter {
+            id: id(7),
+            minimum: 0.0,
+            maximum: 1.0,
+            ..Default::default()
         })?;
         edit.edit_blend_shape(
             zipzi_sdk::BlendAuthoringEdit::CreateTable {
@@ -395,7 +359,7 @@ fn effect_families_share_one_publish_and_failed_replacement_preserves_it() {
     );
     {
         let kind = ObjectKind::BlendBinding;
-        let object_id = (&id(12)).to_owned();
+        let object_id = id(12);
         sdk.snapshot()
             .document()
             .require_object(kind, &object_id)

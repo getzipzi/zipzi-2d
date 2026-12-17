@@ -10,10 +10,9 @@ fn fixture(cx: &mut TestAppContext) -> (super::super::Harness, zipzi_editor_core
 
 fn click(h: &super::super::Harness, id: &str, cx: &mut TestAppContext) {
     show(h, id, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(id.to_owned(), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -39,10 +38,9 @@ fn part_offscreen_checkbox_reveals_settings_and_undo_preserves_the_part(cx: &mut
     });
     show(&h, "property-input-offscreen_opacity", cx);
     fill(&h, "property-input-offscreen_opacity", "45", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -102,10 +100,9 @@ fn part_offscreen_checkbox_is_disabled_on_a_locked_part(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     show(&h, "property-toggle-offscreen", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("property-toggle-offscreen", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor
@@ -153,7 +150,7 @@ fn part_offscreen_removal_retires_focused_inputs_and_delayed_events(cx: &mut Tes
         let history = h.view.read_with(cx, |view, _| {
             view.editor.document().unwrap().history_lengths()
         });
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.input("9", cx);
             old_input.update(cx, |input, cx| {
@@ -161,8 +158,7 @@ fn part_offscreen_removal_retires_focused_inputs_and_delayed_events(cx: &mut Tes
                 cx.emit(InputEvent::Blur);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -211,13 +207,12 @@ fn part_offscreen_disabled_composite_is_recovered_by_the_part_enabled_checkbox(
     let history = document.history_lengths();
     let h = setup_with_document(cx, document, assets);
     show(&h, "property-toggle-enabled", cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(
             window.find("property-toggle-enabled").checked(),
             Some(false)
         );
-    })
-    .unwrap();
+    });
     click(&h, "property-toggle-enabled", cx);
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -242,11 +237,10 @@ fn part_offscreen_disabled_composite_is_recovered_by_the_part_enabled_checkbox(
     });
     cx.run_until_parked();
     show(&h, "property-toggle-enabled", cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(
             window.find("property-toggle-enabled").checked(),
             Some(false)
         );
-    })
-    .unwrap();
+    });
 }

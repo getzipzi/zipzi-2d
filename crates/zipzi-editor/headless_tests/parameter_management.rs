@@ -1,21 +1,16 @@
 use super::{document_fixture, setup_with_document};
 use gpui_kit::component::WindowExt;
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{CommandId, Document, EditorCommand, NewParameter, ObjectKind, ObjectRef};
 
 fn command(h: &super::Harness, id: CommandId, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |view, cx| view.run_command(id, window, cx));
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| view.run_command(id, window, cx));
     cx.run_until_parked();
     super::settle_object_deletion(h, cx);
 }
 fn submit(h: &super::Harness, field: &str, value: &str, cx: &mut TestAppContext) {
     super::properties::fill(h, field, value, cx);
-    cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("enter", cx));
     cx.run_until_parked();
 }
 
@@ -51,7 +46,7 @@ fn property_auto_commit_preserves_navigation_between_parameter_and_group(cx: &mu
             )
         });
         super::properties::fill(&h, "property-input-name", name, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |view, cx| {
                 view.editor
                     .execute(EditorCommand::Navigate(next.clone()))
@@ -59,8 +54,7 @@ fn property_auto_commit_preserves_navigation_between_parameter_and_group(cx: &mu
                 view.redraw(cx);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -100,22 +94,18 @@ fn edit_command_uses_properties_and_delete_requires_review_before_one_step_undo(
         assert!(document.parameter_draft(&id).is_ok());
         assert_eq!(document.history_lengths(), (2, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert!(document.parameters().is_empty());
         assert_eq!(document.history_lengths(), (3, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(!window.has_active_dialog(cx))
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| assert!(!window.has_active_dialog(cx)));
     command(&h, CommandId::Undo, cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(
@@ -137,13 +127,12 @@ fn group_properties_validate_identity_and_delete_keeps_contents(cx: &mut TestApp
         Document::new_blank().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         super::create_panel_object(window, "parameters-create", 1, cx);
         window.render_frame(cx);
         assert!(!window.has_active_dialog(cx));
         assert!(window.try_find("property-edit-parameter").is_none());
-    })
-    .unwrap();
+    });
     submit(&h, "property-input-name", "Eyes", cx);
     submit(&h, "property-input-runtime_id", "EyeGroup", cx);
     submit(&h, "property-input-name", "   ", cx);
@@ -158,7 +147,7 @@ fn group_properties_validate_identity_and_delete_keeps_contents(cx: &mut TestApp
         assert_eq!(doc.history_lengths(), (3, 0));
         group.id.clone()
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::CreateParameter(NewParameter {
@@ -177,13 +166,9 @@ fn group_properties_validate_identity_and_delete_keeps_contents(cx: &mut TestApp
         window.render_frame(cx);
         assert!(window.try_find("property-delete-parameter").is_none());
         assert!(!window.has_active_dialog(cx));
-    })
-    .unwrap();
+    });
     command(&h, CommandId::DeleteParameterGroup, cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("tree-deletion-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("tree-deletion-submit", cx));
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
@@ -225,10 +210,7 @@ fn referenced_parameter_delete_opens_review_without_mutating_document(cx: &mut T
         );
         assert!(view.feedback.error.is_none());
     });
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(window.has_active_dialog(cx))
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| assert!(window.has_active_dialog(cx)));
 }
 
 #[gpui_kit::test]
@@ -241,31 +223,28 @@ fn parameter_type_and_group_are_edited_in_the_common_properties_panel(cx: &mut T
         gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(1400.)),
     );
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         window.click("property-select-kind", cx);
         window.press("down", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("property-select-group_id", cx);
         window.render_frame(cx);
         window.input("Body", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(150));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let draft = view
@@ -307,16 +286,15 @@ fn parameter_menu_opens_shared_review_without_recording_a_problem(cx: &mut TestA
         view.reset_viewport_images();
         view.clear_edit_error(cx);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parameter-name-{parameter}"),
             ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let i = (0..16usize)
             .find(|&i| {
@@ -330,15 +308,13 @@ fn parameter_menu_opens_shared_review_without_recording_a_problem(cx: &mut TestA
         let view = h.view.read(cx);
         assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), history);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-cancel", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -351,42 +327,36 @@ fn parameter_deletion_reviews_binding_cleanup_cancel_and_one_step_undo(cx: &mut 
     let meshes = doc.layers().len();
     let h = setup_with_document(cx, doc, assets);
     command(&h, CommandId::DeleteParameter, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("tree-deletion-dialog").visible());
         window.click("tree-deletion-cancel", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(v.editor.document().unwrap().history_lengths(), (0, 0))
     });
     command(&h, CommandId::DeleteParameter, cx);
-    cx.update_window(h.window, |_, window, cx| {
-        window.click("tree-deletion-submit", cx)
-    })
-    .unwrap();
+    h.in_window(cx, |window, cx| window.click("tree-deletion-submit", cx));
     cx.run_until_parked();
-    let diagnostic = cx
-        .update_window(h.window, |_, window, cx| {
-            window.render_frame(cx);
-            let rows = (0..16usize)
-                .filter_map(|i| {
-                    window
-                        .try_find(("deletion-row", i))
-                        .and_then(|r| r.label().map(str::to_owned))
-                })
-                .collect::<Vec<_>>();
-            format!(
-                "error {:?}; rows {:?}; working {}",
+    let diagnostic = h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let rows = (0..16usize)
+            .filter_map(|i| {
                 window
-                    .try_find("deletion-error")
-                    .and_then(|n| n.label().map(str::to_owned)),
-                rows,
-                window.try_find("deletion-planning").is_some()
-            )
-        })
-        .unwrap();
+                    .try_find(("deletion-row", i))
+                    .and_then(|r| r.label().map(str::to_owned))
+            })
+            .collect::<Vec<_>>();
+        format!(
+            "error {:?}; rows {:?}; working {}",
+            window
+                .try_find("deletion-error")
+                .and_then(|n| n.label().map(str::to_owned)),
+            rows,
+            window.try_find("deletion-planning").is_some()
+        )
+    });
     h.view.read_with(cx, |v, _| {
         let doc = v.editor.document().unwrap();
         assert!(doc.parameter_draft(&parameter).is_err(), "{diagnostic}");

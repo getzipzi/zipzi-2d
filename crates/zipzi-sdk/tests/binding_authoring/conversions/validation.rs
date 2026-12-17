@@ -56,16 +56,7 @@ fn locked_target_blocks_grid_range_and_direct_replacement() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock", |e| e.replace_editor_state(flags)).unwrap();
     let version = s.version();
     assert_eq!(
         crate::support::binding(
@@ -106,16 +97,7 @@ fn locked_target_blocks_grid_range_and_direct_replacement() {
         .binding(BINDING_ID)
         .cloned()
         .unwrap();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_binding(b))
-            .and_then(|value| {
-                let prepared = draft.prepare("bypass")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("bypass", |e| e.replace_binding(b)).is_err());
     assert_eq!(s.version(), version);
 }
 

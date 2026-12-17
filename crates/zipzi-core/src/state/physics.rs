@@ -52,10 +52,7 @@ impl DocumentBuilder {
                 asset.reconcile_counts();
                 let model = this.content.model();
                 model.validate_physics_replacement_unlocked(asset)?;
-                let status = model.validate_physics(asset, false);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                model.validate_physics(asset, false).into_result()?;
             } else if let Some(old) = this.physics().as_ref() {
                 for id in old.entity_ids() {
                     if this.editor_state().get(id).locked {

@@ -118,10 +118,7 @@ impl Model<'_> {
     }
     pub(crate) fn physics_changes(&self, intent: PhysicsEdit) -> Result<PhysicsChanges, Status> {
         if let PhysicsEdit::Patch { patch } = intent {
-            let status = self.validate_physics_patch(&patch);
-            if !status.is_ok() {
-                return Err(status);
-            }
+            self.validate_physics_patch(&patch).into_result()?;
             return Ok(PhysicsChanges {
                 change: PhysicsChange::Patch(patch),
             });
@@ -572,10 +569,7 @@ impl Model<'_> {
         }
         asset.reconcile_counts();
         self.validate_physics_replacement_unlocked(&asset)?;
-        let status = self.validate_physics(&asset, true);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        self.validate_physics(&asset, true).into_result()?;
         Ok(PhysicsChanges {
             change: PhysicsChange::Replace(Some(asset)),
         })

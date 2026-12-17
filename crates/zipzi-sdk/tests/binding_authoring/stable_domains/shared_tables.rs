@@ -14,16 +14,8 @@ fn shared_blend_insert_move_rebase_updates_every_user_and_ordinary_grid() {
     if let DeltaKeyforms::Mesh(f) = &mut authored.keyforms {
         f[1].positions.fill(Vec2::new(91., 37.));
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(authored))
-            .and_then(|value| {
-                let prepared = draft.prepare("authored base entry")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("authored base entry", |e| e.replace_blend_binding(authored))
+        .unwrap();
     let original = s
         .snapshot()
         .document()
@@ -280,16 +272,8 @@ fn pending_shared_table_builds_from_empty_and_samples_its_retained_domain() {
     if let DeltaKeyforms::Mesh(f) = &mut binding.keyforms {
         f[1].positions.fill(Vec2::new(6., 0.));
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("pending deltas")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("pending deltas", |e| e.replace_blend_binding(binding))
+        .unwrap();
     apply(
         &mut s,
         E::Blend(B::Table {
@@ -506,33 +490,25 @@ fn affine_reparent_transforms_shared_mesh_deltas_without_translation_or_identity
     use zipzi_sdk::{ReparentContext, ReparentEdit, ReparentStrategy};
     let mut s = shared();
     let root = id(2700);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: root.clone(),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 17.,
-                            pose: RotationPose {
-                                angle: 23.,
-                                scale: 1.2,
-                                origin: PreciseVec2::new(5., -3.),
-                                reflect_x: true,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("static reflected rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: root.clone(),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 17.,
+                    pose: RotationPose {
+                        angle: 23.,
+                        scale: 1.2,
+                        origin: PreciseVec2::new(5., -3.),
+                        reflect_x: true,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("static reflected rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let handles: Vec<_> = [1702, 1703]
         .iter()

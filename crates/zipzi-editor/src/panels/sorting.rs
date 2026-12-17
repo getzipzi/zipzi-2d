@@ -133,7 +133,6 @@ enum SortPlan {
     Palette(PaletteMovePlan),
     BoneParent(zipzi_editor_core::BoneReparentPlan),
     Resource(zipzi_editor_core::AnimationLibraryPlan),
-    Business(zipzi_editor_core::BusinessPlan),
 }
 impl SortPlan {
     fn is_noop(&self) -> bool {
@@ -141,7 +140,6 @@ impl SortPlan {
             Self::Palette(p) => p.is_noop(),
             Self::BoneParent(p) => p.is_noop(),
             Self::Resource(p) => p.is_noop(),
-            Self::Business(p) => p.noop,
         }
     }
 }

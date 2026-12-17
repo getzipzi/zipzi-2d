@@ -104,10 +104,7 @@ impl Model<'_> {
         candidate: Option<&PoseAsset>,
     ) -> Result<(), Status> {
         if let Some(p) = candidate {
-            let s = self.validate_pose(p);
-            if !s.is_ok() {
-                return Err(s);
-            }
+            self.validate_pose(p).into_result()?;
         }
         if let Some(old) = self.pose() {
             for id in old

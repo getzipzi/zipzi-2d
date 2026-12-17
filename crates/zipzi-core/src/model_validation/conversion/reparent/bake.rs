@@ -121,7 +121,7 @@ impl Model<'_> {
                 p.x += d.x;
                 p.y += d.y;
             }
-            require_ok(crate::geometry::validate_positions(points))
+            crate::geometry::validate_positions(points).into_result()
         };
         shift(&mut change.transforms[0].warp_mut().unwrap().points)?;
         for binding in &mut change.bindings {
@@ -130,7 +130,7 @@ impl Model<'_> {
                     shift(&mut form.positions)?;
                 }
             }
-            require_ok(self.canonicalize_scene_binding(binding))?;
+            self.canonicalize_scene_binding(binding).into_result()?;
         }
         self.compensate_warp_rotation_scale(
             id,
@@ -179,7 +179,7 @@ impl Model<'_> {
             for form in &mut b.keyforms {
                 convert(&mut form.positions)?;
             }
-            require_ok(self.canonicalize_binding(b))?;
+            self.canonicalize_binding(b).into_result()?;
         }
         let mut blends = Vec::new();
         for blend in self.blend_bindings_for_target(id) {
@@ -196,7 +196,7 @@ impl Model<'_> {
                     }
                 }
             }
-            require_ok(self.validate_blend_binding(&blend))?;
+            self.validate_blend_binding(&blend).into_result()?;
             blends.push(blend);
         }
         // Nonlinear maps do not commute with interpolation. Recenter all
@@ -234,16 +234,16 @@ impl Model<'_> {
                 p.x += d.x;
                 p.y += d.y;
             }
-            require_ok(crate::geometry::validate_positions(points))
+            crate::geometry::validate_positions(points).into_result()
         };
         shift(&mut mesh.base_positions)?;
         if let Some(b) = &mut binding {
             for form in &mut b.keyforms {
                 shift(&mut form.positions)?;
             }
-            require_ok(self.canonicalize_binding(b))?;
+            self.canonicalize_binding(b).into_result()?;
         }
-        require_ok(self.validate_mesh_properties(&mesh))?;
+        self.validate_mesh_properties(&mesh).into_result()?;
         Ok(BakedMesh {
             mesh,
             binding,

@@ -34,10 +34,7 @@ impl DocumentBuilder {
                 if layout != *old {
                     return Ok(None);
                 }
-                let status = model.validate_mesh_properties(new);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                model.validate_mesh_properties(new).into_result()?;
             }
         } else if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
             if !self
@@ -60,10 +57,7 @@ impl DocumentBuilder {
                 {
                     return Ok(None);
                 }
-                let status = model.validate_admitted_binding(new);
-                if !status.is_ok() {
-                    return Err(status);
-                }
+                model.validate_admitted_binding(new).into_result()?;
             }
         } else {
             return Ok(None);
@@ -232,10 +226,7 @@ impl DocumentBuilder {
                         {
                             return Ok(false);
                         }
-                        let status = model.validate_expression_fields(new);
-                        if !status.is_ok() {
-                            return Err(status);
-                        }
+                        model.validate_expression_fields(new).into_result()?;
                     }
                 }
                 _ => return Ok(false),

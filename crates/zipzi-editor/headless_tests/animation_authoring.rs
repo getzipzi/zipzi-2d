@@ -4,7 +4,7 @@ use super::{
     setup_function_document,
 };
 use crate::authoring::{AuthoringContext, animation::AnimationAction};
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{CommandId, ObjectKind as K, ObjectRef as R, PalettePosition as P};
 
 #[gpui_kit::test]
@@ -13,7 +13,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
@@ -22,8 +22,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
         });
         super::create_panel_object(window, "animation-motion-create", 1, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.editor.animation().unwrap().playing);
@@ -37,7 +36,7 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
     });
-    cx.update_window(h.window, |_, window, _cx| {
+    h.in_window(cx, |window, _cx| {
         assert!(
             window
                 .find(("animation-motion-group-header", 1usize))
@@ -48,14 +47,12 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
                 .try_find(("animation-motion-group-count", 1usize))
                 .is_none()
         );
-    })
-    .unwrap();
+    });
     fill(&h, "property-input-name", "New Group", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.update(cx, |v, _| {
         let d = v.editor.document().unwrap();
         assert_eq!(d.motion_groups()[1].name, "New Group");
@@ -77,17 +74,16 @@ fn empty_group_creation_and_rename_preserve_preview_and_have_separate_undo(
 fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion-group-name", 0usize), cx);
         window.click(("animation-motion-group", 0usize), cx);
         super::create_panel_object(window, "animation-motion-create", 0, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window
@@ -105,15 +101,14 @@ fn collapsed_group_creation_reveals_motion_and_only_creation_activates(cx: &mut 
         );
         assert!(!a.playing);
         assert_eq!(a.time, 0.);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         super::animation::show_resource_panel(
             &h,
@@ -123,8 +118,7 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
         );
         window.click("animation-new-expression", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let expression = h.view.read_with(cx, |v, _| {
         let expression = v.editor.animation().unwrap().expression.clone().unwrap();
@@ -141,13 +135,12 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
     });
     let button = format!("expression-action-new-{expression}");
     show(&h, &button, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(button.clone(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let v = h.view.read(cx);
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -164,24 +157,21 @@ fn new_expression_has_no_members_and_member_creation_focuses_parameter(cx: &mut 
             v.editor.animation().unwrap().expression.as_ref(),
             Some(&expression)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
         let entry = h
-            .view
-            .read(cx)
-            .editor
+            .editor(cx)
             .animation()
             .unwrap()
             .motion
@@ -210,12 +200,8 @@ fn motion_registration_folds_without_hiding_clip_fields_or_editing(cx: &mut Test
         window.click(registration_group, cx);
         window.render_frame(cx);
         assert!(window.find(registration_field).visible());
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -224,14 +210,13 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(gpui_kit::px(1200.), gpui_kit::px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let selection = h.view.read_with(cx, |v, _| {
         v.editor.animation().unwrap().motion.clone().unwrap()
     });
@@ -239,11 +224,10 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
     let toggle = format!("property-custom-registration_fade_in-{entry}");
     let input = format!("property-input-registration_fade_in-{entry}");
     fill(&h, &input, "0.35", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
@@ -256,11 +240,10 @@ fn registration_fade_fields_edit_only_current_registration_and_clear_override(
         assert_eq!(other.fade_in, Some(1.));
     });
     show(&h, &toggle, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(toggle.clone(), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert_eq!(
             v.editor
@@ -281,7 +264,7 @@ fn resource_moves_do_not_activate_and_deferred_actions_reject_changed_context(
 ) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.double_click(("animation-motion", 0usize), cx);
@@ -312,8 +295,7 @@ fn resource_moves_do_not_activate_and_deferred_actions_reject_changed_context(
                 Some(&selected)
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -330,21 +312,19 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
             .clone();
         (expression, entry)
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         super::animation::click_expression(&h, window, 0, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let field = format!("property-input-value-{entry}");
     fill(&h, &field, "0.6", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
@@ -352,21 +332,18 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
         assert_eq!(d.history_lengths(), (1, 0));
     });
     show(&h, &field, cx);
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            let origin = window
-                .within(field.clone())
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(window, origin, cx);
-            origin
-        })
-        .unwrap();
-    cx.update_window(h.window, |_, window, cx| {
+    let origin = h.in_window(cx, |window, cx| {
+        let origin = window
+            .within(field.clone())
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(window, origin, cx);
+        origin
+    });
+    h.in_window(cx, |window, cx| {
         slide(window, origin + point(px(30.), px(0.)), false, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(
@@ -376,11 +353,10 @@ fn expression_member_fields_follow_ids_and_number_gestures_commit_once(cx: &mut 
         );
         assert_eq!(v.editor.document().unwrap().history_lengths(), (1, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         release(window, origin + point(px(30.), px(0.)), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         assert_eq!(v.editor.document().unwrap().history_lengths(), (2, 0));
@@ -400,17 +376,16 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
     let motion = R::new(K::Motion, &document.motion_resources()[0].selection.clip_id);
     let expression = R::new(K::Expression, &document.expression_resources()[0].id);
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     for (object, key) in [
         (motion, property::motion::DURATION.key),
         (expression, property::expression::FADE_IN.key),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
                 let id = v.editor.active_id().unwrap();
                 if object.kind == K::Motion {
@@ -426,8 +401,7 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
                 v.redraw(cx);
             });
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         let (original, history) = h.view.read_with(cx, |v, _| {
             let doc = v.editor.document().unwrap();
             (
@@ -438,22 +412,19 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
         let field = format!("property-input-{}", key.name());
         for cancel in [true, false] {
             show(&h, &field, cx);
-            let origin = cx
-                .update_window(h.window, |_, window, cx| {
-                    let origin = window
-                        .within(field.clone())
-                        .find("slide-number-input")
-                        .bounds()
-                        .center();
-                    press(window, origin, cx);
-                    origin
-                })
-                .unwrap();
+            let origin = h.in_window(cx, |window, cx| {
+                let origin = window
+                    .within(field.clone())
+                    .find("slide-number-input")
+                    .bounds()
+                    .center();
+                press(window, origin, cx);
+                origin
+            });
             let destination = origin + point(px(30.), px(0.));
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 slide(window, destination, false, cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             h.view.read_with(cx, |v, _| {
                 assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -462,14 +433,13 @@ fn clip_and_expression_number_drags_cancel_commit_and_roundtrip_history(cx: &mut
                 assert_eq!(doc.property_values(&object).unwrap()[&key], original);
                 assert_eq!(doc.history_lengths(), history);
             });
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 if cancel {
                     window.press("escape", cx);
                 }
                 release(window, destination, cx);
                 window.render_frame(cx);
-            })
-            .unwrap();
+            });
             h.view.update(cx, |v, cx| {
                 assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
                 let doc = v.editor.document().unwrap();
@@ -511,7 +481,7 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
     use gpui_kit::{point, px};
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
@@ -523,8 +493,7 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
         let target = window.find(("animation-motion", 0usize)).bounds();
         window.drag(from, point(target.center().x, target.top() + px(2.)), cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -544,11 +513,10 @@ fn motion_drag_and_palette_shortcut_keep_registration_and_transport(cx: &mut Tes
         assert!(v.editor.animation().unwrap().playing);
         assert_eq!(v.editor.animation().unwrap().time, 0.4);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("alt-down", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
         let d = v.editor.document().unwrap();
@@ -577,7 +545,7 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
     cx.update(|cx| cx.set_reduce_motion(true));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(gpui_kit::size(px(1200.), px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
@@ -590,10 +558,9 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
             gpui_kit::test::ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         for i in 0..32usize {
             if let Some(item) = window.within("popup-menu").try_find(i) {
                 if let Some(label) = item.label() {
@@ -620,33 +587,29 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
             })
             .expect("Move to action");
         window.within("popup-menu").click(index, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
-        assert!(h.view.read(cx).editor.animation().unwrap().playing);
-        assert_eq!(h.view.read(cx).editor.animation().unwrap().time, 0.4);
+    h.in_window(cx, |window, cx| {
+        assert!(h.editor(cx).animation().unwrap().playing);
+        assert_eq!(h.editor(cx).animation().unwrap().time, 0.4);
         window.within("move-destination-select").click("input", cx);
         window.input("Root", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.executor()
         .advance_clock(std::time::Duration::from_millis(160));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_ne!(
             window.find("move-destination-submit").disabled(),
             Some(true)
         );
         window.click("move-destination-submit", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
@@ -662,16 +625,15 @@ fn right_click_move_picker_keeps_playing_and_moves_the_clicked_registration(
         assert_eq!(d.history_lengths(), (1, 0));
     });
     // A later blocking dialog must not inherit this dialog's playback policy.
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         use gpui_kit::{ParentElement as _, component::WindowExt as _};
         window.open_dialog(cx, |dialog, _, _| {
             dialog.title("Blocking dialog").child("Content")
         });
         window.render_frame(cx);
-        assert!(!h.view.read(cx).editor.animation().unwrap().playing);
+        assert!(!h.editor(cx).animation().unwrap().playing);
         window.close_dialog(cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -680,11 +642,10 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
     use zipzi_editor_core::PanelKind;
     let (document, assets) = document_fixture::combined_animation_document().unwrap();
     let h = setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.resize(size(px(1200.), px(1500.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
-    })
-    .unwrap();
+    });
     for (panel, row, expected) in [
         (
             PanelKind::AnimationMotions,
@@ -712,16 +673,15 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
             vec!["Add group", "Duplicate", "Delete"],
         ),
     ] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view.update(cx, |v, cx| {
                 v.dock.as_ref().unwrap().show(panel, None, window, cx)
             });
             window.render_frame(cx);
             window.click_with_options(row, ClickOptions::new().with_button(MouseButton::Right), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             let labels: Vec<_> = (0..32usize)
                 .filter_map(|i| {
                     window
@@ -753,8 +713,7 @@ fn resource_context_menus_group_creation_and_organization_before_removal(cx: &mu
                     .any(|prefix| label.starts_with(prefix))
             }));
             window.press("escape", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
     h.view.read_with(cx, |v, _| {

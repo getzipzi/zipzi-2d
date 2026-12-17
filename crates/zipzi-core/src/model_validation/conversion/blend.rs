@@ -18,18 +18,11 @@ pub(crate) struct Writes {
 }
 #[derive(Debug, Clone)]
 pub struct BlendChanges {
-    report: ConversionReport,
+    pub(crate) report: ConversionReport,
     pub(crate) writes: Writes,
-    cost: ConversionWork,
+    pub(crate) cost: ConversionWork,
 }
-impl BlendChanges {
-    pub fn report(&self) -> &ConversionReport {
-        &self.report
-    }
-    pub fn cost(&self) -> ConversionWork {
-        self.cost
-    }
-}
+
 impl Model<'_> {
     pub fn plan_blend_authoring_with_control(
         &self,
@@ -64,7 +57,7 @@ impl Model<'_> {
                     4096,
                     limits,
                 )?;
-                require_ok(self.validate_blend_key_table(&table))?;
+                self.validate_blend_key_table(&table).into_result()?;
                 affected.push(table.id.clone());
                 writes.tables.push(table);
             }
@@ -79,7 +72,7 @@ impl Model<'_> {
                     4096,
                     limits,
                 )?;
-                require_ok(self.validate_blend_constraint(&constraint))?;
+                self.validate_blend_constraint(&constraint).into_result()?;
                 affected.push(constraint.id.clone());
                 writes.constraints.push(constraint);
             }
@@ -124,7 +117,7 @@ impl Model<'_> {
                     constraint_ids: vec![],
                     keyforms: deltas::unpack(target_kind, forms),
                 };
-                require_ok(self.validate_blend_binding(&b))?;
+                self.validate_blend_binding(&b).into_result()?;
                 affected.extend([b.id.clone(), target_id]);
                 writes.bindings.push(b);
             }
@@ -145,7 +138,7 @@ impl Model<'_> {
                 c.keys.clear();
                 c.weights.clear();
                 self.normalize_constraint(&mut c)?;
-                require_ok(self.validate_blend_constraint(&c))?;
+                self.validate_blend_constraint(&c).into_result()?;
                 for b in self
                     .content
                     .blend_bindings
@@ -250,7 +243,7 @@ impl Model<'_> {
                     };
                     b.key_table_id = key_table_id;
                 }
-                require_ok(self.validate_blend_binding(&b))?;
+                self.validate_blend_binding(&b).into_result()?;
                 affected.extend([b.id.clone(), b.target_id.clone()]);
                 writes.bindings.push(b);
             }
@@ -362,7 +355,7 @@ impl Model<'_> {
                 table.samples.sort_by(|a, b| a.value.total_cmp(&b.value));
                 table.keys.clear();
                 self.normalize_table(&mut table)?;
-                require_ok(self.validate_blend_key_table(&table))?;
+                self.validate_blend_key_table(&table).into_result()?;
                 if table == *old {
                     cost = self.conversion_report_cost(&[id.clone()], cost, limits)?;
                     let report = ConversionReport::between(
@@ -927,35 +920,35 @@ impl Model<'_> {
         content.offscreens = RecordView::Shared(&offscreens);
         let view = Model::new(content);
         for m in &w.meshes {
-            require_ok(self.validate_mesh_properties(m))?;
-            require_ok(crate::geometry::validate_positions(&m.base_positions))?;
+            self.validate_mesh_properties(m).into_result()?;
+            crate::geometry::validate_positions(&m.base_positions).into_result()?;
         }
         for t in &w.transforms {
-            require_ok(self.validate_transform(t))?;
+            self.validate_transform(t).into_result()?;
         }
         for p in &w.parts {
-            require_ok(self.validate_part(p))?;
+            self.validate_part(p).into_result()?;
         }
         for g in &w.glues {
-            require_ok(self.validate_glue(g))?;
+            self.validate_glue(g).into_result()?;
         }
         for o in &w.offscreens {
-            require_ok(self.validate_offscreen(o))?;
+            self.validate_offscreen(o).into_result()?;
         }
         for mut b in w.mesh_bindings.clone() {
-            require_ok(view.canonicalize_binding(&mut b))?;
+            view.canonicalize_binding(&mut b).into_result()?;
         }
         for mut b in w.scene_bindings.clone() {
-            require_ok(view.canonicalize_scene_binding(&mut b))?;
+            view.canonicalize_scene_binding(&mut b).into_result()?;
         }
         for t in &w.tables {
-            require_ok(view.validate_blend_key_table(t))?;
+            view.validate_blend_key_table(t).into_result()?;
         }
         for c in &w.constraints {
-            require_ok(view.validate_blend_constraint(c))?;
+            view.validate_blend_constraint(c).into_result()?;
         }
         for b in &w.bindings {
-            require_ok(view.validate_blend_binding(b))?;
+            view.validate_blend_binding(b).into_result()?;
         }
         Ok(())
     }

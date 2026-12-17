@@ -47,23 +47,21 @@ fn create_all(edit: &mut zipzi_sdk::Commands<'_>) -> Result<(), zipzi_core::Stat
         runtime_id: "Param".into(),
         ..Default::default()
     })?;
-    edit.create_part({
-        let mut value = Part {
+    crate::support::insert_fixture_part(
+        edit,
+        Part {
             id: id(22),
             ..Default::default()
-        };
-        value.runtime_id = value.id.clone();
-        value
-    })?;
-    edit.create_mesh({
-        let mut value = Mesh {
+        },
+    )?;
+    crate::support::insert_fixture_mesh(
+        edit,
+        Mesh {
             id: id(30),
             texture_asset_id: id(10).into(),
             ..Default::default()
-        };
-        value.runtime_id = value.id.clone();
-        value
-    })?;
+        },
+    )?;
     edit.edit_binding_grid(
         BindingGridEdit::Create {
             id: id(31),

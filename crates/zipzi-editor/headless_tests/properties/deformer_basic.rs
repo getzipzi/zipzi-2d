@@ -9,7 +9,7 @@ fn warp_and_rotation_basic_fields_use_the_flat_scene_object_layout(cx: &mut Test
         let object = document_fixture::object(ObjectKind::Deformer, number);
         document.navigate(object).unwrap();
         let h = setup_with_document(cx, document, assets);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let mut previous = None;
             let mut left = None;
@@ -48,8 +48,7 @@ fn warp_and_rotation_basic_fields_use_the_flat_scene_object_layout(cx: &mut Test
             );
             assert!(window.try_find("property-color-multiply-reset").is_some());
             assert!(window.try_find("property-color-screen-reset").is_some());
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -66,19 +65,17 @@ fn deformer_color_resets_share_mesh_controls_and_remain_undoable(cx: &mut TestAp
             ("screen", schema::deformer::SCREEN.key, [0.; 3]),
         ] {
             fill(&h, &format!("property-input-{field}"), "#804020", cx);
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.press("enter", cx);
                 window.render_frame(cx);
-            })
-            .unwrap();
+            });
             let before = h.view.read_with(cx, |view, _| {
                 view.editor.document().unwrap().history_lengths().0
             });
-            cx.update_window(h.window, |_, window, cx| {
+            h.in_window(cx, |window, cx| {
                 window.click(format!("property-color-{field}-reset"), cx);
                 window.render_frame(cx);
-            })
-            .unwrap();
+            });
             h.view.read_with(cx, |view, _| {
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
                 let doc = view.editor.document().unwrap();

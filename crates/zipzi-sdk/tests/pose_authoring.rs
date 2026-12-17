@@ -20,36 +20,18 @@ fn prepare(s: &AuthoringSession, edit: PoseEdit) -> Result<PreparedChange, Statu
     draft.prepare("Pose")
 }
 fn setup() -> (AuthoringSession, String, String, String, String, String) {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
+    let mut s = crate::support::empty_session(id(), Canvas::new(100., 100., Vec2::default(), 1.));
     let (p, g, h, a, b) = (id(), id(), id(), id(), id());
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for (id, runtime) in [(&a, "PartA"), (&b, "PartB")] {
-                    e.create_part(Part {
-                        id: id.clone(),
-                        runtime_id: runtime.into(),
-                        ..Default::default()
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Parts")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Parts", |e| {
+        for (id, runtime) in [(&a, "PartA"), (&b, "PartB")] {
+            e.create_part(Part {
+                id: id.clone(),
+                runtime_id: runtime.into(),
+                ..Default::default()
+            })?;
+        }
+        Ok(())
+    })
     .unwrap();
     for group in [&g, &h] {
         run(
@@ -104,17 +86,7 @@ fn part(id: &str) -> PosePartRef {
 }
 #[test]
 fn empty_group_creates_singleton_in_one_history_and_persists_all_identities() {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(10., 10., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
+    let mut s = crate::support::empty_session(id(), Canvas::new(10., 10., Vec2::default(), 1.));
     let (p, g) = (id(), id());
     let r = run(
         &mut s,
@@ -326,27 +298,20 @@ fn invalid_joint_moves_duplicate_targets_and_stale_plans_are_atomic() {
     assert!(s.publish(p).is_err());
     assert_eq!(s.version(), v);
     let v = s.version();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_pose(PoseEdit::Delete {
-                    ids: vec![e.clone()],
-                })?;
-                edit.edit_pose(PoseEdit::Move {
-                    ids: vec![x.clone()],
-                    destination: PoseCollection::Links {
-                        entry_id: x.clone(),
-                    },
-                    before: None,
-                })
+    assert!(s
+        .edit("Joint invalid", |edit| {
+            edit.edit_pose(PoseEdit::Delete {
+                ids: vec![e.clone()],
+            })?;
+            edit.edit_pose(PoseEdit::Move {
+                ids: vec![x.clone()],
+                destination: PoseCollection::Links {
+                    entry_id: x.clone(),
+                },
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Joint invalid")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+        })
+        .is_err());
     assert_eq!(s.version(), v);
     assert!(s.snapshot().document().pose_entry(&e).is_some());
 }
@@ -355,25 +320,17 @@ fn direct_replacement_and_generic_delete_obey_descendant_locks() {
     let (mut s, p, g, _, a, _) = setup();
     let e = entry(&mut s, &g);
     let l = link(&mut s, &e);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                let mut state = edit.read_document().unwrap().editor_state().clone();
-                state.objects.insert(
-                    l.clone(),
-                    ObjectEditorState {
-                        locked: true,
-                        ..Default::default()
-                    },
-                );
-                edit.replace_editor_state(state)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Lock", |edit| {
+        let mut state = edit.read_document().unwrap().editor_state().clone();
+        state.objects.insert(
+            l.clone(),
+            ObjectEditorState {
+                locked: true,
+                ..Default::default()
+            },
+        );
+        edit.replace_editor_state(state)
+    })
     .unwrap();
 
     assert!(matches!(
@@ -402,43 +359,21 @@ fn direct_replacement_and_generic_delete_obey_descendant_locks() {
         .as_ref()
         .clone();
     replacement.groups.clear();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.replace_pose(Some(replacement)))
-            .and_then(|value| {
-                let prepared = draft.prepare("Replace")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
+    assert!(s
+        .edit("Replace", |edit| edit.replace_pose(Some(replacement)))
+        .is_err());
+    assert!(s
+        .edit("Delete", |edit| {
+            edit.edit_pose(PoseEdit::Delete {
+                ids: vec![p.clone()],
             })
-    }
-    .is_err());
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_pose(PoseEdit::Delete {
-                    ids: vec![p.clone()],
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Delete")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                let mut state = edit.read_document().unwrap().editor_state().clone();
-                state.objects.remove(&l);
-                edit.replace_editor_state(state)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Unlock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+        })
+        .is_err());
+    s.edit("Unlock", |edit| {
+        let mut state = edit.read_document().unwrap().editor_state().clone();
+        state.objects.remove(&l);
+        edit.replace_editor_state(state)
+    })
     .unwrap();
     patch(&mut s, &l, PoseFields::Link { target: part(&a) });
     let before = s.read_snapshot();
@@ -452,18 +387,10 @@ fn direct_replacement_and_generic_delete_obey_descendant_locks() {
         .clone();
     let mut without = original.clone();
     without.groups[0].entries[0].links = None;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.replace_pose(Some(without))?;
-                edit.replace_pose(Some(original))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Replace and restore")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Replace and restore", |edit| {
+        edit.replace_pose(Some(without))?;
+        edit.replace_pose(Some(original))
+    })
     .unwrap();
     assert_eq!(s.read_snapshot().source, before.source);
     assert_eq!(s.snapshot().content_id(), before.snapshot.content_id());
@@ -675,16 +602,9 @@ fn field_patches_share_unrelated_pose_storage_and_publish_extension_changes() {
     replacement.groups[0].entries[0]
         .extensions
         .insert("Future".into(), serde_json::json!({"keep":true}));
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_pose(Some(replacement)))
-            .and_then(|value| {
-                let prepared = draft.prepare("Explicit extensions")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("Explicit extensions", |e| e.replace_pose(Some(replacement)))
+        .unwrap();
     assert!(receipt.writes.root_changed(RootDomain::Pose));
     assert_eq!(
         s.snapshot()
@@ -720,16 +640,9 @@ fn identity_collisions_and_missing_resolved_targets_cannot_be_saved() {
         .as_ref()
         .clone();
     replacement.groups[0].entries[0].id = replacement.groups[0].id.clone();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_pose(Some(replacement)))
-            .and_then(|value| {
-                let prepared = draft.prepare("Duplicate ID")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Duplicate ID", |e| e.replace_pose(Some(replacement)))
+        .is_err());
     let expected = s.snapshot().document().pose_fields(&e).unwrap();
     assert!(prepare(
         &s,

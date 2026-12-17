@@ -227,6 +227,7 @@ pub(crate) struct SlideNumberInput {
     readout_format: Option<fn(f64) -> String>,
     preview_text: Option<SharedString>,
     xsmall: bool,
+    #[cfg(feature = "benchmark")]
     ignore_mouse_move: Option<fn() -> bool>,
     _observe: Subscription,
     _activation: Subscription,
@@ -273,6 +274,7 @@ impl SlideNumberInput {
             readout_format: None,
             preview_text: None,
             xsmall: false,
+            #[cfg(feature = "benchmark")]
             ignore_mouse_move: None,
         }
     }
@@ -476,8 +478,8 @@ impl SlideNumberInput {
         self.drag.as_ref().is_some_and(|drag| drag.sliding)
     }
 
+    #[cfg(feature = "benchmark")]
     /// Isolate injected drags from unrelated native hover moves in benchmarks.
-    /// Normal editor controls leave this unset.
     pub(crate) fn ignore_mouse_moves_when(&mut self, predicate: Option<fn() -> bool>) {
         self.ignore_mouse_move = predicate;
     }
@@ -526,6 +528,7 @@ impl SlideNumberInput {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        #[cfg(feature = "benchmark")]
         if self.ignore_mouse_move.is_some_and(|ignore| ignore()) {
             return false;
         }

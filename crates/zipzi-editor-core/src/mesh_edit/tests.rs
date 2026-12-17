@@ -194,17 +194,14 @@ fn fixture_with_setup(
                 (5, "Smile", ParameterKind::BlendShape),
                 (8, "Constraint", ParameterKind::Normal),
             ] {
-                crate::test_sdk::insert_fixture_parameter(
-                    e,
-                    Parameter {
-                        id: id(n),
-                        name: name.into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        kind,
-                        ..Default::default()
-                    },
-                )?;
+                e.create_parameter(Parameter {
+                    id: id(n),
+                    name: name.into(),
+                    minimum: 0.,
+                    maximum: 1.,
+                    kind,
+                    ..Default::default()
+                })?;
             }
             e.create_binding(MeshBinding {
                 id: id(9),
@@ -586,17 +583,14 @@ fn glue_inverse_composes_with_a_nonlinear_parent_warp() -> anyhow::Result<()> {
 fn blend_zero_base_keyform_edits_with_other_blends_and_glue() -> anyhow::Result<()> {
     for through_binding in [false, true] {
         let (mut doc, _dir) = fixture_with_setup(0.5, true, false, |e| {
-            crate::test_sdk::insert_fixture_parameter(
-                e,
-                Parameter {
-                    id: id(14),
-                    name: "Other blend".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    kind: ParameterKind::BlendShape,
-                    ..Default::default()
-                },
-            )?;
+            e.create_parameter(Parameter {
+                id: id(14),
+                name: "Other blend".into(),
+                minimum: 0.,
+                maximum: 1.,
+                kind: ParameterKind::BlendShape,
+                ..Default::default()
+            })?;
             crate::test_sdk::insert_blend_table(
                 e,
                 BlendShapeKeyTable {
@@ -834,18 +828,15 @@ fn blend_initial_target_uses_only_an_unambiguous_stored_keyform() -> anyhow::Res
                 e.replace_parameter(p)?;
             }
             if state == "ambiguous" {
-                crate::test_sdk::insert_fixture_parameter(
-                    e,
-                    Parameter {
-                        id: id(14),
-                        name: "Other blend".into(),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 1.,
-                        kind: ParameterKind::BlendShape,
-                        ..Default::default()
-                    },
-                )?;
+                e.create_parameter(Parameter {
+                    id: id(14),
+                    name: "Other blend".into(),
+                    minimum: 0.,
+                    maximum: 1.,
+                    default_value: 1.,
+                    kind: ParameterKind::BlendShape,
+                    ..Default::default()
+                })?;
                 crate::test_sdk::insert_blend_table(
                     e,
                     BlendShapeKeyTable {

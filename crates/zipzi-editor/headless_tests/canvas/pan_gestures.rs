@@ -3,14 +3,14 @@ use crate::viewports::toolbar::ToolbarItemConfig;
 use gpui_kit::assets::IconName;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    App, AppContext as _, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext,
-    TouchPhase, point, px,
+    App, InputEvent as _, PinchEvent, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, point,
+    px,
 };
 
 #[gpui_kit::test]
 fn hand_tool_drags_canvas_and_select_tool_restores_mode(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.hover("canvas-body", cx);
         window.press("h", cx);
         harness.view.read_with(cx, |view, cx| {
@@ -45,8 +45,7 @@ fn hand_tool_drags_canvas_and_select_tool_restores_mode(cx: &mut TestAppContext)
                     .hand_tool(cx)
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -57,7 +56,7 @@ fn space_never_enters_temporary_hand_and_repeats_are_suppressed(cx: &mut TestApp
     };
     let harness = setup(cx);
     let initial_pan = harness.view.read_with(cx, |view, _| view.editor.view().pan);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let focus = harness.view.read_with(cx, |view, cx| {
             view.dock
                 .as_ref()
@@ -134,15 +133,14 @@ fn space_never_enters_temporary_hand_and_repeats_are_suppressed(cx: &mut TestApp
                 )
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn space_after_document_switch_does_not_pan(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let initial_pan = harness.view.read_with(cx, |view, _| view.editor.view().pan);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let first = harness
             .view
             .read_with(cx, |view, _| view.editor.active_id().unwrap());
@@ -161,8 +159,7 @@ fn space_after_document_switch_does_not_pan(cx: &mut TestAppContext) {
                 zipzi_editor_core::LayoutTemplate::Modeling
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -172,7 +169,7 @@ fn space_in_parameter_input_keeps_input_focus(cx: &mut TestAppContext) {
         super::super::document_fixture::sample_document_with_parameters(1).unwrap();
     let parameter = document.parameters()[0].id.clone();
     let harness = super::super::setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-value-{parameter}"), cx);
         window.press("space", cx);
         assert!(window.has_focused_input(cx));
@@ -187,15 +184,14 @@ fn space_in_parameter_input_keeps_input_focus(cx: &mut TestAppContext) {
                     .hand_tool(cx)
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut TestAppContext) {
     let harness = setup(cx);
     let initial_pan = harness.view.read_with(cx, |view, _| view.editor.view().pan);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let top = window.find("workspace-titlebar").bounds();
         let tools = window.find("canvas-toolbar").bounds();
         let canvas = window.find("canvas-body").bounds();
@@ -321,34 +317,31 @@ fn canvas_owns_floating_tools_and_right_aligned_header_zoom_controls(cx: &mut Te
             cx.notify();
         });
         window.render_frame(cx);
-        let before_disabled = harness.view.read(cx).editor.view().zoom;
+        let before_disabled = harness.editor(cx).view().zoom;
         for id in ["btn_zoom_out", "btn_zoom_in", "btn_zoom_fit"] {
             window.click(id, cx);
-            assert_eq!(harness.view.read(cx).editor.view().zoom, before_disabled);
+            assert_eq!(harness.editor(cx).view().zoom, before_disabled);
         }
         harness.view.update(cx, |view, cx| {
             view.modal = false;
             cx.notify();
         });
-    })
-    .unwrap();
+    });
 
-    cx.update_window(harness.window, |_, window, _| {
+    harness.in_window(cx, |window, _| {
         assert!(window.try_find("registered-toolbar-item").is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(false));
         window.click("btn_origin_crosshair", cx);
-    })
-    .unwrap();
+    });
     super::common::present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(true));
         window.click("btn_origin_crosshair", cx);
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(false));
@@ -378,23 +371,13 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
             assert!(window.find(button).visible());
         }
         crate::workspace::choose_layout(window, "layout-modeling", cx);
-    })
-    .unwrap();
+    });
     super::common::present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(false));
         window.click("btn_origin_crosshair", cx);
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(true));
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
 
         harness.view.update(cx, |view, cx| {
             view.replace_editor(zipzi_editor_core::Editor::empty(), cx);
@@ -403,14 +386,13 @@ fn origin_crosshair_toggle_requires_a_ready_modeling_viewport(cx: &mut TestAppCo
         window.render_frame(cx);
         window.click("btn_origin_crosshair", cx);
         assert_eq!(window.find("btn_origin_crosshair").checked(), Some(false));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn welcome_text_centered_when_no_active_document(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         // Initially active document is loaded, welcome is not displayed
         assert!(window.try_find("canvas-welcome").is_none());
 
@@ -426,8 +408,7 @@ fn welcome_text_centered_when_no_active_document(cx: &mut TestAppContext) {
         let welcome = window.find("canvas-welcome").bounds();
         assert_eq!(welcome.origin, canvas_body.origin);
         assert_eq!(welcome.size, canvas_body.size);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -435,22 +416,20 @@ fn trackpad_scroll_pans_both_axes_without_notifying_document_panels(cx: &mut Tes
     use std::{cell::Cell, rc::Rc};
 
     let harness = setup(cx);
-    let (position, before, selection) = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.editor.zoom_by(1.);
-                cx.notify();
-            });
-            window.render_frame(cx);
-            (
-                window.find("canvas-body").bounds().center(),
-                harness.view.read_with(cx, |view, _| view.editor.view()),
-                harness.view.read_with(cx, |view, _| {
-                    view.editor.document().unwrap().context().selections.clone()
-                }),
-            )
-        })
-        .unwrap();
+    let (position, before, selection) = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.editor.zoom_by(1.);
+            cx.notify();
+        });
+        window.render_frame(cx);
+        (
+            window.find("canvas-body").bounds().center(),
+            harness.view.read_with(cx, |view, _| view.editor.view()),
+            harness.view.read_with(cx, |view, _| {
+                view.editor.document().unwrap().context().selections.clone()
+            }),
+        )
+    });
     let notifications = Rc::new(Cell::new(0));
     let observer_count = notifications.clone();
     let _observe = cx.update(|cx| {
@@ -467,7 +446,7 @@ fn trackpad_scroll_pans_both_axes_without_notifying_document_panels(cx: &mut Tes
         ((0., 0.), TouchPhase::Ended),
         ((100., 100.), TouchPhase::Cancelled),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.dispatch_event(
                 ScrollEvent {
                     position,
@@ -479,8 +458,7 @@ fn trackpad_scroll_pans_both_axes_without_notifying_document_panels(cx: &mut Tes
                 cx,
             );
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
     harness.view.read_with(cx, |view, _| {
         let after = view.editor.view();
@@ -503,7 +481,7 @@ fn trackpad_scroll_pans_both_axes_without_notifying_document_panels(cx: &mut Tes
 #[gpui_kit::test]
 fn trackpad_pinch_scales_relative_to_zoom_and_preserves_pointer_anchor(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.editor.set_zoom_at(2., None);
             view.editor
@@ -575,8 +553,7 @@ fn trackpad_pinch_scales_relative_to_zoom_and_preserves_pointer_anchor(cx: &mut 
                 .read_with(cx, |view, _| view.editor.view().zoom),
             0.01
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -584,7 +561,7 @@ fn control_or_command_trackpad_scroll_zooms_at_pointer(cx: &mut TestAppContext) 
     use gpui_kit::Modifiers;
 
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, _| {
             view.editor.set_zoom_at(2., None);
         });
@@ -638,8 +615,7 @@ fn control_or_command_trackpad_scroll_zooms_at_pointer(cx: &mut TestAppContext) 
                 assert!((after.y - anchor.y).abs() < 1e-3);
             });
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -648,26 +624,24 @@ fn continuous_pan_does_not_notify_document_panels(cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
     let harness = setup(cx);
     let initial_pan = harness.view.read_with(cx, |view, _| view.editor.view().pan);
-    let from = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.hover("canvas-body", cx);
-            window.press("h", cx);
-            let from = window.find("canvas-body").bounds().center();
-            window.dispatch_event(
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position: from,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-            from
-        })
-        .unwrap();
+    let from = harness.in_window(cx, |window, cx| {
+        window.hover("canvas-body", cx);
+        window.press("h", cx);
+        let from = window.find("canvas-body").bounds().center();
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        from
+    });
     let notifications = Rc::new(Cell::new(0));
     let observer_count = notifications.clone();
     let _observe = cx.update(|cx| {
@@ -676,7 +650,7 @@ fn continuous_pan_does_not_notify_document_panels(cx: &mut TestAppContext) {
         })
     });
     for index in 1..=32 {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.dispatch_event(
                 MouseMoveEvent {
                     position: from + point(px(index as f32), px(0.)),
@@ -687,8 +661,7 @@ fn continuous_pan_does_not_notify_document_panels(cx: &mut TestAppContext) {
                 cx,
             );
             window.draw(cx).clear(cx);
-        })
-        .unwrap();
+        });
     }
     assert_eq!(
         notifications.get(),
@@ -715,68 +688,66 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
         .unwrap()
         .unwrap();
     editor.finish_load(task.run()).unwrap();
-    let from = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.replace_editor(editor, cx);
+    let from = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.replace_editor(editor, cx);
+            cx.notify();
+        });
+        window.render_frame(cx);
+        // Prime a real image/geometry pair so timed paints include the
+        // surface and editable overlay, as well as the surrounding UI.
+        harness.view.update(cx, |view, cx| {
+            objc2::rc::autoreleasepool(|_| {
+                let preview = view.editor.preview().unwrap();
+                let canvas = preview.canvas.unwrap();
+                let (width, height) = canvas.transform.metrics.physical_size().unwrap();
+                let config = zipzi_editor_render::MetalTargetConfig {
+                    width,
+                    height,
+                    format: metal::MTLPixelFormat::RGBA8Unorm,
+                };
+                let device = metal::Device::system_default().unwrap();
+                let queue = device.new_command_queue();
+                let mut renderer =
+                    zipzi_editor_render::MetalSceneRenderer::new(device, config).unwrap();
+                let submitted = renderer
+                    .submit_transformed(&queue, config, &preview.scene, canvas.transform)
+                    .unwrap();
+                submitted
+                    .command
+                    .as_ref()
+                    .expect("native Metal submission")
+                    .wait_until_completed();
+                assert!(view.editor.present_frame(canvas.clone()));
+                view.presentation
+                    .viewport_frames
+                    .entry(view.presentation.viewport_slots[0])
+                    .or_default()
+                    .modeling = Some(crate::preview::Presented {
+                    image: submitted.image,
+                    canvas,
+                });
                 cx.notify();
             });
-            window.render_frame(cx);
-            // Prime a real image/geometry pair so timed paints include the
-            // surface and editable overlay, as well as the surrounding UI.
-            harness.view.update(cx, |view, cx| {
-                objc2::rc::autoreleasepool(|_| {
-                    let preview = view.editor.preview().unwrap();
-                    let canvas = preview.canvas.unwrap();
-                    let (width, height) = canvas.transform.metrics.physical_size().unwrap();
-                    let config = zipzi_editor_render::MetalTargetConfig {
-                        width,
-                        height,
-                        format: metal::MTLPixelFormat::RGBA8Unorm,
-                    };
-                    let device = metal::Device::system_default().unwrap();
-                    let queue = device.new_command_queue();
-                    let mut renderer =
-                        zipzi_editor_render::MetalSceneRenderer::new(device, config).unwrap();
-                    let submitted = renderer
-                        .submit_transformed(&queue, config, &preview.scene, canvas.transform)
-                        .unwrap();
-                    submitted
-                        .command
-                        .as_ref()
-                        .expect("native Metal submission")
-                        .wait_until_completed();
-                    assert!(view.editor.present_frame(canvas.clone()));
-                    view.presentation
-                        .viewport_frames
-                        .entry(view.presentation.viewport_slots[0])
-                        .or_default()
-                        .modeling = Some(crate::preview::Presented {
-                        image: submitted.image,
-                        canvas,
-                    });
-                    cx.notify();
-                });
-            });
-            window.render_frame(cx);
-            window.hover("canvas-body", cx);
-            window.press("h", cx);
-            let from = window.find("canvas-body").bounds().center();
-            window.dispatch_event(
-                MouseDownEvent {
-                    button: MouseButton::Left,
-                    position: from,
-                    modifiers: Default::default(),
-                    click_count: 1,
-                    first_mouse: false,
-                }
-                .to_platform_input(),
-                cx,
-            );
-            window.render_frame(cx);
-            from
-        })
-        .unwrap();
+        });
+        window.render_frame(cx);
+        window.hover("canvas-body", cx);
+        window.press("h", cx);
+        let from = window.find("canvas-body").bounds().center();
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        from
+    });
     let mut samples = Vec::new();
     let mut dispatch_samples = Vec::new();
     let workload = std::env::var("ZIPZI_BENCH_WORKLOAD").unwrap_or_else(|_| "pan".into());
@@ -784,7 +755,7 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
     for index in 0..110 {
         let start = Instant::now();
         let mut dispatch_ms = 0.;
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             if workload == "pan" {
                 window.dispatch_event(
                     MouseMoveEvent {
@@ -798,8 +769,7 @@ fn canvas_ui_cpu_benchmark(cx: &mut TestAppContext) {
             }
             dispatch_ms = start.elapsed().as_secs_f64() * 1000.;
             window.draw(cx).clear(cx);
-        })
-        .unwrap();
+        });
         if index >= 10 {
             samples.push(start.elapsed().as_secs_f64() * 1000.);
             dispatch_samples.push(dispatch_ms);
@@ -822,7 +792,7 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
     use gpui_kit::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
     use zipzi_editor_core::{EditorCommand, IsolationDisplay};
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(false));
         // A fresh binding with identical visible control state must refresh callbacks.
         harness.view.update(cx, |view, cx| {
@@ -836,7 +806,7 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(true));
         let from = window.find("canvas-body").bounds().center();
         let to = from + point(px(20.), px(10.));
-        let before = harness.view.read(cx).editor.view().pan;
+        let before = harness.editor(cx).view().pan;
         window.dispatch_event(
             MouseDownEvent {
                 button: MouseButton::Middle,
@@ -858,8 +828,8 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
             cx,
         );
         window.render_frame(cx);
-        assert!(harness.view.read(cx).editor.viewport_interaction_active());
-        assert_ne!(harness.view.read(cx).editor.view().pan, before);
+        assert!(harness.editor(cx).viewport_interaction_active());
+        assert_ne!(harness.editor(cx).view().pan, before);
         assert_ne!(window.find("btn_isolate_selection").disabled(), Some(true));
         assert_ne!(
             window
@@ -912,8 +882,7 @@ fn modeling_isolation_header_toggles_fixed_scope_and_context_display(cx: &mut Te
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(false));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -948,9 +917,9 @@ fn bone_rotation_titlebar_toggle_groups_controls_independently_of_warp(cx: &mut 
         view.redraw(cx);
     });
     super::common::present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let check_bones = |visible, cx: &App| {
-            let overlay = harness.view.read(cx).editor.overlay();
+            let overlay = harness.editor(cx).overlay();
             assert_eq!(!overlay.bones.is_empty(), visible);
             assert_eq!(!overlay.rotation_bones.is_empty(), visible);
         };
@@ -972,15 +941,14 @@ fn bone_rotation_titlebar_toggle_groups_controls_independently_of_warp(cx: &mut 
         window.click("btn_bone_rotation", cx);
         assert_eq!(window.find("btn_bone_rotation").checked(), Some(true));
         check_bones(true, cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestAppContext) {
     use zipzi_editor_core::{EditTarget, ToolId};
     let h = setup(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("tool_lasso", cx);
         w.render_frame(cx);
         let ids = [
@@ -996,21 +964,18 @@ fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestA
         w.click("edit-function", cx);
         w.render_frame(cx);
         w.simulate_next_frame(cx);
-        assert_eq!(
-            h.view.read(cx).editor.edit_target(),
-            EditTarget::ChooseFunction
-        );
-        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::Lasso);
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::ChooseFunction);
+        assert_eq!(h.editor(cx).active_tool(), ToolId::Lasso);
         assert_eq!(ids.map(|id| w.find(id).bounds()), before);
         assert_eq!(w.find("tool_manual_mesh").disabled(), Some(true));
         w.hover("canvas-body", cx);
         w.press("h", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::Hand);
+        assert_eq!(h.editor(cx).active_tool(), ToolId::Hand);
         let from = w.find("canvas-body").bounds().center();
-        let before = h.view.read(cx).editor.view().pan;
+        let before = h.editor(cx).view().pan;
         w.drag(from, from + point(px(26.), px(14.)), cx);
-        let after = h.view.read(cx).editor.view().pan;
+        let after = h.editor(cx).view().pan;
         assert_eq!((after.x - before.x, after.y - before.y), (26., 14.));
         w.click("tool_brush_select", cx);
         w.render_frame(cx);
@@ -1018,11 +983,10 @@ fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestA
         assert!(w.try_find("brush-mode-inflate").is_none());
         w.click("edit-setup", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.active_tool(), ToolId::BrushSelect);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).active_tool(), ToolId::BrushSelect);
+    });
     cx.simulate_window_resize(h.window, gpui_kit::size(px(640.), px(600.)));
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.simulate_next_frame(cx);
         let header = w.find("canvas-zoom-toolbar").bounds();
@@ -1036,8 +1000,7 @@ fn viewport_target_switch_keeps_tools_and_narrow_header_reachable(cx: &mut TestA
         w.render_frame(cx);
         assert!(w.find("btn_isolate_selection").visible());
         assert!(w.find("btn_transparency_grid").visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1051,7 +1014,7 @@ fn viewport_pencil_opens_setup_mesh_and_returns_to_paused_frame(cx: &mut TestApp
         &document.skeletal_document().mesh_order()[0],
     );
     let h = super::super::setup_function_document(cx, document, assets);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         h.view.update(cx, |v, cx| {
             let doc = v.editor.active_id().unwrap();
@@ -1072,16 +1035,15 @@ fn viewport_pencil_opens_setup_mesh_and_returns_to_paused_frame(cx: &mut TestApp
         w.render_frame(cx);
         w.click("edit-posed-mesh", cx);
         w.render_frame(cx);
-        assert_eq!(h.view.read(cx).editor.edit_target(), EditTarget::Setup);
-        assert!(h.view.read(cx).editor.manual_active());
+        assert_eq!(h.editor(cx).edit_target(), EditTarget::Setup);
+        assert!(h.editor(cx).manual_active());
         w.click("edit-function", cx);
         w.render_frame(cx);
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.edit_target(), EditTarget::Motion);
         assert_eq!(editor.animation().unwrap().edit_time, 0.5);
         assert!(!editor.manual_active());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1094,7 +1056,7 @@ fn target_switch_paints_previous_pose_without_reusing_its_pick_frame(cx: &mut Te
         }
     });
     super::common::present_canvas(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.activate_window();
         w.render_frame(cx);
         assert!(w.find("canvas-image").visible());
@@ -1159,6 +1121,5 @@ fn target_switch_paints_previous_pose_without_reusing_its_pick_frame(cx: &mut Te
         w.render_frame(cx);
         assert!(w.try_find("canvas-held-image").is_none());
         assert_eq!(w.find("btn_origin_crosshair").checked(), Some(false));
-    })
-    .unwrap();
+    });
 }

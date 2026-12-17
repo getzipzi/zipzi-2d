@@ -95,14 +95,6 @@ struct CurveLimits {
     restricted: bool,
 }
 
-fn check(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
-
 fn unique<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), Status> {
     let mut seen = HashSet::new();
     for id in ids {
@@ -124,13 +116,10 @@ fn validate_curve(id: &str, curve: &Curve, end: f32, restricted: bool) -> Result
     if !curve.initial.time.is_finite() || !curve.initial.value.is_finite() {
         return Err(Status::error("INVALID_MOTION_POINT", &curve.initial.id));
     }
-    check(motions::validate_curve_segments(
-        &curve.initial,
-        &curve.segments,
-        end,
-        restricted,
-        || id.to_owned(),
-    ))
+    motions::validate_curve_segments(&curve.initial, &curve.segments, end, restricted, || {
+        id.to_owned()
+    })
+    .into_result()
 }
 
 fn validate_ordinary_grid<K>(
@@ -145,7 +134,7 @@ fn validate_ordinary_grid<K>(
     validate_cells(id, &grid.axes, &grid.keyforms, coordinates)?;
     grid.keyforms
         .iter()
-        .try_for_each(|form| check(validate(form)))
+        .try_for_each(|form| validate(form).into_result())
 }
 
 /// Process every definition, even without an instance. The dependency order
@@ -309,12 +298,13 @@ fn routes<'a>(
                 if mapping.output_id.is_empty() {
                     return Err(Status::error("INVALID_FUNCTION_PORT", id));
                 }
-                check(Model::validate_mapped_appearance(
+                Model::validate_mapped_appearance(
                     id,
                     &mapping.keyforms,
                     &mapping.part_keyform_indices,
                     None,
-                ))?;
+                )
+                .into_result()?;
             }
         }
         ready.push(id.as_str());
@@ -813,7 +803,7 @@ impl<'a> FunctionPlan<'a> {
                     .get(&input.id)
                     .ok_or_else(|| Status::error("MISSING_DRIVER", &input.id))?;
                 if let Some(parameter) = input.parameter(driver) {
-                    check(Model::validate_parameter_record(&parameter))?;
+                    Model::validate_parameter_record(&parameter).into_result()?;
                     if !runtime_ids.insert(parameter.runtime_id.clone()) {
                         return Err(Status::error("DUPLICATE_RUNTIME_ID", &parameter.runtime_id));
                     }
@@ -1029,11 +1019,8 @@ impl<'a> FunctionPlan<'a> {
                             .filter(|t| t.warp().is_some())
                             .ok_or_else(|| Status::error("INVALID_BINDING_TARGET", transform_id))?;
                         for form in &grid.keyforms {
-                            check(bindings::validate_warp_keyform_payload(
-                                route.source_id,
-                                target,
-                                form,
-                            ))?;
+                            bindings::validate_warp_keyform_payload(route.source_id, target, form)
+                                .into_result()?;
                         }
                         BoundOutput::Scene {
                             samples: SceneSamples::Warp(&grid.keyforms),
@@ -1127,12 +1114,13 @@ impl<'a> FunctionPlan<'a> {
             if !mapped.insert(part_id) {
                 return Err(Status::error("DUPLICATE_OWNER", part_id));
             }
-            check(Model::validate_mapped_appearance(
+            Model::validate_mapped_appearance(
                 id,
                 &mapping.keyforms,
                 &mapping.part_keyform_indices,
                 Some(part_counts.get(part_id).copied().unwrap_or(1)),
-            ))?;
+            )
+            .into_result()?;
         }
         Ok(Self { instances })
     }
@@ -1172,9 +1160,7 @@ fn validate_timeline(body: &Timeline) -> Result<(), Status> {
         Timeline::Events(keys) => {
             unique(keys.iter().map(|k| k.id.as_str()))?;
             for event in keys.iter() {
-                check(motions::validate_event(event, f32::MAX, || {
-                    event.id.clone()
-                }))?;
+                motions::validate_event(event, f32::MAX, || event.id.clone()).into_result()?;
             }
         }
     }

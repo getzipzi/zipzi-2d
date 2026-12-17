@@ -27,7 +27,8 @@ impl Model<'_> {
             if self.get_transform(parent).is_none() {
                 let required_part = (!matches!(object, SceneCreate::Mesh { .. }))
                     .then(|| part_id.as_deref().unwrap_or(""));
-                check(self.validate_bone_owner(parent, required_part, &id))?;
+                self.validate_bone_owner(parent, required_part, &id)
+                    .into_result()?;
                 if !matches!(object, SceneCreate::Warp { .. } | SceneCreate::Mesh { .. }) {
                     return Err(Status::error("BONE_PARENT_REQUIRES_MESH_OR_WARP", &id));
                 }
@@ -81,7 +82,7 @@ impl Model<'_> {
                     parent_id: self.resolve_space_parent(parent_id.as_deref().unwrap_or_default()),
                     ..Default::default()
                 };
-                check(mesh.texture_asset_id.validate())?;
+                mesh.texture_asset_id.validate().into_result()?;
                 if mesh
                     .texture_asset_id
                     .resolved_id()
@@ -92,7 +93,7 @@ impl Model<'_> {
                         mesh.texture_asset_id.as_str(),
                     ));
                 }
-                check(self.validate_mesh_properties(&mesh))?;
+                self.validate_mesh_properties(&mesh).into_result()?;
                 plan.domain.delta.meshes.push(mesh);
                 if self.draw_order_groups().is_some() {
                     let mut groups = self.resolved_drawing_groups();
@@ -168,7 +169,7 @@ impl Model<'_> {
                     warp_authoring,
                     ..Default::default()
                 };
-                check(self.validate_transform(&t))?;
+                self.validate_transform(&t).into_result()?;
                 plan.domain.delta.transforms.push(t);
             }
             SceneCreate::Offscreen => {
@@ -181,7 +182,7 @@ impl Model<'_> {
                         .ok_or_else(|| Status::error("OFFSCREEN_REQUIRES_PART", &id))?,
                     ..Default::default()
                 };
-                check(self.validate_offscreen(&os))?;
+                self.validate_offscreen(&os).into_result()?;
                 plan.domain.effects.composition_may_change = true;
                 plan.domain.delta.offscreens.push(os);
             }
@@ -194,7 +195,7 @@ impl Model<'_> {
                     mesh_b_id: b,
                     ..Default::default()
                 };
-                check(self.validate_glue(&g))?;
+                self.validate_glue(&g).into_result()?;
                 plan.domain.effects.deformation_preserved = false;
                 plan.domain.delta.glues.push(g);
                 let members = self.scene_collection(&SceneCollection::Glues)?;

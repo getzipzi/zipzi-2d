@@ -181,10 +181,7 @@ impl DocumentBuilder {
                     return Ok(false);
                 }
                 if old != new {
-                    let status = model.validate_motion_registration(new);
-                    if !status.is_ok() {
-                        return Err(status);
-                    }
+                    model.validate_motion_registration(new).into_result()?;
                 }
             }
             Ok(true)
@@ -592,10 +589,7 @@ impl DocumentBuilder {
         if current == entry {
             return Ok(());
         }
-        let status = model.validate_motion_registration(entry);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        model.validate_motion_registration(entry).into_result()?;
         let state = self.editor_state();
         if let MotionContainer::Group(group) = &owner {
             if state.get(group).locked {

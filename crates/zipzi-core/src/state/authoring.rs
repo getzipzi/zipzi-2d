@@ -7,14 +7,6 @@ use crate::model_validation::bindings::{
 };
 use crate::SceneTrackEvaluation;
 
-fn checked(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
-
 impl DocumentBuilder {
     /// Check the object, its organizational owners and owned binding identities.
     pub fn authoring_unlocked(&self, id: &str) -> Result<(), Status> {
@@ -33,11 +25,17 @@ impl DocumentBuilder {
     /// Prepare a complete binding against the current candidate. Existing axes
     /// and samples retain their identities when numeric input is resubmitted.
     pub fn canonicalize_binding(&self, binding: &mut MeshBinding) -> Result<(), Status> {
-        checked(self.content.model().canonicalize_binding(binding))
+        self.content
+            .model()
+            .canonicalize_binding(binding)
+            .into_result()
     }
 
     pub fn canonicalize_scene_binding(&self, binding: &mut SceneBinding) -> Result<(), Status> {
-        checked(self.content.model().canonicalize_scene_binding(binding))
+        self.content
+            .model()
+            .canonicalize_scene_binding(binding)
+            .into_result()
     }
 
     pub fn set_mesh_keyform(&mut self, id: &str, mut form: MeshKeyform) -> Result<(), Status> {
@@ -63,13 +61,12 @@ impl DocumentBuilder {
                 && existing.keys == form.keys
                 && existing.draw_order == form.draw_order;
             if preserve_validation {
-                checked(
-                    crate::model_validation::bindings::validate_mesh_keyform_payload(
-                        id,
-                        existing.positions.len(),
-                        &form,
-                    ),
-                )?;
+                crate::model_validation::bindings::validate_mesh_keyform_payload(
+                    id,
+                    existing.positions.len(),
+                    &form,
+                )
+                .into_result()?;
             }
             *existing = form;
             if !preserve_validation {
@@ -129,11 +126,11 @@ impl DocumentBuilder {
                     _ => None,
                 };
                 if let Some(status) = payload {
-                    checked(status)?;
+                    status.into_result()?;
                     preserve_validation = true;
                 }
             }
-            checked(binding.track.replace(form))?;
+            binding.track.replace(form).into_result()?;
             if !preserve_validation {
                 this.canonicalize_scene_binding(&mut binding)?;
             }

@@ -1,5 +1,5 @@
 use super::{document_fixture, setup_with_document};
-use gpui_kit::{AppContext as _, TestAppContext, px, size, test::TestWindowExt};
+use gpui_kit::{TestAppContext, px, size, test::TestWindowExt};
 use zipzi_editor_core::{EditorCommand, NewParameter, ObjectKind, ObjectRef};
 
 fn id(index: u128) -> String {
@@ -71,7 +71,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
     let history = document.history_lengths();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         for parameter in &parameters {
             assert!(window.find(format!("parameter-name-{parameter}")).visible());
@@ -115,8 +115,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
                 .find(format!("parameter-name-{}", parameters[1]))
                 .visible()
         );
-    })
-    .unwrap();
+    });
 
     for (selection, expected) in [
         (vec![ObjectRef::new(ObjectKind::Mesh, &meshes[1])], vec![1]),
@@ -134,7 +133,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
             view.complete_edit(result, cx);
         });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             for (index, parameter) in parameters.iter().enumerate() {
                 assert_eq!(
@@ -151,10 +150,9 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
                     .is_some(),
                 expected.contains(&0)
             );
-        })
-        .unwrap();
+        });
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parameters-filter-related", cx);
         for parameter in &parameters {
             assert!(window.find(format!("parameter-name-{parameter}")).visible());
@@ -164,8 +162,7 @@ fn related_filter_tracks_selection_and_preserves_matching_group_ancestors(cx: &m
                 .find(format!("parameter-group-{}", groups[2]))
                 .visible()
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert_eq!(document.parameters(), before);
@@ -182,7 +179,7 @@ fn titlebar_toggle_folds_all_groups_and_keeps_root_parameters_visible(cx: &mut T
     let selection = document.context().selections.clone();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             (window
@@ -233,8 +230,7 @@ fn titlebar_toggle_folds_all_groups_and_keeps_root_parameters_visible(cx: &mut T
                 .expanded(),
             Some(true)
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
         assert_eq!(document.parameters(), before);
@@ -243,12 +239,11 @@ fn titlebar_toggle_folds_all_groups_and_keeps_root_parameters_visible(cx: &mut T
     });
     let (document, assets) = document_fixture::sample_document_with_parameters(1).unwrap();
     let flat = setup_with_document(cx, document, assets);
-    cx.update_window(flat.window, |_, window, cx| {
+    flat.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("parameters-toggle-expansion", cx);
         assert!(window.find(format!("parameter-name-{}", id(1))).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -259,7 +254,7 @@ fn grouped_parameters_preserve_hierarchy_values_and_independent_collapse(cx: &mu
     let history = document.history_lengths();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("parameter-groups-toggle").is_none());
         for group in [101, 102, 104] {
@@ -329,8 +324,7 @@ fn grouped_parameters_preserve_hierarchy_values_and_independent_collapse(cx: &mu
                 .try_find(format!("parameter-name-{}", id(5)))
                 .is_some()
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.parameters(), before);
@@ -344,74 +338,60 @@ fn creating_inside_a_collapsed_nested_group_reveals_the_parameter(cx: &mut TestA
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    let created = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            window.click(format!("parameter-group-toggle-{}", id(102)), cx);
-            window.click(format!("parameter-group-toggle-{}", id(101)), cx);
-            harness.view.update(cx, |view, cx| {
-                let result = view
-                    .editor
-                    .execute(EditorCommand::CreateParameter(NewParameter {
-                        name: "New eye".into(),
-                        group_id: Some(id(102)),
-                        ..Default::default()
-                    }));
-                view.complete_edit(result, cx);
-            });
-            let panel = harness
-                .view
-                .read(cx)
-                .dock
-                .as_ref()
-                .unwrap()
-                .parameters
-                .clone();
-            let created = harness
-                .view
-                .read(cx)
+    let created = harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        window.click(format!("parameter-group-toggle-{}", id(102)), cx);
+        window.click(format!("parameter-group-toggle-{}", id(101)), cx);
+        harness.view.update(cx, |view, cx| {
+            let result = view
                 .editor
-                .active_inspection()
-                .unwrap()
-                .object()
-                .unwrap();
-            let document = harness.view.read(cx).editor.active_id().unwrap();
-            panel.update(cx, |panel, cx| {
-                panel.locate_moved_object(document, &created, window, cx)
-            });
-            window.render_frame(cx);
-            let created = harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .parameters()
-                .last()
-                .unwrap()
-                .id
-                .clone();
-            assert!(window.find(format!("parameter-name-{created}")).visible());
-            assert_eq!(
-                window
-                    .find(format!("parameter-group-{}", id(101)))
-                    .expanded(),
-                Some(true)
-            );
-            assert_eq!(
-                window
-                    .find(format!("parameter-group-{}", id(102)))
-                    .expanded(),
-                Some(true)
-            );
-            harness.view.update(cx, |view, cx| {
-                let result = view.editor.execute(EditorCommand::Undo);
-                view.complete_edit(result, cx);
-            });
-            created
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+                .execute(EditorCommand::CreateParameter(NewParameter {
+                    name: "New eye".into(),
+                    group_id: Some(id(102)),
+                    ..Default::default()
+                }));
+            view.complete_edit(result, cx);
+        });
+        let panel = harness
+            .view
+            .read(cx)
+            .dock
+            .as_ref()
+            .unwrap()
+            .parameters
+            .clone();
+        let created = harness
+            .editor(cx)
+            .active_inspection()
+            .unwrap()
+            .object()
+            .unwrap();
+        let document = harness.editor(cx).active_id().unwrap();
+        panel.update(cx, |panel, cx| {
+            panel.locate_moved_object(document, &created, window, cx)
+        });
+        window.render_frame(cx);
+        let created = harness.document(cx).parameters().last().unwrap().id.clone();
+        assert!(window.find(format!("parameter-name-{created}")).visible());
+        assert_eq!(
+            window
+                .find(format!("parameter-group-{}", id(101)))
+                .expanded(),
+            Some(true)
+        );
+        assert_eq!(
+            window
+                .find(format!("parameter-group-{}", id(102)))
+                .expanded(),
+            Some(true)
+        );
+        harness.view.update(cx, |view, cx| {
+            let result = view.editor.execute(EditorCommand::Undo);
+            view.complete_edit(result, cx);
+        });
+        created
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -422,13 +402,11 @@ fn creating_inside_a_collapsed_nested_group_reveals_the_parameter(cx: &mut TestA
             let result = view.editor.execute(EditorCommand::Redo);
             view.complete_edit(result, cx);
         });
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find(format!("parameter-name-{created}")).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -437,7 +415,7 @@ fn group_inspection_keeps_the_group_expanded_and_modal_blocks_group_controls(
 ) {
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click(format!("parameter-group-name-{}", id(101)), cx);
         harness.view.read_with(cx, |view, _| {
             assert_eq!(
@@ -464,6 +442,5 @@ fn group_inspection_keeps_the_group_expanded_and_modal_blocks_group_controls(
             Some(true)
         );
         assert!(window.try_find("parameter-groups-toggle").is_none());
-    })
-    .unwrap();
+    });
 }

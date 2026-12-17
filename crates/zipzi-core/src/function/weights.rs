@@ -48,7 +48,7 @@ pub(super) fn validate_delta(id: &str, grid: &DeltaGrid) -> Result<(), Status> {
         return Err(Status::error("INVALID_FUNCTION_PORT", id));
     }
     unique(delta_sample_ids(&grid.rows).into_iter())?;
-    check(validate_delta_rows(id, &grid.rows, None))
+    validate_delta_rows(id, &grid.rows, None).into_result()
 }
 
 pub(super) fn argument(
@@ -183,5 +183,5 @@ pub(super) fn validate_target(
         (Kind::Glue, DeltaKeyforms::Glue(_)) if targets.glues.iter().any(|g| g.id == id) => None,
         _ => return Err(missing()),
     };
-    check(validate_delta_rows(id, &grid.rows, count))
+    validate_delta_rows(id, &grid.rows, count).into_result()
 }

@@ -1,8 +1,7 @@
 use super::{Harness, properties::fill, setup_with_document};
 use crate::actions::RunCommand;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, KeyDownEvent, Keystroke, OwnedMenuItem, TestAppContext,
-    test::TestWindowExt,
+    InputEvent as _, KeyDownEvent, Keystroke, OwnedMenuItem, TestAppContext, test::TestWindowExt,
 };
 use zipzi_editor_core::{
     CommandId as C, CommandSource, Document, EditorCommand, ObjectKind as K, ObjectRef,
@@ -47,27 +46,21 @@ fn inspected(h: &Harness, cx: &TestAppContext) -> ObjectRef {
     })
 }
 fn invoke(h: &Harness, id: C, source: CommandSource, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            let command = view.editor.command(id).with_source(source);
-            view.run_invocation(command, window, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        let command = view.editor.command(id).with_source(source);
+        view.run_invocation(command, window, cx);
+    });
     cx.run_until_parked();
 }
 fn select(h: &Harness, object: ObjectRef, cx: &mut TestAppContext) {
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::SelectObject(object));
-            view.complete_edit(result, cx);
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::SelectObject(object));
+        view.complete_edit(result, cx);
+    });
     cx.run_until_parked();
 }
 fn native_action(h: &Harness, id: C, cx: &mut TestAppContext) -> (RunCommand, String, bool) {
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| view.refresh_menus(false, window, cx));
         let menus = cx.get_menus().unwrap();
@@ -98,7 +91,6 @@ fn native_action(h: &Harness, id: C, cx: &mut TestAppContext) -> (RunCommand, St
             })
             .expect("native create action")
     })
-    .unwrap()
 }
 
 #[gpui_kit::test]
@@ -115,11 +107,10 @@ fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestApp
     let (action, _, disabled) = native_action(&h, command, cx);
     assert!(!disabled);
     assert_eq!(action.invocation.unwrap().source, CommandSource::NativeMenu);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.focus(&h.view.read(cx).focus.clone(), cx);
         window.dispatch_action(Box::new(action), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let assert_created = |cx: &TestAppContext| {
         h.view.read_with(cx, |view, _| {
@@ -143,7 +134,7 @@ fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestApp
     });
     select(&h, bone.clone(), cx);
 
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.global::<crate::settings::Settings>()
             .store
             .write(
@@ -160,8 +151,7 @@ fn bone_tree_mesh_uses_native_action_and_shortcut_with_one_undo(cx: &mut TestApp
         crate::keybindings::reload(cx);
         window.focus(&h.view.read(cx).focus.clone(), cx);
         window.press("ctrl-alt-m", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_created(cx);
     invoke(&h, C::Undo, CommandSource::Direct, cx);
@@ -299,10 +289,9 @@ fn native_create_menu_exposes_scene_and_parameter_commands_and_dispatches_target
     assert_eq!(label, "New Part");
     assert!(!disabled);
     assert_eq!(action.invocation.unwrap().source, CommandSource::NativeMenu);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.dispatch_action(Box::new(action), cx)
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(inspected(&h, cx).kind, K::Part);
     for id in [C::CreateParameter, C::CreateParameterGroup] {
@@ -358,7 +347,7 @@ fn configured_creation_shortcut_ignores_text_and_repeat_but_creates_from_editor_
     cx: &mut TestAppContext,
 ) {
     let h = blank(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         cx.global::<crate::settings::Settings>()
             .store
             .write(
@@ -375,20 +364,18 @@ fn configured_creation_shortcut_ignores_text_and_repeat_but_creates_from_editor_
         crate::keybindings::reload(cx);
         window.click("parts-tree-search", cx);
         window.press("ctrl-alt-m", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0))
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.focus(&h.view.read(cx).focus.clone(), cx);
         window.press("ctrl-alt-m", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let mesh = inspected(&h, cx);
     assert_eq!(mesh.kind, K::Mesh);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.focus(&h.view.read(cx).focus.clone(), cx);
         window.dispatch_event(
             KeyDownEvent {
@@ -399,8 +386,7 @@ fn configured_creation_shortcut_ignores_text_and_repeat_but_creates_from_editor_
             .to_platform_input(),
             cx,
         );
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
     });
@@ -419,14 +405,13 @@ fn creation_settles_text_and_reveals_filtered_command_result(cx: &mut TestAppCon
         assert_eq!(doc.object_index().name(&part), "Character");
         assert_eq!(doc.history_lengths(), (3, 0));
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-search", cx);
         window.input("nothing matches", cx);
-    })
-    .unwrap();
+    });
     invoke(&h, C::CreateWarp, CommandSource::NativeMenu, cx);
     let warp = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(
             window.find("parts-tree-search").value(),
             Some("nothing matches")
@@ -441,8 +426,7 @@ fn creation_settles_text_and_reveals_filtered_command_result(cx: &mut TestAppCon
         super::properties::select_all(window, cx);
         window.input("Warp renamed", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.object_index().name(&warp), "Warp renamed");
@@ -455,27 +439,23 @@ fn creation_settles_text_and_reveals_filtered_command_result(cx: &mut TestAppCon
 fn saved_native_command_and_creation_in_animation_or_modal_do_not_publish(cx: &mut TestAppContext) {
     let h = blank(cx);
     let (saved, _, _) = native_action(&h, C::CreateMesh, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor.new_document().unwrap();
             view.refresh_document(window, cx);
         });
         window.dispatch_action(Box::new(saved), cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0))
     });
     invoke(&h, C::AnimationWorkspace, CommandSource::Direct, cx);
     invoke(&h, C::CreateMesh, CommandSource::NativeMenu, cx);
     invoke(&h, C::ModelingWorkspace, CommandSource::Direct, cx);
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            view.modal = true;
-            cx.notify();
-        })
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        view.modal = true;
+        cx.notify();
+    });
     invoke(&h, C::CreateMesh, CommandSource::NativeMenu, cx);
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0))
@@ -485,19 +465,16 @@ fn saved_native_command_and_creation_in_animation_or_modal_do_not_publish(cx: &m
 #[gpui_kit::test]
 fn creating_from_native_menu_reopens_hidden_tree_and_properties(cx: &mut TestAppContext) {
     let h = blank(cx);
-    cx.update_window(h.window, |_, window, cx| {
-        h.view.update(cx, |view, cx| {
-            let dock = view.dock.as_ref().unwrap();
-            dock.toggle(zipzi_editor_core::PanelKind::PartsTree, window, cx);
-            dock.toggle(zipzi_editor_core::PanelKind::Properties, window, cx);
-            assert!(!dock.displayed(zipzi_editor_core::PanelKind::PartsTree, cx));
-            assert!(!dock.displayed(zipzi_editor_core::PanelKind::Properties, cx));
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        let dock = view.dock.as_ref().unwrap();
+        dock.toggle(zipzi_editor_core::PanelKind::PartsTree, window, cx);
+        dock.toggle(zipzi_editor_core::PanelKind::Properties, window, cx);
+        assert!(!dock.displayed(zipzi_editor_core::PanelKind::PartsTree, cx));
+        assert!(!dock.displayed(zipzi_editor_core::PanelKind::Properties, cx));
+    });
     invoke(&h, C::CreatePart, CommandSource::NativeMenu, cx);
     let part = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(
             window
                 .find(format!("parts-item-Part:{}", part.id))
@@ -508,8 +485,7 @@ fn creating_from_native_menu_reopens_hidden_tree_and_properties(cx: &mut TestApp
         super::properties::select_all(window, cx);
         window.input("Named after reopening", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let doc = view.editor.document().unwrap();
         assert_eq!(doc.object_index().name(&part), "Named after reopening");
@@ -521,7 +497,7 @@ fn creating_from_native_menu_reopens_hidden_tree_and_properties(cx: &mut TestApp
 fn creation_shows_properties_when_tree_and_properties_share_a_tab_group(cx: &mut TestAppContext) {
     use gpui_kit::component::dock::{DockLayout, PanelId, panel_handle};
     let h = blank(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let dock = h.view.read(cx).dock.as_ref().unwrap();
         let layout = DockLayout::h_split()
             .child(
@@ -541,18 +517,16 @@ fn creation_shows_properties_when_tree_and_properties_share_a_tab_group(cx: &mut
             area.select_panel(tree, window, cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     invoke(&h, C::CreatePart, CommandSource::NativeMenu, cx);
     let part = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(window.find("property-input-name").visible());
         window.click("property-input-name", cx);
         super::properties::select_all(window, cx);
         window.input("Shared tabs", cx);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         assert_eq!(
             view.editor.document().unwrap().object_index().name(&part),
@@ -568,13 +542,12 @@ fn creation_resets_tree_range_anchor_to_the_new_selection(cx: &mut TestAppContex
     let a = inspected(&h, cx);
     invoke(&h, C::CreateMesh, CommandSource::Direct, cx);
     let b = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click(format!("parts-item-Mesh:{}", a.id), cx)
-    })
-    .unwrap();
+    });
     invoke(&h, C::CreatePart, CommandSource::NativeMenu, cx);
     let part = inspected(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_modifiers(
             format!("parts-item-Mesh:{}", b.id),
             gpui_kit::Modifiers {
@@ -583,8 +556,7 @@ fn creation_resets_tree_range_anchor_to_the_new_selection(cx: &mut TestAppContex
             },
             cx,
         );
-    })
-    .unwrap();
+    });
     h.view.read_with(cx, |view, _| {
         let selected = &view.editor.document().unwrap().context().selections;
         assert_eq!(selected, &[part, a, b]);
@@ -597,16 +569,13 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
     invoke(&h, C::CreatePart, CommandSource::Direct, cx);
     let part = inspected(&h, cx);
     assert!(!native_action(&h, C::CreateMesh, cx).2);
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::SetObjectsLocked {
-                objects: vec![part.clone()],
-                locked: true,
-            });
-            view.complete_edit(result, cx);
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::SetObjectsLocked {
+            objects: vec![part.clone()],
+            locked: true,
         });
-    })
-    .unwrap();
+        view.complete_edit(result, cx);
+    });
     let (_, label, disabled) = native_action(&h, C::CreateMesh, cx);
     assert!(disabled, "locked owner must disable creation: {label}");
     assert!(
@@ -618,13 +587,10 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
     invoke(&h, C::Redo, CommandSource::Direct, cx);
     assert!(native_action(&h, C::CreateMesh, cx).2);
     // Returning to an unlocked root changes the capability without a commit.
-    cx.update_window(h.window, |_, _, cx| {
-        h.view.update(cx, |view, cx| {
-            let result = view.editor.execute(EditorCommand::SelectObjects(vec![]));
-            view.complete_edit(result, cx);
-        });
-    })
-    .unwrap();
+    h.update_view(cx, |view, _, cx| {
+        let result = view.editor.execute(EditorCommand::SelectObjects(vec![]));
+        view.complete_edit(result, cx);
+    });
     assert!(!native_action(&h, C::CreateMesh, cx).2);
     select(&h, part, cx);
     assert!(native_action(&h, C::CreateMesh, cx).2);
@@ -633,7 +599,7 @@ fn native_creation_state_refreshes_after_locks_undo_redo_and_selection(cx: &mut 
 pub(super) fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppContext) {
     let button = format!("property-group-{section}");
     super::properties::show(h, &button, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(
             window
                 .find(format!("property-group-state-{section}"))
@@ -641,8 +607,7 @@ pub(super) fn expand_bone_section(h: &Harness, section: &str, cx: &mut TestAppCo
             Some(false)
         );
         window.click(button, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 }
 
@@ -652,21 +617,19 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
     invoke(&h, C::CreateBone, CommandSource::Direct, cx);
     let bone = inspected(&h, cx);
     assert_eq!(bone.kind, K::Bone);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         for field in ["name", "length", "inherit", "icon"] {
             assert!(window.find(format!("object-property-{field}")).visible());
         }
         assert!(window.try_find("property-input-rotation").is_none());
         assert!(window.try_find("property-input-icon_rotation").is_none());
-    })
-    .unwrap();
+    });
     expand_bone_section(&h, crate::properties::bone::DISPLAY_SECTION, cx);
     super::properties::show(&h, "property-color-display_color", cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert!(window.find("property-color-display_color").visible());
-    })
-    .unwrap();
+    });
     expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
     for (field, value) in [
         ("property-input-name", "Head"),
@@ -674,8 +637,7 @@ fn new_bone_opens_editable_modeling_setup_and_undo_refreshes_properties(cx: &mut
         ("property-input-rotation", "31.5"),
     ] {
         super::properties::fill(&h, field, value, cx);
-        cx.update_window(h.window, |_, window, cx| window.press("enter", cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| window.press("enter", cx));
         cx.run_until_parked();
     }
     h.view.read_with(cx, |v, _| {
@@ -717,10 +679,9 @@ fn bone_inheritance_checkboxes_combine_flags_and_follow_undo(cx: &mut TestAppCon
         for (name, checked) in ["rotation", "scale", "reflection"].into_iter().zip(flags) {
             let id = option_id(name);
             super::properties::show(&h, &id, cx);
-            cx.update_window(h.window, |_, window, _| {
+            h.in_window(cx, |window, _| {
                 assert_eq!(window.find(id).checked(), Some(checked), "{name}");
-            })
-            .unwrap();
+            });
         }
         h.view.read_with(cx, |view, _| {
             let model = view.editor.document().unwrap().skeletal_document();
@@ -730,8 +691,7 @@ fn bone_inheritance_checkboxes_combine_flags_and_follow_undo(cx: &mut TestAppCon
     let click = |name: &str, cx: &mut TestAppContext| {
         let id = option_id(name);
         super::properties::show(&h, &id, cx);
-        cx.update_window(h.window, |_, window, cx| window.click(id, cx))
-            .unwrap();
+        h.in_window(cx, |window, cx| window.click(id, cx));
         cx.run_until_parked();
     };
 
@@ -784,14 +744,13 @@ fn bone_number_inputs_truncate_at_rest_and_reopen_with_the_authored_precision(
         ),
     ] {
         super::properties::fill(&h, control, raw, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.press("enter", cx);
             window.blur(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         super::properties::show(&h, control, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             assert_eq!(
                 window
@@ -804,8 +763,7 @@ fn bone_number_inputs_truncate_at_rest_and_reopen_with_the_authored_precision(
             window.render_frame(cx);
             assert_eq!(window.focused_input(cx).unwrap().value(cx).as_ref(), raw);
             window.blur(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
     h.view.read_with(cx, |view, _| {
@@ -840,15 +798,14 @@ fn bone_icon_palette_search_select_reset_and_undo(cx: &mut TestAppContext) {
     };
     let open = |cx: &mut TestAppContext| {
         super::properties::show(&h, "property-select-icon", cx);
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             w.click("property-select-icon", cx);
             w.render_frame(cx);
             assert!(w.find("bone-icon-search").visible());
-        })
-        .unwrap();
+        });
     };
     open(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let side = crate::ui::compact::scaled(20., cx);
         let trigger = w.find("property-select-icon").bounds();
         let last_in_row = w.find("bone-icon-option-ik");
@@ -863,24 +820,21 @@ fn bone_icon_palette_search_select_reset_and_undo(cx: &mut TestAppContext) {
         w.press("enter", cx);
         w.render_frame(cx);
         assert!(w.try_find("bone-icon-search").is_none());
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(icon(cx), ("star".into(), (2, 0)));
     open(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.input("no such icon", cx);
         w.render_frame(cx);
         assert!(w.try_find("bone-icon-option-star").is_none());
         w.press("escape", cx);
         w.render_frame(cx);
         assert!(w.try_find("bone-icon-search").is_none());
-    })
-    .unwrap();
+    });
     assert_eq!(icon(cx), ("star".into(), (2, 0)));
     open(cx);
-    cx.update_window(h.window, |_, w, cx| w.click("bone-icon-option-auto", cx))
-        .unwrap();
+    h.in_window(cx, |w, cx| w.click("bone-icon-option-auto", cx));
     cx.run_until_parked();
     assert_eq!(icon(cx), (String::new(), (3, 0)));
     invoke(&h, C::Undo, CommandSource::Direct, cx);
@@ -896,18 +850,16 @@ fn bone_setup_slide_previews_and_commits_once(cx: &mut TestAppContext) {
     let bone = inspected(&h, cx);
     expand_bone_section(&h, crate::properties::bone::TRANSFORM_SECTION, cx);
     super::properties::show(&h, "property-input-x", cx);
-    let origin = cx
-        .update_window(h.window, |_, w, cx| {
-            let origin = w
-                .within("property-input-x")
-                .find("slide-number-input")
-                .bounds()
-                .center();
-            press(w, origin, cx);
-            slide(w, origin + point(px(8.), px(0.)), false, cx);
-            origin
-        })
-        .unwrap();
+    let origin = h.in_window(cx, |w, cx| {
+        let origin = w
+            .within("property-input-x")
+            .find("slide-number-input")
+            .bounds()
+            .center();
+        press(w, origin, cx);
+        slide(w, origin + point(px(8.), px(0.)), false, cx);
+        origin
+    });
     let read = |cx: &TestAppContext| {
         h.view.read_with(cx, |view, _| {
             let doc = view.editor.document().unwrap();
@@ -917,11 +869,10 @@ fn bone_setup_slide_previews_and_commits_once(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(read(cx), (f64::from(0.1f32), (1, 0)));
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         slide(w, origin + point(px(16.), px(0.)), false, cx);
         release(w, origin + point(px(16.), px(0.)), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(read(cx), (f64::from(0.2f32), (2, 0)));
     invoke(&h, C::Undo, CommandSource::Direct, cx);
@@ -944,7 +895,7 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
             .all(|node| !matches!(node.id.as_str(), "skeletal/skins" | "skeletal/constraints"))
     );
     let h = setup_with_document(cx, document, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         for id in [skin, constraint] {
             assert!(w.try_find(format!("parts-label-{id}")).is_none());
         }
@@ -961,35 +912,28 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
         w.render_frame(cx);
         w.click("bone-tree-search", cx);
         w.input("missing", cx);
-    })
-    .unwrap();
+    });
     invoke(&h, C::Constraints, CommandSource::Direct, cx);
-    cx.update_window(h.window, |_, w, cx| {
-        w.click(format!("Constraints-{constraint}"), cx)
-    })
-    .unwrap();
+    h.in_window(cx, |w, cx| w.click(format!("Constraints-{constraint}"), cx));
     assert_eq!(
         inspected(&h, cx),
         ObjectRef::new(K::RigConstraint, constraint)
     );
     super::properties::show(&h, "constraint-bone-0", cx);
-    cx.update_window(h.window, |_, w, _| {
+    h.in_window(cx, |w, _| {
         assert!(w.find("constraint-bone-0").visible());
         assert!(w.try_find("constraint-target").is_none());
-    })
-    .unwrap();
+    });
     super::properties::show(&h, "constraint-kind", cx);
-    cx.update_window(h.window, |_, w, _| {
+    h.in_window(cx, |w, _| {
         assert_eq!(w.find("constraint-kind").label(), Some("Physics"));
-    })
-    .unwrap();
+    });
     super::properties::show(&h, "constraint-order", cx);
-    cx.update_window(h.window, |_, w, _| {
+    h.in_window(cx, |w, _| {
         assert_eq!(w.find("constraint-order").label(), Some("1"));
-    })
-    .unwrap();
+    });
     invoke(&h, C::Skins, CommandSource::Direct, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let mapping = format!("skin-mapping-{skin}-{}", entry.placeholder_id);
         assert!(w.try_find(mapping.clone()).is_none());
         w.click(format!("Skins-{skin}"), cx);
@@ -1002,16 +946,14 @@ fn modeling_rig_panels_open_records_and_locate_skin_content_in_its_slot(cx: &mut
         assert!(w.try_find(mapping.clone()).is_none());
         w.click(format!("skin-fold-{skin}"), cx);
         w.click(mapping, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(inspected(&h, cx), ObjectRef::new(K::Mesh, mesh));
-    cx.update_window(h.window, |_, w, _| {
+    h.in_window(cx, |w, _| {
         assert_eq!(w.find("bone-tree-search").value(), Some("missing"));
         assert!(w.find(format!("bone-label-{mesh}")).visible());
         assert!(w.find(format!("bone-label-{}", entry.slot_id)).visible());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1025,13 +967,12 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
     ] {
         if command == C::CreateSkin {
             invoke(&h, C::Skins, CommandSource::Direct, cx);
-            cx.update_window(h.window, |_, w, cx| w.click("skins-create", cx))
-                .unwrap();
+            h.in_window(cx, |w, cx| w.click("skins-create", cx));
         } else {
             invoke(&h, command, CommandSource::Direct, cx);
         }
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.click("rig-object-name", cx);
             super::properties::select_all(window, cx);
@@ -1039,8 +980,7 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
             window.render_frame(cx);
             assert_eq!(window.find("rig-object-name").value(), Some(name));
             window.click("ok", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         let object = inspected(&h, cx);
         assert_eq!(object.kind, kind);
@@ -1069,12 +1009,11 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
             });
             super::properties::show(&h, &control, cx);
             for (key, expected) in [("up", None), ("down", Some(&placeholder))] {
-                cx.update_window(h.window, |_, w, cx| {
+                h.in_window(cx, |w, cx| {
                     w.within(control.clone()).click("input", cx);
                     w.press(key, cx);
                     w.press("enter", cx);
-                })
-                .unwrap();
+                });
                 cx.run_until_parked();
                 h.view.read_with(cx, |v, _| {
                     let model = v.editor.document().unwrap().skeletal_document();
@@ -1094,11 +1033,10 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
                 "#80402080",
                 cx,
             );
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 w.press("enter", cx);
                 w.render_frame(cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
             h.view.read_with(cx, |v, _| {
                 let model = v.editor.document().unwrap().skeletal_document();
@@ -1106,20 +1044,18 @@ fn named_slot_and_skin_open_their_modeling_properties(cx: &mut TestAppContext) {
                 assert_eq!(rgba.map(|c| (c * 255.).round() as u8), [128, 64, 32, 128]);
             });
         } else {
-            cx.update_window(h.window, |_, w, cx| {
+            h.in_window(cx, |w, cx| {
                 assert!(w.find(format!("Skins-{}", object.id)).visible());
                 assert!(w.try_find(control.clone()).is_none());
                 w.click("property-group-skin-other-placeholders", cx);
-            })
-            .unwrap();
+            });
         }
         super::properties::show(&h, &control, cx);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             assert!(window.find(control.clone()).visible());
             window.click(control, cx);
             window.press("escape", cx);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -1153,14 +1089,13 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
     select(&h, mesh.clone(), cx);
     let control = format!("property-input-draw_order-{slot}");
     super::properties::show(&h, &control, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         assert!(w.try_find("property-input-draw_order").is_none());
         w.click(control, cx);
         super::properties::select_all(w, cx);
         w.input("600", cx);
         w.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     let check = |expected, cx: &TestAppContext| {
         h.view.read_with(cx, |view, _| {
@@ -1170,7 +1105,7 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         })
     };
     check(600, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.dock.as_ref().unwrap().show(
                 zipzi_editor_core::PanelKind::DrawOrder,
@@ -1180,10 +1115,9 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
             )
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         assert!(w.try_find(format!("draw-order-{}", mesh.id)).is_none());
         assert_eq!(w.find(format!("draw-order-{slot}")).selected(), Some(true));
         let fold = format!("draw-order-{}-fold", model.mesh(&mesh.id).unwrap().part_id);
@@ -1192,10 +1126,9 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         w.click(fold, cx);
         assert!(w.find(format!("draw-order-{other}")).visible());
         w.click(format!("draw-order-{slot}-value"), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click("draw-order-value", cx);
         super::properties::select_all(w, cx);
@@ -1203,18 +1136,16 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         w.render_frame(cx);
         assert_eq!(w.find("draw-order-value").value(), Some("450"));
         w.click("ok", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     check(450, cx);
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     check(600, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let from = w.find(format!("draw-order-{slot}-name")).bounds().center();
         let to = w.find(format!("draw-order-{other}-name")).bounds().center();
         w.drag(from, to, cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let state = view.editor.document().unwrap().skeletal_document();
@@ -1224,13 +1155,12 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
     check(600, cx);
     select(&h, ObjectRef::new(K::Slot, &slot), cx);
     super::properties::show(&h, "property-input-draw_order", cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("property-input-draw_order", cx);
         super::properties::select_all(w, cx);
         w.input("-100", cx);
         w.press("enter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     check(-100, cx);
     select(&h, mesh.clone(), cx);
@@ -1242,7 +1172,7 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
         (PanelKind::PartsTree, "-", false, -100),
         (PanelKind::PartsTree, "_", true, -200),
     ] {
-        cx.update_window(h.window, |_, w, cx| {
+        h.in_window(cx, |w, cx| {
             h.view
                 .update(cx, |v, cx| v.dock.as_ref().unwrap().show(kind, None, w, cx));
             let dock = h.view.read(cx).dock.as_ref().unwrap();
@@ -1265,15 +1195,14 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
             }
             w.press(key, cx);
             w.dispatch_event(ModifiersChangedEvent::default().to_platform_input(), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         check(expected, cx);
     }
     let history = h
         .view
         .read_with(cx, |v, _| v.editor.document().unwrap().history_lengths());
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.dispatch_event(
             KeyDownEvent {
                 keystroke: Keystroke::parse("=").unwrap(),
@@ -1284,36 +1213,26 @@ fn draw_order_panel_and_attachment_properties_edit_one_slot(cx: &mut TestAppCont
             cx,
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
+            h.document(cx)
                 .skeletal_document()
                 .slot(&slot)
                 .unwrap()
                 .draw_order,
             -190
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("parts-tree-search", cx);
         w.render_frame(cx);
         assert_eq!(w.find("parts-tree-search").focused(), Some(true));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     check(-200, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.press("=", cx);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            history
-        );
-    })
-    .unwrap();
+        assert_eq!(h.document(cx).history_lengths(), history);
+    });
     check(-200, cx);
 }
 
@@ -1403,7 +1322,7 @@ fn bone_tree_draw_order_uses_the_shared_slot_across_skins_and_the_mesh_after_mer
         });
     };
     check(&default_eye, 0, 1, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -1413,8 +1332,7 @@ fn bone_tree_draw_order_uses_the_shared_slot_across_skins_and_the_mesh_after_mer
         w.render_frame(cx);
         w.click(format!("bone-label-{alternate_eye}"), cx);
         w.press("=", cx);
-    })
-    .unwrap();
+    });
     check(&default_eye, 10, 1, cx);
     assert_eq!(inspected(&h, cx), ObjectRef::new(K::Mesh, &alternate_eye));
     h.view.update(cx, |v, cx| {
@@ -1426,19 +1344,17 @@ fn bone_tree_draw_order_uses_the_shared_slot_across_skins_and_the_mesh_after_mer
         v.complete_edit(result, cx);
     });
     check(&alternate_eye, 10, 1, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         w.click(format!("bone-label-{}", slot.id), cx);
         w.press("-", cx);
-    })
-    .unwrap();
+    });
     check(&alternate_eye, 0, 1, cx);
     invoke(&h, C::Undo, CommandSource::Direct, cx);
     check(&alternate_eye, 10, 1, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("bone-label-{hair}"), cx);
         w.press("-", cx);
-    })
-    .unwrap();
+    });
     check(&alternate_eye, 10, -9, cx);
 }

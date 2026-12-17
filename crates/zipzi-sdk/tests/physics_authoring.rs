@@ -16,41 +16,23 @@ fn id() -> String {
     )
 }
 fn setup() -> (AuthoringSession, String, String, String, String) {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(100., 100., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
+    let mut s = crate::support::empty_session(id(), Canvas::new(100., 100., Vec2::default(), 1.));
     let a = id();
     let g = id();
     let x = id();
     let y = id();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for (id, runtime) in [(&x, "X"), (&y, "Y")] {
-                    e.create_parameter(Parameter {
-                        id: id.clone(),
-                        runtime_id: runtime.into(),
-                        minimum: -1.,
-                        maximum: 1.,
-                        ..Default::default()
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("parameters")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("parameters", |e| {
+        for (id, runtime) in [(&x, "X"), (&y, "Y")] {
+            e.create_parameter(Parameter {
+                id: id.clone(),
+                runtime_id: runtime.into(),
+                minimum: -1.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
+        }
+        Ok(())
+    })
     .unwrap();
     run(
         &mut s,
@@ -130,17 +112,7 @@ fn patch(s: &mut AuthoringSession, a: &str, g: &str, changes: Vec<PhysicsPropert
 }
 #[test]
 fn root_and_group_are_one_transaction_and_ids_survive_native_save() {
-    let mut s = AuthoringSession::new(
-        zipzi_sdk::Snapshot::new(
-            zipzi_core::state::DocumentState::new(
-                &id(),
-                (Canvas::new(1., 1., Vec2::default(), 1.)).into(),
-            )
-            .unwrap(),
-            zipzi_sdk::ResourceView::default(),
-        )
-        .unwrap(),
-    );
+    let mut s = crate::support::empty_session(id(), Canvas::new(1., 1., Vec2::default(), 1.));
     let a = id();
     let g = id();
     let r = run(
@@ -746,31 +718,23 @@ fn unresolved_import_keeps_usable_channels_and_external_group_ids() {
     let mut value: serde_json::Value = serde_json::from_str(source).unwrap();
     value["PhysicsSettings"][0]["Input"][0]["Source"]["Id"] = "Missing".into();
     value["PhysicsSettings"][0]["Output"][0]["Destination"]["Id"] = "Y".into();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                {
-                    let imported =
-                        zipzi_project::import_physics3(&e.read_document()?, &a, &value.to_string())
-                            .map_err(|error| Status::error(error.code, error.message))?;
-                    e.replace_physics(Some(
-                        imported
-                            .candidate
-                            .physics()
-                            .as_ref()
-                            .unwrap()
-                            .as_ref()
-                            .clone(),
-                    ))
-                }?;
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("import")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("import", |e| {
+        {
+            let imported =
+                zipzi_project::import_physics3(&e.read_document()?, &a, &value.to_string())
+                    .map_err(|error| Status::error(error.code, error.message))?;
+            e.replace_physics(Some(
+                imported
+                    .candidate
+                    .physics()
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .clone(),
+            ))
+        }?;
+        Ok(())
+    })
     .unwrap();
     let p = s
         .snapshot()
@@ -828,19 +792,11 @@ fn unresolved_import_keeps_usable_channels_and_external_group_ids() {
 fn locks_guard_planning_field_patches_replacement_and_generic_deletion() {
     let (mut s, a, g, _, _) = setup();
     let i = input(&mut s, &g);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut state = e.read_document().unwrap().editor_state().clone();
-                state.objects.entry(i.clone()).or_default().locked = true;
-                e.replace_editor_state(state)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Lock")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Lock", |e| {
+        let mut state = e.read_document().unwrap().editor_state().clone();
+        state.objects.entry(i.clone()).or_default().locked = true;
+        e.replace_editor_state(state)
+    })
     .unwrap();
     let other = id();
     run(
@@ -910,16 +866,7 @@ fn locks_guard_planning_field_patches_replacement_and_generic_deletion() {
         let history = s.history_state();
         (history.undo_steps, history.redo_steps)
     };
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.patch_physics(&patch))
-            .and_then(|value| {
-                let prepared = draft.prepare("Patch")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s.edit("Patch", |e| e.patch_physics(&patch)).is_err());
     let mut asset = s
         .snapshot()
         .document()
@@ -932,26 +879,10 @@ fn locks_guard_planning_field_patches_replacement_and_generic_deletion() {
         .inputs
         .clear();
     asset.reconcile_counts();
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_physics(Some(asset)))
-            .and_then(|value| {
-                let prepared = draft.prepare("Replace")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
-    assert!({
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_physics(None))
-            .and_then(|value| {
-                let prepared = draft.prepare("Erase")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+    assert!(s
+        .edit("Replace", |e| e.replace_physics(Some(asset)))
+        .is_err());
+    assert!(s.edit("Erase", |e| e.replace_physics(None)).is_err());
     assert_eq!(
         {
             let history = s.history_state();
@@ -1108,30 +1039,22 @@ fn deleting_channels_from_a_root_only_import_preserves_the_chain() {
         .truncate(1);
     let source = asset.data.to_wire(|_| unreachable!());
     let text = serde_json::to_string(&source).unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                {
-                    let imported = zipzi_project::import_physics3(&e.read_document()?, &a, &text)
-                        .map_err(|error| Status::error(error.code, error.message))?;
-                    e.replace_physics(Some(
-                        imported
-                            .candidate
-                            .physics()
-                            .as_ref()
-                            .unwrap()
-                            .as_ref()
-                            .clone(),
-                    ))
-                }
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Import root-only rig")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Import root-only rig", |e| {
+        {
+            let imported = zipzi_project::import_physics3(&e.read_document()?, &a, &text)
+                .map_err(|error| Status::error(error.code, error.message))?;
+            e.replace_physics(Some(
+                imported
+                    .candidate
+                    .physics()
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .clone(),
+            ))
+        }
+        .map(|_| ())
+    })
     .unwrap();
     let rig = s
         .snapshot()

@@ -32,18 +32,10 @@ fn fixture() -> AuthoringSession {
         )
         .unwrap(),
     );
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                crate::support::insert_image(edit, asset)?;
-                edit.create_mesh(mesh)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("fixture")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("fixture", |edit| {
+        crate::support::insert_image(edit, asset)?;
+        edit.create_mesh(mesh)
+    })
     .unwrap();
     sdk.take_events();
     sdk
@@ -66,21 +58,13 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
         "opaque_source_ids":null
     }))
     .unwrap();
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_mesh(peer)?;
-                edit.create_parameter(parameter(false))?;
-                edit.create_binding(binding)?;
-                edit.create_binding(peer_binding)?;
-                edit.create_motion(clip)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("dependencies")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("dependencies", |edit| {
+        edit.create_mesh(peer)?;
+        edit.create_parameter(parameter(false))?;
+        edit.create_binding(binding)?;
+        edit.create_binding(peer_binding)?;
+        edit.create_motion(clip)
+    })
     .unwrap();
     let snapshot = sdk.read_snapshot();
     let handle = {
@@ -106,16 +90,9 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
         let mut mesh = sdk.snapshot().document().mesh(MESH_ID).cloned().unwrap();
         mesh.name = format!("Mesh {opacity}");
         mesh.appearance.opacity = opacity;
-        let (_, receipt) = {
-            let mut draft = sdk.begin_draft();
-            draft
-                .batch(draft.source(), |edit| edit.replace_mesh(mesh))
-                .and_then(|value| {
-                    let prepared = draft.prepare("presentation")?;
-                    sdk.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        let (_, receipt) = sdk
+            .edit("presentation", |edit| edit.replace_mesh(mesh))
+            .unwrap();
         #[cfg(feature = "bench-instrumentation")]
         {
             let stages = capture.finish();
@@ -202,16 +179,7 @@ fn metadata_publication_reuses_bindings_motions_and_identity_keys() {
     binding.keyforms[0].appearance.opacity = 0.25;
     #[cfg(feature = "bench-instrumentation")]
     let capture = zipzi_core::benchmark::Capture::start();
-    let (_, receipt) = {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("keyform")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = sdk.edit("keyform", |e| e.replace_binding(binding)).unwrap();
     #[cfg(feature = "bench-instrumentation")]
     {
         let stages = capture.finish();
@@ -369,18 +337,10 @@ fn incomplete_binding_aborts_parameter_creation_and_failed_range_replacement() {
     assert!(sdk.snapshot().document().parameter_order().is_empty());
 
     let complete = binding(&sdk);
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_parameter(parameter(false))?;
-                edit.create_binding(complete)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("bind")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("bind", |edit| {
+        edit.create_parameter(parameter(false))?;
+        edit.create_binding(complete)
+    })
     .unwrap();
     let version = sdk.version();
     let mut narrowed = sdk
@@ -415,18 +375,10 @@ fn incomplete_binding_aborts_parameter_creation_and_failed_range_replacement() {
 fn keyform_replacement_and_repeat_mapping_use_core_rules() {
     let mut sdk = fixture();
     let b = binding(&sdk);
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_parameter(parameter(true))?;
-                edit.create_binding(b)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("bind")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("bind", |edit| {
+        edit.create_parameter(parameter(true))?;
+        edit.create_binding(b)
+    })
     .unwrap();
     assert_eq!(sample(&sdk, 1.25), (0.25, 42.5, false));
     let mut form = sdk
@@ -438,17 +390,9 @@ fn keyform_replacement_and_repeat_mapping_use_core_rules() {
         .keyforms[1]
         .clone();
     form.positions.iter_mut().for_each(|p| p.x += 10.0);
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.set_mesh_keyform(BINDING_ID, form)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("change form")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("change form", |edit| {
+        edit.set_mesh_keyform(BINDING_ID, form)
+    })
     .unwrap();
     assert_eq!(sample(&sdk, 1.25), (0.25, 45.0, false));
     let mut binding = sdk
@@ -461,16 +405,8 @@ fn keyform_replacement_and_repeat_mapping_use_core_rules() {
         .positions
         .iter_mut()
         .for_each(|p| p.x += 10.0);
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |edit| edit.replace_binding(binding))
-            .and_then(|value| {
-                let prepared = draft.prepare("replace table")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    sdk.edit("replace table", |edit| edit.replace_binding(binding))
+        .unwrap();
     assert_eq!(sample(&sdk, 1.25), (0.25, 47.5, false));
 }
 
@@ -486,18 +422,10 @@ fn ordinary_binding_snapshot_delete_is_atomic_cancellable_and_preserves_base() {
     use zipzi_sdk::{BindingGridEdit as G, ConversionControl};
     let mut sdk = fixture();
     let binding = binding(&sdk);
-    {
-        let mut draft = sdk.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter(parameter(false))?;
-                e.create_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("driven")?;
-                sdk.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    sdk.edit("driven", |e| {
+        e.create_parameter(parameter(false))?;
+        e.create_binding(binding)
+    })
     .unwrap();
     let axis = sdk
         .snapshot()

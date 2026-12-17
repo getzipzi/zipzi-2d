@@ -108,8 +108,9 @@ a Local session or a compatible Connected host.
 ## Generation and validation
 
 The Contract exporter builds without SDK or Runtime dependencies. It generates
-the `values/` package, the installed `_schema.json` codec resource and
-`schema/authoring.json` from Rust `ApiShape` declarations. Class and field help
+the `values/` package and [authoring schema](client/python/zipzi/_schema.json)
+from Rust `ApiShape` declarations. The installed codec and the distribution
+check share this schema, including the protocol roots. Class and field help
 come from the same declarations; generated public source contains no inline
 schema dictionary. Constructor defaults are decoded from that resource.
 `values/__init__.py` re-exports every type and registers the shared codec once.

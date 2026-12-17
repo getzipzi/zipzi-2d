@@ -69,15 +69,12 @@ fn parameter_visuals_include_scene_binding_keyforms() -> anyhow::Result<()> {
         Canvas::new(256., 256., Vec2::new(0., 0.), 1.),
     )?;
     crate::support::publish_fixture(&mut session, "Scene keys", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: parameter_id.clone(),
-                minimum: 0.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: parameter_id.clone(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         crate::support::insert_fixture_part(
             edit,
             Part {
@@ -556,17 +553,14 @@ fn unused_blend_key_table_does_not_claim_bound_keyforms() -> anyhow::Result<()> 
         Canvas::new(256., 256., Vec2::new(0., 0.), 1.),
     )?;
     crate::support::publish_fixture(&mut session, "Unused blend table", |edit| {
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: parameter_id.clone(),
-                kind: ParameterKind::BlendShape,
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: parameter_id.clone(),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         crate::support::insert_blend_table(
             edit,
             BlendShapeKeyTable {

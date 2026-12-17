@@ -1,6 +1,6 @@
 use super::{Harness, setup};
 use crate::status::{ProblemOrigin, ProblemSeverity};
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use std::{path::PathBuf, time::Duration};
 
 fn setup_status(cx: &mut TestAppContext) -> Harness {
@@ -39,15 +39,14 @@ fn status_problems_keep_errors_after_feedback_and_deduplicate_reports(cx: &mut T
         assert!(view.feedback.message.is_empty());
         assert!(view.feedback.error.is_none());
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click("app-status-problems", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(Duration::from_millis(160));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("status-problems-content").is_some());
         let id = problems.read(cx).reports()[0].id;
@@ -61,11 +60,10 @@ fn status_problems_keep_errors_after_feedback_and_deduplicate_reports(cx: &mut T
         let text = cx.read_from_clipboard().unwrap().text().unwrap();
         assert!(text.contains("Cannot save the project"));
         window.click(format!("status-problem-dismiss-{id}"), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     assert_eq!(problems.read_with(cx, |p, _| p.counts()), (0, 0));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("status-problems-content").is_none());
         h.view
@@ -73,8 +71,7 @@ fn status_problems_keep_errors_after_feedback_and_deduplicate_reports(cx: &mut T
         window.render_frame(cx);
         assert!(window.try_find("app-status-problems").is_some());
         assert!(window.try_find("status-problems-content").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -171,11 +168,9 @@ fn status_problems_retain_actual_model3_import_warnings_without_a_modal(cx: &mut
         std::fs::copy(fixture.join(name), source.join(name)).unwrap();
     }
     let entry = source.join("model.model3.json");
-    cx.update_window(h.window, |_, window, cx| {
-        h.view
-            .update(cx, |view, cx| view.import(ImportKind::Model3, window, cx));
-    })
-    .unwrap();
+    h.update_view(cx, |view, window, cx| {
+        view.import(ImportKind::Model3, window, cx)
+    });
     cx.simulate_path_prompt_response(|_| Some(vec![entry.clone()]));
     cx.run_until_parked();
     h.view.read_with(cx, |view, cx| {
@@ -192,19 +187,17 @@ fn status_problems_retain_actual_model3_import_warnings_without_a_modal(cx: &mut
             }
         );
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert!(!window.has_active_dialog(cx));
         window.render_frame(cx);
         assert!(window.try_find("app-status-problems").is_some());
         window.click("app-status-problems", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(Duration::from_secs(10));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("status-problems-content").is_some());
-    })
-    .unwrap();
+    });
 }

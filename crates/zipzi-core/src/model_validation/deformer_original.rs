@@ -18,24 +18,16 @@ impl Model<'_> {
                             "Invalid saved lattice",
                         ));
                     }
-                    checked(crate::geometry::validate_positions(&warp.points))?;
+                    crate::geometry::validate_positions(&warp.points).into_result()?;
                     if let Some(controller) = &warp.bezier {
-                        checked(controller.validate())?;
+                        controller.validate().into_result()?;
                     }
                 }
                 DeformerOriginalShape::Rotation { pose } => {
-                    checked(pose_valid(pose, "original shape"))?
+                    pose_valid(pose, "original shape").into_result()?
                 }
             }
         }
         Ok(())
-    }
-}
-
-fn checked(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
     }
 }

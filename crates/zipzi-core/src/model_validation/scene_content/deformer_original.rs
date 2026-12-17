@@ -52,9 +52,8 @@ impl Model<'_> {
             .collect();
         if self.iter_blend_bindings_for_target(id).next().is_some() {
             let mut frame = crate::DrawableFrame::default();
-            check(crate::evaluation::evaluate_frame_including_hidden(
-                self, context, &mut frame,
-            ))?;
+            crate::evaluation::evaluate_frame_including_hidden(self, context, &mut frame)
+                .into_result()?;
             values = frame
                 .parameters
                 .iter()

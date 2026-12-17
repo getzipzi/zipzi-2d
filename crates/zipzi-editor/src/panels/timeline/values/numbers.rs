@@ -2,6 +2,7 @@
 use super::*;
 
 impl FunctionEditor {
+    #[cfg(feature = "benchmark")]
     pub(crate) fn benchmark_number(
         &self,
         projection: &TimelineProjection,

@@ -25,19 +25,12 @@ fn restoring_binding_in_one_draft_is_an_exact_noop() {
         axes: vec![],
         keyforms: vec![],
     };
-    let (_, receipt) = {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_binding(replacement)?;
-                e.replace_binding(original.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("recreate through topology")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    let (_, receipt) = s
+        .edit("recreate through topology", |e| {
+            e.replace_binding(replacement)?;
+            e.replace_binding(original.clone())
+        })
+        .unwrap();
     assert!(receipt.writes.is_empty());
     assert_eq!(
         s.snapshot()
@@ -67,32 +60,16 @@ fn topology_conversion_respects_owned_sample_locks() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock sample")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock sample", |e| e.replace_editor_state(flags))
+        .unwrap();
     let mut changed = b;
     changed.keyforms[0].positions[0].x += 1.;
     let version = s.version();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_binding(changed))
-                .and_then(|value| {
-                    let prepared = draft.prepare("bypass locked sample")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("bypass locked sample", |e| e.replace_binding(changed))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     assert_eq!(s.version(), version);
@@ -125,18 +102,10 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
             keyforms: vec![],
         },
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(e, transform.clone())?;
-                e.create_scene_binding(binding.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp fixture")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp fixture", |e| {
+        crate::support::insert_transform(e, transform.clone())?;
+        e.create_scene_binding(binding.clone())
+    })
     .unwrap();
     let binding = s
         .snapshot()
@@ -153,16 +122,8 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
             ..Default::default()
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("lock sample")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("lock sample", |e| e.replace_editor_state(flags))
+        .unwrap();
     let mut empty = binding.clone();
     empty.axes.clear();
     if let SceneTrack::Warp { keyforms, .. } = &mut empty.track {
@@ -170,35 +131,20 @@ fn warp_replacement_tracks_removed_sample_lifetime_and_locks() {
     }
     let version = s.version();
     assert_eq!(
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_scene_binding(empty.clone()))
-                .and_then(|value| {
-                    let prepared = draft.prepare("bypass warp sample lock")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap_err()
-        .code
-        .as_str(),
+        s.edit("bypass warp sample lock", |e| e
+            .replace_scene_binding(empty.clone()))
+            .unwrap_err()
+            .code
+            .as_str(),
         "OBJECT_LOCKED"
     );
     assert_eq!(s.version(), version);
     s.undo(s.version()).unwrap();
     let source = s.read_snapshot().source;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.replace_scene_binding(empty)?;
-                e.replace_scene_binding(binding.clone())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("remove and restore warp sample")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("remove and restore warp sample", |e| {
+        e.replace_scene_binding(empty)?;
+        e.replace_scene_binding(binding.clone())
+    })
     .unwrap();
     assert_eq!(s.read_snapshot().source, source);
     assert_eq!(

@@ -368,16 +368,12 @@ fn authored_parameter_mesh_and_scene_binding_identities_survive_native_save() {
     let mut draft = s.begin_draft();
     draft
         .batch(draft.source(), |c| {
-            c.create_parameter({
-                let mut value = Parameter {
-                    id: id(5),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                };
-                value.runtime_id = value.id.clone();
-                value
+            c.create_parameter(Parameter {
+                id: id(5),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
             })?;
             c.create_mesh_binding_spec(MeshBindingCreateSpec {
                 id: Some(id(6)),

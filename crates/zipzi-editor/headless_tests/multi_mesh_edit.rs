@@ -3,7 +3,7 @@ use super::{
     manual_mesh::{pointer_gesture, present},
     setup_with_document,
 };
-use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt};
+use gpui_kit::{TestAppContext, test::TestWindowExt};
 use zipzi_editor_core::{Document, ModelPoint, ObjectKind, ObjectRef};
 #[path = "../../../fixtures/multi-mesh-edit.rs"]
 mod fixture;
@@ -26,12 +26,11 @@ fn enter(cx: &mut TestAppContext) -> Harness {
         )
         .unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.render_frame(cx);
         window.click("tool_manual_mesh", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     assert!(h.view.read_with(cx, |view, _| view.editor.manual_active()));
     h
@@ -55,11 +54,10 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
     use zipzi_editor_core::ManualTool;
 
     let h = enter(cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click(format!("parts-item-Mesh:{}", fixture::id(2)), cx);
-        assert_eq!(h.view.read(cx).editor.manual_targets().len(), 1);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).manual_targets().len(), 1);
+    });
     present(&h, cx);
     let start = ModelPoint { x: 20., y: 20. };
     pointer_gesture(
@@ -70,7 +68,7 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
         Default::default(),
     );
     present(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.click("tool_manual_lasso", cx);
         w.click("tool_manual_source", cx);
         w.click(format!("parts-item-Mesh:{}", fixture::id(4)), cx);
@@ -84,10 +82,9 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
         );
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
         w.click("tool_manual_source", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let view = h.view.read(cx);
         let frame = view.modeling_frame().unwrap();
         let p = frame
@@ -106,10 +103,9 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
                 .with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         w.render_frame(cx);
         let mut menu = w.within("popup-menu");
         let item = (0usize..12)
@@ -119,18 +115,16 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
             })
             .expect("Mesh 2 in the canvas picking menu");
         menu.click(item, cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
-    cx.update_window(h.window, |_, w, cx| {
+    h.in_window(cx, |w, cx| {
         let editor = &h.view.read(cx).editor;
         assert_eq!(editor.manual_target().unwrap().object.id, fixture::id(2));
         assert_eq!(editor.manual_tool(), Some(ManualTool::Lasso));
         assert!(!editor.overlay().vertices.iter().any(|v| v.selected));
         assert_eq!(editor.document().unwrap().history_lengths(), (1, 0));
         w.press("cmd-z", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     let after = meshes(&h, cx);
     assert_eq!(after[0].base_positions[0], zipzi_core::Vec2::new(20., 20.));
@@ -143,14 +137,13 @@ fn mesh_edit_switches_target_from_tree_and_canvas_menu(cx: &mut TestAppContext) 
 fn multi_mesh_native_selection_drag_undo_and_tool_exit(cx: &mut TestAppContext) {
     let h = enter(cx);
     let original = meshes(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let label = window.find("mesh-edit-active-target");
         assert!(label.visible());
         assert_eq!(label.label(), Some("Mesh 2"));
         assert!(label.bounds().size.width > gpui_kit::px(8.));
-        assert_eq!(h.view.read(cx).editor.manual_targets().len(), 2);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).manual_targets().len(), 2);
+    });
     let a = ModelPoint { x: 20., y: 20. };
     let b = ModelPoint { x: 140., y: 140. };
     pointer_gesture(&h, cx, a, a, Default::default());
@@ -173,13 +166,12 @@ fn multi_mesh_native_selection_drag_undo_and_tool_exit(cx: &mut TestAppContext) 
     );
     present(&h, cx);
     let moved = meshes(&h, cx);
-    cx.update_window(h.window, |_, window, _| {
+    h.in_window(cx, |window, _| {
         assert_eq!(
             window.find("mesh-edit-active-target").label(),
             Some("Mesh 4")
         );
-    })
-    .unwrap();
+    });
     for (before, after) in original.iter().zip(&moved) {
         assert!((after.base_positions[0].x - before.base_positions[0].x - 6.).abs() < 1e-3);
         assert!((after.base_positions[0].y - before.base_positions[0].y - 4.).abs() < 1e-3);
@@ -187,8 +179,7 @@ fn multi_mesh_native_selection_drag_undo_and_tool_exit(cx: &mut TestAppContext) 
     h.view.read_with(cx, |view, _| {
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0))
     });
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-z", cx));
     present(&h, cx);
     assert_eq!(meshes(&h, cx), original);
     assert_eq!(
@@ -196,12 +187,10 @@ fn multi_mesh_native_selection_drag_undo_and_tool_exit(cx: &mut TestAppContext) 
             .read_with(cx, |view, _| view.editor.manual_targets().len()),
         2
     );
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-shift-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-shift-z", cx));
     present(&h, cx);
     assert_eq!(meshes(&h, cx), moved);
-    cx.update_window(h.window, |_, window, cx| window.click("tool_select", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.click("tool_select", cx));
     assert!(!h.view.read_with(cx, |view, _| view.editor.manual_active()));
     assert_eq!(meshes(&h, cx), moved);
 }
@@ -215,22 +204,19 @@ fn multi_mesh_native_padding_uses_current_target_and_source_view_is_disabled(
     let point = ModelPoint { x: 140., y: 140. };
     pointer_gesture(&h, cx, point, point, Default::default());
     present(&h, cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         assert_eq!(
-            h.view.read(cx).editor.manual_target().unwrap().object.id,
+            h.editor(cx).manual_target().unwrap().object.id,
             fixture::id(4)
         );
         assert!(
-            !h.view.read(cx).editor.command_available(
-                h.view
-                    .read(cx)
-                    .editor
+            !h.editor(cx).command_available(
+                h.editor(cx)
                     .command(zipzi_editor_core::CommandId::ManualSourceView)
             )
         );
         window.click("tool_manual_pad_source", cx);
-    })
-    .unwrap();
+    });
     present(&h, cx);
     h.view.read_with(cx, |view, _| {
         for (before, after) in originals.iter().zip(view.editor.manual_targets()) {
@@ -247,8 +233,7 @@ fn multi_mesh_native_padding_uses_current_target_and_source_view_is_disabled(
         assert!(view.feedback.error.is_none());
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
     });
-    cx.update_window(h.window, |_, window, cx| window.press("cmd-z", cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.press("cmd-z", cx));
     present(&h, cx);
     h.view.read_with(cx, |view, _| {
         for (before, after) in originals.iter().zip(view.editor.manual_targets()) {

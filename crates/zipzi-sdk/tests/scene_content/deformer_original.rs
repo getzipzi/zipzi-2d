@@ -46,16 +46,7 @@ fn offset(s: &mut AuthoringSession, n: u32, dx: f32) {
     for p in &mut t.warp_mut().unwrap().points {
         p.x += dx;
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_transform(t))
-            .and_then(|value| {
-                let prepared = draft.prepare("Move")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Move", |e| e.replace_transform(t)).unwrap();
 }
 fn bind(s: &mut AuthoringSession, n: u32, b: u32) {
     let points = s
@@ -67,41 +58,29 @@ fn bind(s: &mut AuthoringSession, n: u32, b: u32) {
         .unwrap()
         .points
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                if e.read_document().unwrap().parameter(&id(100)).is_none() {
-                    e.create_parameter({
-                        let mut value = Parameter {
-                            id: id(100),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                e.create_scene_binding(SceneBinding {
-                    id: id(b),
-                    axes: vec![BindingAxis::new(id(100), vec![-1., 1.])],
-                    track: SceneTrack::Warp {
-                        target_id: id(n).into(),
-                        keyforms: [-1., 1.]
-                            .iter()
-                            .map(|&v| WarpKeyform {
-                                keys: vec![v],
-                                positions: points.iter().map(|p| Vec2::new(p.x + v, p.y)).collect(),
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("First keys")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("First keys", |e| {
+        if e.read_document().unwrap().parameter(&id(100)).is_none() {
+            e.create_parameter(Parameter {
+                id: id(100),
+                ..Default::default()
+            })?;
+        }
+        e.create_scene_binding(SceneBinding {
+            id: id(b),
+            axes: vec![BindingAxis::new(id(100), vec![-1., 1.])],
+            track: SceneTrack::Warp {
+                target_id: id(n).into(),
+                keyforms: [-1., 1.]
+                    .iter()
+                    .map(|&v| WarpKeyform {
+                        keys: vec![v],
+                        positions: points.iter().map(|p| Vec2::new(p.x + v, p.y)).collect(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            },
+        })
+    })
     .unwrap();
 }
 
@@ -169,21 +148,13 @@ fn first_key_auto_update_happens_once_and_manual_update_disables_it() {
     assert_eq!(original(&s, 2), first);
     offset(&mut s, 2, 4.);
     assert_eq!(original(&s, 2), first);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_binding_grid(
-                    BindingGridEdit::Delete { owner: id(3) },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Remove ordinary binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Remove ordinary binding", |e| {
+        e.edit_binding_grid(
+            BindingGridEdit::Delete { owner: id(3) },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     bind(&mut s, 2, 4);
     assert_eq!(original(&s, 2), first);
@@ -218,54 +189,34 @@ fn shared_binding_grid_first_axis_updates_the_original_once() {
     let mut s = session();
     create(&mut s, 2, None);
     offset(&mut s, 2, 5.);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(100),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_binding_grid(
-                    BindingGridEdit::Create {
-                        id: id(3),
-                        target: BindingGridTarget::Scene(id(2)),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Binding shell")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("Binding shell", |e| {
+        e.create_parameter(Parameter {
+            id: id(100),
+            ..Default::default()
+        })?;
+        e.edit_binding_grid(
+            BindingGridEdit::Create {
+                id: id(3),
+                target: BindingGridTarget::Scene(id(2)),
+            },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     assert!(!original(&s, 2).first_key_seen);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_binding_grid(
-                    BindingGridEdit::Edit {
-                        owner: id(3),
-                        operation: GridOperation::AddAxis {
-                            axis: BindingAxis::new(id(100), vec![-1., 1.]),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("First axis")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("First axis", |e| {
+        e.edit_binding_grid(
+            BindingGridEdit::Edit {
+                owner: id(3),
+                operation: GridOperation::AddAxis {
+                    axis: BindingAxis::new(id(100), vec![-1., 1.]),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+    })
     .unwrap();
     assert!(original(&s, 2).first_key_seen);
     assert_eq!(
@@ -281,16 +232,8 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
         create(&mut s, 20, None);
         let mut parent = s.snapshot().document().transform(&id(20)).unwrap().clone();
         parent.warp_mut().unwrap().points[3].x += 7.;
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_transform(parent))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Nonlinear parent")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Nonlinear parent", |e| e.replace_transform(parent))
+            .unwrap();
         let mut warp = WarpTransform {
             rows: 2,
             columns: 2,
@@ -303,25 +246,17 @@ fn nonlinear_capture_keeps_baked_canvas_shape_but_refuses_unrepresentable_contro
         if controller {
             warp.bezier = Some(WarpBezier::from_lattice(2, 2, true, &warp.points));
         }
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    crate::support::insert_transform(
-                        e,
-                        Transform {
-                            id: id(2),
-                            parent_id: Some(id(20).into()),
-                            data: TransformData::Warp(warp),
-                            ..Default::default()
-                        },
-                    )
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("Nested Warp")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("Nested Warp", |e| {
+            crate::support::insert_transform(
+                e,
+                Transform {
+                    id: id(2),
+                    parent_id: Some(id(20).into()),
+                    data: TransformData::Warp(warp),
+                    ..Default::default()
+                },
+            )
+        })
         .unwrap();
         let record = original(&s, 2);
         let DeformerOriginalShape::Warp {
@@ -384,32 +319,24 @@ fn restore_under_changed_rotation_parent_keeps_its_current_pose_and_uses_canvas_
     else {
         panic!()
     };
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(3),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 11.,
-                            pose: RotationPose {
-                                origin: PreciseVec2::new(12., 9.),
-                                angle: 27.,
-                                scale: 1.7,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("Parent", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(3),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 11.,
+                    pose: RotationPose {
+                        origin: PreciseVec2::new(12., 9.),
+                        angle: 27.,
+                        scale: 1.7,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Parent")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let plan = crate::support::prepared(&s, |candidate_commands| {
         candidate_commands.edit_scene(
@@ -526,72 +453,60 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
     apply(&mut s, 2, ShapeTarget::Base, DeformerOriginalAction::Update);
     let saved = original(&s, 2);
     bind(&mut s, 2, 3);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(101),
-                        kind: ParameterKind::BlendShape,
-                        minimum: 0.,
-                        maximum: 1.,
+    s.edit("Blend", |e| {
+        e.create_parameter(Parameter {
+            id: id(101),
+            kind: ParameterKind::BlendShape,
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(102),
+                    parameter_id: id(101),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                id: id(103),
+                target_id: id(2),
+                target_kind: BlendShapeTargetKind::Warp,
+                key_table_id: id(102),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Warp(vec![
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::default(); 4],
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(102),
-                            parameter_id: id(101),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
                     },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(103),
-                        target_id: id(2),
-                        target_kind: BlendShapeTargetKind::Warp,
-                        key_table_id: id(102),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Warp(vec![
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::default(); 4],
-                                ..Default::default()
-                            },
-                            DeltaWarpKeyform {
-                                points: vec![Vec2::new(2., 3.); 4],
-                                ..Default::default()
-                            },
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Blend")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    DeltaWarpKeyform {
+                        points: vec![Vec2::new(2., 3.); 4],
+                        ..Default::default()
+                    },
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     run(
         &mut s,
@@ -700,33 +615,25 @@ fn topology_restore_requires_review_and_resamples_every_stored_shape_and_control
 fn rotation_original_retains_f64_origin_and_restores_against_the_current_reference_angle() {
     let mut s = session();
     let origin = PreciseVec2::new(12.1234567890123, 4.987654321098);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(2),
-                        data: TransformData::Rotation(RotationTransform {
-                            base_angle: 17.,
-                            pose: RotationPose {
-                                origin,
-                                angle: 721.25,
-                                scale: 0.75,
-                                reflect_x: true,
-                                ..Default::default()
-                            },
-                        }),
+    s.edit("Rotation", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(2),
+                data: TransformData::Rotation(RotationTransform {
+                    base_angle: 17.,
+                    pose: RotationPose {
+                        origin,
+                        angle: 721.25,
+                        scale: 0.75,
+                        reflect_x: true,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Rotation")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let record = original(&s, 2);
     let mut t = s.snapshot().document().transform(&id(2)).unwrap().clone();
@@ -734,16 +641,8 @@ fn rotation_original_retains_f64_origin_and_restores_against_the_current_referen
     r.base_angle = 37.;
     r.pose.angle = -49.;
     r.pose.origin = PreciseVec2::new(20., 30.);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_transform(t))
-            .and_then(|value| {
-                let prepared = draft.prepare("Change pose and reference")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("Change pose and reference", |e| e.replace_transform(t))
+        .unwrap();
     apply(
         &mut s,
         2,
@@ -823,49 +722,37 @@ fn native_save_reopen_duplicate_and_history_retain_independent_canvas_originals(
 #[test]
 fn creation_and_first_key_capture_the_frozen_authoring_parent_pose() {
     let mut s = session();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(30),
+    s.edit("Driven parent", |e| {
+        e.create_parameter(Parameter {
+            id: id(30),
+            ..Default::default()
+        })?;
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: id(20),
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: id(21),
+            axes: vec![BindingAxis::new(id(30), vec![-1., 1.])],
+            track: SceneTrack::Rotation {
+                target_id: id(20).into(),
+                keyforms: [-1., 1.]
+                    .iter()
+                    .map(|&v| RotationKeyform {
+                        keys: vec![v],
+                        rotation: RotationPose {
+                            angle: v * 45.,
+                            ..Default::default()
+                        },
                         ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: id(20),
-                        ..Default::default()
-                    },
-                )?;
-                e.create_scene_binding(SceneBinding {
-                    id: id(21),
-                    axes: vec![BindingAxis::new(id(30), vec![-1., 1.])],
-                    track: SceneTrack::Rotation {
-                        target_id: id(20).into(),
-                        keyforms: [-1., 1.]
-                            .iter()
-                            .map(|&v| RotationKeyform {
-                                keys: vec![v],
-                                rotation: RotationPose {
-                                    angle: v * 45.,
-                                    ..Default::default()
-                                },
-                                ..Default::default()
-                            })
-                            .collect(),
-                    },
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Driven parent")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    })
+                    .collect(),
+            },
+        })
+    })
     .unwrap();
     let values = std::collections::HashMap::from([(id(30), 0.)]);
 
@@ -915,16 +802,7 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
                     p.y = 0.;
                 }
             }
-            {
-                let mut draft = s.begin_draft();
-                draft
-                    .batch(draft.source(), |e| e.replace_transform(t))
-                    .and_then(|value| {
-                        let prepared = draft.prepare("Parent map")?;
-                        s.publish(prepared).map(|receipt| (value, receipt))
-                    })
-            }
-            .unwrap();
+            s.edit("Parent map", |e| e.replace_transform(t)).unwrap();
             parent = Some(id(3));
         }
         let mut t = s.snapshot().document().transform(&id(2)).unwrap().clone();
@@ -936,16 +814,8 @@ fn nonlinear_or_singular_current_parent_missing_record_type_changes_and_blends_r
             t.data = TransformData::Rotation(Default::default());
             t.warp_authoring = None;
         }
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| e.replace_transform(t))
-                .and_then(|value| {
-                    let prepared = draft.prepare("Context change")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
-        .unwrap();
+        s.edit("Context change", |e| e.replace_transform(t))
+            .unwrap();
         let before = s.snapshot().document().clone();
         let history = s.history_state();
         let version = s.version();

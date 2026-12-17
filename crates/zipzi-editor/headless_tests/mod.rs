@@ -71,6 +71,43 @@ pub(crate) struct Harness {
     _assets: tempfile::TempDir,
 }
 
+impl Harness {
+    /// Run within this test's window. The caller controls rendering and task scheduling.
+    #[track_caller]
+    fn in_window<T>(
+        &self,
+        cx: &mut TestAppContext,
+        run: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> T,
+    ) -> T {
+        cx.update_window(self.window, |_, window, cx| run(window, cx))
+            .expect("test window closed")
+    }
+
+    #[track_caller]
+    fn update_view<T>(
+        &self,
+        cx: &mut TestAppContext,
+        run: impl FnOnce(
+            &mut EditorView,
+            &mut gpui_kit::Window,
+            &mut gpui_kit::Context<EditorView>,
+        ) -> T,
+    ) -> T {
+        self.in_window(cx, |window, cx| {
+            self.view.update(cx, |view, cx| run(view, window, cx))
+        })
+    }
+
+    fn editor<'a>(&self, cx: &'a gpui_kit::App) -> &'a Editor {
+        &self.view.read(cx).editor
+    }
+
+    #[track_caller]
+    fn document<'a>(&self, cx: &'a gpui_kit::App) -> &'a Document {
+        self.editor(cx).document().expect("test document closed")
+    }
+}
+
 fn setup(cx: &mut TestAppContext) -> Harness {
     let (document, assets) = document_fixture::sample_document_with_two_layers().unwrap();
     setup_with_document(cx, document, assets)
@@ -182,8 +219,7 @@ fn settle_object_deletion(h: &Harness, cx: &mut TestAppContext) {
     );
     // The result also notifies the independently rendered confirmation footer.
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.render_frame(cx));
 }
 
 fn click_popup_item(window: &mut gpui_kit::Window, index: usize, cx: &mut gpui_kit::App) {

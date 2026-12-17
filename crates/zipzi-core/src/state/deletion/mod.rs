@@ -221,14 +221,11 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<DeletionOutcome, Status> {
-        let mut result = None;
         self.write(|this| {
             let outcome = this.review_deletion(request, limits, control)?;
             ready(&outcome.report)?;
-            result = Some(outcome);
-            Ok(())
-        })?;
-        Ok(result.unwrap())
+            Ok(outcome)
+        })
     }
     fn prepare_deletion(
         &mut self,
@@ -236,7 +233,6 @@ impl DocumentBuilder {
         limits: ConversionLimits,
         control: &ConversionControl,
     ) -> Result<DeletionOutcome, Status> {
-        let mut outcome = None;
         self.write(|candidate| {
             // A source root retains immutable record blocks while this Builder writes;
             // it contains no saved baseline, session, history or publication machinery.
@@ -249,11 +245,10 @@ impl DocumentBuilder {
                 control,
             )?;
             if ready(&report).is_err() {
-                outcome = Some(DeletionOutcome {
+                return Ok(DeletionOutcome {
                     report,
                     work: Default::default(),
                 });
-                return Ok(());
             }
             let payload = super::cost::deletion_payload(&model, &report);
             // Conversion needs room for input and output payloads, alongside
@@ -276,11 +271,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             if !model.install_parameter_deletion(
@@ -292,11 +286,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             if !model.install_leaf_deletion(
@@ -309,11 +302,10 @@ impl DocumentBuilder {
                 &mut cost,
             )? {
                 if ready(&report).is_err() {
-                    outcome = Some(DeletionOutcome {
+                    return Ok(DeletionOutcome {
                         report,
                         work: include_index(cost, index_bytes),
                     });
-                    return Ok(());
                 }
             }
             let ids: BTreeSet<_> = report
@@ -433,11 +425,10 @@ impl DocumentBuilder {
                 control,
             )?;
             if ready(&report).is_err() {
-                outcome = Some(DeletionOutcome {
+                return Ok(DeletionOutcome {
                     report,
                     work: include_index(cost, index_bytes),
                 });
-                return Ok(());
             }
             candidate.validate_candidate()?;
             drop(index);
@@ -456,12 +447,10 @@ impl DocumentBuilder {
                 }
             }
             control.check()?;
-            outcome = Some(DeletionOutcome {
+            Ok(DeletionOutcome {
                 report,
                 work: include_index(cost, index_bytes.max(retained_bytes)),
-            });
-            Ok(())
-        })?;
-        Ok(outcome.unwrap())
+            })
+        })
     }
 }

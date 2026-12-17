@@ -201,17 +201,14 @@ pub fn sample_document_with_parameters(count: usize) -> anyhow::Result<(Document
     )?;
     publish_fixture(&mut session, "Create parameters", |edit| {
         for index in 0..count {
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: Uuid::from_u128(index as u128 + 1).to_string(),
-                    name: format!("Parameter {index}"),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: Uuid::from_u128(index as u128 + 1).to_string(),
+                name: format!("Parameter {index}"),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
         }
         Ok(())
     })?;
@@ -255,18 +252,15 @@ pub fn sample_document_with_parameter_groups() -> anyhow::Result<(Document, Temp
             (5, "Breath", None),
         ] {
             let id = Uuid::from_u128(index).to_string();
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id.clone(),
-                    runtime_id: format!("Param{index}"),
-                    name: name.into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id.clone(),
+                runtime_id: format!("Param{index}"),
+                name: name.into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             let group = group.map(|id| Uuid::from_u128(id).to_string());
             edit.edit_organization(OrganizationEdit::SetParameterGroup {
                 parameter_id: id,
@@ -330,17 +324,14 @@ fn sample_document_with_options(
         if bound {
             use zipzi_core::{BindingAxis, MeshBinding, MeshKeyform, Parameter};
             let parameter_id = Uuid::new_v4().to_string();
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: parameter_id.clone(),
-                    name: "Pose".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    default_value: 0.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: parameter_id.clone(),
+                name: "Pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                default_value: 0.,
+                ..Default::default()
+            })?;
             edit.create_binding(MeshBinding {
                 id: Uuid::new_v4().to_string(),
                 mesh_id: mesh.id.clone(),
@@ -382,17 +373,14 @@ pub fn sample_document_with_nonuniform_parameter_keys() -> anyhow::Result<(Docum
     let keys = vec![0.13, 0.375, 0.91];
     publish_fixture(&mut session, "Nonuniform parameter keys", |edit| {
         for id in &ids {
-            insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id.clone(),
-                    minimum: 0.13,
-                    maximum: 0.91,
-                    default_value: 0.13,
-                    decimal_places: 2,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id.clone(),
+                minimum: 0.13,
+                maximum: 0.91,
+                default_value: 0.13,
+                decimal_places: 2,
+                ..Default::default()
+            })?;
         }
         insert_fixture_part(
             edit,
@@ -630,17 +618,14 @@ pub fn combined_animation_document() -> anyhow::Result<(Document, TempDir)> {
     });
     publish_fixture(&mut session, "Combined runtime fixture", |edit| {
         edit.replace_parameter(input)?;
-        insert_fixture_parameter(
-            edit,
-            zipzi_core::Parameter {
-                id: Uuid::new_v4().to_string(),
-                runtime_id: "ParamY".into(),
-                name: "Physics output".into(),
-                minimum: -1.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(zipzi_core::Parameter {
+            id: Uuid::new_v4().to_string(),
+            runtime_id: "ParamY".into(),
+            name: "Physics output".into(),
+            minimum: -1.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         edit.replace_part(part)?;
         insert_fixture_part(
             edit,
@@ -794,17 +779,14 @@ pub fn sample_document_for_reparent(driven: bool) -> anyhow::Result<(Document, T
         }
         reparent_local(e, &meshes[0], &id(501))?;
         reparent_local(e, &meshes[1], &id(502))?;
-        insert_fixture_parameter(
-            e,
-            zipzi_core::Parameter {
-                id: id(701),
-                name: "Driver".into(),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.5,
-                ..Default::default()
-            },
-        )?;
+        e.create_parameter(zipzi_core::Parameter {
+            id: id(701),
+            name: "Driver".into(),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.5,
+            ..Default::default()
+        })?;
         if driven {
             e.create_scene_binding(zipzi_core::SceneBinding {
                 id: id(702),
@@ -938,17 +920,14 @@ pub fn timeline_range_document() -> anyhow::Result<(Document, TempDir)> {
     publish_fixture(&mut session, "Timeline range fixture", |edit| {
         for name in ["Eyes", "Body"] {
             let parameter = id();
-            insert_fixture_parameter(
-                edit,
-                zipzi_core::Parameter {
-                    id: parameter.clone(),
-                    runtime_id: format!("Param{name}"),
-                    name: name.into(),
-                    minimum: -1.,
-                    maximum: 1.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(zipzi_core::Parameter {
+                id: parameter.clone(),
+                runtime_id: format!("Param{name}"),
+                name: name.into(),
+                minimum: -1.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
             parameters.push(parameter);
         }
         let tracks = parameters

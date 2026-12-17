@@ -208,14 +208,11 @@ fn sorting_imported_cdi_keeps_unresolved_entries_extensions_and_omitted_paramete
     };
     crate::support::publish_fixture(&mut session, "Fixture", |edit| {
         for index in 1..=3 {
-            crate::support::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(index),
-                    runtime_id: format!("Param{index}"),
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(index),
+                runtime_id: format!("Param{index}"),
+                ..Default::default()
+            })?;
         }
         edit.replace_display_info(DisplayInfo {
             origin: DisplayInfoOrigin::Imported,
@@ -394,16 +391,13 @@ fn drawing_fixture(explicit: bool) -> anyhow::Result<(Document, tempfile::TempDi
         for mesh in &meshes {
             edit.replace_mesh(mesh.clone())?;
         }
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(201),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: id(201),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         edit.create_binding(MeshBinding {
             id: id(202),
             mesh_id: ids[0].clone(),

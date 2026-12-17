@@ -81,89 +81,36 @@ impl<'a> SceneWorkspace<'a> {
         Model::new(c)
     }
     pub fn apply(&mut self, delta: &Delta) {
-        self.character_inputs
-            .retain(|id, _| !delta.removed.contains(id));
-        self.parameter_order
-            .retain(|id| !delta.removed.contains(id));
-        for v in &delta.parameters {
-            if !self.character_inputs.contains_key(&v.id) {
-                self.parameter_order.push(v.id.clone());
-            }
-            self.character_inputs
-                .insert(v.id.clone(), Arc::new(v.clone().into()));
+        // Resolve removals once across all domains. A plain update neither
+        // scans the existing maps nor walks the order vectors.
+        let removed: std::collections::HashSet<_> = delta.removed.iter().collect();
+        macro_rules! update {
+            ($records:ident, $order:ident, $updates:ident) => {{
+                if !removed.is_empty() {
+                    self.$records.retain(|id, _| !removed.contains(id));
+                    self.$order.retain(|id| !removed.contains(id));
+                }
+                for value in &delta.$updates {
+                    let id = &value.id;
+                    if self
+                        .$records
+                        .insert(id.clone(), Arc::new(value.clone().into()))
+                        .is_none()
+                    {
+                        self.$order.push(id.clone());
+                    }
+                }
+            }};
         }
-        self.parts.retain(|id, _| !delta.removed.contains(id));
-        self.part_order.retain(|id| !delta.removed.contains(id));
-        for v in &delta.parts {
-            if !self.parts.contains_key(&v.id) {
-                self.part_order.push(v.id.clone());
-            }
-            self.parts.insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.meshes.retain(|id, _| !delta.removed.contains(id));
-        self.mesh_order.retain(|id| !delta.removed.contains(id));
-        for v in &delta.meshes {
-            if !self.meshes.contains_key(&v.id) {
-                self.mesh_order.push(v.id.clone());
-            }
-            self.meshes.insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.transforms.retain(|id, _| !delta.removed.contains(id));
-        self.transform_order
-            .retain(|id| !delta.removed.contains(id));
-        for v in &delta.transforms {
-            if !self.transforms.contains_key(&v.id) {
-                self.transform_order.push(v.id.clone());
-            }
-            self.transforms.insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.offscreens.retain(|id, _| !delta.removed.contains(id));
-        self.offscreen_order
-            .retain(|id| !delta.removed.contains(id));
-        for v in &delta.offscreens {
-            if !self.offscreens.contains_key(&v.id) {
-                self.offscreen_order.push(v.id.clone());
-            }
-            self.offscreens.insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.bindings.retain(|id, _| !delta.removed.contains(id));
-        self.binding_order.retain(|id| !delta.removed.contains(id));
-        for v in &delta.bindings {
-            if !self.bindings.contains_key(&v.id) {
-                self.binding_order.push(v.id.clone());
-            }
-            self.bindings.insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.scene_bindings
-            .retain(|id, _| !delta.removed.contains(id));
-        self.scene_binding_order
-            .retain(|id| !delta.removed.contains(id));
-        for v in &delta.scene_bindings {
-            if !self.scene_bindings.contains_key(&v.id) {
-                self.scene_binding_order.push(v.id.clone());
-            }
-            self.scene_bindings
-                .insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.blend_bindings
-            .retain(|id, _| !delta.removed.contains(id));
-        self.blend_binding_order
-            .retain(|id| !delta.removed.contains(id));
-        for v in &delta.blends {
-            if !self.blend_bindings.contains_key(&v.id) {
-                self.blend_binding_order.push(v.id.clone());
-            }
-            self.blend_bindings
-                .insert(v.id.clone(), Arc::new(v.clone()));
-        }
-        self.glues.retain(|id, _| !delta.removed.contains(id));
-        self.glue_order.retain(|id| !delta.removed.contains(id));
-        for v in &delta.glues {
-            if !self.glues.contains_key(&v.id) {
-                self.glue_order.push(v.id.clone());
-            }
-            self.glues.insert(v.id.clone(), Arc::new(v.clone()));
-        }
+        update!(character_inputs, parameter_order, parameters);
+        update!(parts, part_order, parts);
+        update!(meshes, mesh_order, meshes);
+        update!(transforms, transform_order, transforms);
+        update!(offscreens, offscreen_order, offscreens);
+        update!(bindings, binding_order, bindings);
+        update!(scene_bindings, scene_binding_order, scene_bindings);
+        update!(blend_bindings, blend_binding_order, blends);
+        update!(glues, glue_order, glues);
         for (id, parent) in &delta.parents {
             if let Some(p) = self.parts.get_mut(id) {
                 Arc::make_mut(p).parent_id = parent.clone();

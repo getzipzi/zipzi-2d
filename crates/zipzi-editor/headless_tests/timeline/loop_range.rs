@@ -1,8 +1,8 @@
 use super::super::slide_number_input::{press, press_with_modifiers, release, slide};
 use super::super::{document_fixture, setup_with_document};
 use gpui_kit::{
-    App, AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseMoveEvent, Pixels, Point,
-    TestAppContext, Window, point, px, size,
+    App, InputEvent as _, Modifiers, MouseButton, MouseMoveEvent, Pixels, Point, TestAppContext,
+    Window, point, px, size,
     test::{ClickOptions, TestWindowExt},
 };
 use std::{cell::Cell, rc::Rc};
@@ -26,7 +26,7 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = super::super::setup_function_document(cx, document, assets);
     let range = |c: &App| h.view.read(c).editor.timeline_view().unwrap().loop_range();
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
@@ -189,12 +189,11 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
             h.view.read(c).editor.timeline_view().unwrap().mode,
             zipzi_editor_core::TimelineDisplayMode::Curves
         );
-    })
-    .unwrap();
+    });
 
     cx.simulate_window_resize(h.window.into(), size(px(760.), px(760.)));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         w.render_frame(c);
         assert_eq!(w.find("timeline-view").checked(), Some(true));
         w.click("timeline-more", c);
@@ -202,10 +201,9 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
         assert!(w.find("timeline-menu-curve-settings").visible());
         assert!(w.try_find("timeline-menu-loop-range").is_none());
         w.press("escape", c);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         w.render_frame(c);
         let lane = w.find("timeline-ruler").bounds();
         let at = |frame: f32| {
@@ -237,8 +235,7 @@ fn function_editor_range_and_playback(cx: &mut TestAppContext) {
             h.view.read(c).editor.document().unwrap().history_lengths(),
             (0, 0)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -255,22 +252,20 @@ fn timeline_ruler_menu_creates_loop_from_playhead_and_clicked_frame(cx: &mut Tes
             c,
         );
     };
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
         w.render_frame(c);
         click(w, 0.2, MouseButton::Left, c);
-    })
-    .unwrap();
+    });
 
     for (at, end) in [(0.55, 66. / 60.), (0.2, 25. / 60.)] {
-        cx.update_window(h.window, |_, w, c| {
+        h.in_window(cx, |w, c| {
             click(w, at, MouseButton::Right, c);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, w, c| {
+        h.in_window(cx, |w, c| {
             w.render_frame(c);
             w.click("timeline-create-loop-range", c);
             let editor = &h.view.read(c).editor;
@@ -280,8 +275,7 @@ fn timeline_ruler_menu_creates_loop_from_playhead_and_clicked_frame(cx: &mut Tes
             assert!(range.enabled);
             assert_eq!(editor.animation().unwrap().edit_time, 24. / 60.);
             assert_eq!(editor.document().unwrap().history_lengths(), (0, 0));
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 }
@@ -294,7 +288,7 @@ fn timeline_range_clock_scales_wall_time_and_settles_before_a_speed_change(
 
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, w, c| {
+    h.in_window(cx, |w, c| {
         crate::workspace::choose_layout(w, "layout-default", c);
         w.render_frame(c);
         w.click(("animation-motion", 0usize), c);
@@ -347,6 +341,5 @@ fn timeline_range_clock_scales_wall_time_and_settles_before_a_speed_change(
             view.editor.pause_animation();
             view.presentation.animation_anchor = None;
         });
-    })
-    .unwrap();
+    });
 }

@@ -240,7 +240,7 @@ impl Content {
             .collect();
         let mut part_ids = HashSet::with_capacity(self.parts.order().len());
         for value in self.parts.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_part_record(value))?;
+            model.validate_part_record(value).into_result()?;
             if !part_ids.insert(value.runtime_id.as_str()) {
                 return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
             }
@@ -253,7 +253,7 @@ impl Content {
         }
         let mut transform_ids = HashSet::with_capacity(self.transforms.order().len());
         for value in self.transforms.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_transform_record(value))?;
+            model.validate_transform_record(value).into_result()?;
             if !transform_ids.insert(value.runtime_id.as_str()) {
                 return Err(Status::error("DUPLICATE_RUNTIME_ID", &value.id));
             }
@@ -267,7 +267,9 @@ impl Content {
                 .shared_map()
                 .get(id)
                 .is_some_and(|previous| Arc::ptr_eq(previous, value));
-            checked(model.validate_mesh_record(value, geometry_validated))?;
+            model
+                .validate_mesh_record(value, geometry_validated)
+                .into_result()?;
             if !mesh_ids.insert(value.runtime_id.as_str()) {
                 return Err(Status::error("DUPLICATE_RUNTIME_ID", id));
             }
@@ -284,11 +286,8 @@ impl Content {
             .collect();
         let mut parameter_ids = HashSet::with_capacity(self.character_inputs.order().len());
         for input in self.character_inputs.shared_map().values() {
-            checked(Model::validate_control(
-                input.id(),
-                input.runtime_id(),
-                input.domain(),
-            ))?;
+            Model::validate_control(input.id(), input.runtime_id(), input.domain())
+                .into_result()?;
             #[cfg(feature = "bench-instrumentation")]
             crate::benchmark::count("core.validate_runtime_id.parameter_visits", 1);
             if !parameter_ids.insert(input.runtime_id()) {
@@ -313,7 +312,7 @@ impl Content {
                     .zip(base.meshes.get(&value.mesh_id))
                     .is_some_and(|(new, old)| new.vertex_ids.len() == old.vertex_ids.len());
             if !reusable {
-                checked(model.validate_admitted_binding(value))?;
+                model.validate_admitted_binding(value).into_result()?;
             }
         }
         for value in self.scene_bindings.shared_map().values().map(Arc::as_ref) {
@@ -322,11 +321,11 @@ impl Content {
                 && self.binding_domains_unchanged(base, &value.axes)
                 && self.scene_binding_target_unchanged(base, value.target_id());
             if !reusable {
-                checked(model.validate_admitted_scene_binding(value))?;
+                model.validate_admitted_scene_binding(value).into_result()?;
             }
         }
         for value in self.blend_key_tables.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_blend_key_table(value))?;
+            model.validate_blend_key_table(value).into_result()?;
         }
         for value in self
             .blend_constraints
@@ -334,22 +333,22 @@ impl Content {
             .values()
             .map(Arc::as_ref)
         {
-            checked(model.validate_blend_constraint(value))?;
+            model.validate_blend_constraint(value).into_result()?;
         }
         for value in self.blend_bindings.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_blend_binding(value))?;
+            model.validate_blend_binding(value).into_result()?;
         }
         for value in self.glues.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_admitted_glue(value))?;
+            model.validate_admitted_glue(value).into_result()?;
         }
         for value in self.offscreens.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_offscreen(value))?;
+            model.validate_offscreen(value).into_result()?;
         }
         for value in self.expressions.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_expression(value))?;
+            model.validate_expression(value).into_result()?;
         }
         for value in self.motions.shared_map().values().map(Arc::as_ref) {
-            checked(model.validate_admitted_motion(value))?;
+            model.validate_admitted_motion(value).into_result()?;
         }
         let mut runtime = std::collections::HashSet::new();
         for value in self.glues.shared_map().values() {
@@ -373,13 +372,17 @@ impl Content {
                 return Err(issue.status);
             }
         }
-        checked(model.validate_model3_settings(&self.model3_settings))?;
-        checked(model.validate_motion_groups(&self.motion_groups))?;
+        model
+            .validate_model3_settings(&self.model3_settings)
+            .into_result()?;
+        model
+            .validate_motion_groups(&self.motion_groups)
+            .into_result()?;
         if let Some(pose) = &**self.pose {
-            checked(model.validate_pose(pose))?;
+            model.validate_pose(pose).into_result()?;
         }
         if let Some(physics) = &**self.physics {
-            checked(model.validate_physics(physics, false))?;
+            model.validate_physics(physics, false).into_result()?;
         }
         if let Some(groups) = self.draw_order_groups().as_ref() {
             crate::draw_order::validate_groups(&model, groups)?;
@@ -430,13 +433,6 @@ impl Content {
             (None, None) => self.parts.get(id).is_some() && base.parts.get(id).is_some(),
             _ => false,
         }
-    }
-}
-fn checked(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
     }
 }
 impl DocumentBuilder {
@@ -495,125 +491,50 @@ impl DocumentBuilder {
             }
             self.set_editor_state(editor)?;
         }
-        if let Some(ids) = self.touched.get(&RecordDomain::BlendKeyTable) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.blend_key_table(id) {
-                        let mut value = old.clone();
-                        model.normalize_table(&mut value)?;
-                        if &value != old {
-                            normalized.push(value);
+        // Each domain sees the completed edits of the previous one. Finish
+        // reading a domain before writing back any of its normalized values.
+        macro_rules! normalize {
+            ($domain:ident, $field:ident, |$model:ident, $value:ident| $body:block) => {
+                if let Some(ids) = self.touched.get(&RecordDomain::$domain) {
+                    let mut normalized = Vec::new();
+                    {
+                        let $model = self.content.model();
+                        for id in ids {
+                            let Some(old) = self.content.$field.get(id) else { continue };
+                            let mut $value = (**old).clone();
+                            $body
+                            if $value != **old {
+                                normalized.push($value);
+                            }
                         }
                     }
-                }
-            }
-            for value in normalized {
-                self.content
-                    .blend_key_tables
-                    .insert(value.id.clone(), value.into());
-            }
-        }
-        if let Some(ids) = self.touched.get(&RecordDomain::BlendConstraint) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.blend_constraint(id) {
-                        let mut value = old.clone();
-                        model.normalize_constraint(&mut value)?;
-                        if &value != old {
-                            normalized.push(value);
-                        }
+                    for value in normalized {
+                        self.content.$field.insert(value.id.clone(), value.into());
                     }
                 }
-            }
-            for value in normalized {
-                self.content
-                    .blend_constraints
-                    .insert(value.id.clone(), value.into());
-            }
+            };
         }
-        if let Some(ids) = self.touched.get(&RecordDomain::Binding) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.binding(id) {
-                        let mut value = old.clone();
-                        checked(model.canonicalize_binding(&mut value))?;
-                        if &value != old {
-                            normalized.push(value);
-                        }
-                    }
-                }
+        normalize!(BlendKeyTable, blend_key_tables, |model, value| {
+            model.normalize_table(&mut value)?;
+        });
+        normalize!(BlendConstraint, blend_constraints, |model, value| {
+            model.normalize_constraint(&mut value)?;
+        });
+        normalize!(Binding, bindings, |model, value| {
+            model.canonicalize_binding(&mut value).into_result()?;
+        });
+        normalize!(SceneBinding, scene_bindings, |model, value| {
+            model.canonicalize_scene_binding(&mut value).into_result()?;
+        });
+        normalize!(Glue, glues, |model, value| {
+            if let Some(binding) = &mut value.binding {
+                model.normalize_owner_axes(&value.id, &mut binding.axes)?;
             }
-            for value in normalized {
-                self.content.bindings.insert(value.id.clone(), value.into());
-            }
-        }
-        if let Some(ids) = self.touched.get(&RecordDomain::SceneBinding) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.scene_binding(id) {
-                        let mut value = old.clone();
-                        checked(model.canonicalize_scene_binding(&mut value))?;
-                        if &value != old {
-                            normalized.push(value);
-                        }
-                    }
-                }
-            }
-            for value in normalized {
-                self.content
-                    .scene_bindings
-                    .insert(value.id.clone(), value.into());
-            }
-        }
-        if let Some(ids) = self.touched.get(&RecordDomain::Glue) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.glue(id) {
-                        let mut value = old.clone();
-                        if let Some(binding) = &mut value.binding {
-                            model.normalize_owner_axes(&value.id, &mut binding.axes)?;
-                        }
-                        model.normalize_glue_forms(&mut value)?;
-                        if &value != old {
-                            normalized.push(value);
-                        }
-                    }
-                }
-            }
-            for value in normalized {
-                self.content.glues.insert(value.id.clone(), value.into());
-            }
-        }
-        if let Some(ids) = self.touched.get(&RecordDomain::BlendBinding) {
-            let mut normalized = Vec::new();
-            {
-                let model = self.content.model();
-                for id in ids {
-                    if let Some(old) = self.blend_binding(id) {
-                        let mut value = old.clone();
-                        model.normalize_blend_forms(&mut value)?;
-                        if &value != old {
-                            normalized.push(value);
-                        }
-                    }
-                }
-            }
-            for value in normalized {
-                self.content
-                    .blend_bindings
-                    .insert(value.id.clone(), value.into());
-            }
-        }
+            model.normalize_glue_forms(&mut value)?;
+        });
+        normalize!(BlendBinding, blend_bindings, |model, value| {
+            model.normalize_blend_forms(&mut value)?;
+        });
         Ok(())
     }
 }

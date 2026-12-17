@@ -1,8 +1,8 @@
 use super::super::{document_fixture, setup_with_document};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ScrollDelta, ScrollEvent, TestAppContext, point, px,
+    InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ScrollDelta, ScrollEvent, TestAppContext, point, px,
 };
 use zipzi_editor_core::{NewParameter, TimelineChannelId, TimelineCommand, TimelineDisplayMode};
 
@@ -28,7 +28,7 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
         })
         .unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
@@ -80,69 +80,65 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 .unwrap();
             view.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    let (keys, original, history) = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            let dock = harness.view.read(cx).dock.as_ref().unwrap();
-            let timeline = dock.timeline.read(cx);
-            let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
-            let keys: Vec<_> = projection
-                .tracks
-                .values()
-                .map(|track| {
-                    (
-                        track.keys[0].reference.clone(),
-                        track.keys[1].reference.clone(),
-                    )
-                })
-                .collect();
-            assert_eq!(keys.len(), 2);
-            for index in [0, 1] {
-                let (a, b) = if index == 0 {
-                    (&keys[0].0, &keys[1].0)
-                } else {
-                    (&keys[0].1, &keys[1].1)
-                };
-                assert!(
-                    (timeline.key_position(a).unwrap().y - timeline.key_position(b).unwrap().y)
-                        .abs()
-                        < px(0.001)
-                );
-            }
-            let ticks = timeline.axis_ticks();
+    let (keys, original, history) = harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let dock = harness.view.read(cx).dock.as_ref().unwrap();
+        let timeline = dock.timeline.read(cx);
+        let projection = harness.editor(cx).timeline_projection().unwrap();
+        let keys: Vec<_> = projection
+            .tracks
+            .values()
+            .map(|track| {
+                (
+                    track.keys[0].reference.clone(),
+                    track.keys[1].reference.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(keys.len(), 2);
+        for index in [0, 1] {
+            let (a, b) = if index == 0 {
+                (&keys[0].0, &keys[1].0)
+            } else {
+                (&keys[0].1, &keys[1].1)
+            };
             assert!(
-                ticks
-                    .iter()
-                    .find(|tick| tick.0 == 0.)
-                    .unwrap()
-                    .1
-                    .starts_with("0%")
+                (timeline.key_position(a).unwrap().y - timeline.key_position(b).unwrap().y).abs()
+                    < px(0.001)
             );
-            assert!(
-                ticks
-                    .iter()
-                    .find(|tick| tick.0 == 1.)
-                    .unwrap()
-                    .1
-                    .starts_with("100%")
-            );
-            let document = harness.view.read(cx).editor.document().unwrap();
-            (
-                keys,
-                document
-                    .motion_definition(&projection.clip_id)
-                    .unwrap()
-                    .as_ref()
-                    .clone(),
-                document.history_lengths(),
-            )
-        })
-        .unwrap();
+        }
+        let ticks = timeline.axis_ticks();
+        assert!(
+            ticks
+                .iter()
+                .find(|tick| tick.0 == 0.)
+                .unwrap()
+                .1
+                .starts_with("0%")
+        );
+        assert!(
+            ticks
+                .iter()
+                .find(|tick| tick.0 == 1.)
+                .unwrap()
+                .1
+                .starts_with("100%")
+        );
+        let document = harness.document(cx);
+        (
+            keys,
+            document
+                .motion_definition(&projection.clip_id)
+                .unwrap()
+                .as_ref()
+                .clone(),
+            document.history_lengths(),
+        )
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         super::tool(window, "timeline-normalized", cx);
         window.render_frame(cx);
         let timeline = harness
@@ -159,22 +155,20 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 .abs()
                 > px(20.)
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         super::tool(window, "timeline-normalized", cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     // Focusing a selected row changes ruler units, never the peer curves/camera.
     for (channel, bound) in [
         (TimelineChannelId::Parameter(parameter.clone()), "30"),
         (TimelineChannelId::Parameter(second.clone()), "100"),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
-            let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
+        harness.in_window(cx, |window, cx| {
+            let projection = harness.editor(cx).timeline_projection().unwrap();
             let row = projection
                 .rows
                 .iter()
@@ -213,13 +207,12 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                     .starts_with(bound)
             );
             assert!(ticks.iter().filter(|tick| !tick.1.is_empty()).count() >= 5);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
     // Curve and key clicks focus the corresponding ruler without hiding peers.
-    cx.update_window(harness.window, |_, window, cx| {
-        let projection = harness.view.read(cx).editor.timeline_projection().unwrap();
+    harness.in_window(cx, |window, cx| {
+        let projection = harness.editor(cx).timeline_projection().unwrap();
         let first = keys
             .iter()
             .find(|keys| {
@@ -287,11 +280,10 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 b
             );
         }
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     // Clearing focus restores a common percentage ruler, including after a pan.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             view.editor
@@ -300,18 +292,16 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
             view.redraw(cx);
         });
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     for button in [MouseButton::Left, MouseButton::Middle] {
         if button == MouseButton::Left {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 super::toggle_pan_tool(&harness, window, cx)
-            })
-            .unwrap();
+            });
         }
         for dy in [8., -8.] {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 let timeline = harness
                     .view
@@ -380,17 +370,15 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                     tick.1, next.1,
                     "panning must move a tick, rather than change its value"
                 );
-            })
-            .unwrap();
+            });
         }
         if button == MouseButton::Left {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 super::toggle_pan_tool(&harness, window, cx)
-            })
-            .unwrap();
+            });
         }
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let position = window.find("timeline-graph").bounds().center();
         let timeline = harness
             .view
@@ -404,7 +392,7 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
             let timeline = timeline.read(cx);
             [&keys[0].0, &keys[0].1].map(|key| timeline.key_position(key).unwrap())
         };
-        let state = harness.view.read(cx).editor.timeline_view().unwrap();
+        let state = harness.editor(cx).timeline_view().unwrap();
         let time_range = state.time_range;
         let scroll = state.scroll;
         let mut before = key_positions(cx);
@@ -448,10 +436,9 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
                 .as_ref(),
             &original
         );
-    })
-    .unwrap();
+    });
     // A single channel automatically has an actual-value ruler, with no focus.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let document = view.editor.active_id().unwrap();
             let projection = view.editor.timeline_projection().unwrap();
@@ -485,6 +472,5 @@ fn parameter_ranges_normalize_independently_and_axis_ticks_pan_and_zoom_with_cur
         assert!(ticks.iter().any(|tick| tick.1.starts_with("-30")));
         assert!(ticks.iter().any(|tick| tick.1.starts_with("30")));
         assert!(ticks.iter().filter(|tick| !tick.1.is_empty()).count() >= 5);
-    })
-    .unwrap();
+    });
 }

@@ -1,13 +1,11 @@
 use super::setup;
-use gpui_kit::{
-    AppContext as _, BorrowAppContext as _, TestAppContext, point, px, size, test::TestWindowExt,
-};
+use gpui_kit::{BorrowAppContext as _, TestAppContext, point, px, size, test::TestWindowExt};
 use zipzi_editor_core::CommandId;
 
 #[gpui_kit::test]
 fn titlebar_combines_projects_and_more(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let title = window.find("workspace-titlebar").bounds();
         let project = window.find("project-select").bounds();
         let more = window.find("workspace-layout-menu").bounds();
@@ -45,8 +43,7 @@ fn titlebar_combines_projects_and_more(cx: &mut TestAppContext) {
             window.find("project-select").bounds().left(),
             project.left()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -59,59 +56,57 @@ fn inline_application_menu_replaces_project_bar_until_dismissed(cx: &mut TestApp
     for width in [800., 1100.] {
         cx.simulate_window_resize(harness.window, size(px(width), px(740.)));
         for scale in UiScale::ALL {
-            let original_focus = cx
-                .update_window(harness.window, |_, window, cx| {
-                    cx.update_global::<Settings, _>(|settings, _| {
-                        settings.set_ui_scale(scale).unwrap()
-                    });
-                    crate::theme::change(ThemeMode::Dark, cx);
-                    window.refresh();
+            let original_focus = harness.in_window(cx, |window, cx| {
+                cx.update_global::<Settings, _>(|settings, _| {
+                    settings.set_ui_scale(scale).unwrap()
+                });
+                crate::theme::change(ThemeMode::Dark, cx);
+                window.refresh();
+                window.render_frame(cx);
+                let project = window.find("project-select").bounds();
+                let more = window.find("workspace-layout-menu").bounds();
+                window.click("application-menu", cx);
+                assert!(window.try_find("application-menu").is_none());
+                assert!(window.try_find("project-select").is_none());
+                assert!(window.try_find("popup-menu").is_none());
+                let bar = window.find("application-menu-bar").bounds();
+                assert!(bar.right() <= more.left(), "scale={scale:?}, width={width}");
+                assert_eq!(window.find("workspace-layout-menu").bounds(), more);
+                let count = cx.get_menus().unwrap().len();
+                let mut previous_right = bar.left();
+                for index in 0..count {
+                    let entry = window.find(("application-menu-entry", index)).bounds();
+                    assert!(entry.left() >= previous_right);
+                    assert_eq!(entry.center().y, bar.center().y);
+                    previous_right = entry.right();
+                }
+                window.press("escape", cx);
+                assert!(window.try_find("application-menu-items").is_none());
+                assert_eq!(window.find("project-select").bounds(), project);
+
+                window.click("application-menu", cx);
+                crate::workspace::choose_layout(window, "layout-modeling", cx);
+                assert!(window.try_find("application-menu-items").is_none());
+                assert!(window.find("project-select").visible());
+
+                let original_focus = window.focused(cx);
+                window.click("application-menu", cx);
+                for index in [1usize, 2] {
+                    window.hover(("application-menu-entry", index), cx);
                     window.render_frame(cx);
-                    let project = window.find("project-select").bounds();
-                    let more = window.find("workspace-layout-menu").bounds();
-                    window.click("application-menu", cx);
-                    assert!(window.try_find("application-menu").is_none());
-                    assert!(window.try_find("project-select").is_none());
-                    assert!(window.try_find("popup-menu").is_none());
-                    let bar = window.find("application-menu-bar").bounds();
-                    assert!(bar.right() <= more.left(), "scale={scale:?}, width={width}");
-                    assert_eq!(window.find("workspace-layout-menu").bounds(), more);
-                    let count = cx.get_menus().unwrap().len();
-                    let mut previous_right = bar.left();
-                    for index in 0..count {
-                        let entry = window.find(("application-menu-entry", index)).bounds();
-                        assert!(entry.left() >= previous_right);
-                        assert_eq!(entry.center().y, bar.center().y);
-                        previous_right = entry.right();
-                    }
-                    window.press("escape", cx);
-                    assert!(window.try_find("application-menu-items").is_none());
-                    assert_eq!(window.find("project-select").bounds(), project);
-
-                    window.click("application-menu", cx);
-                    crate::workspace::choose_layout(window, "layout-modeling", cx);
-                    assert!(window.try_find("application-menu-items").is_none());
-                    assert!(window.find("project-select").visible());
-
-                    let original_focus = window.focused(cx);
-                    window.click("application-menu", cx);
-                    for index in [1usize, 2] {
-                        window.hover(("application-menu-entry", index), cx);
-                        window.render_frame(cx);
-                        assert!(
-                            window
-                                .within(("application-menu-item", index))
-                                .find("popup-menu")
-                                .visible()
-                        );
-                    }
-                    assert!(window.try_find("project-select").is_none());
-                    window.press("escape", cx);
-                    original_focus
-                })
-                .unwrap();
+                    assert!(
+                        window
+                            .within(("application-menu-item", index))
+                            .find("popup-menu")
+                            .visible()
+                    );
+                }
+                assert!(window.try_find("project-select").is_none());
+                window.press("escape", cx);
+                original_focus
+            });
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 assert!(window.try_find("popup-menu").is_none());
                 assert!(window.find("project-select").visible());
@@ -120,17 +115,15 @@ fn inline_application_menu_replaces_project_bar_until_dismissed(cx: &mut TestApp
                 window.click("application-menu", cx);
                 window.hover(("application-menu-entry", 1usize), cx);
                 crate::workspace::choose_layout(window, "layout-modeling", cx);
-            })
-            .unwrap();
+            });
             cx.run_until_parked();
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 window.render_frame(cx);
                 assert!(window.try_find("popup-menu").is_none());
                 assert!(window.try_find("application-menu-items").is_none());
                 assert!(window.find("application-menu").visible());
                 assert!(window.find("project-select").visible());
-            })
-            .unwrap();
+            });
         }
     }
 }
@@ -141,7 +134,7 @@ fn application_menu_view_shows_shortcuts_without_scrolling(cx: &mut TestAppConte
     let harness = setup(cx);
     let height = px(420.);
     cx.simulate_window_resize(harness.window, size(px(800.), height));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let menus = cx.get_menus().unwrap();
         let view = menus.iter().position(|menu| menu.name == "View").unwrap();
         let color_theme = menus[view]
@@ -173,31 +166,25 @@ fn application_menu_view_shows_shortcuts_without_scrolling(cx: &mut TestAppConte
             assert!(item.visible());
             assert!(item.bounds().bottom() <= popup.bottom());
         }
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    let [first, second, third] = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                let first = view.editor.active_id().unwrap();
-                let [second, third] = std::array::from_fn(|_| {
-                    view.run_command(CommandId::New, window, cx);
-                    view.editor.active_id().unwrap()
-                });
-                [first, second, third]
-            })
-        })
-        .unwrap();
+    let [first, second, third] = harness.update_view(cx, |view, window, cx| {
+        let first = view.editor.active_id().unwrap();
+        let [second, third] = std::array::from_fn(|_| {
+            view.run_command(CommandId::New, window, cx);
+            view.editor.active_id().unwrap()
+        });
+        [first, second, third]
+    });
     for id in [first, second] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click("project-select", cx);
             window.click(format!("project-select-{id:?}"), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         assert_eq!(
             harness
@@ -206,21 +193,20 @@ fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAp
             Some(id)
         );
     }
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("project-select", cx);
         let first_close = window.find(format!("project-item-close-{first:?}"));
         let second_close = window.find(format!("project-item-close-{second:?}"));
         assert!(first_close.visible() && second_close.visible());
         assert_eq!(first_close.bounds().right(), second_close.bounds().right());
         window.click(format!("project-item-close-{third:?}"), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
-        assert_eq!(harness.view.read(cx).editor.active_id(), Some(second));
-        assert_eq!(harness.view.read(cx).editor.document_count(), 2);
+        assert_eq!(harness.editor(cx).active_id(), Some(second));
+        assert_eq!(harness.editor(cx).document_count(), 2);
 
         window.click("project-select", cx);
         assert!(
@@ -229,15 +215,14 @@ fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAp
                 .is_none()
         );
         window.click(format!("project-item-close-{second:?}"), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_none());
-        assert_eq!(harness.view.read(cx).editor.document_count(), 1);
-        assert_eq!(harness.view.read(cx).editor.active_id(), Some(first));
-        let runtime = harness.view.read(cx).editor.runtime_host();
+        assert_eq!(harness.editor(cx).document_count(), 1);
+        assert_eq!(harness.editor(cx).active_id(), Some(first));
+        let runtime = harness.editor(cx).runtime_host();
         assert_eq!(
             runtime
                 .read()
@@ -246,22 +231,20 @@ fn project_menu_switches_closes_and_does_not_trigger_window_drag(cx: &mut TestAp
                 .len(),
             1
         );
-        assert!(!harness.view.read(cx).editor.exiting());
-    })
-    .unwrap();
+        assert!(!harness.editor(cx).exiting());
+    });
     for id in [
         "project-select",
         "workspace-layout-menu",
         "edit-setup",
         "edit-function",
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             // TestWindow panics if a control arms TitleBar's window drag handler.
             let from = window.find(id).bounds().center();
             window.drag(from, from + point(px(20.), px(0.)), cx);
             window.press("escape", cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 }
@@ -271,19 +254,16 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
     use crate::settings::{Settings, UiScale};
     use gpui_kit::component::ThemeMode;
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            for _ in 0..16 {
-                view.editor.new_document().unwrap();
-            }
-            view.refresh_document(window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        for _ in 0..16 {
+            view.editor.new_document().unwrap();
+        }
+        view.refresh_document(window, cx);
+    });
     for width in [800., 1100.] {
         cx.simulate_window_resize(harness.window, size(px(width), px(740.)));
         for scale in UiScale::ALL {
-            cx.update_window(harness.window, |_, window, cx| {
+            harness.in_window(cx, |window, cx| {
                 cx.update_global::<Settings, _>(|settings, _| {
                     settings.set_ui_scale(scale).unwrap()
                 });
@@ -313,8 +293,7 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
                 assert!(project.right() <= modes.left() && modes.right() <= more.left());
                 assert!(setup.right() <= function.left());
                 assert!((setup.size.width - function.size.width).abs() <= px(1.));
-            })
-            .unwrap();
+            });
         }
     }
 }
@@ -322,44 +301,40 @@ fn many_projects_fit_at_minimum_width_and_every_ui_scale(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn project_select_creates_and_opens_from_an_empty_window(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.run_command(CommandId::Close, window, cx)
         });
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.document_count(), 0);
+        assert_eq!(harness.editor(cx).document_count(), 0);
         assert!(window.find("project-select").visible());
         assert_ne!(window.find("project-select").disabled(), Some(true));
         assert!(window.try_find("project-select-modified").is_none());
         window.click("project-select", cx);
         assert!(window.try_find("project-close").is_none());
         window.click("project-new", cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        assert_eq!(harness.view.read(cx).editor.document_count(), 1);
+    });
+    harness.in_window(cx, |window, cx| {
+        assert_eq!(harness.editor(cx).document_count(), 1);
         window.click("project-select", cx);
         window.click("project-close", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        assert_eq!(harness.view.read(cx).editor.document_count(), 0);
+        assert_eq!(harness.editor(cx).document_count(), 0);
         window.click("project-select", cx);
         window.click("project-open", cx);
-    })
-    .unwrap();
+    });
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.find("project-select").visible());
         assert!(!harness.view.read(cx).modal);
-        assert_eq!(harness.view.read(cx).editor.document_count(), 0);
-    })
-    .unwrap();
+        assert_eq!(harness.editor(cx).document_count(), 0);
+    });
 }
 
 #[gpui_kit::test]
@@ -376,7 +351,7 @@ fn project_select_opens_and_clears_recent_projects(cx: &mut TestAppContext) {
     crate::test_fixture::save_fixture(&mut session, &project).unwrap();
     let missing = harness._config_dir.path().join("missing.zipzi");
 
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.record_recent_file(project.clone(), cx);
             view.record_recent_file(missing.clone(), cx);
@@ -386,10 +361,9 @@ fn project_select_opens_and_clears_recent_projects(cx: &mut TestAppContext) {
         assert!(window.try_find("project-recent-0").is_none());
         window.within("popup-menu").hover(4usize, cx);
         window.click("project-recent-0", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(
             !cx.global::<Settings>()
                 .recent_files
@@ -410,80 +384,74 @@ fn project_select_opens_and_clears_recent_projects(cx: &mut TestAppContext) {
         window.click("project-select", cx);
         window.within("popup-menu").hover(4usize, cx);
         window.click("project-recent-0", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        assert_eq!(harness.view.read(cx).editor.document_count(), 2);
+    harness.in_window(cx, |window, cx| {
+        assert_eq!(harness.editor(cx).document_count(), 2);
         window.render_frame(cx);
         window.click("project-select", cx);
         window.within("popup-menu").hover(5usize, cx);
         window.click("project-clear-recent", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(cx.global::<Settings>().recent_files.is_empty());
         window.render_frame(cx);
         window.click("project-select", cx);
         window.within("popup-menu").hover(5usize, cx);
         assert!(window.try_find("project-recent-0").is_none());
         assert!(window.try_find("project-clear-recent").is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn closing_modified_inactive_project_preserves_the_active_project(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    let (modified, active) = cx
-        .update_window(harness.window, |_, window, cx| {
-            harness.view.update(cx, |view, cx| {
-                view.editor
-                    .execute(zipzi_editor_core::EditorCommand::CreateParameter(
-                        zipzi_editor_core::NewParameter {
-                            name: "Test".into(),
-                            runtime_id: "ParamTest".into(),
-                            minimum: -1.,
-                            maximum: 1.,
-                            default_value: 0.,
-                            ..Default::default()
-                        },
-                    ))
-                    .unwrap();
-                view.redraw(cx);
-            });
-            window.render_frame(cx);
-            assert!(harness.view.read(cx).editor.document().unwrap().modified());
-            assert!(window.find("project-select-modified").visible());
-            let modified = harness.view.read(cx).editor.active_id().unwrap();
-            harness
-                .view
-                .update(cx, |view, cx| view.run_command(CommandId::New, window, cx));
-            let active = harness.view.read(cx).editor.active_id().unwrap();
-            window.render_frame(cx);
-            window.click("project-select", cx);
-            window.click(format!("project-item-close-{modified:?}"), cx);
-            (modified, active)
-        })
-        .unwrap();
+    let (modified, active) = harness.in_window(cx, |window, cx| {
+        harness.view.update(cx, |view, cx| {
+            view.editor
+                .execute(zipzi_editor_core::EditorCommand::CreateParameter(
+                    zipzi_editor_core::NewParameter {
+                        name: "Test".into(),
+                        runtime_id: "ParamTest".into(),
+                        minimum: -1.,
+                        maximum: 1.,
+                        default_value: 0.,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap();
+            view.redraw(cx);
+        });
+        window.render_frame(cx);
+        assert!(harness.document(cx).modified());
+        assert!(window.find("project-select-modified").visible());
+        let modified = harness.editor(cx).active_id().unwrap();
+        harness
+            .view
+            .update(cx, |view, cx| view.run_command(CommandId::New, window, cx));
+        let active = harness.editor(cx).active_id().unwrap();
+        window.render_frame(cx);
+        window.click("project-select", cx);
+        window.click(format!("project-item-close-{modified:?}"), cx);
+        (modified, active)
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(harness.view.read(cx).modal);
-        assert_eq!(harness.view.read(cx).editor.active_id(), Some(active));
-        assert_eq!(harness.view.read(cx).editor.document_count(), 2);
-        let runtime = harness.view.read(cx).editor.runtime_host();
+        assert_eq!(harness.editor(cx).active_id(), Some(active));
+        assert_eq!(harness.editor(cx).document_count(), 2);
+        let runtime = harness.editor(cx).runtime_host();
         let sessions = runtime.read().session_catalog(runtime.client_id()).unwrap();
         assert_eq!(sessions.len(), 2);
         assert!(sessions.iter().any(|session| session.dirty));
         window.click("project-select", cx);
         assert!(window.try_find("popup-menu").is_none());
-    })
-    .unwrap();
+    });
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let view = harness.view.read(cx);
         assert!(!view.modal);
@@ -497,8 +465,7 @@ fn closing_modified_inactive_project_preserves_the_active_project(cx: &mut TestA
         assert!(!view.editor.exiting());
         window.click("project-select", cx);
         window.click(format!("project-item-close-{modified:?}"), cx);
-    })
-    .unwrap();
+    });
     cx.simulate_prompt_answer("Discard and Close");
     cx.run_until_parked();
     harness.view.update(cx, |view, _| {

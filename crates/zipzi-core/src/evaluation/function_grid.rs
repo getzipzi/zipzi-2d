@@ -85,10 +85,7 @@ pub(crate) fn validate_grid(id: &str, grid: &MeshGrid) -> Result<(), Status> {
         (&form.keys, &form.samples)
     })?;
     for form in &grid.keyforms {
-        let status = validate_mesh_keyform_payload(id, grid.vertex_ids.len(), form);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        validate_mesh_keyform_payload(id, grid.vertex_ids.len(), form).into_result()?;
     }
     Ok(())
 }

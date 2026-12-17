@@ -33,12 +33,30 @@ class PythonCodegen(unittest.TestCase):
     def test_compiled_contract_matches_all_owned_outputs(self):
         self.assertEqual(gen.write_outputs(gen.render(self.contract), check=True), [])
         self.assertEqual(gen.sync_query_overloads(self.contract, PACKAGE, check=True), [])
-        schema = json.loads((PACKAGE / 'schema/authoring.json').read_text())
+        schema = json.loads((PACKAGE / 'client/python/zipzi/_schema.json').read_text())
         self.assertEqual(schema['roots']['protocol'], 'zipzi-runtime-v4')
         operations = schema['definitions']['Operation']['variants']
         names = {v['name'] for v in operations}
         self.assertTrue({'batch', 'preview', 'publish', 'query', 'undo', 'redo'} <= names)
         self.assertFalse({'capture_address', 'patch_address', 'begin_edit'} & names)
+
+    def test_schema_migration_preserves_full_contract_and_checks_ownership(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            schema = 'client/python/zipzi/_schema.json'
+            legacy = 'schema/authoring.json'
+            current = gen.render(fixture())
+            previous = {**current, legacy: current[schema]}
+            gen.write_outputs(previous, package=root)
+            self.assertIn(legacy, gen.write_outputs(current, check=True, package=root))
+            self.assertEqual((root / legacy).read_text(), current[schema])
+            (root / legacy).write_text('modified')
+            with self.assertRaisesRegex(ValueError, 'modified generated file'):
+                gen.write_outputs(current, package=root)
+            (root / legacy).write_text(previous[legacy])
+            gen.write_outputs(current, package=root)
+            self.assertFalse((root / legacy).exists())
+            self.assertEqual((root / schema).read_text(), previous[legacy])
 
     def test_every_query_requires_one_result_declaration(self):
         contract = deepcopy(self.contract)
@@ -81,7 +99,6 @@ class PythonCodegen(unittest.TestCase):
                 elif change == 'default': contract['record']['fields'][1]['default'] = [[1., 2.]]
                 else: contract['record']['fields'][0]['shape'] = {'kind':'u64'}
                 updated = gen.render(contract)
-                self.assertNotEqual(original['schema/authoring.json'], updated['schema/authoring.json'])
                 self.assertNotEqual(original['client/python/zipzi/_schema.json'], updated['client/python/zipzi/_schema.json'])
                 if change != 'default':
                     self.assertNotEqual(original['client/python/zipzi/values/common.py'], updated['client/python/zipzi/values/common.py'])
@@ -150,7 +167,7 @@ class PythonCodegen(unittest.TestCase):
 
     def test_rig_and_weight_values_explain_variants_and_fields(self):
         output = gen.render(self.contract)
-        schema = json.loads(output['schema/authoring.json'])['definitions']
+        schema = json.loads(output['client/python/zipzi/_schema.json'])['definitions']
         weights = {'BoneInfluence', 'WeightedVertex', 'MeshSkinInfluence', 'MeshSkinVertex', 'MeshSkinning'}
         for name, shape in schema.items():
             if gen.module_for(name) == 'rig' or name in weights:
@@ -161,7 +178,7 @@ class PythonCodegen(unittest.TestCase):
 
     def test_render_and_bone_curve_values_explain_variants_and_fields(self):
         output = gen.render(self.contract)
-        schema = json.loads(output['schema/authoring.json'])['definitions']
+        schema = json.loads(output['client/python/zipzi/_schema.json'])['definitions']
         checked = {
             'BoneChannel', 'MotionBezierHandle', 'MotionKeyRef',
             'MotionIntervalAction', 'MotionIntervalReport', 'MotionIntervalRow',

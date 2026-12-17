@@ -17,47 +17,30 @@ fn palette_metadata_keeps_evaluation_revision_and_survives_checkpoint_and_erasur
         )?,
         Default::default(),
     )?);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                for id in [&first, &second] {
-                    edit.create_part({
-                        let mut value = Part {
-                            id: id.clone(),
-                            ..Default::default()
-                        };
-                        value.runtime_id = value.id.clone();
-                        value
-                    })?;
-                }
-                Ok(())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Parts")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Parts", |edit| {
+        for id in [&first, &second] {
+            crate::support::insert_fixture_part(
+                edit,
+                Part {
+                    id: id.clone(),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
+    })?;
     let evaluation = session.snapshot().content_id();
     let order = HierarchyOrder {
         organization: vec![second.clone(), first.clone()],
         ..Default::default()
     };
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: vec![second.clone()],
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: Some(first.clone()),
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Sort")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Sort", |edit| {
+        edit.edit_organization(OrganizationEdit::Move {
+            ids: vec![second.clone()],
+            destination: OrganizationCollection::PartMembers { part_id: None },
+            before: Some(first.clone()),
+        })
+    })?;
     assert_ne!(session.snapshot().content_id(), evaluation);
     session.undo(session.version())?;
     assert!(session.snapshot().document().hierarchy_order().is_empty());
@@ -68,37 +51,22 @@ fn palette_metadata_keeps_evaluation_revision_and_survives_checkpoint_and_erasur
         organization: vec![first.clone(), first.clone()],
         ..Default::default()
     };
-    assert!({
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: (invalid).organization,
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: None,
-                })
+    assert!(session
+        .edit("Invalid", |edit| {
+            edit.edit_organization(OrganizationEdit::Move {
+                ids: (invalid).organization,
+                destination: OrganizationCollection::PartMembers { part_id: None },
+                before: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Invalid")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .is_err());
+        })
+        .is_err());
     assert_eq!(session.snapshot().document().hierarchy_order(), &order);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.edit_organization(OrganizationEdit::Delete {
-                    ids: vec![first.clone()],
-                    policy: OrganizationDeletePolicy::Contents,
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("Erase")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+    session.edit("Erase", |edit| {
+        edit.edit_organization(OrganizationEdit::Delete {
+            ids: vec![first.clone()],
+            policy: OrganizationDeletePolicy::Contents,
+        })
+    })?;
     assert_eq!(
         session.snapshot().document().hierarchy_order().organization,
         vec![second]
@@ -119,33 +87,24 @@ fn project_codec_preserves_partial_order_and_rejects_invalid_references(
         )?,
         Default::default(),
     )?);
-    {
-        let mut draft = session.begin_draft();
-        draft
-            .batch(draft.source(), |edit| {
-                edit.create_part({
-                    let mut value = Part {
-                        id: id.into(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                edit.edit_organization(OrganizationEdit::Move {
-                    ids: (HierarchyOrder {
-                        organization: vec![id.into()],
-                        ..Default::default()
-                    })
-                    .organization,
-                    destination: OrganizationCollection::PartMembers { part_id: None },
-                    before: None,
-                })
+    session.edit("Fixture", |edit| {
+        crate::support::insert_fixture_part(
+            edit,
+            Part {
+                id: id.into(),
+                ..Default::default()
+            },
+        )?;
+        edit.edit_organization(OrganizationEdit::Move {
+            ids: (HierarchyOrder {
+                organization: vec![id.into()],
+                ..Default::default()
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("Fixture")?;
-                session.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }?;
+            .organization,
+            destination: OrganizationCollection::PartMembers { part_id: None },
+            before: None,
+        })
+    })?;
     let mut model = session.snapshot().document().builder();
     model.set_hierarchy_order(HierarchyOrder {
         organization: vec![id.into()],

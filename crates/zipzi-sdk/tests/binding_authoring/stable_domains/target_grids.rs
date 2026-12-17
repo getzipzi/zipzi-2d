@@ -14,30 +14,22 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
         Vec2::new(1., 1.),
     ];
     let bezier = WarpBezier::from_lattice(1, 1, true, &points);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_transform(
-                    e,
-                    Transform {
-                        id: t.clone(),
-                        data: TransformData::Warp(WarpTransform {
-                            rows: 1,
-                            columns: 1,
-                            quad: true,
-                            points,
-                            bezier: Some(bezier),
-                        }),
-                        ..Default::default()
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp", |e| {
+        crate::support::insert_transform(
+            e,
+            Transform {
+                id: t.clone(),
+                data: TransformData::Warp(WarpTransform {
+                    rows: 1,
+                    columns: 1,
+                    quad: true,
+                    points,
+                    bezier: Some(bezier),
+                }),
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     apply(
         &mut s,
@@ -68,17 +60,9 @@ fn warp_grid_add_insert_reduce_preserves_controllers_and_domain() {
             p.x += 0.4;
         }
     }
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.set_scene_keyform(&b, SceneKeyform::Warp(f))
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("warp pose")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("warp pose", |e| {
+        e.set_scene_keyform(&b, SceneKeyform::Warp(f))
+    })
     .unwrap();
     let expected = frame(&s, 0.3, 0.)
         .deformers
@@ -164,63 +148,54 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     let p = id(1630);
     let b = id(1631);
     let os = id(1632);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: p.clone(),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.create_scene_binding(SceneBinding {
-                    id: b.clone(),
-                    axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
-                    track: SceneTrack::Part {
-                        target_id: p.clone().into(),
-                        keyforms: vec![
-                            PartKeyform {
-                                keys: vec![0.],
-                                draw_order: 3.,
-                                ..Default::default()
-                            },
-                            PartKeyform {
-                                keys: vec![1.],
-                                draw_order: 17.,
-                                ..Default::default()
-                            },
-                        ],
-                    },
-                })?;
-                crate::support::insert_offscreen(
-                    e,
-                    Offscreen {
-                        id: os.clone(),
-                        runtime_id: "offscreen".into(),
-                        part_id: p.clone(),
-                        part_keyform_indices: vec![1, 0],
-                        keyforms: vec![
-                            OffscreenKeyform {
-                                opacity: 0.2,
-                                ..Default::default()
-                            },
-                            OffscreenKeyform {
-                                opacity: 0.8,
-                                ..Default::default()
-                            },
-                        ],
+    s.edit("part/offscreen", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: p.clone(),
+                ..Default::default()
+            },
+        )?;
+        e.create_scene_binding(SceneBinding {
+            id: b.clone(),
+            axes: vec![BindingAxis::new(PARAMETER_ID, vec![0., 1.])],
+            track: SceneTrack::Part {
+                target_id: p.clone().into(),
+                keyforms: vec![
+                    PartKeyform {
+                        keys: vec![0.],
+                        draw_order: 3.,
                         ..Default::default()
                     },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("part/offscreen")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    PartKeyform {
+                        keys: vec![1.],
+                        draw_order: 17.,
+                        ..Default::default()
+                    },
+                ],
+            },
+        })?;
+        crate::support::insert_offscreen(
+            e,
+            Offscreen {
+                id: os.clone(),
+                runtime_id: "offscreen".into(),
+                part_id: p.clone(),
+                part_keyform_indices: vec![1, 0],
+                keyforms: vec![
+                    OffscreenKeyform {
+                        opacity: 0.2,
+                        ..Default::default()
+                    },
+                    OffscreenKeyform {
+                        opacity: 0.8,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        )
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let original = before.part_grid(&b).unwrap();
@@ -336,16 +311,8 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
     let mut o = s.snapshot().document().offscreen(&os).unwrap().clone();
     let slot = o.part_keyform_indices[0] as usize;
     o.keyforms[slot].opacity = 0.33;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_offscreen(o))
-            .and_then(|value| {
-                let prepared = draft.prepare("static appearance")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("static appearance", |e| e.replace_offscreen(o))
+        .unwrap();
     op(
         &mut s,
         &b,
@@ -373,29 +340,21 @@ fn part_grid_remaps_offscreen_and_does_not_revive_old_static_appearance() {
 fn glue_zero_axis_grid_conversion_uses_stable_samples() {
     let mut s = base();
     let g = id(1640);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::insert_glue(
-                    e,
-                    Glue {
-                        id: g.clone(),
-                        runtime_id: "glue".into(),
-                        name: "glue".into(),
-                        mesh_a_id: MESH_ID.into(),
-                        mesh_b_id: MESH_ID.into(),
-                        pairs: vec![],
-                        intensity: 0.6,
-                        binding: None,
-                    },
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("glue")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("glue", |e| {
+        crate::support::insert_glue(
+            e,
+            Glue {
+                id: g.clone(),
+                runtime_id: "glue".into(),
+                name: "glue".into(),
+                mesh_a_id: MESH_ID.into(),
+                mesh_b_id: MESH_ID.into(),
+                pairs: vec![],
+                intensity: 0.6,
+                binding: None,
+            },
+        )
+    })
     .unwrap();
     assert!(s.snapshot().document().glue_grid(&g).is_none());
     apply(
@@ -429,16 +388,7 @@ fn glue_zero_axis_grid_conversion_uses_stable_samples() {
         .clone();
     let mut glue = s.snapshot().document().glue(&g).unwrap().clone();
     glue.binding.as_mut().unwrap().keyforms[1].intensity = 0.9;
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_glue(glue))
-            .and_then(|value| {
-                let prepared = draft.prepare("glue pose")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("glue pose", |e| e.replace_glue(glue)).unwrap();
     op(
         &mut s,
         &g,

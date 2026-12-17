@@ -29,29 +29,21 @@ fn apply(s: &mut AuthoringSession, request: &DeletionRequest) {
 fn parameter_default_reduces_all_ordinary_grids_and_cleans_animation_in_one_undo() {
     let mut s = scene::tree();
     scene::animation(&mut s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut p = e
-                    .read_document()
-                    .unwrap()
-                    .parameter(&id(3))
-                    .unwrap()
-                    .clone();
-                p.default_value = 0.4;
-                e.replace_parameter(p)?;
-                let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
-                for v in &mut b.keyforms[1].positions {
-                    v.x += 10.;
-                }
-                e.replace_binding(b)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("default")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("default", |e| {
+        let mut p = e
+            .read_document()
+            .unwrap()
+            .parameter(&id(3))
+            .unwrap()
+            .clone();
+        p.default_value = 0.4;
+        e.replace_parameter(p)?;
+        let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
+        for v in &mut b.keyforms[1].positions {
+            v.x += 10.;
+        }
+        e.replace_binding(b)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let evaluated = crate::support::frame(s.snapshot(), &PreviewValues::default()).unwrap();
@@ -142,33 +134,25 @@ fn drawing_and_glue_roles_do_not_delete_their_host() {
         .is_none());
     assert!(s.snapshot().document().binding(&id(20)).is_some());
     s.undo(s.version()).unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::drawing_groups(
-                    e,
-                    vec![
-                        zipzi_core::draw_order::DrawOrderGroup {
-                            owner: String::new(),
-                            items: vec![id(10), id(4), id(11)],
-                            min_order: -10,
-                            max_order: 10,
-                        },
-                        zipzi_core::draw_order::DrawOrderGroup {
-                            owner: id(4),
-                            items: vec![id(12)],
-                            min_order: -20,
-                            max_order: 20,
-                        },
-                    ],
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("drawing role")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("drawing role", |e| {
+        crate::support::drawing_groups(
+            e,
+            vec![
+                zipzi_core::draw_order::DrawOrderGroup {
+                    owner: String::new(),
+                    items: vec![id(10), id(4), id(11)],
+                    min_order: -10,
+                    max_order: 10,
+                },
+                zipzi_core::draw_order::DrawOrderGroup {
+                    owner: id(4),
+                    items: vec![id(12)],
+                    min_order: -20,
+                    max_order: 20,
+                },
+            ],
+        )
+    })
     .unwrap();
     let mut request = roots(vec![
         record(DeletionKind::DrawingGroup, 4),
@@ -184,33 +168,25 @@ fn drawing_and_glue_roles_do_not_delete_their_host() {
 
 fn drawing_role_request(s: &mut AuthoringSession) -> DeletionRequest {
     apply(s, &roots(vec![DeletionTarget::Offscreen(id(40))]));
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                crate::support::drawing_groups(
-                    e,
-                    vec![
-                        zipzi_core::draw_order::DrawOrderGroup {
-                            owner: String::new(),
-                            items: vec![id(10), id(4), id(11)],
-                            min_order: -10,
-                            max_order: 10,
-                        },
-                        zipzi_core::draw_order::DrawOrderGroup {
-                            owner: id(4),
-                            items: vec![id(12)],
-                            min_order: -20,
-                            max_order: 20,
-                        },
-                    ],
-                )
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("drawing role without an Offscreen")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("drawing role without an Offscreen", |e| {
+        crate::support::drawing_groups(
+            e,
+            vec![
+                zipzi_core::draw_order::DrawOrderGroup {
+                    owner: String::new(),
+                    items: vec![id(10), id(4), id(11)],
+                    min_order: -10,
+                    max_order: 10,
+                },
+                zipzi_core::draw_order::DrawOrderGroup {
+                    owner: id(4),
+                    items: vec![id(12)],
+                    min_order: -20,
+                    max_order: 20,
+                },
+            ],
+        )
+    })
     .unwrap();
     roots(vec![record(DeletionKind::DrawingGroup, 4)])
 }
@@ -246,42 +222,33 @@ fn drawing_role_flattening_requires_review_of_the_retained_members() {
 fn locked_drawing_destination_is_reported_without_publishing() {
     let mut s = fixture();
     let request = drawing_role_request(&mut s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_part({
-                    let mut value = Part {
-                        id: id(90),
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                let mut groups = e
-                    .read_document()
-                    .unwrap()
-                    .draw_order_groups()
-                    .as_ref()
-                    .unwrap()
-                    .to_vec();
-                groups[0].owner = id(90);
-                groups.insert(
-                    0,
-                    zipzi_core::draw_order::DrawOrderGroup {
-                        owner: String::new(),
-                        items: vec![id(90)],
-                        min_order: -100,
-                        max_order: 100,
-                    },
-                );
-                crate::support::drawing_groups(e, groups)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("external drawing destination")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("external drawing destination", |e| {
+        crate::support::insert_fixture_part(
+            e,
+            Part {
+                id: id(90),
+                ..Default::default()
+            },
+        )?;
+        let mut groups = e
+            .read_document()
+            .unwrap()
+            .draw_order_groups()
+            .as_ref()
+            .unwrap()
+            .to_vec();
+        groups[0].owner = id(90);
+        groups.insert(
+            0,
+            zipzi_core::draw_order::DrawOrderGroup {
+                owner: String::new(),
+                items: vec![id(90)],
+                min_order: -100,
+                max_order: 100,
+            },
+        );
+        crate::support::drawing_groups(e, groups)
+    })
     .unwrap();
     lock(&mut s, &id(90));
     let before = s.snapshot().document().clone();
@@ -369,16 +336,8 @@ fn physics(s: &mut AuthoringSession) {
         Some(id(3))
     })
     .unwrap();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_physics(Some(asset)))
-            .and_then(|value| {
-                let prepared = draft.prepare("physics")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("physics", |e| e.replace_physics(Some(asset)))
+        .unwrap();
 }
 #[test]
 fn parameter_physics_cleanup_and_invalid_chain_choices_honor_channel_locks() {
@@ -506,43 +465,35 @@ fn physics_node_replacement_preserves_output_and_rejects_deleted_or_root_destina
 #[test]
 fn parameter_folder_dissolves_by_default_and_explicit_contents_delete_uses_same_cleanup() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                for (n, parent) in [(210, None), (211, Some(id(210)))] {
-                    e.edit_organization(OrganizationEdit::CreateGroup {
-                        group: CdiParameterGroup {
-                            id: id(n),
-                            runtime_id: format!("G{n}"),
-                            name: "folder".into(),
-                            parent_id: parent,
-                            extensions: Default::default(),
-                        },
-                        before: None,
-                    })?;
-                }
-                e.edit_organization(OrganizationEdit::SetParameterGroup {
-                    parameter_id: id(3),
-                    group_id: Some(id(211)),
-                })?;
-                let mut info = e.read_document().unwrap().display_info().clone();
-                info.parameters
-                    .as_mut()
-                    .unwrap()
-                    .push(CdiParameterEntry::Unresolved {
-                        runtime_id: "legacy".into(),
-                        name: "keep".into(),
-                        group_id: Some(id(210)),
-                        extensions: Default::default(),
-                    });
-                e.replace_display_info(info)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("folders")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("folders", |e| {
+        for (n, parent) in [(210, None), (211, Some(id(210)))] {
+            e.edit_organization(OrganizationEdit::CreateGroup {
+                group: CdiParameterGroup {
+                    id: id(n),
+                    runtime_id: format!("G{n}"),
+                    name: "folder".into(),
+                    parent_id: parent,
+                    extensions: Default::default(),
+                },
+                before: None,
+            })?;
+        }
+        e.edit_organization(OrganizationEdit::SetParameterGroup {
+            parameter_id: id(3),
+            group_id: Some(id(211)),
+        })?;
+        let mut info = e.read_document().unwrap().display_info().clone();
+        info.parameters
+            .as_mut()
+            .unwrap()
+            .push(CdiParameterEntry::Unresolved {
+                runtime_id: "legacy".into(),
+                name: "keep".into(),
+                group_id: Some(id(210)),
+                extensions: Default::default(),
+            });
+        e.replace_display_info(info)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     apply(
@@ -583,45 +534,31 @@ fn parameter_folder_dissolves_by_default_and_explicit_contents_delete_uses_same_
 fn attachment_removal_clears_only_resolved_optional_references_and_retains_bytes_for_undo() {
     let mut s = scene::tree();
     scene::animation(&mut s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                {
-                    for attachment in vec![PackageAttachment {
-                        id: id(220),
-                        path: "audio.wav".into(),
-                        bytes: Some(std::sync::Arc::new(vec![1, 2, 3])),
-                    }] {
-                        e.edit_attachment(AttachmentEdit::Create {
-                            id: attachment.id.clone(),
-                            path: attachment.path.clone(),
-                        })?;
-                        let expected = e
-                            .read_document()?
-                            .package_attachments()
-                            .iter()
-                            .find(|a| a.id == attachment.id)
-                            .unwrap()
-                            .clone();
-                        e.edit_attachment(AttachmentEdit::Replace {
-                            expected,
-                            attachment,
-                        })?;
-                    }
-                    Ok::<_, Status>(())
-                }?;
-                let mut settings = e.read_document().unwrap().model3_settings().clone();
-                settings.user_data = Some(AttachmentRef::Resolved {
-                    attachment_id: id(220),
-                });
-                e.replace_model3_settings(settings)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("attachment")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("attachment", |e| {
+        let attachment = PackageAttachment {
+            id: id(220),
+            path: "audio.wav".into(),
+            bytes: Some(std::sync::Arc::new(vec![1, 2, 3])),
+        };
+        e.edit_attachment(AttachmentEdit::Create {
+            id: attachment.id.clone(),
+            path: attachment.path.clone(),
+        })?;
+        let expected = e
+            .read_document()?
+            .attachment(&attachment.id)
+            .unwrap()
+            .clone();
+        e.edit_attachment(AttachmentEdit::Replace {
+            expected,
+            attachment,
+        })?;
+        let mut settings = e.read_document().unwrap().model3_settings().clone();
+        settings.user_data = Some(AttachmentRef::Resolved {
+            attachment_id: id(220),
+        });
+        e.replace_model3_settings(settings)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     apply(&mut s, &roots(vec![DeletionTarget::Attachment(id(220))]));
@@ -639,25 +576,17 @@ fn attachment_removal_clears_only_resolved_optional_references_and_retains_bytes
 #[test]
 fn default_outside_grid_retains_native_disabled_behavior_and_explicit_coordinate_replans() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut p = e
-                    .read_document()
-                    .unwrap()
-                    .parameter(&id(3))
-                    .unwrap()
-                    .clone();
-                p.maximum = 2.;
-                p.default_value = 1.5;
-                e.replace_parameter(p)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("outside")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("outside", |e| {
+        let mut p = e
+            .read_document()
+            .unwrap()
+            .parameter(&id(3))
+            .unwrap()
+            .clone();
+        p.maximum = 2.;
+        p.default_value = 1.5;
+        e.replace_parameter(p)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let mut request = roots(vec![DeletionTarget::Parameter(id(3))]);
@@ -688,119 +617,107 @@ fn default_outside_grid_retains_native_disabled_behavior_and_explicit_coordinate
 fn parameter_cleanup_removes_expression_entries_metadata_and_shared_constraints() {
     let mut s = scene::tree();
     scene::animation(&mut s);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(230),
-                        minimum: 0.,
-                        maximum: 1.,
-                        kind: ParameterKind::BlendShape,
+    s.edit("parameter consumers", |e| {
+        e.create_parameter(Parameter {
+            id: id(230),
+            minimum: 0.,
+            maximum: 1.,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(231),
+                    parameter_id: id(230),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
+                constraint: BlendShapeConstraint {
+                    id: id(232),
+                    parameter_id: id(3),
+                    keys: vec![0., 1.],
+                    weights: vec![1., 1.],
+                    samples: vec![],
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())?;
+        {
+            let binding = BlendShapeBinding {
+                id: id(233),
+                target_id: id(10),
+                target_kind: BlendShapeTargetKind::Mesh,
+                key_table_id: id(231),
+                constraint_ids: vec![id(232)],
+                keyforms: DeltaKeyforms::Mesh(vec![
+                    DeltaMeshKeyform {
+                        positions: vec![Vec2::default(); 4],
                         ..Default::default()
                     };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(231),
-                            parameter_id: id(230),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateConstraint {
-                        constraint: BlendShapeConstraint {
-                            id: id(232),
-                            parameter_id: id(3),
-                            keys: vec![0., 1.],
-                            weights: vec![1., 1.],
-                            samples: vec![],
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(233),
-                        target_id: id(10),
-                        target_kind: BlendShapeTargetKind::Mesh,
-                        key_table_id: id(231),
-                        constraint_ids: vec![id(232)],
-                        keyforms: DeltaKeyforms::Mesh(vec![
-                            DeltaMeshKeyform {
-                                positions: vec![Vec2::default(); 4],
-                                ..Default::default()
-                            };
-                            2
-                        ]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }?;
-                let mut expression = e
-                    .read_document()
-                    .unwrap()
-                    .expression(&id(120))
-                    .unwrap()
-                    .clone();
-                expression.entries.push(ExpressionEntry {
-                    id: id(234),
-                    target: ExpressionTarget::Resolved {
-                        parameter_id: id(3),
-                    },
-                    value: 0.7,
-                    blend: None,
-                    extensions: Default::default(),
-                });
-                expression.entries.push(ExpressionEntry {
-                    id: id(235),
-                    target: ExpressionTarget::Unresolved {
-                        runtime_id: "legacy".into(),
-                    },
-                    value: 0.3,
-                    blend: None,
-                    extensions: Default::default(),
-                });
-                e.replace_expression(expression)?;
-                let mut settings = e.read_document().unwrap().model3_settings().clone();
-                settings.groups = Some(vec![ModelParameterGroup {
-                    id: id(236),
-                    name: "params".into(),
-                    parameters: vec![ReferenceEntry {
-                        id: id(237),
-                        target: ModelTargetRef::Resolved { object_id: id(3) },
-                    }],
-                    extensions: Default::default(),
-                }]);
-                e.replace_model3_settings(settings)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("parameter consumers")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+                    2
+                ]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }?;
+        let mut expression = e
+            .read_document()
+            .unwrap()
+            .expression(&id(120))
+            .unwrap()
+            .clone();
+        expression.entries.push(ExpressionEntry {
+            id: id(234),
+            target: ExpressionTarget::Resolved {
+                parameter_id: id(3),
+            },
+            value: 0.7,
+            blend: None,
+            extensions: Default::default(),
+        });
+        expression.entries.push(ExpressionEntry {
+            id: id(235),
+            target: ExpressionTarget::Unresolved {
+                runtime_id: "legacy".into(),
+            },
+            value: 0.3,
+            blend: None,
+            extensions: Default::default(),
+        });
+        e.replace_expression(expression)?;
+        let mut settings = e.read_document().unwrap().model3_settings().clone();
+        settings.groups = Some(vec![ModelParameterGroup {
+            id: id(236),
+            name: "params".into(),
+            parameters: vec![ReferenceEntry {
+                id: id(237),
+                target: ModelTargetRef::Resolved { object_id: id(3) },
+            }],
+            extensions: Default::default(),
+        }]);
+        e.replace_model3_settings(settings)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     apply(&mut s, &roots(vec![DeletionTarget::Parameter(id(3))]));
@@ -841,58 +758,46 @@ fn parameter_cleanup_removes_expression_entries_metadata_and_shared_constraints(
 #[test]
 fn multiple_axes_reduce_at_frozen_defaults_and_keep_the_other_parameter_domain() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(240),
-                        minimum: 0.,
-                        maximum: 1.,
-                        default_value: 0.25,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                let mut p = e
-                    .read_document()
-                    .unwrap()
-                    .parameter(&id(3))
-                    .unwrap()
-                    .clone();
-                p.default_value = 0.4;
-                e.replace_parameter(p)?;
-                let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
-                b.axes.push(BindingAxis::new(id(240), vec![0., 1.]));
-                let base = e
-                    .read_document()
-                    .unwrap()
-                    .mesh(&id(10))
-                    .unwrap()
-                    .base_positions
-                    .clone();
-                b.keyforms = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)]
-                    .into_iter()
-                    .map(|(x, y)| MeshKeyform {
-                        keys: vec![x, y],
-                        samples: vec![],
-                        positions: base
-                            .iter()
-                            .map(|p| Vec2::new(p.x + x * 10. + y * 5., p.y))
-                            .collect(),
-                        appearance: Appearance::default(),
-                        draw_order: None,
-                    })
-                    .collect();
-                e.replace_binding(b)
+    s.edit("two dimensions", |e| {
+        e.create_parameter(Parameter {
+            id: id(240),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.25,
+            ..Default::default()
+        })?;
+        let mut p = e
+            .read_document()
+            .unwrap()
+            .parameter(&id(3))
+            .unwrap()
+            .clone();
+        p.default_value = 0.4;
+        e.replace_parameter(p)?;
+        let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
+        b.axes.push(BindingAxis::new(id(240), vec![0., 1.]));
+        let base = e
+            .read_document()
+            .unwrap()
+            .mesh(&id(10))
+            .unwrap()
+            .base_positions
+            .clone();
+        b.keyforms = [(0., 0.), (1., 0.), (0., 1.), (1., 1.)]
+            .into_iter()
+            .map(|(x, y)| MeshKeyform {
+                keys: vec![x, y],
+                samples: vec![],
+                positions: base
+                    .iter()
+                    .map(|p| Vec2::new(p.x + x * 10. + y * 5., p.y))
+                    .collect(),
+                appearance: Appearance::default(),
+                draw_order: None,
             })
-            .and_then(|value| {
-                let prepared = draft.prepare("two dimensions")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+            .collect();
+        e.replace_binding(b)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let eval = |s: &AuthoringSession, v: f32| {
@@ -940,42 +845,30 @@ fn multiple_axes_reduce_at_frozen_defaults_and_keep_the_other_parameter_domain()
 #[test]
 fn blend_base_sample_requires_an_explicit_retained_base_and_last_sample_has_a_choice() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.create_parameter({
-                    let mut value = Parameter {
-                        id: id(250),
-                        minimum: 0.,
-                        maximum: 1.,
-                        kind: ParameterKind::BlendShape,
-                        ..Default::default()
-                    };
-                    value.runtime_id = value.id.clone();
-                    value
-                })?;
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateTable {
-                        table: BlendShapeKeyTable {
-                            id: id(251),
-                            parameter_id: id(250),
-                            keys: vec![0., 1.],
-                            base_key_idx: 0,
-                            samples: vec![],
-                            base_sample_id: String::new(),
-                        },
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )
-                .map(|_| ())
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("blend table")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("blend table", |e| {
+        e.create_parameter(Parameter {
+            id: id(250),
+            minimum: 0.,
+            maximum: 1.,
+            kind: ParameterKind::BlendShape,
+            ..Default::default()
+        })?;
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateTable {
+                table: BlendShapeKeyTable {
+                    id: id(251),
+                    parameter_id: id(250),
+                    keys: vec![0., 1.],
+                    base_key_idx: 0,
+                    samples: vec![],
+                    base_sample_id: String::new(),
+                },
+            },
+            Default::default(),
+            &Default::default(),
+        )
+        .map(|_| ())
+    })
     .unwrap();
     let table = s.snapshot().document().blend_key_table(&id(251)).unwrap();
     let base = table.base_sample_id.clone();
@@ -1019,35 +912,27 @@ fn blend_base_sample_requires_an_explicit_retained_base_and_last_sample_has_a_ch
 #[test]
 fn unconfigured_blend_table_is_not_a_deletion_target() {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let binding = BlendShapeBinding {
-                    id: id(260),
-                    target_id: id(10),
-                    target_kind: BlendShapeTargetKind::Mesh,
-                    key_table_id: String::new(),
-                    constraint_ids: vec![],
-                    keyforms: DeltaKeyforms::Mesh(vec![]),
-                };
-                e.edit_blend_shape(
-                    zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                        id: binding.id.clone(),
-                        target_id: binding.target_id.clone(),
-                        target_kind: binding.target_kind,
-                        key_table_id: binding.key_table_id.clone(),
-                    },
-                    Default::default(),
-                    &Default::default(),
-                )?;
-                e.replace_blend_binding(binding)
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("pending Blend binding")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("pending Blend binding", |e| {
+        let binding = BlendShapeBinding {
+            id: id(260),
+            target_id: id(10),
+            target_kind: BlendShapeTargetKind::Mesh,
+            key_table_id: String::new(),
+            constraint_ids: vec![],
+            keyforms: DeltaKeyforms::Mesh(vec![]),
+        };
+        e.edit_blend_shape(
+            zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                id: binding.id.clone(),
+                target_id: binding.target_id.clone(),
+                target_kind: binding.target_kind,
+                key_table_id: binding.key_table_id.clone(),
+            },
+            Default::default(),
+            &Default::default(),
+        )?;
+        e.replace_blend_binding(binding)
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let request = roots(vec![DeletionTarget::Record(DeletionObject {
@@ -1073,25 +958,17 @@ fn deleting_motion_group_migrates_the_last_registration_and_explicit_last_delete
         .find(|e| e.clip_id == id(100))
         .unwrap()
         .clone();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                e.edit_motion(MotionEdit::CreateGroup {
-                    id: id(260),
-                    name: "Group".into(),
-                })?;
-                e.edit_motion(MotionEdit::MoveRegistrations {
-                    ids: vec![entry.id.clone()],
-                    destination: MotionContainer::Group(id(260)),
-                    before: None,
-                })
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("motion group")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("motion group", |e| {
+        e.edit_motion(MotionEdit::CreateGroup {
+            id: id(260),
+            name: "Group".into(),
+        })?;
+        e.edit_motion(MotionEdit::MoveRegistrations {
+            ids: vec![entry.id.clone()],
+            destination: MotionContainer::Group(id(260)),
+            before: None,
+        })
+    })
     .unwrap();
     let before = s.snapshot().document().clone();
     let request = roots(vec![record(DeletionKind::MotionGroup, 260)]);
@@ -1147,31 +1024,23 @@ fn scene_binding_removal_requires_and_applies_an_explicit_offscreen_mapping() {
 fn native_repeat_and_decimal_snapping_are_frozen_instead_of_raw_interpolation() {
     for (repeat, precision, value) in [(true, 6, 1.), (false, 0, 0.4)] {
         let mut s = fixture();
-        {
-            let mut draft = s.begin_draft();
-            draft
-                .batch(draft.source(), |e| {
-                    let mut p = e
-                        .read_document()
-                        .unwrap()
-                        .parameter(&id(3))
-                        .unwrap()
-                        .clone();
-                    p.repeat = repeat;
-                    p.decimal_places = precision;
-                    p.default_value = value;
-                    e.replace_parameter(p)?;
-                    let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
-                    for v in &mut b.keyforms[1].positions {
-                        v.x += 10.;
-                    }
-                    e.replace_binding(b)
-                })
-                .and_then(|value| {
-                    let prepared = draft.prepare("native parameter selection")?;
-                    s.publish(prepared).map(|receipt| (value, receipt))
-                })
-        }
+        s.edit("native parameter selection", |e| {
+            let mut p = e
+                .read_document()
+                .unwrap()
+                .parameter(&id(3))
+                .unwrap()
+                .clone();
+            p.repeat = repeat;
+            p.decimal_places = precision;
+            p.default_value = value;
+            e.replace_parameter(p)?;
+            let mut b = e.read_document().unwrap().binding(&id(20)).unwrap().clone();
+            for v in &mut b.keyforms[1].positions {
+                v.x += 10.;
+            }
+            e.replace_binding(b)
+        })
         .unwrap();
         let positions = |s: &AuthoringSession| {
             crate::support::frame(s.snapshot(), &PreviewValues::default())
@@ -1207,19 +1076,13 @@ fn opaque_parameter_cleanup_reports_all_native_export_guards_without_rewriting_p
     )
     .unwrap();
     wire["Vendor"] = serde_json::json!({"reference":runtime});
-    {
-        let mut draft = s.begin_draft();
-        draft.batch(draft.source(), |e| {
+    s.edit("opaque parameter consumers", |e| {
         {let imported=zipzi_project::import_physics3(&e.read_document()?, &id(200),&wire.to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.replace_physics(Some(imported.candidate.physics().as_ref().unwrap().as_ref().clone()))}?;
         {let imported=zipzi_project::import_expression3(&e.read_document()?, &id(270),"Expression",&serde_json::json!({"Type":"Live2D Expression","Parameters":[{"Id":runtime,"Value":0.4,"Blend":"Add"}],"Vendor":true}).to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.create_expression(imported.candidate.expression(&id(270)).unwrap().clone())}?;
         {let imported=zipzi_project::import_motion3(&e.read_document()?, &id(271),"Motion",&serde_json::json!({"Version":3,"Meta":{"Duration":1.,"Fps":30.,"Loop":false,"AreBeziersRestricted":true,"CurveCount":1,"TotalSegmentCount":0,"TotalPointCount":1,"UserDataCount":0,"TotalUserDataSize":0},"Curves":[{"Target":"Parameter","Id":runtime,"Segments":[0.,0.]}],"Vendor":true}).to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.create_motion(imported.candidate.motion(&id(271)).unwrap().clone())}?;
         {let imported=zipzi_project::import_cdi3(&e.read_document()?, &serde_json::json!({"Version":3,"Parameters":[{"Id":runtime,"Name":"Control","GroupId":""}],"Vendor":true}).to_string()).map_err(|error|Status::error(error.code.clone(),format!("{:?}",error)))?;e.replace_display_info(imported.candidate.display_info().clone())}?;
         Ok(())
-    }).and_then(|value| {
-            let prepared = draft.prepare("opaque parameter consumers")?;
-            s.publish(prepared).map(|receipt| (value, receipt))
-        })
-    }.unwrap();
+    }).unwrap();
     let before = s.snapshot().document().clone();
     assert!(zipzi_project::preflight_opaque_exports(
         s.snapshot().document(),

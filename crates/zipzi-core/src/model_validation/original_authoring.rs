@@ -49,9 +49,8 @@ impl OriginalParentSpace {
             });
         }
         let mut frame = crate::DrawableFrame::default();
-        require_ok(crate::evaluation::evaluate_frame_including_hidden(
-            doc, context, &mut frame,
-        ))?;
+        crate::evaluation::evaluate_frame_including_hidden(doc, context, &mut frame)
+            .into_result()?;
         let control = frame
             .deformers
             .iter()
@@ -229,13 +228,6 @@ impl OriginalParentSpace {
     }
 }
 
-fn require_ok(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
 impl Model<'_> {
     /// Set frozen inputs for automatic creation/first-key baselines in an owned
     pub(crate) fn capture_deformer_original(
@@ -249,9 +241,8 @@ impl Model<'_> {
             && self.iter_blend_bindings_for_target(&t.id).next().is_some()
         {
             let mut frame = crate::DrawableFrame::default();
-            require_ok(crate::evaluation::evaluate_frame_including_hidden(
-                self, context, &mut frame,
-            ))?;
+            crate::evaluation::evaluate_frame_including_hidden(self, context, &mut frame)
+                .into_result()?;
             let values = frame
                 .parameters
                 .iter()

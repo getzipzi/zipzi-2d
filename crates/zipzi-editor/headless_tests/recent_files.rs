@@ -1,7 +1,7 @@
 use super::setup;
 use crate::actions::{ClearRecent, OpenRecent};
 use crate::settings::Settings;
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::TestAppContext;
 use std::path::PathBuf;
 use zipzi_editor_core::RecentFiles;
 
@@ -17,12 +17,9 @@ fn recent_files_record_clear_and_missing_handling(cx: &mut TestAppContext) {
     let test_file = harness._config_dir.path().join("model1.zipzi");
     std::fs::write(&test_file, b"{}").unwrap();
 
-    cx.update_window(harness.window, |_, _, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.record_recent_file(test_file.clone(), cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, _, cx| {
+        view.record_recent_file(test_file.clone(), cx);
+    });
 
     let recent = cx.read(|cx| cx.global::<Settings>().recent_files.clone());
     assert_eq!(recent.len(), 1);
@@ -35,7 +32,7 @@ fn recent_files_record_clear_and_missing_handling(cx: &mut TestAppContext) {
 
     // Open non-existent recent file removes it and sets edit_error
     let missing_file = PathBuf::from("/non/existent/path/model_missing.zipzi");
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             view.record_recent_file(missing_file.clone(), cx);
         });
@@ -45,8 +42,7 @@ fn recent_files_record_clear_and_missing_handling(cx: &mut TestAppContext) {
             }),
             cx,
         );
-    })
-    .unwrap();
+    });
 
     let (recent, error) = cx.read(|cx| {
         let settings = cx.global::<Settings>();
@@ -57,10 +53,9 @@ fn recent_files_record_clear_and_missing_handling(cx: &mut TestAppContext) {
     assert!(error.is_some_and(|e| e.contains("model_missing.zipzi")));
 
     // Dispatch ClearRecent action clears recent files
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.dispatch_action(Box::new(ClearRecent), cx);
-    })
-    .unwrap();
+    });
 
     let recent = cx.read(|cx| cx.global::<Settings>().recent_files.clone());
     assert!(recent.is_empty());
@@ -80,13 +75,10 @@ fn recent_files_open_and_save_keep_one_project_archive(cx: &mut TestAppContext) 
     .unwrap();
     crate::test_fixture::save_fixture(&mut session, &project).unwrap();
     let project = std::fs::canonicalize(project).unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
-        harness.view.update(cx, |view, cx| {
-            view.record_recent_file(project.clone(), cx);
-            view.open_recent(&project, window, cx);
-        });
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| {
+        view.record_recent_file(project.clone(), cx);
+        view.open_recent(&project, window, cx);
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -95,12 +87,7 @@ fn recent_files_open_and_save_keep_one_project_archive(cx: &mut TestAppContext) 
             vec![project.clone()]
         );
     });
-    cx.update_window(harness.window, |_, window, cx| {
-        harness
-            .view
-            .update(cx, |view, cx| view.save(false, window, cx));
-    })
-    .unwrap();
+    harness.update_view(cx, |view, window, cx| view.save(false, window, cx));
     cx.run_until_parked();
     harness.view.read_with(cx, |view, cx| {
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);

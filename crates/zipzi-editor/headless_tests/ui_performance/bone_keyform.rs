@@ -2,7 +2,7 @@ use super::super::{
     document_fixture, setup_with_document,
     slide_number_input::{press, release, slide},
 };
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{PaletteProjection, SceneObjectType};
 
 #[derive(Clone, Copy)]
@@ -133,29 +133,27 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
     if !matches!(input, BoneInput::Canvas) {
         super::super::properties::show(&h, "property-input-x", cx);
     }
-    let origin = cx
-        .update_window(h.window, |_, window, cx| {
-            window.activate_window();
-            window.render_frame(cx);
-            h.view.update(cx, |view, cx| {
-                view.request_preview_for_input(0);
-                deliver_modeling(view, Some(window), cx);
-            });
-            window.render_frame(cx);
-            match input {
-                BoneInput::Canvas => {
-                    let bone = h.view.read(cx).editor.overlay().bones[0].clone();
-                    window.find("canvas-body").bounds().origin
-                        + point(px(bone.origin.x), px(bone.origin.y))
-                }
-                BoneInput::Properties | BoneInput::SetupProperties => window
-                    .within("property-input-x")
-                    .find("slide-number-input")
-                    .bounds()
-                    .center(),
+    let origin = h.in_window(cx, |window, cx| {
+        window.activate_window();
+        window.render_frame(cx);
+        h.view.update(cx, |view, cx| {
+            view.request_preview_for_input(0);
+            deliver_modeling(view, Some(window), cx);
+        });
+        window.render_frame(cx);
+        match input {
+            BoneInput::Canvas => {
+                let bone = h.editor(cx).overlay().bones[0].clone();
+                window.find("canvas-body").bounds().origin
+                    + point(px(bone.origin.x), px(bone.origin.y))
             }
-        })
-        .unwrap();
+            BoneInput::Properties | BoneInput::SetupProperties => window
+                .within("property-input-x")
+                .find("slide-number-input")
+                .bounds()
+                .center(),
+        }
+    });
     let position = |step: usize| origin + point(px(8. * step as f32), px(0.));
     let candidate_x = |view: &crate::EditorView| {
         let model = view.editor.document().unwrap().skeletal_document();
@@ -190,26 +188,23 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         )
     });
     let start = |cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             press(window, origin, cx);
             slide(window, position(2), false, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     };
     start(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
         window.render_frame(cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
 
     // Flush deferred invalidations from entering the gesture before counting value-only moves.
-    cx.update_window(h.window, |_, window, cx| window.draw(cx).clear(cx))
-        .unwrap();
+    h.in_window(cx, |window, cx| window.draw(cx).clear(cx));
     let (properties, status_bar) = h.view.read_with(cx, |view, _| {
         let dock = view.dock.as_ref().unwrap();
         (dock.properties.clone(), view.feedback.bar.clone())
@@ -231,12 +226,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         .view
         .read_with(cx, |view, _| view.editor.overlay().bones[0].origin.x);
     for step in 3..=8 {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             slide(window, position(step), false, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             h.view
                 .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
             window.draw(cx).clear(cx);
@@ -273,8 +267,7 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             );
             last_x = x;
             last_origin = visible_x;
-        })
-        .unwrap();
+        });
     }
     cx.run_until_parked();
 
@@ -299,10 +292,9 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         status_after, status_before,
         "StatusBar re-rendered during continuous bone keyform drag"
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         release(window, position(8), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.update(cx, |view, cx| {
         assert_eq!(
@@ -318,12 +310,11 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         );
         view.redraw(cx);
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view
             .update(cx, |view, cx| deliver_modeling(view, Some(window), cx));
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     let before_cancel = h.view.read_with(cx, |view, _| {
         view.editor.document().unwrap().history_lengths()
     });
@@ -332,13 +323,12 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
         h.view.read_with(cx, |view, _| candidate_x(view)),
         original_x
     );
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.press("escape", cx);
         release(window, position(2), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let view = h.view.read(cx);
         assert_eq!(candidate_x(view), original_x);
@@ -351,6 +341,5 @@ fn check_bone_drag(input: BoneInput, cx: &mut TestAppContext) {
             .read(cx)
             .field_input(zipzi_editor_core::property::bone::X.key);
         assert!((field.read(cx).value().parse::<f32>().unwrap() - original_x).abs() < 1e-3);
-    })
-    .unwrap();
+    });
 }

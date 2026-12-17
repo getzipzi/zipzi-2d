@@ -1,6 +1,25 @@
 //! Expression-owned edits install fragments into the same tracked candidate.
 use super::*;
 
+document_reads! {
+    pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {
+        self.content
+            .expressions
+            .shared_map()
+            .values()
+            .find_map(|asset| {
+                asset
+                    .entries
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map(|e| (asset.view().as_ref(), e))
+            })
+    }
+    pub fn references_to(&self, id: &str) -> Vec<String> {
+        self.content.model().references_to(id)
+    }
+}
+
 impl DocumentState {
     pub fn expression_projection(&self, id: &str) -> Result<ExpressionProjection, Status> {
         let source = self
@@ -35,23 +54,6 @@ impl DocumentState {
         }
         Ok(projection)
     }
-
-    pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {
-        self.content
-            .expressions
-            .shared_map()
-            .values()
-            .find_map(|asset| {
-                asset
-                    .entries
-                    .iter()
-                    .find(|e| e.id == id)
-                    .map(|e| (asset.view().as_ref(), e))
-            })
-    }
-    pub fn references_to(&self, id: &str) -> Vec<String> {
-        self.content.model().references_to(id)
-    }
 }
 impl DocumentBuilder {
     pub fn expression_projection(&self, id: &str) -> Result<ExpressionProjection, Status> {
@@ -63,23 +65,6 @@ impl DocumentBuilder {
             return self.preview()?.expression_projection(id);
         }
         self.base.expression_projection(id)
-    }
-
-    pub fn expression_entry(&self, id: &str) -> Option<(&ExpressionAsset, &ExpressionEntry)> {
-        self.content
-            .expressions
-            .shared_map()
-            .values()
-            .find_map(|asset| {
-                asset
-                    .entries
-                    .iter()
-                    .find(|e| e.id == id)
-                    .map(|e| (asset.view().as_ref(), e))
-            })
-    }
-    pub fn references_to(&self, id: &str) -> Vec<String> {
-        self.content.model().references_to(id)
     }
 
     fn put_expression(&mut self, asset: ExpressionAsset) {

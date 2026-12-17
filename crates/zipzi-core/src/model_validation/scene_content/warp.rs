@@ -30,7 +30,7 @@ impl Model<'_> {
                 .bezier_grid
                 .filter(|grid| Some(*grid) != settings.bezier_grid)
             {
-                check(grid.validate())?;
+                grid.validate().into_result()?;
                 let warp = transform
                     .warp_mut()
                     .ok_or_else(|| Status::error("NOT_WARP", id))?;
@@ -237,7 +237,7 @@ fn edit_shape(
         }
         SceneContentEdit::WarpBezier { controller, .. } => {
             if let Some(next) = controller {
-                check(next.validate())?;
+                next.validate().into_result()?;
                 if settings
                     .bezier_grid
                     .is_some_and(|g| (g.rows, g.columns) != (next.rows, next.columns))

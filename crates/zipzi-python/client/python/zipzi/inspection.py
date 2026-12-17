@@ -78,7 +78,7 @@ def pick_bones(
         raise ValueError("Point lies outside the original observation PNG")
     if not math.isfinite(radius_px) or radius_px < 0:
         raise ValueError("radius_px must be finite and nonnegative")
-    ranked = []
+    ranked: list[tuple[tuple[int, float, float], int, BonePixelHit]] = []
     for order, target in enumerate(data["targets"]):
         ox, oy = target["root"]
         tx, ty = target["tip"]

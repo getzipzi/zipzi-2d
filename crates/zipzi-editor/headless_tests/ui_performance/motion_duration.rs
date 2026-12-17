@@ -5,8 +5,8 @@ use super::super::{
     slide_number_input::{press, release, slide},
 };
 use gpui_kit::{
-    AppContext as _, Bounds, Rgba, TestAppContext, component::ActiveTheme, point, px, size,
-    solid_background, test::TestWindowExt,
+    Bounds, Rgba, TestAppContext, component::ActiveTheme, point, px, size, solid_background,
+    test::TestWindowExt,
 };
 use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 use zipzi_editor_core::{AnimationEvaluator, Document, EditorCommand};
@@ -28,7 +28,7 @@ fn timeline_with_document(
         v.presentation._frames = None;
         v.presentation.requests = Some(crate::preview::RequestSender::deferred());
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.activate_window();
         window.resize(size(px(1440.), px(900.)));
         crate::workspace::choose_layout(window, "layout-default", cx);
@@ -45,8 +45,7 @@ fn timeline_with_document(
                 .unwrap();
             view.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h
 }
@@ -86,20 +85,18 @@ fn motion_duration_handle_previews_cancels_and_commits(cx: &mut TestAppContext) 
                 .motion_duration(&projection.clip_id)
                 .unwrap()
         };
-        let (origin, width, builds) = cx
-            .update_window(h.window, |_, window, cx| {
-                window.render_frame(cx);
-                let handle = window.find("timeline-duration-handle").bounds();
-                let ruler = window.find("timeline-ruler").bounds();
-                assert!((handle.center().x - ruler.center().x).abs() <= px(1.));
-                press(window, handle.center(), cx);
-                let view = h.view.read(cx);
-                assert!(view.editor.document().unwrap().has_pending_edit());
-                assert_eq!(duration(view), baseline);
-                let builds = view.dock.as_ref().unwrap().timeline.read(cx).scene_builds();
-                (handle.center(), ruler.size.width, builds)
-            })
-            .unwrap();
+        let (origin, width, builds) = h.in_window(cx, |window, cx| {
+            window.render_frame(cx);
+            let handle = window.find("timeline-duration-handle").bounds();
+            let ruler = window.find("timeline-ruler").bounds();
+            assert!((handle.center().x - ruler.center().x).abs() <= px(1.));
+            press(window, handle.center(), cx);
+            let view = h.view.read(cx);
+            assert!(view.editor.document().unwrap().has_pending_edit());
+            assert_eq!(duration(view), baseline);
+            let builds = view.dock.as_ref().unwrap().timeline.read(cx).scene_builds();
+            (handle.center(), ruler.size.width, builds)
+        });
         cx.run_until_parked();
         let before = notifications.get();
         let mut last = baseline;
@@ -107,10 +104,9 @@ fn motion_duration_handle_previews_cancels_and_commits(cx: &mut TestAppContext) 
         if direction != 0. {
             for fraction in [direction * 0.10, direction * 0.20] {
                 end = origin + point(width * fraction, px(0.));
-                cx.update_window(h.window, |_, window, cx| slide(window, end, false, cx))
-                    .unwrap();
+                h.in_window(cx, |window, cx| slide(window, end, false, cx));
                 cx.run_until_parked();
-                cx.update_window(h.window, |_, window, cx| {
+                h.in_window(cx, |window, cx| {
                     last = h.view.update(cx, |view, cx| {
                         let now = duration(view);
                         assert!((now - last) * direction > 0.);
@@ -163,19 +159,17 @@ fn motion_duration_handle_previews_cancels_and_commits(cx: &mut TestAppContext) 
                             .scene_builds(),
                         builds
                     );
-                })
-                .unwrap();
+                });
             }
         }
         assert_eq!(notifications.get(), before);
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if direction != 0. && !commit {
                 window.press("escape", cx);
             }
             release(window, end, cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.update(cx, |view, cx| {
             let doc = view.editor.document().unwrap();
@@ -233,18 +227,16 @@ fn motion_duration_handle_previews_cancels_and_commits(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn motion_duration_handle_extends_past_the_fitted_ruler(cx: &mut TestAppContext) {
     let h = timeline(cx, 1., false);
-    let (projection, edge) = cx
-        .update_window(h.window, |_, window, cx| {
-            window.render_frame(cx);
-            let ruler = window.find("timeline-ruler").bounds();
-            let handle = window.find("timeline-duration-handle").bounds();
-            let start = point(ruler.right() - px(5.), handle.center().y);
-            let edge = start + point(px(4.), px(0.));
-            press(window, start, cx);
-            slide(window, edge, false, cx);
-            (h.view.read(cx).editor.timeline_projection().unwrap(), edge)
-        })
-        .unwrap();
+    let (projection, edge) = h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let ruler = window.find("timeline-ruler").bounds();
+        let handle = window.find("timeline-duration-handle").bounds();
+        let start = point(ruler.right() - px(5.), handle.center().y);
+        let edge = start + point(px(4.), px(0.));
+        press(window, start, cx);
+        slide(window, edge, false, cx);
+        (h.editor(cx).timeline_projection().unwrap(), edge)
+    });
     let mut last = projection.duration as f32;
     for _ in 0..2 {
         cx.run_until_parked();
@@ -264,21 +256,15 @@ fn motion_duration_handle_extends_past_the_fitted_ruler(cx: &mut TestAppContext)
             duration
         });
     }
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         release(window, edge, cx);
         window.render_frame(cx);
         assert!(window.find("timeline-duration-handle").visible());
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .timeline_projection()
-                .unwrap()
-                .duration,
+            h.editor(cx).timeline_projection().unwrap().duration,
             f64::from(last)
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -288,7 +274,7 @@ fn motion_duration_tints_the_outside_of_the_ruler_and_graph_in_both_themes(
     use crate::theme::ColorTheme;
     let h = timeline(cx, 2., true);
     for (theme, opacity) in [(ColorTheme::Dark, 0.12), (ColorTheme::Light, 0.16)] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             crate::theme::change(theme, cx);
             window.render_frame(cx);
             let colors = cx.theme();
@@ -310,8 +296,7 @@ fn motion_duration_tints_the_outside_of_the_ruler_and_graph_in_both_themes(
                     "Missing outside fill in {theme:?} for {id}"
                 );
             }
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -336,7 +321,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
     });
 
     for fraction in [0.1, -0.2] {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let start = window.find("timeline-duration-handle").bounds().center();
             let width = window.find("timeline-ruler").bounds().size.width;
@@ -346,8 +331,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
             window.render_frame(cx);
             release(window, end, cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
         h.view.read_with(cx, |view, cx| {
             let problems = view.feedback.bar.read(cx).problems.read(cx).reports();
@@ -362,7 +346,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
         });
     }
 
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let ruler = window.find("timeline-ruler").bounds();
         let start = point(ruler.left() + ruler.size.width * 0.1, ruler.center().y);
@@ -396,8 +380,7 @@ fn motion_duration_local_project_round_trip(cx: &mut TestAppContext) {
                 .unwrap();
             assert!((position.local_time - clip.playback_period()).abs() < 0.00001);
         });
-    })
-    .unwrap();
+    });
 
     let shortened = h.view.update(cx, |view, _| {
         let clip = view

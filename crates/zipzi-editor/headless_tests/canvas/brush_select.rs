@@ -2,17 +2,14 @@ use super::super::{Harness, setup};
 use super::common::present_canvas;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    App, AppContext as _, BorrowAppContext as _, InputEvent as _, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    TestAppContext, Window, point, px,
+    App, BorrowAppContext as _, InputEvent as _, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext, Window, point, px,
 };
 use zipzi_editor_core::{CommandId, EditorCommand, ToolId, ViewportPoint};
 
 fn selected(harness: &Harness, cx: &App) -> Vec<u32> {
     harness
-        .view
-        .read(cx)
-        .editor
+        .editor(cx)
         .overlay()
         .vertices
         .iter()
@@ -42,7 +39,7 @@ fn brush_select_size_field_edits_settings_and_keeps_text_keys_out_of_canvas(
     use gpui_kit::component::{WindowExt, input::AnyInputState};
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
         window.click("brush-selection-size", cx);
         assert!(window.focused_input(cx).is_some());
@@ -52,28 +49,18 @@ fn brush_select_size_field_edits_settings_and_keeps_text_keys_out_of_canvas(
         };
         assert_eq!(input.read(cx).value().parse::<f32>().unwrap(), 96.);
         window.press("enter", cx);
-    })
-    .unwrap();
+    });
     // InputState subscriptions publish after the native event boundary.
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .brush_selection_settings()
-                .diameter,
-            96.
-        );
+    harness.in_window(cx, |window, cx| {
+        assert_eq!(harness.editor(cx).brush_selection_settings().diameter, 96.);
         window.press("secondary-a", cx);
         window.press("b", cx);
         let Some(AnyInputState::Input(input)) = window.focused_input(cx) else {
             panic!("size input not focused");
         };
         assert_eq!(input.read(cx).value().parse::<f32>().unwrap(), 96.);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     harness.view.read_with(cx, |view, _| {
         assert!(view.input_router.brush_size_key.get().is_none());
@@ -123,21 +110,12 @@ fn up(
 fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAppContext) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
-        let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
-        let original = harness
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .selected_vertex_positions();
+        let vertices = harness.editor(cx).overlay().vertices.clone();
+        let original = harness.document(cx).selected_vertex_positions();
         assert!(window.find("brush-selection-settings").visible());
-        assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
-            ToolId::BrushSelect
-        );
+        assert_eq!(harness.editor(cx).active_tool(), ToolId::BrushSelect);
         harness.view.update(cx, |view, _| {
             view.editor
                 .execute(EditorCommand::SetBrushSelectionSettings(
@@ -183,15 +161,12 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
         assert_eq!(selected(&harness, cx), before);
         up(window, cx, at(vertices[0].position), Modifiers::default());
         window.press("v", cx);
-        assert_eq!(harness.view.read(cx).editor.active_tool(), ToolId::Select);
+        assert_eq!(harness.editor(cx).active_tool(), ToolId::Select);
         assert_eq!(selected(&harness, cx), before);
         window.press("l", cx);
-        assert_eq!(harness.view.read(cx).editor.active_tool(), ToolId::Lasso);
+        assert_eq!(harness.editor(cx).active_tool(), ToolId::Lasso);
         window.press("b", cx);
-        assert_eq!(
-            harness.view.read(cx).editor.active_tool(),
-            ToolId::BrushSelect
-        );
+        assert_eq!(harness.editor(cx).active_tool(), ToolId::BrushSelect);
         assert_eq!(selected(&harness, cx), before);
         let view = harness.view.read(cx);
         assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -200,8 +175,7 @@ fn brush_select_native_paint_add_erase_cancel_and_tool_shortcuts(cx: &mut TestAp
             original
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (0, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -210,18 +184,13 @@ fn brush_select_native_b_drag_changes_size_without_paint_and_escape_restores_it(
 ) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
-        let vertex = harness.view.read(cx).editor.overlay().vertices[0].clone();
+        let vertex = harness.editor(cx).overlay().vertices[0].clone();
         let origin = window.find("canvas-body").bounds().origin;
         let start = origin + point(px(vertex.position.x), px(vertex.position.y));
         let end = start + point(px(20.), px(0.));
-        let size = harness
-            .view
-            .read(cx)
-            .editor
-            .brush_selection_settings()
-            .diameter;
+        let size = harness.editor(cx).brush_selection_settings().diameter;
         let before = selected(&harness, cx);
         for cancel in [true, false] {
             window.dispatch_event(
@@ -245,26 +214,13 @@ fn brush_select_native_b_drag_changes_size_without_paint_and_escape_restores_it(
             );
             window.render_frame(cx);
             assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .brush_selection_settings()
-                    .diameter,
+                harness.editor(cx).brush_selection_settings().diameter,
                 size + 40.
             );
             assert_eq!(selected(&harness, cx), before);
             if cancel {
                 window.press("escape", cx);
-                assert_eq!(
-                    harness
-                        .view
-                        .read(cx)
-                        .editor
-                        .brush_selection_settings()
-                        .diameter,
-                    size
-                );
+                assert_eq!(harness.editor(cx).brush_selection_settings().diameter, size);
             }
             up(window, cx, end, Modifiers::default());
             window.dispatch_event(
@@ -274,31 +230,21 @@ fn brush_select_native_b_drag_changes_size_without_paint_and_escape_restores_it(
                 .to_platform_input(),
                 cx,
             );
-            assert!(!harness.view.read(cx).editor.gesture_active());
+            assert!(!harness.editor(cx).gesture_active());
         }
         // Releasing B must restore painting on the following stroke.
         down(window, cx, start, Modifiers::default());
         up(window, cx, start, Modifiers::default());
         assert!(selected(&harness, cx).contains(&vertex.id));
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
 fn brush_size_hold_follows_remapped_brush_shortcut(cx: &mut TestAppContext) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
         for binding in &mut cx.global_mut::<crate::settings::Settings>().bindings {
             if binding.command == CommandId::BrushSelectTool {
@@ -373,8 +319,7 @@ fn brush_size_hold_follows_remapped_brush_shortcut(cx: &mut TestAppContext) {
                 .get()
                 .is_none()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -383,7 +328,7 @@ fn weighted_brush_native_primary_drag_moves_by_accumulated_weight_without_repain
 ) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
         harness.view.update(cx, |view, _| {
             view.editor
@@ -397,15 +342,9 @@ fn weighted_brush_native_primary_drag_moves_by_accumulated_weight_without_repain
                 ))
                 .unwrap()
         });
-        let vertex = harness.view.read(cx).editor.overlay().vertices[0].clone();
-        let zoom = harness.view.read(cx).editor.view().zoom;
-        let before = harness
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .selected_vertex_positions();
+        let vertex = harness.editor(cx).overlay().vertices[0].clone();
+        let zoom = harness.editor(cx).view().zoom;
+        let before = harness.document(cx).selected_vertex_positions();
         let origin = window.find("canvas-body").bounds().origin;
         let start = origin + point(px(vertex.position.x), px(vertex.position.y));
         for (shift, expected) in [(false, 0.25), (true, 0.4375), (false, 0.25), (true, 0.4375)] {
@@ -416,9 +355,7 @@ fn weighted_brush_native_primary_drag_moves_by_accumulated_weight_without_repain
             down(window, cx, start, modifiers);
             up(window, cx, start, modifiers);
             let weights = harness
-                .view
-                .read(cx)
-                .editor
+                .editor(cx)
                 .overlay()
                 .selection_weights
                 .clone()
@@ -454,8 +391,7 @@ fn weighted_brush_native_primary_drag_moves_by_accumulated_weight_without_repain
         assert_eq!(view.editor.active_tool(), ToolId::BrushSelect);
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
         assert_eq!(view.editor.brush_selection_settings().weight, 0.9);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -463,7 +399,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
     for cancel in [false, true] {
         let harness = setup(cx);
         present_canvas(&harness, cx);
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.click("tool_brush_select", cx);
             harness.view.update(cx, |view, _| {
                 view.editor
@@ -477,35 +413,20 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                     ))
                     .unwrap();
             });
-            let vertices = harness.view.read(cx).editor.overlay().vertices.clone();
+            let vertices = harness.editor(cx).overlay().vertices.clone();
             let origin = window.find("canvas-body").bounds().origin;
             let old = origin + point(px(vertices[2].position.x), px(vertices[2].position.y));
             down(window, cx, old, Modifiers::default());
             up(window, cx, old, Modifiers::default());
-            let zoom = harness.view.read(cx).editor.view().zoom;
-            let before = harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .selected_vertex_positions();
+            let zoom = harness.editor(cx).view().zoom;
+            let before = harness.document(cx).selected_vertex_positions();
             let start =
                 origin + point(px(vertices[0].position.x + 10.), px(vertices[0].position.y));
             let cmd = primary_modifiers();
             down(window, cx, start, cmd);
-            assert!(!harness.view.read(cx).editor.gesture_active());
+            assert!(!harness.editor(cx).gesture_active());
             up(window, cx, start, cmd);
-            assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .document()
-                    .unwrap()
-                    .selected_vertex_positions(),
-                before
-            );
+            assert_eq!(harness.document(cx).selected_vertex_positions(), before);
             for (button, expected) in [
                 ("brush-mode-deform", zipzi_editor_core::BrushMode::Deform),
                 ("brush-mode-inflate", zipzi_editor_core::BrushMode::Inflate),
@@ -514,17 +435,11 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                 ("brush-mode-deform", zipzi_editor_core::BrushMode::Deform),
             ] {
                 window.click(button, cx);
-                assert_eq!(harness.view.read(cx).editor.brush_mode(), expected);
+                assert_eq!(harness.editor(cx).brush_mode(), expected);
             }
             down(window, cx, start, Modifiers::default());
             assert_eq!(
-                harness
-                    .view
-                    .read(cx)
-                    .editor
-                    .overlay()
-                    .feedback
-                    .active_gesture,
+                harness.editor(cx).overlay().feedback.active_gesture,
                 Some(zipzi_editor_core::CanvasGestureKind::Move)
             );
             assert_eq!(selected(&harness, cx), vec![vertices[0].id]);
@@ -538,13 +453,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
                 .to_platform_input(),
                 cx,
             );
-            let after = harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .selected_vertex_positions();
+            let after = harness.document(cx).selected_vertex_positions();
             assert!((after[0].1.x - before[0].1.x - 10. / zoom).abs() < 0.001);
             if cancel {
                 window.press("escape", cx);
@@ -565,8 +474,7 @@ fn brush_deform_mode_native_drag_and_primary_miss_preserve_old_weights(cx: &mut 
             );
             assert!(!view.editor.gesture_active());
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -611,15 +519,15 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
                 "active={}, modifiers={:?}, gesture={}, tool={:?}",
                 window.is_window_active(),
                 window.modifiers(),
-                harness.view.read(cx).editor.gesture_active(),
-                harness.view.read(cx).editor.active_tool()
+                harness.editor(cx).gesture_active(),
+                harness.editor(cx).active_tool()
             );
         });
     };
     let start = visual.update(|window, cx| {
         window.activate_window();
         window.click("tool_brush_select", cx);
-        let vertex = harness.view.read(cx).editor.overlay().vertices[0].position;
+        let vertex = harness.editor(cx).overlay().vertices[0].position;
         let start = window.find("canvas-body").bounds().origin + point(px(vertex.x), px(vertex.y));
         down(window, cx, start, Modifiers::default());
         up(window, cx, start, Modifiers::default());
@@ -661,9 +569,7 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
         visual.update(|_, cx| {
             assert_eq!(
                 harness
-                    .view
-                    .read(cx)
-                    .editor
+                    .editor(cx)
                     .overlay()
                     .selection_brush
                     .unwrap()
@@ -699,7 +605,7 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
     check(&mut visual, ToolCursor::Move);
     visual.deactivate_window();
     visual.update(|window, cx| {
-        assert!(!harness.view.read(cx).editor.gesture_active());
+        assert!(!harness.editor(cx).gesture_active());
         assert_eq!(
             cursor(&harness, window, cx),
             Some(ToolCursor::Brush(O::Replace))
@@ -711,16 +617,7 @@ fn brush_primary_cursor_updates_without_pointer_motion_and_tracks_the_captured_o
             cursor(&harness, window, cx),
             Some(ToolCursor::Brush(O::Replace))
         );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
     });
 }
 
@@ -729,7 +626,7 @@ fn brush_select_toolbar_fits_labels_and_maximum_values_at_all_scales(cx: &mut Te
     use crate::settings::{Settings, UiScale};
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
         harness.view.update(cx, |view, cx| {
             view.editor
@@ -743,18 +640,16 @@ fn brush_select_toolbar_fits_labels_and_maximum_values_at_all_scales(cx: &mut Te
                 .unwrap();
             cx.notify();
         });
-    })
-    .unwrap();
+    });
     for scale in UiScale::ALL {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             cx.update_global::<Settings, _>(|settings, _| settings.set_ui_scale(scale).unwrap());
             crate::theme::change(crate::theme::ColorTheme::Dark, cx);
             window.refresh();
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let canvas = window.find("canvas-body").bounds();
             let bar = window.find("brush-selection-settings").bounds();
@@ -806,8 +701,7 @@ fn brush_select_toolbar_fits_labels_and_maximum_values_at_all_scales(cx: &mut Te
             assert!(window.find("brush-selection-color").visible());
             window.press("escape", cx);
             window.render_frame(cx);
-        })
-        .unwrap();
+        });
     }
 }
 
@@ -817,17 +711,16 @@ fn brush_color_picker_interactions_keep_settings_open_and_close_independently(
 ) {
     let harness = setup(cx);
     present_canvas(&harness, cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("tool_brush_select", cx);
         window.click("brush-selection-more-button", cx);
         window.click("brush-selection-color", cx);
         window.render_frame(cx);
         assert!(window.find("brush-selection-details").visible());
         assert!(window.find("color-picker-panel").visible());
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let parent = window.find("brush-selection-details").bounds();
         let hex = window.find("color-picker-hex").bounds();
         assert!(
@@ -839,10 +732,9 @@ fn brush_color_picker_interactions_keep_settings_open_and_close_independently(
         assert!(window.find("brush-selection-details").visible());
         assert!(window.find("color-picker-panel").visible());
         window.click("color-picker-cancel", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -851,16 +743,14 @@ fn brush_color_picker_interactions_keep_settings_open_and_close_independently(
         );
         assert!(window.find("brush-selection-details").visible());
         window.click("brush-selection-more-button", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
                 .try_find("brush-selection-details")
                 .is_none_or(|panel| !panel.visible())
         );
-    })
-    .unwrap();
+    });
 }

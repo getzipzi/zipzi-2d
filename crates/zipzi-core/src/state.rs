@@ -1,4 +1,13 @@
 //! Immutable persistent model, isolated typed construction and net-write summaries.
+// These queries read the candidate or the published content directly. Keep
+// separate inherent methods so callers need no trait imports or conversions.
+macro_rules! document_reads {
+    ($($method:item)*) => {
+        impl DocumentState { $($method)* }
+        impl DocumentBuilder { $($method)* }
+    };
+}
+
 mod authoring;
 mod capabilities;
 mod character_input;
@@ -163,6 +172,28 @@ pub struct DocumentState {
     content: Arc<Content>,
 }
 
+document_reads! {
+    pub fn setup(&self) -> ModelSetup {
+        self.content.setup
+    }
+    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
+        self.content.assets.get(id)
+    }
+    pub fn asset_order(&self) -> &[String] {
+        self.content.assets.order()
+    }
+    /// Borrow the SDK parameter projection for this input.
+    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
+        self.content
+            .character_inputs
+            .get(id)
+            .map(CharacterInput::parameter)
+    }
+    pub fn parameter_order(&self) -> &[String] {
+        self.content.character_inputs.order()
+    }
+}
+
 impl DocumentState {
     pub fn new(id: impl Into<String>, setup: ModelSetup) -> Result<Self, Status> {
         Ok(Self::empty(id, setup)?.callable_copy())
@@ -256,25 +287,6 @@ impl DocumentState {
     }
     pub fn id(&self) -> &str {
         &self.content.id
-    }
-    pub fn setup(&self) -> ModelSetup {
-        self.content.setup
-    }
-    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
-        self.content.assets.get(id)
-    }
-    pub fn asset_order(&self) -> &[String] {
-        self.content.assets.order()
-    }
-    /// Borrow the SDK parameter projection for this input.
-    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content
-            .character_inputs
-            .get(id)
-            .map(CharacterInput::parameter)
-    }
-    pub fn parameter_order(&self) -> &[String] {
-        self.content.character_inputs.order()
     }
     /// The source declaration on the character function and its instance driver.
     pub fn character_input(
@@ -389,26 +401,6 @@ impl DocumentBuilder {
         }
     }
 
-    pub fn asset(&self, id: &str) -> Option<&AssetRecord> {
-        self.content.assets.get(id)
-    }
-    /// Borrow the SDK parameter projection for this input.
-    pub fn parameter(&self, id: &str) -> Option<&Parameter> {
-        self.content
-            .character_inputs
-            .get(id)
-            .map(CharacterInput::parameter)
-    }
-    pub fn asset_order(&self) -> &[String] {
-        self.content.assets.order()
-    }
-    pub fn parameter_order(&self) -> &[String] {
-        self.content.character_inputs.order()
-    }
-    pub fn setup(&self) -> ModelSetup {
-        self.content.setup
-    }
-
     pub(super) fn is_unmodified(&self) -> bool {
         !self.setup_touched
             && self.touched_assets.is_empty()
@@ -418,10 +410,10 @@ impl DocumentBuilder {
             && self.scene_initializations.is_empty()
     }
 
-    fn write(
+    fn write<T>(
         &mut self,
-        command: impl FnOnce(&mut Self) -> Result<(), Status>,
-    ) -> Result<(), Status> {
+        command: impl FnOnce(&mut Self) -> Result<T, Status>,
+    ) -> Result<T, Status> {
         if let Some(failure) = &self.failure {
             return Err(failure.clone());
         }

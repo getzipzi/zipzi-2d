@@ -308,16 +308,13 @@ mod tests {
                     ..Default::default()
                 },
             )?;
-            crate::test_sdk::insert_fixture_parameter(
-                edit,
-                Parameter {
-                    id: id(4),
-                    name: "Pose".into(),
-                    minimum: 0.,
-                    maximum: 1.,
-                    ..Default::default()
-                },
-            )?;
+            edit.create_parameter(Parameter {
+                id: id(4),
+                name: "Pose".into(),
+                minimum: 0.,
+                maximum: 1.,
+                ..Default::default()
+            })?;
             edit.create_binding(MeshBinding {
                 id: id(5),
                 mesh_id: id(3),

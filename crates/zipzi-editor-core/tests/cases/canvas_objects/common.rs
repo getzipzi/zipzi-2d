@@ -334,16 +334,13 @@ pub(super) fn bound_deformer_editor(
                 ..Default::default()
             },
         )?;
-        crate::support::insert_fixture_parameter(
-            edit,
-            Parameter {
-                id: id(24),
-                minimum: 0.,
-                maximum: 1.,
-                default_value: 0.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(Parameter {
+            id: id(24),
+            minimum: 0.,
+            maximum: 1.,
+            default_value: 0.,
+            ..Default::default()
+        })?;
         edit.create_scene_binding(SceneBinding {
             id: id(25),
             axes: vec![BindingAxis {

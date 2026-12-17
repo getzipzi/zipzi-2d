@@ -1,49 +1,41 @@
 use super::*;
 fn large_fixture() -> AuthoringSession {
     let mut s = fixture();
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| {
-                let mut mesh = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
-                mesh.id = id(70);
-                mesh.runtime_id = id(70);
-                mesh.name = "x".repeat(12 * 1024 * 1024);
-                // Rebuilding an unrelated vertex index must not consume the deletion
-                // budget either. These unused vertices are valid authored geometry.
-                for vertex in 100..120_100 {
-                    mesh.vertex_ids.push(vertex);
-                    mesh.base_positions.push(Vec2::default());
-                    mesh.uvs.push(Vec2::default());
-                }
-                crate::support::insert_mesh(e, mesh)?;
-                {
-                    let binding = BlendShapeBinding {
-                        id: id(60),
-                        target_id: id(70),
-                        target_kind: BlendShapeTargetKind::Mesh,
-                        key_table_id: String::new(),
-                        constraint_ids: vec![],
-                        keyforms: DeltaKeyforms::Mesh(vec![]),
-                    };
-                    e.edit_blend_shape(
-                        zipzi_sdk::BlendAuthoringEdit::CreateBinding {
-                            id: binding.id.clone(),
-                            target_id: binding.target_id.clone(),
-                            target_kind: binding.target_kind,
-                            key_table_id: binding.key_table_id.clone(),
-                        },
-                        Default::default(),
-                        &Default::default(),
-                    )?;
-                    e.replace_blend_binding(binding)
-                }
-            })
-            .and_then(|value| {
-                let prepared = draft.prepare("large unrelated record")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
+    s.edit("large unrelated record", |e| {
+        let mut mesh = e.read_document().unwrap().mesh(&id(12)).unwrap().clone();
+        mesh.id = id(70);
+        mesh.runtime_id = id(70);
+        mesh.name = "x".repeat(12 * 1024 * 1024);
+        // Rebuilding an unrelated vertex index must not consume the deletion
+        // budget either. These unused vertices are valid authored geometry.
+        for vertex in 100..120_100 {
+            mesh.vertex_ids.push(vertex);
+            mesh.base_positions.push(Vec2::default());
+            mesh.uvs.push(Vec2::default());
+        }
+        crate::support::insert_mesh(e, mesh)?;
+        {
+            let binding = BlendShapeBinding {
+                id: id(60),
+                target_id: id(70),
+                target_kind: BlendShapeTargetKind::Mesh,
+                key_table_id: String::new(),
+                constraint_ids: vec![],
+                keyforms: DeltaKeyforms::Mesh(vec![]),
+            };
+            e.edit_blend_shape(
+                zipzi_sdk::BlendAuthoringEdit::CreateBinding {
+                    id: binding.id.clone(),
+                    target_id: binding.target_id.clone(),
+                    target_kind: binding.target_kind,
+                    key_table_id: binding.key_table_id.clone(),
+                },
+                Default::default(),
+                &Default::default(),
+            )?;
+            e.replace_blend_binding(binding)
+        }
+    })
     .unwrap();
     s
 }

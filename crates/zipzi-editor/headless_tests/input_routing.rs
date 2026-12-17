@@ -2,20 +2,20 @@ use super::{document_fixture, setup, setup_with_document};
 use gpui_kit::component::WindowExt;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext as _, Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseExitEvent,
-    MouseMoveEvent, TestAppContext,
+    Focusable, InputEvent as _, KeyDownEvent, Keystroke, MouseExitEvent, MouseMoveEvent,
+    TestAppContext,
 };
 use zipzi_editor_core::{CommandId, CommandSource};
 
 #[gpui_kit::test]
 fn isolate_shortcut_toggles_hovered_viewport_and_protects_text_and_repeat(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
-        let binding = h.view.read(cx).editor.primary_viewport_binding().unwrap();
-        let history = h.view.read(cx).editor.document().unwrap().history_lengths();
+    h.in_window(cx, |window, cx| {
+        let binding = h.editor(cx).primary_viewport_binding().unwrap();
+        let history = h.document(cx).history_lengths();
         window.hover("canvas-body", cx);
         window.press("/", cx);
-        assert!(h.view.read(cx).editor.viewport_isolated(binding));
+        assert!(h.editor(cx).viewport_isolated(binding));
         assert_eq!(window.find("btn_isolate_selection").checked(), Some(true));
         window.dispatch_event(
             KeyDownEvent {
@@ -26,29 +26,25 @@ fn isolate_shortcut_toggles_hovered_viewport_and_protects_text_and_repeat(cx: &m
             .to_platform_input(),
             cx,
         );
-        assert!(h.view.read(cx).editor.viewport_isolated(binding));
+        assert!(h.editor(cx).viewport_isolated(binding));
         window.press("/", cx);
-        assert!(!h.view.read(cx).editor.viewport_isolated(binding));
+        assert!(!h.editor(cx).viewport_isolated(binding));
         window.hover("window-titlebar-drag-region", cx);
         window.press("/", cx);
-        assert!(!h.view.read(cx).editor.viewport_isolated(binding));
+        assert!(!h.editor(cx).viewport_isolated(binding));
         window.click("parts-tree-search", cx);
         window.hover("canvas-body", cx);
         window.press("/", cx);
-        assert!(!h.view.read(cx).editor.viewport_isolated(binding));
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            history
-        );
-    })
-    .unwrap();
+        assert!(!h.editor(cx).viewport_isolated(binding));
+        assert_eq!(h.document(cx).history_lengths(), history);
+    });
 }
 
 #[gpui_kit::test]
 fn captured_viewport_respects_the_configured_cancel_binding(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent};
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         for binding in &mut cx.global_mut::<crate::settings::Settings>().bindings {
             if binding.command == CommandId::CancelGesture {
                 binding.key = "alt-x".into();
@@ -63,13 +59,12 @@ fn captured_viewport_respects_the_configured_cancel_binding(cx: &mut TestAppCont
             .to_platform_input(),
             cx,
         );
-        assert!(h.view.read(cx).editor.viewport_interaction_active());
+        assert!(h.editor(cx).viewport_interaction_active());
         window.press("escape", cx);
-        assert!(h.view.read(cx).editor.viewport_interaction_active());
+        assert!(h.editor(cx).viewport_interaction_active());
         window.press("alt-x", cx);
-        assert!(!h.view.read(cx).editor.viewport_interaction_active());
-    })
-    .unwrap();
+        assert!(!h.editor(cx).viewport_interaction_active());
+    });
 }
 
 #[gpui_kit::test]
@@ -78,7 +73,7 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
     use zipzi_editor_core::{CommandTarget, PanelKind};
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.hover("properties-panel", cx);
         assert_eq!(
             h.view.read(cx).hovered_target(window, cx),
@@ -116,11 +111,9 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
         assert!(
             matches!(saved.target, CommandTarget::Timeline(target) if target.panel == Some(binding))
         );
-        let time = h.view.read(cx).editor.animation().unwrap().edit_time;
+        let time = h.editor(cx).animation().unwrap().edit_time;
         window.press("right", cx);
-        assert!(
-            (h.view.read(cx).editor.animation().unwrap().edit_time - time - 1. / 60.).abs() < 1e-6
-        );
+        assert!((h.editor(cx).animation().unwrap().edit_time - time - 1. / 60.).abs() < 1e-6);
         crate::workspace::choose_layout(window, "layout-modeling", cx);
         window.render_frame(cx);
         window.hover("properties-panel", cx);
@@ -129,9 +122,8 @@ fn properties_resolves_its_own_target_as_the_editor_context_changes(cx: &mut Tes
             panic!("Changing the layout must preserve the inspected event");
         };
         assert_ne!(current, binding);
-        assert!(!h.view.read(cx).editor.command_available(saved));
-    })
-    .unwrap();
+        assert!(!h.editor(cx).command_available(saved));
+    });
 }
 
 #[gpui_kit::test]
@@ -143,7 +135,7 @@ fn timeline_scrub_stays_local_and_deactivation_invalidates_its_capture(cx: &mut 
     let first = setup_with_document(cx, document, assets);
     let (document, assets) = document_fixture::animation_document().unwrap();
     let second = setup_with_document(cx, document, assets);
-    cx.update_window(first.window, |_, window, cx| {
+    first.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
@@ -173,42 +165,39 @@ fn timeline_scrub_stays_local_and_deactivation_invalidates_its_capture(cx: &mut 
         });
         window.render_frame(cx);
         assert!(!first.view.read(cx).editor.timeline_scrub_valid(capture));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn popover_keeps_keyboard_priority_when_pointer_returns_to_viewport(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click("parts-tree-filter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.context_stack().iter().any(|c| c.contains("Popover")));
-        let before = h.view.read(cx).editor.view();
+        let before = h.editor(cx).view();
         window.hover("canvas-body", cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view(), before);
+        assert_eq!(h.editor(cx).view(), before);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn viewport_toolbar_retains_local_shortcut_and_menu_target(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.hover("tool_select", cx);
-        let before = h.view.read(cx).editor.view().zoom;
+        let before = h.editor(cx).view().zoom;
         assert!(matches!(
             h.view.read(cx).hovered_target(window, cx),
             Some(crate::input_routing::LocalTarget::Viewport(_))
         ));
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view().zoom, before + 0.25);
+        assert_eq!(h.editor(cx).view().zoom, before + 0.25);
         assert!(
             h.view
                 .read(cx)
@@ -216,14 +205,13 @@ fn viewport_toolbar_retains_local_shortcut_and_menu_target(cx: &mut TestAppConte
                 .document()
                 .is_some()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let ids = h
             .view
             .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
@@ -233,17 +221,13 @@ fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut Test
         window.focus(&second.read(cx).focus_handle(cx), cx);
         let position = first.read(cx).benchmark_center().unwrap();
         let before = h
-            .view
-            .read(cx)
-            .editor
-            .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            .editor(cx)
+            .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
             .unwrap()
             .zoom;
         let peer = h
-            .view
-            .read(cx)
-            .editor
-            .viewport_view(h.view.read(cx).editor.viewport_binding(ids[1]).unwrap())
+            .editor(cx)
+            .viewport_view(h.editor(cx).viewport_binding(ids[1]).unwrap())
             .unwrap();
         window.dispatch_event(
             MouseMoveEvent {
@@ -256,19 +240,15 @@ fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut Test
         window.press("secondary-=", cx);
         assert!(second.read(cx).focus_handle(cx).is_focused(window));
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
                 .unwrap()
                 .zoom,
             before + 0.25
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[1]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[1]).unwrap())
                 .unwrap(),
             peer
         );
@@ -281,10 +261,8 @@ fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut Test
         );
         window.press("secondary-=", cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
                 .unwrap()
                 .zoom,
             before + 0.25
@@ -307,23 +285,20 @@ fn hover_switches_instances_without_focus_and_exit_has_no_fallback(cx: &mut Test
             cx,
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
                 .unwrap()
                 .zoom,
             before + 0.5
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn timeline_hover_uses_its_binding_and_text_focus_keeps_its_keys(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::animation_document().unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         window.click(("animation-motion", 0usize), cx);
@@ -339,41 +314,40 @@ fn timeline_hover_uses_its_binding_and_text_focus_keeps_its_keys(cx: &mut TestAp
         window.focus(&surface.read(cx).focus_handle(cx), cx);
         window.hover("timeline-graph", cx);
         window.press("right", cx);
-        assert!((h.view.read(cx).editor.animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6);
+        assert!((h.editor(cx).animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6);
         assert!(surface.read(cx).focus_handle(cx).is_focused(window));
         window.hover("canvas-body", cx);
         window.press("right", cx);
-        assert!((h.view.read(cx).editor.animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6);
+        assert!((h.editor(cx).animation().unwrap().edit_time - 1. / 60.).abs() < 1e-6);
         window.click("timeline-search", cx);
         window.hover("canvas-body", cx);
-        let tool = h.view.read(cx).editor.active_tool();
+        let tool = h.editor(cx).active_tool();
         window.press("l", cx);
-        assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+        assert_eq!(h.editor(cx).active_tool(), tool);
         assert!(window.has_focused_input(cx));
         let saved = h
             .view
             .read(cx)
             .viewport_command(CommandId::ZoomIn, CommandSource::NativeMenu);
         assert!(saved.document().is_some());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn chrome_and_popups_do_not_reuse_the_previous_viewport(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.hover("canvas-body", cx);
-        let before = h.view.read(cx).editor.view();
-        let tool = h.view.read(cx).editor.active_tool();
+        let before = h.editor(cx).view();
+        let tool = h.editor(cx).active_tool();
         window.hover("window-titlebar-drag-region", cx);
         window.press("secondary-=", cx);
         window.press("l", cx);
-        assert_eq!(h.view.read(cx).editor.view(), before);
-        assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+        assert_eq!(h.editor(cx).view(), before);
+        assert_eq!(h.editor(cx).active_tool(), tool);
         window.hover("object-property-name", cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view(), before);
+        assert_eq!(h.editor(cx).view(), before);
         assert_eq!(
             h.view
                 .read(cx)
@@ -382,28 +356,26 @@ fn chrome_and_popups_do_not_reuse_the_previous_viewport(cx: &mut TestAppContext)
             zipzi_editor_core::CommandTarget::Unavailable
         );
         window.right_click("canvas-body", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("popup-menu").is_some());
-        let before = h.view.read(cx).editor.view();
-        let tool = h.view.read(cx).editor.active_tool();
+        let before = h.editor(cx).view();
+        let tool = h.editor(cx).active_tool();
         window.press("l", cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view(), before);
-        assert_eq!(h.view.read(cx).editor.active_tool(), tool);
+        assert_eq!(h.editor(cx).view(), before);
+        assert_eq!(h.editor(cx).active_tool(), tool);
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn captured_navigation_keeps_its_owner_across_another_viewport(cx: &mut TestAppContext) {
     use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent, point, px};
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let ids = h
             .view
             .update(cx, |view, cx| view.install_viewport_scene(2, window, cx));
@@ -413,10 +385,8 @@ fn captured_navigation_keeps_its_owner_across_another_viewport(cx: &mut TestAppC
         let origin = second.read(cx).benchmark_center().unwrap();
         let destination = first.read(cx).benchmark_center().unwrap();
         let peer = h
-            .view
-            .read(cx)
-            .editor
-            .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            .editor(cx)
+            .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
             .unwrap();
         window.dispatch_event(
             MouseDownEvent {
@@ -438,21 +408,17 @@ fn captured_navigation_keeps_its_owner_across_another_viewport(cx: &mut TestAppC
             cx,
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
+            h.editor(cx)
                 .viewport_interaction_binding()
                 .unwrap()
                 .viewport,
             ids[1]
         );
         window.press("escape", cx);
-        assert!(!h.view.read(cx).editor.viewport_interaction_active());
+        assert!(!h.editor(cx).viewport_interaction_active());
         let after = h
-            .view
-            .read(cx)
-            .editor
-            .viewport_view(h.view.read(cx).editor.viewport_binding(ids[1]).unwrap())
+            .editor(cx)
+            .viewport_view(h.editor(cx).viewport_binding(ids[1]).unwrap())
             .unwrap();
         window.dispatch_event(
             MouseMoveEvent {
@@ -473,39 +439,32 @@ fn captured_navigation_keeps_its_owner_across_another_viewport(cx: &mut TestAppC
             cx,
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[1]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[1]).unwrap())
                 .unwrap(),
             after
         );
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .viewport_view(h.view.read(cx).editor.viewport_binding(ids[0]).unwrap())
+            h.editor(cx)
+                .viewport_view(h.editor(cx).viewport_binding(ids[0]).unwrap())
                 .unwrap(),
             peer
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn destroying_a_timeline_unregisters_its_binding(cx: &mut TestAppContext) {
     let h = setup(cx);
-    let id = cx
-        .update_window(h.window, |_, window, cx| {
-            let timeline = crate::panels::timeline::FunctionEditor::new(h.view.downgrade(), window, cx);
-            let id = timeline.read(cx).id;
-            h.view
-                .update(cx, |view, _| view.editor.set_timeline_visible(id, true));
-            assert!(h.view.read(cx).editor.timeline_binding(id).is_some());
-            drop(timeline);
-            id
-        })
-        .unwrap();
+    let id = h.in_window(cx, |window, cx| {
+        let timeline = crate::panels::timeline::FunctionEditor::new(h.view.downgrade(), window, cx);
+        let id = timeline.read(cx).id;
+        h.view
+            .update(cx, |view, _| view.editor.set_timeline_visible(id, true));
+        assert!(h.editor(cx).timeline_binding(id).is_some());
+        drop(timeline);
+        id
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         assert!(view.editor.timeline_binding(id).is_none())
@@ -515,39 +474,36 @@ fn destroying_a_timeline_unregisters_its_binding(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn undeclared_focus_keeps_keys_without_a_named_control_context(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let control = cx.focus_handle();
         window.focus(&control, cx);
         window.hover("canvas-body", cx);
-        let before = h.view.read(cx).editor.view();
+        let before = h.editor(cx).view();
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view(), before);
+        assert_eq!(h.editor(cx).view(), before);
         let focus = h.view.read(cx).focus.clone();
         window.focus(&focus, cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view().zoom, before.zoom + 0.25);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).view().zoom, before.zoom + 0.25);
+    });
 }
 
 #[gpui_kit::test]
 fn popover_in_another_window_does_not_capture_this_windows_keyboard(cx: &mut TestAppContext) {
     let first = setup(cx);
     let second = setup(cx);
-    cx.update_window(first.window, |_, window, cx| {
+    first.in_window(cx, |window, cx| {
         window.click("parts-tree-filter", cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(second.window, |_, window, cx| {
+    second.in_window(cx, |window, cx| {
         let focus = second.view.read(cx).focus.clone();
         window.focus(&focus, cx);
         window.hover("canvas-body", cx);
         let before = second.view.read(cx).editor.view().zoom;
         window.press("secondary-=", cx);
         assert_eq!(second.view.read(cx).editor.view().zoom, before + 0.25);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -596,23 +552,22 @@ fn toolkit_drag_cancellation_only_releases_the_captured_operation(cx: &mut TestA
 #[gpui_kit::test]
 fn closing_blocking_ui_keeps_the_current_pointer_location(cx: &mut TestAppContext) {
     let h = setup(cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.hover("canvas-body", cx);
-        let before = h.view.read(cx).editor.view().zoom;
+        let before = h.editor(cx).view().zoom;
         h.view.update(cx, |view, cx| {
             view.modal = true;
             view.redraw(cx);
         });
         window.render_frame(cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view().zoom, before);
+        assert_eq!(h.editor(cx).view().zoom, before);
         h.view.update(cx, |view, cx| {
             view.modal = false;
             view.redraw(cx);
         });
         window.render_frame(cx);
         window.press("secondary-=", cx);
-        assert_eq!(h.view.read(cx).editor.view().zoom, before + 0.25);
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).view().zoom, before + 0.25);
+    });
 }

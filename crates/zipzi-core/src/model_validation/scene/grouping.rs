@@ -251,7 +251,10 @@ impl Model<'_> {
             coordinates = Some(c);
             let mut transform = candidate.model().get_transform(&id).unwrap().clone();
             transform.rotation_mut().unwrap().pose.origin = origin;
-            check(candidate.model().validate_transform(&transform))?;
+            candidate
+                .model()
+                .validate_transform(&transform)
+                .into_result()?;
             candidate.transforms.insert(id.clone(), Arc::new(transform));
         }
         if let Some(old) = old_warp.filter(|_| warp) {
@@ -270,7 +273,10 @@ impl Model<'_> {
                     })
                 })
                 .collect();
-            check(candidate.model().validate_transform(&transform))?;
+            candidate
+                .model()
+                .validate_transform(&transform)
+                .into_result()?;
             candidate.transforms.insert(id.clone(), Arc::new(transform));
         }
         let reparent = candidate.model().plan_scene_edit_with_control(
@@ -280,16 +286,12 @@ impl Model<'_> {
             limits,
             control,
         )?;
-        if let Some(changes) = &reparent.reparent {
-            candidate.apply(&changes.delta());
-        }
+        candidate.apply(&reparent.domain.delta);
         // The Builder captures the final inserted deformer after all child
         // coordinate conversions have been installed and validated.
         Arc::make_mut(candidate.transforms.get_mut(&id).unwrap()).original_shape = None;
         let mut plan = self.empty_scene_plan();
-        plan.domain
-            .affected
-            .extend(reparent.affected_ids().iter().cloned());
+        plan.domain.affected = reparent.domain.affected;
         plan.domain
             .delta
             .transforms
@@ -389,7 +391,6 @@ impl Model<'_> {
         plan.domain.delta.hierarchy = Some(candidate.model().hierarchy_order().clone());
         plan.domain.affected.sort();
         plan.domain.affected.dedup();
-        plan.domain.no_op = false;
         plan.cost = Some(cost);
         Ok(plan)
     }
@@ -402,11 +403,8 @@ impl Model<'_> {
         control: &ConversionControl,
     ) -> Result<PreciseVec2, Status> {
         let mut frame = crate::DrawableFrame::default();
-        check(crate::evaluation::evaluate_frame_including_hidden(
-            self,
-            &Default::default(),
-            &mut frame,
-        ))?;
+        crate::evaluation::evaluate_frame_including_hidden(self, &Default::default(), &mut frame)
+            .into_result()?;
         let roots: HashSet<_> = roots.iter().map(String::as_str).collect();
         let mut bounds: Option<[f64; 4]> = None;
         let add = |bounds: &mut Option<[f64; 4]>, p: Vec2| {

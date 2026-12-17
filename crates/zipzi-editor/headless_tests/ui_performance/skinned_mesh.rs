@@ -1,4 +1,4 @@
-use gpui_kit::{AppContext as _, TestAppContext, point, px, test::TestWindowExt};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt};
 use zipzi_editor_core::{EditorCommand, ObjectKind, ObjectRef};
 
 #[gpui_kit::test]
@@ -86,29 +86,25 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
             view.redraw(cx);
         });
         present_canvas(&h, cx);
-        let (origin, scale, history) = cx
-            .update_window(h.window, |_, window, cx| {
-                window.activate_window();
-                window.render_frame(cx);
-                let view = h.view.read(cx);
-                let scale = view.modeling_frame().unwrap().canvas.transform.scale;
-                let history = view.editor.document().unwrap().history_lengths();
-                let icon = window
-                    .find(("canvas-move-handle", 0usize))
-                    .bounds()
-                    .center();
-                press(window, icon, cx);
-                (icon, scale, history)
-            })
-            .unwrap();
+        let (origin, scale, history) = h.in_window(cx, |window, cx| {
+            window.activate_window();
+            window.render_frame(cx);
+            let view = h.view.read(cx);
+            let scale = view.modeling_frame().unwrap().canvas.transform.scale;
+            let history = view.editor.document().unwrap().history_lengths();
+            let icon = window
+                .find(("canvas-move-handle", 0usize))
+                .bounds()
+                .center();
+            press(window, icon, cx);
+            (icon, scale, history)
+        });
         for dx in [8., 16.] {
-            let work = cx
-                .update_window(h.window, |_, window, cx| {
-                    let capture = zipzi_core::benchmark::Capture::start();
-                    slide(window, origin + point(px(dx), px(0.)), false, cx);
-                    capture.finish()
-                })
-                .unwrap();
+            let work = h.in_window(cx, |window, cx| {
+                let capture = zipzi_core::benchmark::Capture::start();
+                slide(window, origin + point(px(dx), px(0.)), false, cx);
+                capture.finish()
+            });
             present_canvas(&h, cx);
             h.view.read_with(cx, |view, _| {
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -140,13 +136,12 @@ fn skinned_multi_mesh_drag_shares_one_candidate_per_move(cx: &mut TestAppContext
                 "{work:?}"
             );
         }
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             if cancel {
                 window.press("escape", cx);
             }
             release(window, origin + point(px(16.), px(0.)), cx);
-        })
-        .unwrap();
+        });
         h.view.update(cx, |view, _| {
             if !cancel {
                 assert_eq!(

@@ -1,7 +1,7 @@
 use super::{document_fixture, setup, setup_with_document};
 use gpui_kit::{
-    AppContext as _, InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    TestAppContext, point, px, size, test::TestWindowExt,
+    InputEvent as _, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, TestAppContext,
+    point, px, size, test::TestWindowExt,
 };
 
 fn id(value: u128) -> String {
@@ -61,7 +61,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
         ("parts", zipzi_editor_core::PanelKind::PartsTree),
         ("deformer", zipzi_editor_core::PanelKind::Deformers),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.dock.as_ref().unwrap().show(panel, None, window, cx);
             });
@@ -118,13 +118,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
                 );
                 window.render_frame(cx);
             }
-            let history = harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths();
+            let history = harness.document(cx).history_lengths();
             let from = window
                 .find(format!("{prefix}-icon-{mesh}"))
                 .bounds()
@@ -151,8 +145,7 @@ fn tree_icons_and_labels_start_dragging_without_including_row_controls(cx: &mut 
                 assert_eq!(document.history_lengths(), (history.0 + 1, 0));
                 assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
             });
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     }
 }
@@ -162,46 +155,29 @@ fn motions_can_be_dragged_to_root_without_a_virtual_group(cx: &mut TestAppContex
     let (document, assets) = document_fixture::animation_document().unwrap();
     let moved = document.motion_resources()[0].selection.clone();
     let harness = super::setup_function_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         crate::workspace::choose_layout(window, "layout-default", cx);
         window.render_frame(cx);
         let from = window.find(("animation-motion", 0usize)).bounds().center();
         let to = window.find("animation-motion-root-drop").bounds().center();
         window.drag(from, to, cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let resources = harness
-            .view
-            .read(cx)
-            .editor
-            .document()
-            .unwrap()
-            .motion_resources();
+        let resources = harness.document(cx).motion_resources();
         let index = resources
             .iter()
             .position(|resource| resource.selection == moved)
             .unwrap();
         assert!(resources[index].group_id.is_none());
         assert!(window.find(("animation-motion", index)).visible());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (1, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (1, 0));
         assert!(
             window
                 .try_find(("animation-motion-group-header", 1usize))
                 .is_none()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -215,7 +191,7 @@ fn root_receives_parameters_without_an_ungrouped_header(cx: &mut TestAppContext)
         .unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("parameter-group-ungrouped").is_none());
         let from = window
@@ -224,19 +200,14 @@ fn root_receives_parameters_without_an_ungrouped_header(cx: &mut TestAppContext)
             .center();
         let to = window.find("parameters-root-drop").bounds().center();
         window.drag(from, to, cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("parameter-group-ungrouped").is_none());
         assert!(window.find(format!("parameter-name-{}", id(3))).visible());
         assert!(
             harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
+                .document(cx)
                 .parameters()
                 .iter()
                 .find(|p| p.id == id(3))
@@ -244,8 +215,7 @@ fn root_receives_parameters_without_an_ungrouped_header(cx: &mut TestAppContext)
                 .group_id
                 .is_none()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -261,20 +231,18 @@ fn sorting_a_long_parameter_list_keeps_scroll_position(cx: &mut TestAppContext) 
             .sorting_scroll_handle()
     });
     scroll.scroll_to_item_strict(20, gpui_kit::ScrollStrategy::Top);
-    let before = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.render_frame(cx);
-            let offset = scroll.0.borrow().base_handle.offset();
-            let from = window
-                .find(format!("parameter-name-{}", id(22)))
-                .bounds()
-                .center();
-            let target = window.find(format!("parameter-name-{}", id(21))).bounds();
-            window.drag(from, point(target.center().x, target.top() + px(2.)), cx);
-            offset
-        })
-        .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    let before = harness.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        let offset = scroll.0.borrow().base_handle.offset();
+        let from = window
+            .find(format!("parameter-name-{}", id(22)))
+            .bounds()
+            .center();
+        let target = window.find(format!("parameter-name-{}", id(21))).bounds();
+        window.drag(from, point(target.center().x, target.top() + px(2.)), cx);
+        offset
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(scroll.0.borrow().base_handle.offset(), before);
         assert!(
@@ -287,8 +255,7 @@ fn sorting_a_long_parameter_list_keeps_scroll_position(cx: &mut TestAppContext) 
                     .bounds()
                     .top()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -303,7 +270,7 @@ fn filtered_tree_uses_stable_targets_and_document_switch_cancels_a_drag(cx: &mut
             view.editor.active_id().unwrap(),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.click("parts-tree-filter", cx);
         window.click("tree-kind-Part", cx);
         window.click("parts-tree-filter", cx);
@@ -314,10 +281,7 @@ fn filtered_tree_uses_stable_targets_and_document_switch_cancels_a_drag(cx: &mut
             point(to.left() + px(80.), to.top() + px(2.)),
             cx,
         );
-        assert_eq!(
-            harness.view.read(cx).editor.part_tree()[0].children[0].id,
-            second
-        );
+        assert_eq!(harness.editor(cx).part_tree()[0].children[0].id, second);
         harness.view.update(cx, |view, cx| {
             view.editor
                 .execute(zipzi_editor_core::EditorCommand::Undo)
@@ -339,8 +303,7 @@ fn filtered_tree_uses_stable_targets_and_document_switch_cancels_a_drag(cx: &mut
         });
         window.render_frame(cx);
         assert!(!cx.has_active_drag());
-    })
-    .unwrap();
+    });
     harness.view.update(cx, |view, cx| {
         view.editor.activate(active).unwrap();
         cx.notify();
@@ -356,7 +319,7 @@ fn hovering_opens_a_collapsed_parameter_group_without_creating_history(cx: &mut 
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click(format!("parameter-group-toggle-{}", id(103)), cx);
         let from = window
@@ -374,13 +337,12 @@ fn hovering_opens_a_collapsed_parameter_group_without_creating_history(cx: &mut 
                 .expanded(),
             Some(false)
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window
@@ -389,18 +351,8 @@ fn hovering_opens_a_collapsed_parameter_group_without_creating_history(cx: &mut 
             Some(true)
         );
         window.press("escape", cx);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -415,7 +367,7 @@ fn dragging_at_the_list_edge_scrolls_and_escape_stops_the_timer(cx: &mut TestApp
             .read(cx)
             .sorting_scroll_handle()
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window
             .find(format!("parameter-name-{}", id(1)))
@@ -423,25 +375,21 @@ fn dragging_at_the_list_edge_scrolls_and_escape_stops_the_timer(cx: &mut TestApp
             .center();
         let bounds = window.find("parameters-scroll-frame").bounds();
         begin_drag(window, cx, from, point(from.x, bounds.bottom() - px(8.)));
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     for _ in 0..3 {
         cx.background_executor
             .advance_clock(std::time::Duration::from_millis(70));
         cx.run_until_parked();
-        cx.update_window(harness.window, |_, window, cx| window.render_frame(cx))
-            .unwrap();
+        harness.in_window(cx, |window, cx| window.render_frame(cx));
     }
     assert!(scroll.0.borrow().base_handle.offset().y < px(0.));
-    let stopped = cx
-        .update_window(harness.window, |_, window, cx| {
-            window.press("escape", cx);
-            assert!(!cx.has_active_drag());
-            window.render_frame(cx);
-            scroll.0.borrow().base_handle.offset()
-        })
-        .unwrap();
+    let stopped = harness.in_window(cx, |window, cx| {
+        window.press("escape", cx);
+        assert!(!cx.has_active_drag());
+        window.render_frame(cx);
+        scroll.0.borrow().base_handle.offset()
+    });
     cx.background_executor
         .advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
@@ -464,7 +412,7 @@ fn tree_drag_reorders_siblings_once_and_undo_restores_both_rows(cx: &mut TestApp
         .read_with(cx, |view, _| view.editor.part_tree());
     let first = original[0].children[0].id.clone();
     let second = original[0].children[1].id.clone();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         let from = window.find(format!("parts-item-Mesh:{second}")).bounds();
         let to = window.find(format!("parts-item-Mesh:{first}")).bounds();
         window.drag(
@@ -494,8 +442,7 @@ fn tree_drag_reorders_siblings_once_and_undo_restores_both_rows(cx: &mut TestApp
                     .bounds()
                     .top()
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -509,7 +456,7 @@ fn deformer_tree_drag_keeps_part_tree_order(cx: &mut TestAppContext) {
             view.editor.part_tree(),
         )
     });
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         harness.view.update(cx, |view, cx| {
             let dock = view.dock.as_ref().unwrap();
             let panel = gpui_kit::component::dock::PanelId::from(dock.deformer_tree.entity_id());
@@ -524,23 +471,10 @@ fn deformer_tree_drag_keeps_part_tree_order(cx: &mut TestAppContext) {
             point(to.left() + px(80.), to.top() + px(2.)),
             cx,
         );
-        assert_eq!(
-            harness.view.read(cx).editor.deformer_tree()[0].children[0].id,
-            second
-        );
-        assert_eq!(harness.view.read(cx).editor.part_tree(), parts);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (1, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.editor(cx).deformer_tree()[0].children[0].id, second);
+        assert_eq!(harness.editor(cx).part_tree(), parts);
+        assert_eq!(harness.document(cx).history_lengths(), (1, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -548,14 +482,13 @@ fn parameter_names_drag_between_parameters_and_into_empty_groups(cx: &mut TestAp
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window.find(format!("parameter-name-{}", id(4))).bounds();
         let to = window.find(format!("parameter-name-{}", id(3))).bounds();
         window.drag(from.center(), point(to.center().x, to.top() + px(2.)), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -570,9 +503,8 @@ fn parameter_names_drag_between_parameters_and_into_empty_groups(cx: &mut TestAp
         let from = window.find(format!("parameter-name-{}", id(3))).bounds();
         let to = window.find(format!("parameter-group-{}", id(104))).bounds();
         window.drag(from.center(), point(from.center().x, to.center().y), cx);
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         harness.view.read_with(cx, |view, _| {
             assert!(view.feedback.error.is_none(), "{:?}", view.feedback.error);
@@ -588,8 +520,7 @@ fn parameter_names_drag_between_parameters_and_into_empty_groups(cx: &mut TestAp
             );
             assert_eq!(document.history_lengths(), (2, 0));
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -597,7 +528,7 @@ fn group_drag_keeps_descendants_together_and_cancellation_does_not_write(cx: &mu
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window.find(format!("parameter-group-{}", id(103))).bounds();
         let to = window.find(format!("parameter-group-{}", id(101))).bounds();
@@ -606,9 +537,8 @@ fn group_drag_keeps_descendants_together_and_cancellation_does_not_write(cx: &mu
             point(to.left() + px(90.), to.top() + px(2.)),
             cx,
         );
-    })
-    .unwrap();
-    cx.update_window(harness.window, |_, window, cx| {
+    });
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -686,15 +616,14 @@ fn group_drag_keeps_descendants_together_and_cancellation_does_not_write(cx: &mu
                 Some(id(102))
             );
         });
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
 fn tree_drag_moves_parts_with_contents_and_can_unassign_meshes(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parts().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window
             .find(format!("parts-drag-{}", id(103)))
@@ -719,36 +648,18 @@ fn tree_drag_moves_parts_with_contents_and_can_unassign_meshes(cx: &mut TestAppC
         window.drag(from, to, cx);
         window.render_frame(cx);
         assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .part_tree()
-                .last()
-                .unwrap()
-                .children[0]
-                .id,
+            harness.editor(cx).part_tree().last().unwrap().children[0].id,
             mesh
         );
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (2, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (2, 0));
+    });
 }
 
 #[gpui_kit::test]
 fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) {
     let (document, assets) = document_fixture::sample_document_with_parts().unwrap();
     let harness = setup_with_document(cx, document, assets);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window
             .within("parts-tree-panel")
@@ -762,13 +673,12 @@ fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) 
             .bounds()
             .center();
         begin_drag(window, cx, from, to);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(600));
     cx.run_until_parked();
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert!(
             window
@@ -785,19 +695,9 @@ fn tree_hover_expands_parts_and_cycle_drop_is_rejected(cx: &mut TestAppContext) 
             .bounds()
             .center();
         window.drag(from, to, cx);
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
         assert!(harness.view.read(cx).feedback.error.is_none());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -820,7 +720,7 @@ fn part_tree_mesh_drag_keeps_the_bone_between_mesh_rows(cx: &mut TestAppContext)
     let bone = create(T::Bone, "Hand", std::slice::from_ref(&part));
     let harness = setup_with_document(cx, document, tempfile::tempdir().unwrap());
     let drag_before = |source: &ObjectRef, target: &ObjectRef, cx: &mut TestAppContext| {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let from = window
                 .find(format!("parts-icon-{}", source.id))
@@ -842,8 +742,7 @@ fn part_tree_mesh_drag_keeps_the_bone_between_mesh_rows(cx: &mut TestAppContext)
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     };
     let children = |cx: &mut TestAppContext| {
@@ -886,7 +785,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
     let b = create(T::Bone, "B", std::slice::from_ref(&root));
     let tip = create(T::Bone, "Tip", std::slice::from_ref(&b));
     let h = setup_with_document(cx, doc, tempfile::tempdir().unwrap());
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |v, cx| {
             v.dock
                 .as_ref()
@@ -902,8 +801,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
             .find(format!("bone-item-Skeletal(Bone):{}", a.id))
             .bounds();
         window.drag(from, point(from.x, bounds.top() + px(3.)), cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |v, _| {
         assert_eq!(
@@ -912,13 +810,12 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
         )
     });
     let menu = |id: &str, label: &str, cx: &mut TestAppContext| {
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             window.right_click(format!("bone-item-Skeletal(Bone):{id}"), cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
-        cx.update_window(h.window, |_, window, cx| {
+        h.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let i = (0..64usize)
                 .find(|i| {
@@ -929,8 +826,7 @@ fn bone_tree_drag_and_subtree_menu_share_document_history(cx: &mut TestAppContex
                 })
                 .expect(label);
             window.within("popup-menu").click(i, cx);
-        })
-        .unwrap();
+        });
         cx.run_until_parked();
     };
     menu(&b.id, "Duplicate bone chain", cx);
@@ -985,7 +881,7 @@ fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAp
         ("deformer", PanelKind::Deformers, false),
         ("bone", PanelKind::BoneTree, true),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             harness.view.update(cx, |view, cx| {
                 view.dock.as_ref().unwrap().show(panel, None, window, cx);
             });
@@ -1061,8 +957,7 @@ fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAp
                 .to_platform_input(),
                 cx,
             );
-        })
-        .unwrap();
+        });
     }
     harness.view.update(cx, |view, _| {
         view.editor.execute(EditorCommand::Undo).unwrap();
@@ -1075,26 +970,16 @@ fn bone_tree_state_controls_share_state_and_bone_labels_can_drag(cx: &mut TestAp
 #[gpui_kit::test]
 fn tree_visibility_controls_do_not_start_sorting(cx: &mut TestAppContext) {
     let harness = setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
-        let tree = harness.view.read(cx).editor.part_tree();
+        let tree = harness.editor(cx).part_tree();
         let mesh = &tree[0].children[0].id;
         let from = window.find(format!("parts-vis-{mesh}")).bounds().center();
         let to = window.find("parts-tree-root-drop").bounds().center();
         begin_drag(window, cx, from, to);
         assert!(!cx.has_active_drag());
-        assert_eq!(
-            harness
-                .view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .history_lengths(),
-            (0, 0)
-        );
-    })
-    .unwrap();
+        assert_eq!(harness.document(cx).history_lengths(), (0, 0));
+    });
 }
 
 #[gpui_kit::test]
@@ -1103,7 +988,7 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
     let harness = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(harness.window, size(px(1100.), px(1400.)));
     // Before/After on a nested folder uses its actual parent collection.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window.find(format!("parameter-group-{}", id(103))).bounds();
         let to = window.find(format!("parameter-group-{}", id(102))).bounds();
@@ -1126,13 +1011,12 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
                 .unwrap();
             v.redraw(cx);
         });
-    })
-    .unwrap();
+    });
     for target in [
         format!("parameter-group-{}", id(101)),
         "parameters-root-drop".into(),
     ] {
-        cx.update_window(harness.window, |_, window, cx| {
+        harness.in_window(cx, |window, cx| {
             window.render_frame(cx);
             let from = window.find(format!("parameter-group-{}", id(102))).bounds();
             let to = window.find(target.clone()).bounds();
@@ -1141,8 +1025,7 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
                 point(to.left() + px(90.), to.top() + px(2.)),
                 cx,
             );
-        })
-        .unwrap();
+        });
         harness.view.read_with(cx, |v, _| {
             assert!(v.feedback.error.is_none(), "{:?}", v.feedback.error);
             let doc = v.editor.document().unwrap();
@@ -1150,13 +1033,10 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
             assert_eq!(doc.parameter_draft(&id(3)).unwrap().group_id, Some(id(102)));
             assert_eq!(doc.history_lengths().0, 1);
         });
-        cx.update_window(harness.window, |_, _, cx| {
-            harness.view.update(cx, |v, cx| {
-                let result = v.editor.execute(zipzi_editor_core::EditorCommand::Undo);
-                v.complete_edit(result, cx);
-            })
-        })
-        .unwrap();
+        harness.update_view(cx, |v, _, cx| {
+            let result = v.editor.execute(zipzi_editor_core::EditorCommand::Undo);
+            v.complete_edit(result, cx);
+        });
         harness.view.read_with(cx, |v, _| {
             assert_eq!(
                 v.editor
@@ -1170,7 +1050,7 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
         });
     }
     // The root drop target also moves an already top-level group to the end.
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window.find(format!("parameter-group-{}", id(101))).bounds();
         let to = window.find("parameters-root-drop").bounds();
@@ -1179,8 +1059,7 @@ fn groups_can_cross_containers_and_return_to_root_with_undo(cx: &mut TestAppCont
             point(to.left() + px(90.), to.top() + px(2.)),
             cx,
         );
-    })
-    .unwrap();
+    });
     harness.view.read_with(cx, |v, _| {
         let groups = v.editor.document().unwrap().parameter_groups();
         assert_eq!(
@@ -1201,7 +1080,7 @@ fn dropping_a_folder_inside_a_collapsed_folder_reveals_it_and_undo_keeps_ids(
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(h.window, size(px(1100.), px(1400.)));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         window.click(format!("parameter-group-toggle-{}", id(102)), cx);
         let from = window.find(format!("parameter-group-{}", id(103))).bounds();
@@ -1212,7 +1091,7 @@ fn dropping_a_folder_inside_a_collapsed_folder_reveals_it_and_undo_keeps_ids(
             cx,
         );
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(
             doc.parameter_group_draft(&id(103)).unwrap().parent_id,
             Some(id(102))
@@ -1228,18 +1107,13 @@ fn dropping_a_folder_inside_a_collapsed_folder_reveals_it_and_undo_keeps_ids(
         });
         window.render_frame(cx);
         assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
+            h.document(cx)
                 .parameter_group_draft(&id(103))
                 .unwrap()
                 .parent_id,
             None
         );
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1247,7 +1121,7 @@ fn invalid_cycle_drop_shows_the_core_reason_without_modifying_history(cx: &mut T
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(h.window, size(px(1100.), px(1400.)));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window.find(format!("parameter-group-{}", id(101))).bounds();
         let to = window.find(format!("parameter-group-{}", id(102))).bounds();
@@ -1259,14 +1133,10 @@ fn invalid_cycle_drop_shows_the_core_reason_without_modifying_history(cx: &mut T
         );
         window.render_frame(cx);
         assert!(window.find("palette-drop-reason").visible());
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         window.press("escape", cx);
         assert!(!cx.has_active_drag());
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1290,7 +1160,7 @@ fn tree_multiselection_moves_as_one_transaction_without_changing_selection(
         collect(&tree, &mut meshes);
         meshes
     });
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::SelectObjects(meshes.clone()))
@@ -1321,8 +1191,7 @@ fn tree_multiselection_moves_as_one_transaction_without_changing_selection(
             meshes.len()
         );
         assert_eq!(view.editor.document().unwrap().history_lengths(), (1, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1340,7 +1209,7 @@ fn a_locked_member_rejects_the_whole_tree_drag(cx: &mut TestAppContext) {
         .set_objects_locked(std::slice::from_ref(&meshes[1]), true)
         .unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         h.view.update(cx, |view, cx| {
             view.editor
                 .execute(EditorCommand::SelectObjects(meshes.clone()))
@@ -1348,7 +1217,7 @@ fn a_locked_member_rejects_the_whole_tree_drag(cx: &mut TestAppContext) {
             view.redraw(cx);
         });
         window.render_frame(cx);
-        let tree = h.view.read(cx).editor.part_tree();
+        let tree = h.editor(cx).part_tree();
         let from = window
             .find(format!("parts-drag-{}", meshes[0].id))
             .bounds()
@@ -1358,23 +1227,10 @@ fn a_locked_member_rejects_the_whole_tree_drag(cx: &mut TestAppContext) {
             .bounds()
             .center();
         window.drag(from, to, cx);
-        assert_eq!(h.view.read(cx).editor.part_tree(), tree);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (1, 0)
-        );
-        assert_eq!(
-            h.view
-                .read(cx)
-                .editor
-                .document()
-                .unwrap()
-                .context()
-                .selections,
-            meshes
-        );
-    })
-    .unwrap();
+        assert_eq!(h.editor(cx).part_tree(), tree);
+        assert_eq!(h.document(cx).history_lengths(), (1, 0));
+        assert_eq!(h.document(cx).context().selections, meshes);
+    });
 }
 
 #[gpui_kit::test]
@@ -1384,20 +1240,19 @@ fn a_parameter_drag_settles_the_old_name_before_the_move(cx: &mut TestAppContext
     document.focus_parameter(&first).unwrap();
     let h = setup_with_document(cx, document, assets);
     super::properties::fill(&h, "property-input-name", "Committed before move", cx);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let from = window.find(format!("parameter-name-{}", id(3))).bounds();
         let to = window.find(format!("parameter-name-{}", id(2))).bounds();
         window.drag(from.center(), point(to.center().x, to.top() + px(2.)), cx);
         window.render_frame(cx);
-        let doc = h.view.read(cx).editor.document().unwrap();
+        let doc = h.document(cx);
         assert_eq!(
             doc.parameter_draft(&first).unwrap().name,
             "Committed before move"
         );
         assert_eq!(doc.parameters()[1].id, id(3));
         assert_eq!(doc.history_lengths(), (2, 0));
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1406,16 +1261,15 @@ fn parameter_row_menu_omits_steps_and_preserves_move_to(cx: &mut TestAppContext)
     let inspected = document.parameters()[0].id.clone();
     document.focus_parameter(&inspected).unwrap();
     let h = setup_with_document(cx, document, assets);
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.click_with_options(
             format!("parameter-name-{}", id(3)),
             gpui_kit::test::ClickOptions::new().with_button(MouseButton::Right),
             cx,
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let labels: Vec<_> = (0..24usize)
             .filter_map(|i| {
@@ -1431,8 +1285,7 @@ fn parameter_row_menu_omits_steps_and_preserves_move_to(cx: &mut TestAppContext)
                 .iter()
                 .any(|label| label.starts_with("Move up") || label.starts_with("Move down"))
         );
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     h.view.read_with(cx, |view, _| {
         let document = view.editor.document().unwrap();
@@ -1448,7 +1301,7 @@ fn hovering_the_same_destination_reuses_one_plan_across_input_and_render(cx: &mu
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(h.window, size(px(1100.), px(1400.)));
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         let from = window
             .find(format!("parameter-name-{}", id(3)))
@@ -1475,13 +1328,9 @@ fn hovering_the_same_destination_reuses_one_plan_across_input_and_render(cx: &mu
             window.render_frame(cx);
         }
         assert_eq!(panel.read(cx).sorting_plans_built(cx), plans);
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }
 
 #[gpui_kit::test]
@@ -1489,39 +1338,36 @@ fn leaving_and_reentering_a_folder_restarts_the_hover_expand_delay(cx: &mut Test
     let (document, assets) = document_fixture::sample_document_with_parameter_groups().unwrap();
     let h = setup_with_document(cx, document, assets);
     cx.simulate_window_resize(h.window, size(px(1100.), px(1400.)));
-    let target = cx
-        .update_window(h.window, |_, window, cx| {
-            window.render_frame(cx);
-            window.click(format!("parameter-group-toggle-{}", id(104)), cx);
-            let from = window
-                .find(format!("parameter-name-{}", id(3)))
-                .bounds()
-                .center();
-            let to = window
-                .find(format!("parameter-group-{}", id(104)))
-                .bounds()
-                .center();
-            begin_drag(window, cx, from, to);
-            to
-        })
-        .unwrap();
+    let target = h.in_window(cx, |window, cx| {
+        window.render_frame(cx);
+        window.click(format!("parameter-group-toggle-{}", id(104)), cx);
+        let from = window
+            .find(format!("parameter-name-{}", id(3)))
+            .bounds()
+            .center();
+        let to = window
+            .find(format!("parameter-group-{}", id(104)))
+            .bounds()
+            .center();
+        begin_drag(window, cx, from, to);
+        to
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         let outside = window.find("canvas-body").bounds().center();
         super::slide_number_input::slide(window, outside, false, cx);
         window.render_frame(cx);
         super::slide_number_input::slide(window, target, false, cx);
         window.render_frame(cx);
-    })
-    .unwrap();
+    });
     cx.run_until_parked();
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window
@@ -1529,12 +1375,11 @@ fn leaving_and_reentering_a_folder_restarts_the_hover_expand_delay(cx: &mut Test
                 .expanded(),
             Some(false)
         );
-    })
-    .unwrap();
+    });
     cx.background_executor
         .advance_clock(std::time::Duration::from_millis(300));
     cx.run_until_parked();
-    cx.update_window(h.window, |_, window, cx| {
+    h.in_window(cx, |window, cx| {
         window.render_frame(cx);
         assert_eq!(
             window
@@ -1542,11 +1387,7 @@ fn leaving_and_reentering_a_folder_restarts_the_hover_expand_delay(cx: &mut Test
                 .expanded(),
             Some(true)
         );
-        assert_eq!(
-            h.view.read(cx).editor.document().unwrap().history_lengths(),
-            (0, 0)
-        );
+        assert_eq!(h.document(cx).history_lengths(), (0, 0));
         window.press("escape", cx);
-    })
-    .unwrap();
+    });
 }

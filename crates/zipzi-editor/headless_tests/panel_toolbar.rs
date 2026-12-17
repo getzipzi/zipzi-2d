@@ -227,7 +227,7 @@ fn toolbar_preserves_input_arrows_and_forwards_popover_and_action_events(cx: &mu
 #[gpui_kit::test]
 fn parameters_toolbar_has_one_creation_menu_and_modal_disables_creation(cx: &mut TestAppContext) {
     let harness = super::setup(cx);
-    cx.update_window(harness.window, |_, window, cx| {
+    harness.in_window(cx, |window, cx| {
         assert!(
             window
                 .within("parameters-panel-toolbar")
@@ -251,6 +251,5 @@ fn parameters_toolbar_has_one_creation_menu_and_modal_disables_creation(cx: &mut
         super::create_panel_object(window, "parameters-create", 0, cx);
         assert!(!window.has_active_dialog(cx));
         assert!(window.find("property-input-name").visible());
-    })
-    .unwrap();
+    });
 }

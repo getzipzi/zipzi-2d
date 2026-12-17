@@ -207,16 +207,7 @@ fn shared_rebase_constraints_locks_limits_and_missing_base_reject_without_histor
         .unwrap()
         .clone();
     b.constraint_ids.push(c);
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_blend_binding(b))
-            .and_then(|value| {
-                let prepared = draft.prepare("constrain")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("constrain", |e| e.replace_blend_binding(b)).unwrap();
     let before = s.version();
     let h = s.history_state();
     assert_eq!(
@@ -338,16 +329,8 @@ fn conversion_preparation_enforces_limits_and_publishes_one_validated_change() {
             display_color: None,
         },
     );
-    {
-        let mut draft = s.begin_draft();
-        draft
-            .batch(draft.source(), |e| e.replace_editor_state(flags))
-            .and_then(|value| {
-                let prepared = draft.prepare("hide child")?;
-                s.publish(prepared).map(|receipt| (value, receipt))
-            })
-    }
-    .unwrap();
+    s.edit("hide child", |e| e.replace_editor_state(flags))
+        .unwrap();
     op(
         &mut s,
         BINDING_ID,

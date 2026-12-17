@@ -99,55 +99,49 @@ impl DocumentBuilder {
         Ok(true)
     }
 
+    pub(super) fn update_references(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<(), Status>,
+    ) -> Result<(), Status> {
+        let mut before: Vec<_> = self
+            .content
+            .model()
+            .reference_identities()
+            .iter()
+            .map(|v| v.id.clone())
+            .collect();
+        apply(self)?;
+        if !before.is_empty() {
+            let model = self.content.model();
+            let remaining: std::collections::HashSet<_> =
+                model.reference_identities().iter().map(|v| &v.id).collect();
+            before.retain(|id| !remaining.contains(id));
+            self.clear_owned_editor_objects(&before);
+        }
+        Ok(())
+    }
+
     pub fn edit_reference(&mut self, edit: ReferenceEdit) -> Result<ReferenceOutcome, Status> {
-        let mut outcome = None;
         self.write(|this| {
-            let changes = this.content.model().plan_reference_edit(edit)?;
-            let before = this
-                .content
-                .model()
-                .reference_identities()
-                .iter()
-                .map(|v| v.id.clone())
-                .collect::<Vec<_>>();
-            if let Some((id, fields)) = &changes.patch {
-                let delta = this.content.model().reference_fields_delta(id, fields);
-                this.install_scene_delta(delta)?;
-            } else {
-                this.install_scene_delta(changes.domain.delta)?;
-            }
             let model = this.content.model();
-            let removed = before
-                .into_iter()
-                .filter(|id| model.reference_identity(id).is_none())
-                .collect::<Vec<_>>();
-            this.clear_owned_editor_objects(&removed);
-            outcome = Some(ReferenceOutcome {
+            let changes = model.plan_reference_edit(edit)?;
+            let delta = match &changes.patch {
+                Some((id, fields)) => model.reference_fields_delta(id, fields),
+                None => changes.domain.delta,
+            };
+            this.update_references(|this| this.install_scene_delta(delta))?;
+            Ok(ReferenceOutcome {
                 effects: changes.effects,
                 affected: changes.domain.affected,
                 copied_ids: changes.domain.copied,
-            });
-            Ok(())
-        })?;
-        Ok(outcome.unwrap())
+            })
+        })
     }
     pub fn replace_model3_settings(&mut self, settings: Model3Settings) -> Result<(), Status> {
         self.write(|this| {
             let model = this.content.model();
             model.validate_reference_replacement_unlocked(&settings, this.display_info())?;
-            let before = model
-                .reference_identities()
-                .iter()
-                .map(|v| v.id.clone())
-                .collect::<Vec<_>>();
-            this.set_model3_settings(settings)?;
-            let model = this.content.model();
-            let removed = before
-                .into_iter()
-                .filter(|id| model.reference_identity(id).is_none())
-                .collect::<Vec<_>>();
-            this.clear_owned_editor_objects(&removed);
-            Ok(())
+            this.update_references(|this| this.set_model3_settings(settings))
         })
     }
 }

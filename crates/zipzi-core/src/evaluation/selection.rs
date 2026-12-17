@@ -396,10 +396,7 @@ where
             ));
         }
     }
-    let status = validate_positions(out);
-    if !status.is_ok() {
-        return Err(status);
-    }
+    validate_positions(out).into_result()?;
     Ok(())
 }
 
@@ -499,10 +496,7 @@ mod selection_tests {
                 }
             }
         }
-        let status = validate_positions(out);
-        if !status.is_ok() {
-            return Err(status);
-        }
+        validate_positions(out).into_result()?;
         Ok(())
     }
 

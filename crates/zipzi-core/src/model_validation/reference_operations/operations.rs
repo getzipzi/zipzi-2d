@@ -610,73 +610,32 @@ impl Model<'_> {
         model: &Model3Settings,
         display: &DisplayInfo,
     ) -> Result<(), Status> {
-        let old = Working {
-            model: self.model3_settings().clone(),
-            display: self.display_info().clone(),
-        };
-        let next = Working {
-            model: model.clone(),
-            display: display.clone(),
-        };
-        let collection = |w: &Working, kind: ReferenceKind, owner: Option<&str>| -> Vec<String> {
-            match kind {
-                ReferenceKind::ModelParameterGroup => w
-                    .model
-                    .groups
-                    .iter()
-                    .flatten()
-                    .map(|v| v.id.clone())
-                    .collect(),
-                ReferenceKind::ModelHitArea => w
-                    .model
-                    .hit_areas
-                    .iter()
-                    .flatten()
-                    .map(|v| v.id.clone())
-                    .collect(),
-                ReferenceKind::CdiCombinedSet => w
-                    .display
-                    .combined_parameters
-                    .iter()
-                    .flatten()
-                    .map(|v| v.id.clone())
-                    .collect(),
-                ReferenceKind::ModelParameterMember => w
-                    .model
-                    .groups
-                    .iter()
-                    .flatten()
-                    .find(|g| Some(g.id.as_str()) == owner)
-                    .map(|g| g.parameters.iter().map(|p| p.id.clone()).collect())
-                    .unwrap_or_default(),
-                ReferenceKind::CdiCombinedMember => w
-                    .display
-                    .combined_parameters
-                    .iter()
-                    .flatten()
-                    .find(|g| Some(g.id.as_str()) == owner)
-                    .map(|g| g.members.iter().map(|p| p.id.clone()).collect())
-                    .unwrap_or_default(),
+        // The parent includes its ordered members. A change to any child
+        // changes the parent, and reference_unlocked checks all its children.
+        // Compare at the old index so that moves also require an unlocked ID.
+        let current = self.model3_settings();
+        let groups = model.groups.as_deref().unwrap_or_default();
+        for (i, group) in current.groups.iter().flatten().enumerate() {
+            if groups.get(i) != Some(group) {
+                self.reference_unlocked(&group.id)?;
             }
-        };
-        for i in self.reference_identities() {
-            let a = old.get(&i.id);
-            let b = next.get(&i.id);
-            let equal = match (&a, &b) {
-                (Some(Node::Group(a)), Some(Node::Group(b))) => a == b,
-                (Some(Node::Area(a)), Some(Node::Area(b))) => a == b,
-                (Some(Node::Set(a)), Some(Node::Set(b))) => a == b,
-                (Some(Node::ModelMember(a)), Some(Node::ModelMember(b))) => a == b,
-                (Some(Node::CombinedMember(a)), Some(Node::CombinedMember(b))) => a == b,
-                _ => false,
-            };
-            let old_order = collection(&old, i.kind, i.owner.as_deref());
-            let new_order = collection(&next, i.kind, i.owner.as_deref());
-            if !equal
-                || old_order.iter().position(|id| id == &i.id)
-                    != new_order.iter().position(|id| id == &i.id)
-            {
-                self.reference_unlocked(&i.id)?;
+        }
+        let areas = model.hit_areas.as_deref().unwrap_or_default();
+        for (i, area) in current.hit_areas.iter().flatten().enumerate() {
+            if areas.get(i) != Some(area) {
+                self.reference_unlocked(&area.id)?;
+            }
+        }
+        let sets = display.combined_parameters.as_deref().unwrap_or_default();
+        for (i, set) in self
+            .display_info()
+            .combined_parameters
+            .iter()
+            .flatten()
+            .enumerate()
+        {
+            if sets.get(i) != Some(set) {
+                self.reference_unlocked(&set.id)?;
             }
         }
         Ok(())

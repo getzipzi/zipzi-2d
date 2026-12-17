@@ -354,15 +354,12 @@ fn bound_mesh_opacity_text_and_preview_use_local_payload_publication() -> Result
     let binding = uuid::Uuid::new_v4().to_string();
     let peer_binding = uuid::Uuid::new_v4().to_string();
     doc.session.edit("Bound Mesh fixture", None, |edit| {
-        crate::test_sdk::insert_fixture_parameter(
-            edit,
-            zipzi_core::Parameter {
-                id: parameter.clone(),
-                minimum: 0.,
-                maximum: 1.,
-                ..Default::default()
-            },
-        )?;
+        edit.create_parameter(zipzi_core::Parameter {
+            id: parameter.clone(),
+            minimum: 0.,
+            maximum: 1.,
+            ..Default::default()
+        })?;
         for (mesh, binding) in [(&object.id, &binding), (&peer, &peer_binding)] {
             let positions = vec![
                 zipzi_core::Vec2::new(0., 0.),

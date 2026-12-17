@@ -63,7 +63,7 @@ pub(crate) struct ColorPickerState {
     drag: Option<Surface>,
     bounds: [Bounds<Pixels>; 3],
     wheel_cache: wheel::WheelCache,
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     benchmark_pointer: bool,
     _events: Vec<Subscription>,
 }
@@ -71,7 +71,7 @@ pub(crate) struct ColorPickerState {
 impl EventEmitter<ColorPickerEvent> for ColorPickerState {}
 
 impl ColorPickerState {
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_isolate_pointer(&mut self, cx: &mut Context<Self>) {
         self.benchmark_pointer = true;
         for number in &self.numbers {
@@ -81,7 +81,7 @@ impl ColorPickerState {
         }
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(all(feature = "benchmark", feature = "test-support"))]
     pub(crate) fn benchmark_color(&self) -> Rgba {
         self.color
     }
@@ -121,7 +121,7 @@ impl ColorPickerState {
             drag: None,
             bounds: Default::default(),
             wheel_cache: Default::default(),
-            #[cfg(feature = "test-support")]
+            #[cfg(all(feature = "benchmark", feature = "test-support"))]
             benchmark_pointer: false,
             _events: vec![],
         };

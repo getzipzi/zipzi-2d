@@ -16,13 +16,6 @@ use crate::model_validation::organization::SceneWorkspace;
 pub(crate) mod blend;
 pub(crate) mod ordinary;
 pub(crate) mod range;
-fn require_ok(status: Status) -> Result<(), Status> {
-    if status.is_ok() {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
 pub(crate) fn check_keys(parameter: &Parameter, keys: &[f32]) -> Result<(), Status> {
     if keys.is_empty()
         || keys.iter().enumerate().any(|(i, &k)| {
