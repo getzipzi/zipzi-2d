@@ -3409,3 +3409,159 @@ fn property_driver_weight_review_rejects_feedback_and_restores_an_explicit_base(
         });
     }
 }
+
+fn weight_grid_view(cx: &mut TestAppContext) -> crate::headless_tests::Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("grid.zipzi");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/function_v4/grid-v58.zipzi"),
+    )
+    .unwrap();
+    let doc = Document::open(&path).unwrap();
+    let eye = doc
+        .skeletal_document()
+        .parameter_by_runtime_id("EyeOpen")
+        .unwrap()
+        .id
+        .clone();
+    let h = super::super::setup_function_document(cx, doc, dir);
+    h.in_window(cx, |w, cx| {
+        w.activate_window();
+        h.view.update(cx, |v, cx| {
+            v.show_panel(PanelKind::Parameters, w, cx);
+            v.redraw(cx);
+        });
+        w.render_frame(cx);
+        w.double_click(format!("parameter-name-{eye}"), cx);
+        w.render_frame(cx);
+        w.click("axis-linked", cx);
+        w.render_frame(cx);
+    });
+    h
+}
+
+#[gpui_kit::test]
+fn weight_grid_insert_y_and_edit_cell_by_sample_id(cx: &mut TestAppContext) {
+    use zipzi_core::function::FunctionDef;
+    let h = weight_grid_view(cx);
+    let cells = |doc: &Document| {
+        let state = doc.skeletal_document();
+        let Some(FunctionDef::ScalarGrid(grid)) = state.function_definition("eye-weight") else {
+            panic!()
+        };
+        grid.cells.clone()
+    };
+    let before = cx.update(|cx| cells(h.document(cx)));
+    let mut inserted = None;
+    for (action, value, count, expected) in [
+        (
+            "weight-grid-insert-58000000-0000-4000-8000-000000000021",
+            "0",
+            1,
+            0.3,
+        ),
+        ("weight-grid-cell-2", "0.5", 2, 0.5),
+    ] {
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("weight-source-apply-NarrowEyes", cx);
+            w.render_frame(cx);
+            w.click(action, cx);
+            w.render_frame(cx);
+            w.click("function-value", cx);
+            w.press("cmd-a", cx);
+            w.input(value, cx);
+            w.render_frame(cx);
+            w.click("function-submit", cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let doc = h.document(cx);
+            assert_eq!(doc.history_lengths(), (count, 0));
+            let actual = cells(doc);
+            assert_eq!(actual.len(), 6);
+            assert_eq!(actual[2].value, expected);
+            assert_eq!(&actual[4..], &before[2..]);
+            assert_eq!(
+                inserted.get_or_insert(actual[2].samples.clone()),
+                &actual[2].samples
+            );
+        });
+    }
+    h.view.update(cx, |v, _| {
+        v.editor.execute(EditorCommand::Undo).unwrap();
+        assert_eq!(cells(v.editor.document().unwrap())[2].value, 0.3);
+        v.editor.execute(EditorCommand::Undo).unwrap();
+    });
+    assert_eq!(cx.update(|cx| cells(h.document(cx))), before);
+}
+
+#[gpui_kit::test]
+fn weight_grid_review_axes_and_replace_source_atomically(cx: &mut TestAppContext) {
+    use zipzi_core::function::{CHARACTER_INSTANCE, FunctionDef, FunctionValue};
+    let h = weight_grid_view(cx);
+    for (button, count) in [("output-cancel", 0), ("output-apply", 1)] {
+        cx.run_until_parked();
+        h.in_window(cx, |w, cx| {
+            w.render_frame(cx);
+            w.click("weight-source-apply-NarrowEyes", cx);
+            w.render_frame(cx);
+            w.click("weight-grid-create", cx);
+            w.render_frame(cx);
+            for i in 0..2 {
+                w.click(format!("weight-grid-axis-{i}"), cx);
+                w.render_frame(cx);
+                w.click(
+                    format!(
+                        "weight-grid-input-{i}-58000000-0000-4000-8000-0000000000{}0",
+                        i + 1
+                    ),
+                    cx,
+                );
+                w.render_frame(cx);
+            }
+            assert_eq!(h.document(cx).history_lengths(), (0, 0));
+            w.click(button, cx);
+            w.render_frame(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(h.document(cx).history_lengths(), (count, 0)));
+    }
+    let state = cx.update(|cx| h.document(cx).skeletal_document());
+    let FunctionValue::Output { call, .. } = state
+        .function_program()
+        .unwrap()
+        .weight_binding("apply-NarrowEyes")
+        .unwrap()
+        .current
+    else {
+        panic!()
+    };
+    assert_ne!(call, "eye-table");
+    let c = state
+        .function_calls(CHARACTER_INSTANCE)
+        .find(|c| c.id == call)
+        .unwrap();
+    let Some(FunctionDef::ScalarGrid(grid)) = state.function_definition(&c.function_id) else {
+        panic!()
+    };
+    assert_eq!(grid.cells.len(), 4);
+    for (axis, name) in grid.axes.iter().zip(["AngleX", "AngleY"]) {
+        assert_eq!(
+            c.arguments[&axis.id].input(),
+            Some(state.parameter_by_runtime_id(name).unwrap().id.as_str())
+        );
+        assert_eq!(axis.samples[0].value, -30.);
+        assert_eq!(axis.samples[1].value, 30.);
+    }
+    h.view
+        .update(cx, |v, _| v.editor.execute(EditorCommand::Undo).unwrap());
+    assert!(
+        cx.update(|cx| h.document(cx).skeletal_document())
+            .function_definition(&c.function_id)
+            .is_none()
+    );
+}

@@ -42,6 +42,7 @@ impl FunctionEditor {
         let binding = model.function_program()?.weight_binding(id).ok()?;
         let old = source_name(model, CHARACTER_INSTANCE, &binding.current);
         let model = model.clone();
+        let host = self.owner.clone();
         let panel = cx.weak_entity();
         let (id, target, at) = (id.to_owned(), target.to_owned(), at.clone());
         Some(
@@ -86,6 +87,15 @@ impl FunctionEditor {
                         )
                     };
                 let mut menu = compact::menu(menu);
+                menu = super::weight_grid::GridSetup::start(
+                    menu,
+                    &model,
+                    &id,
+                    current,
+                    &at,
+                    panel.clone(),
+                );
+                menu = super::weight_grid::edit_table(menu, &model, &binding.current, &at, &host);
                 if let Some(original) = &binding.before_mapping {
                     menu = offer(
                         menu,

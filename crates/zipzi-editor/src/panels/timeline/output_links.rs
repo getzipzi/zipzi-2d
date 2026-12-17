@@ -15,6 +15,7 @@ use zipzi_editor_core::{EditPreview, FunctionTarget};
 type Preview = EditPreview<FunctionTarget>;
 
 pub(super) struct OutputForm {
+    pub(super) grid: Option<super::weight_grid::GridSetup>,
     at: Address,
     routes: Vec<Route>,
     preview: Result<(Preview, String), String>,
@@ -259,6 +260,7 @@ impl FunctionEditor {
             })
             .map_err(|e| e.to_string());
         self.output_form = Some(OutputForm {
+            grid: None,
             at,
             routes,
             preview,
@@ -291,6 +293,7 @@ impl FunctionEditor {
         self.call_form = None;
         self.link_form = None;
         self.output_form = Some(OutputForm {
+            grid: None,
             at,
             routes: Vec::new(),
             preview,
@@ -322,6 +325,11 @@ impl FunctionEditor {
                 .gap_2()
                 .p_1()
                 .flex_shrink_0()
+                .children(
+                    form.grid
+                        .as_ref()
+                        .and_then(|grid| grid.picker(&self.owner, &form.at, cx)),
+                )
                 .child(
                     div()
                         .id("output-summary")

@@ -177,7 +177,20 @@ impl FunctionEditor {
                 _ => None,
             });
             let reads = input == Some(axis.as_str());
-            if !reads && item.parameter != *axis {
+            let reads_weight = || match app.control.as_ref().map(|mix| &mix.weight) {
+                Some(Argument::Output { call_id, .. }) => root
+                    .calls
+                    .iter()
+                    .find(|c| c.id == *call_id)
+                    .is_some_and(|c| {
+                        c.arguments
+                            .values()
+                            .any(|arg| arg.input() == Some(axis.as_str()))
+                    }),
+                Some(Argument::Input(id)) => id == axis,
+                _ => false,
+            };
+            if !reads && item.parameter != *axis && !reads_weight() {
                 continue;
             }
             let Some(p) = model.parameter(&item.parameter) else {

@@ -36,6 +36,7 @@ use channels::{Channels, action_button, source_button, value_button};
 mod seek;
 mod transport;
 mod view;
+mod weight_grid;
 
 use crate::{EditorView, t, ui::compact};
 use gpui_kit::assets::IconName;
