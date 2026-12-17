@@ -1,6 +1,7 @@
 # 计划索引
 
-- **[Zipzi 编辑工作台](function-editor-ui.md)**（界面与交互定稿，待实施）。基于 Function v3.1，先稳定播放工具栏和嵌套动作编辑，再分批交付参数形态、来源追踪和局部连接视图。[实施顺序](function-editor-ui.md#实施顺序) · [验收](function-editor-ui.md#验收)
+- **[Function v4](function-v4.md)**（设计提案，待实施）。从 Joy 小猫的笑容入手，让一次函数调用驱动多个属性。分批开放数值运算、共享采样、约束输入、自动驱动和连接编辑。[实施顺序](function-v4.md#实施顺序) · [验收](function-v4.md#验收)
+- **[Zipzi 编辑工作台](function-editor-ui.md)**（[已实施并完成原生验收](function-editor-ui.md#原生验收记录)）。基于 Function v3.1，支持嵌套动作编辑、参数形态、表情条目、来源追踪和局部连接视图。
 - **[Function v3.1](function-v3.1.md)**（[审查与实测](function-v3.1.md#审查与实测)，沿用 v56）。修正间接依赖的会话判断，统一采样与接线检查。普通播放复用角色联动工作区，保留详细来源查询。
 - **[Function v3](function-v3.md)**（已实现，工程 v56）。表情、角色物理、Pose、交互驱动和骨骼约束接入 Function。可从结果追踪并编辑来源，复用物理配置或单独修改一组。[试用双束工程与回退步骤](../../fixtures/function_v3/README.md)。
 - **[Function v2.6](function-v2.6.md)**（[统一编辑入口](function-v2.6.md#启动和回退)，工程 v55）。各布局共用视口和 Function Editor。按文档保留函数标签、编辑目标与预览状态，结果预览只读。
